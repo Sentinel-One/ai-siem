@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- LRQ failures identify empty response bodies and include the server's `Retry-After` when present. A launch returning HTTP 500 includes a query-syntax hint. Timeouts include the requested window and last reported progress.
+- A failed slice identifies its index and window and cancels outstanding queries. Successful PQ and LOG results include `elapsedMs`, including each entry in `sliceSummary`.
+
 ## Plugin 1.4.7 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-11-27
 
 ### hyperautomation

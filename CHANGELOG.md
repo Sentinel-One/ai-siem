@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - PowerQuery long-running queries
+
+- `powerquery_run` identifies the failed time slice, cancels the other queries, and includes the window and last reported progress on timeout. Successful queries and individual slices report `elapsedMs`.
+
 ### Added - s1-secops-skills plugin 1.4.7 (s1-secops-mcp unchanged at 1.6.4): Hyperautomation action library
 
 - hyperautomation: the action library ships with the skill, 3,690 packaged actions across 226 integrations, searched locally with `scripts/find_action.py`. Each result gives the `public_action_id`, `integration_id`, method, path, and `url` and `payload` templates. The integration catalog documents the action library API and shows which actions workflows use most.

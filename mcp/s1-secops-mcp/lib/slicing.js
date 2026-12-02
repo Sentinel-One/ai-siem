@@ -216,9 +216,17 @@ export async function slicedRun(query, opts) {
   }
   const windows = sliceWindow(startTime, endTime, n);
   const t0 = Date.now();
-  const parts = await pool(windows, Math.min(concurrency, MAX_SLICES), async (w) => {
-    const r = await lrqRun(query, { ...opts, startTime: w.startTime, endTime: w.endTime, maxRows: Number.MAX_SAFE_INTEGER });
-    return { window: w, r };
+  const controller = new AbortController();
+  const parts = await pool(windows, Math.min(concurrency, MAX_SLICES), async (w, index) => {
+    try {
+      const r = await lrqRun(query, { ...opts, ...w, maxRows: Number.MAX_SAFE_INTEGER, signal: controller.signal });
+      return { window: w, r };
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        controller.abort(new Error(`Slice ${index + 1} of ${n} (${w.startTime} to ${w.endTime}): ${err.message}`, { cause: err }));
+      }
+      throw controller.signal.reason;
+    }
   });
   const elapsedMs = Date.now() - t0;
 
@@ -226,6 +234,7 @@ export async function slicedRun(query, opts) {
     ...window,
     rows: r.totalRows,
     matchCount: r.matchCount,
+    elapsedMs: r.elapsedMs,
     ...(queryType === 'LOG' ? { truncatedByServerCap: r.truncatedByServerCap } : {}),
   }));
 

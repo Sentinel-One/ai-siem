@@ -9,6 +9,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { getCreds, setupHint } from './credentials.js';
 import { parseJsonExact } from './json.js';
 import { scopeHeaders } from './sdl.js';
@@ -120,10 +121,6 @@ async function doFetch(url, opts, retries = 3, { allowRetry = null } = {}) {
     }
     return data;
   }
-}
-
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
 }
 
 // ─── Mgmt REST API ────────────────────────────────────────────────────────────
@@ -280,8 +277,14 @@ export function pickMatchCount(result) {
   return d.matchCount ?? (result && result.matchCount) ?? null;
 }
 
-/** Run a full LRQ PowerQuery lifecycle. Returns { columns, rows, rowCount, matchCount }. */
-export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 5000, scope, includeMetering = false, edrStrict = false, queryType = 'PQ', logLimit = 5000 } = {}) {
+function lrqErrorDetail(res, body) {
+  const detail = body.trim() || '(empty response body)';
+  const retryAfter = res.headers?.get?.('Retry-After');
+  return retryAfter ? `${detail} [Retry-After: ${retryAfter}]` : detail;
+}
+
+/** Run a PQ or LOG query. elapsedMs includes launch, polling and cleanup. */
+export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 5000, scope, includeMetering = false, edrStrict = false, queryType = 'PQ', logLimit = 5000, signal } = {}) {
   const b = base();
   const tok = jwt();
   if (!['PQ', 'LOG'].includes(queryType)) throw new Error(`queryType must be "PQ" or "LOG" (got ${queryType})`);
@@ -344,6 +347,8 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     let launchRes;
     let backoff = 1000;
     for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
+      // Let an in-flight launch return its id so the finally block can release it.
       launchRes = await fetch(launchUrl, {
         method: 'POST',
         headers: {
@@ -357,7 +362,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
       // with HTTP 500, and retrying those only turns a 0.5 s error into 18 s.
       if ([429, 502, 503, 504].includes(launchRes.status) && attempt < 4) {
         await launchRes.text().catch(() => '');
-        await sleep(backoff + Math.floor(Math.random() * 250));
+        await sleep(backoff + Math.floor(Math.random() * 250), undefined, { signal });
         backoff = Math.min(backoff * 2, 8000);
         continue;
       }
@@ -383,7 +388,10 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
           's1_api_get /web/api/v2.1/accounts, or for a site-level token pass "<accountId>:<siteId>".'
         );
       }
-      throw new Error(`LRQ launch failed (${launchRes.status}): ${body}`);
+      const hint = launchRes.status === 500
+        ? ' SDL can return HTTP 500 for an invalid query. Check the query syntax in the powerquery skill’s references/pitfalls.md.'
+        : '';
+      throw new Error(`LRQ launch failed (${launchRes.status}): ${lrqErrorDetail(launchRes, body)}${hint}`);
     }
 
     const forwardTag = launchRes.headers.get('X-Dataset-Query-Forward-Tag');
@@ -407,10 +415,12 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     } catch { /* best effort */ }
   };
 
+  const started = Date.now();
   let { queryId, pollHeaders } = await launch();
 
   // Poll until done (30s expiry, poll every 1s)
   let lastStepSeen = 0;
+  let lastStepsTotal = 0;
   let result = null;
   let pollDelay = 1000;
   let relaunched = false;
@@ -418,12 +428,15 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
 
   try {
     while (Date.now() < deadline) {
-      await sleep(pollDelay);
+      await sleep(pollDelay, undefined, { signal });
+      signal?.throwIfAborted();
+      if (Date.now() >= deadline) break;
       const pollUrl = `${b}/sdl/v2/api/queries/${queryId}?lastStepSeen=${lastStepSeen}`;
       let pollRes;
       try {
-        pollRes = await fetch(pollUrl, { method: 'GET', headers: pollHeaders });
+        pollRes = await fetch(pollUrl, { method: 'GET', headers: pollHeaders, signal });
       } catch (err) {
+        signal?.throwIfAborted();
         // Transient network error; keep polling
         continue;
       }
@@ -446,17 +459,22 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
           await cancel(queryId, pollHeaders);
           ({ queryId, pollHeaders } = await launch());
           lastStepSeen = 0;
+          lastStepsTotal = 0;
           pollDelay = 1000;
           continue;
         }
         // Other 4xx responses are permanent and remain fatal.
-        throw new Error(`LRQ poll failed (${pollRes.status}): ${body}${relaunched ? ' (after one relaunch)' : ''}`);
+        const hint = pollRes.status === 403
+          ? ' Check access to the requested scope. If access is valid, try fewer concurrent queries or a shorter window.'
+          : '';
+        throw new Error(`LRQ poll failed (${pollRes.status}): ${lrqErrorDetail(pollRes, body)}${relaunched ? ' (after one relaunch)' : ''}${hint}`);
       }
       pollDelay = 1000; // healthy poll: restore the normal interval
 
       // Exact parse: PQ results can carry ids and nanosecond timestamps beyond 2^53.
       const state = parseJsonExact(await pollRes.text());
       lastStepSeen = state.stepsCompleted ?? lastStepSeen;
+      lastStepsTotal = state.stepsTotal ?? lastStepsTotal;
 
       const done = state.stepsTotal > 0 && state.stepsCompleted >= state.stepsTotal;
       if (done) {
@@ -469,7 +487,14 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     await cancel(queryId, pollHeaders);
   }
 
-  if (!result) throw new Error('LRQ timed out after 5 minutes');
+  if (!result) {
+    const hoursInWindow = (Date.parse(endTime) - Date.parse(startTime)) / 3600000;
+    const window = Number.isFinite(hoursInWindow) ? ` on a ${Math.round(hoursInWindow * 10) / 10} h window` : '';
+    const progress = lastStepsTotal > 0 ? ` (${lastStepSeen} of ${lastStepsTotal} steps done)` : '';
+    throw new Error(`LRQ timed out after 5 minutes${window}${progress}. ` +
+      'Use slices for a raw search or a mergeable aggregate, narrow the scope to one site, or shorten the window.');
+  }
+  const elapsedMs = Date.now() - started;
 
   const data = result.data || {};
 
@@ -488,6 +513,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
       matchCount: pickMatchCount(result),
       queryId,
       startTime, endTime,
+      elapsedMs,
       scopeApplied,
       meteringExcluded: metering.applied,
       ...(metering.applied ? { effectiveQuery: query } : { meteringNote: metering.reason }),
@@ -513,6 +539,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     totalRows: rawRows.length,
     matchCount: pickMatchCount(result),
     queryId,
+    elapsedMs,
     scopeApplied,
     meteringExcluded: metering.applied,
     ...(metering.applied ? { effectiveQuery: query } : { meteringNote: metering.reason }),

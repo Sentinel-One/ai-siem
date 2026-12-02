@@ -47,6 +47,8 @@ Executes a query via the SDL Long-Running Query (LRQ) API: launch, poll, cancel,
 | `edrStrict` | Sends top-level `scheme: "edr"` so an unknown or wrongly cased EDR field fails with HTTP 400 instead of silently returning 0 rows. |
 | `includeMetering` | Keep SDL ingest-metering rows (`tag='logVolume'`), which are excluded by default; the response's `effectiveQuery` shows what was sent. |
 
+Successful runs report `elapsedMs` for the entire query. Each entry in a sliced run's `sliceSummary` also reports its own elapsed time. If a slice fails, the error identifies its index and time window, and the server cancels the other active queries.
+
 **`powerquery_schema_discover`** [Read]
 Fetches sample events as full attribute sets for one `dataSourceName` (exact `dataSource.name`), with `maxEvents` (default 5, max 50), `startTime` (`"24h"`, `"7d"` or ISO) and `scope`. Use this before writing any query against a source: field names drift between sessions due to parser edits and reserved-field rewrites. Metering rows are dropped and counted in `excludedMeteringRows`. When the V1 query returns no events (an unscoped V1 query on a global or multi-account token returns none), it falls back to an LRQ LOG search with the same scope; `via` says which path answered (`v1-query` or `lrq-log`). The fallback also reports session-level fields (`account.id`, `site.id`, `serverHost`), which LOG returns under `serverInfo` for `addEvents` and agent-shipped data rather than with the event fields. Replaces the SDLClient V1 schema loop that older docs described.
 

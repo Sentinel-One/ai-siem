@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sdl-dashboard: `panel_safety_check.py` treats a `|` or a character range inside a quoted regex as part of the string (rules P01 and P02).
 - Plugin bundle rebuilt at 1.4.7.
 
+### Added - PowerQuery file exports
+
+- `powerquery_run` accepts `previewRows` for file output and `logRowFormat: "event"` for offline analysis of LOG results. File previews default to five rows and LOG results default to the original LRQ match format.
+
 ### Added - s1-secops-skills plugin 1.4.6 (s1-secops-mcp unchanged at 1.6.4): Detection testing
 
 - sdl-solutions: Detection testing. Platform coverage, real-data validation, synthetic query proof, alert proof, real-telemetry proof on test endpoints, native versus custom, A/B, and evidence labelled simulated, real telemetry or real data. Onboarding field checks for common third-party sources, a regression check before deploying a suppression, and evidence reporting in solution summaries.

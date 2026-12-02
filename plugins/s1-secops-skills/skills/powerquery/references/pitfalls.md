@@ -571,6 +571,7 @@ If all else fails and you need exact numbers over a long range, `| nolimit`, but
 
 The query timeout is 5 minutes. If a 30-day query times out:
 
+- Split a LOG export or a mergeable aggregate with `powerquery_run`'s `slices` parameter (up to 15). For a PQ group-by, supply the matching `merge` keys and aggregates. For a LOG file export, `previewRows: 0` keeps the response small.
 - Narrow the initial filter (almost always the biggest lever).
 - Use `top` instead of `group`.
 - Consider running the query over 7-day chunks and `savelookup`-ing each, then `union`-ing.

@@ -1129,6 +1129,30 @@ Singularity Response Trigger (alert)                        [A1]
 Requires Agentic Investigations enabled on the account and a SentinelOne GraphQL connection. The
 full investigate, decide and respond shape is in `autonomous-soc-template.md`.
 
+### B15. Run a RemoteOps Data Collection script into the Data Lake
+
+The packaged **Run Remote Script** action (`scripts/find_action.py run remote script`) posts to
+`/web/api/v2.1/remote-scripts/execute` and its template defaults to
+`"outputDestination": "SentinelCloud"`. For results the Data Lake can query, set
+`"outputDestination": "SingularityXDR"`, `destinationProfileId` (a Data Export Profile the run's
+account or site may use) and `singularityxdrKeyword`. `filter` is required next to `data`; pin each
+batch with `filter.ids` and `filter.osTypes`.
+
+```text
+Manual or scheduled trigger                                  [A2/A3]
+  → POST remote-scripts/guardrails/check {data:{scriptId, agentIds}}   [A13]
+  → Condition: data.requiresApproval false, else stop for review       [A7]
+  → Loop over batches of at most 25 agent ids                         [A8]
+       → Run Remote Script (SingularityXDR + profile + keyword)        [A13]
+  → Delay, then GET remote-scripts/status?parentTaskId=<id>          [A10, A13]
+  → PowerQuery: records per agent for task.parentId                  [B8]
+```
+
+Bind these HTTP actions to the **SentinelOne** (management API) connection, not the SentinelOne SDL
+connection. Do not retry a timed-out execute: read the task status first. Task status does not prove
+delivery, so close the loop with the PowerQuery check. Keep a scheduled version disabled until a
+manual run passes. Delivery details and troubleshooting: `sdl-solutions/references/remoteops-to-sdl.md`.
+
 ---
 
 ## Section C, End-to-end SOAR Recipes
@@ -1243,6 +1267,7 @@ This is the shape of the "UEBA - User Baselines" active flow.
 | Free-text summary of evidence | any | A19 (`llm`, `off`) + B6 | prefer the native LLM step over B12 |
 | Route by severity, source or alert name | any | A18 (Switch) | replaces chained A7 conditions |
 | AI verdict, then automated response | A1 | B14 + A18 | Agentic Investigation via GraphQL |
+| Fleet inventory script to the Data Lake | A2 / A3 | B15 + A8 + B8 | guardrail check first; batches of 25 or fewer |
 
 ---
 

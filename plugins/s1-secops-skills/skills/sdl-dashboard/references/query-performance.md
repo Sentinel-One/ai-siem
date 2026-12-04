@@ -94,7 +94,7 @@ dataSource.category = 'security' event.category = *
 | group count=count() by timestamp=timebucket("1 day"), event.category
 ```
 
-### 5. Match `timebucket` granularity to your dashboard duration
+### 8. Match `timebucket` granularity to your dashboard duration
 
 Too-fine granularity creates thousands of data points per series, slowing both query and render:
 
@@ -111,7 +111,7 @@ For a 24h dashboard, `'10m'` (144 points) can work for low-cardinality single-se
 
 **Never use `timebucket('10m')` on a 7-day dashboard**; that's 1,008 points per series.
 
-### 6. Push filters early: before the first pipe
+### 9. Push filters early: before the first pipe
 
 The initial filter (before the first `|`) is evaluated as an index predicate. Conditions placed there are far cheaper than `| filter` commands applied after a full scan:
 
@@ -126,15 +126,15 @@ dataSource.category = 'security'
 | group count=count() by dst.ip.address | sort -count | limit 20
 ```
 
-### 7. Use `estimate_distinct()` for cardinality: not `count(distinct …)`
+### 10. Use `estimate_distinct()` for cardinality: not `count(distinct …)`
 
 `estimate_distinct()` uses HyperLogLog and is orders of magnitude faster on high-cardinality fields like `agent.uuid`, `threat_id`, `src.process.storyline.id`.
 
-### 8. Avoid `nolimit` in dashboard panels
+### 11. Avoid `nolimit` in dashboard panels
 
 `nolimit` raises the row cap to 3 GB and blocks concurrent queries. It is never appropriate in a dashboard panel; always use an explicit `| limit N` instead.
 
-### 9. Wrap string-prone numeric fields with `number()` before arithmetic
+### 12. Wrap string-prone numeric fields with `number()` before arithmetic
 
 SDL/Scalyr column types are locked at first ingest. A field that *should* be numeric, `severity_id`, `traffic.bytes_in/out`, `traffic.packets_in/out`, `unmapped.duration`, can be string-typed at the index level (because a parser declared `type: "string"` for many tenant generations, or the field was first-written before the type was set). When that happens, `sum()` / `avg()` / `max()` / `>=` predicates return NaN or fail silently *even though the values are populated and visible in Event Search*.
 
@@ -162,6 +162,60 @@ dataSource.name='FortiGate' unmapped.action='close'
 `number(x)` returns 0 for null/missing and NaN for unparseable strings. Already-numeric data is unaffected. Cost is one `let` per panel; benefit is the dashboard keeps working when a parser pushes a string-typed write or a tenant column is locked. Apply this to every numeric counter / severity / port / duration field unless this session's schema discovery proved the column type with a successful unwrapped `sum()`.
 
 See `powerquery/references/pitfalls.md` for the full discussion of column-type lock and when the `parse "$x{regex=\\d+}$"` extraction is preferable to `number()`.
+
+---
+
+## Summary Service: let panels pre-aggregate
+
+These rules follow SentinelOne's query engine guidance. Dashboard queries are answered from the
+Summary Service when they are eligible: it pre-aggregates
+events at ingest, keyed on the query's **first `group`**, so a panel reads the summary instead of
+scanning raw events. An eligible panel loads almost instantly on repeat; an ineligible one scans
+the lake on every load. Everything before and in the first `group` decides eligibility.
+
+**Keep a panel eligible:**
+
+- A static query shape: avoid wildcard filtering (an all-field `* contains 'x'` search is the clear
+  case) and filter values that change per load. For a
+  dashboard-wide filter use `parameters` with `#name#` injected into each panel's query, not
+  `filters`.
+- A fixed `timebucket`, no finer than 30 s. Do not group by raw `timestamp`.
+- No `now()`, `querystart()`, `queryend()` or `queryspan()` before or in the first `group` (after
+  it they are fine).
+- A `lookup` before the first `group` only with `=`, `=:anycase` or `=:anyof`, on a table of at
+  most 10,000 rows.
+- `| parse` only after a selective initial filter, never as the first command over a whole source.
+- No unnecessary `| union`: one `group` by the series key, then `transpose`, usually replaces it.
+- Prefer timeseries panels with `plots` and no `breakdownFacet`.
+
+**Re-bucket with a second `group`.** Group finely first, then re-bucket the first group's
+`bucket` column with a `#Timebucket#` parameter, so one pre-aggregated panel serves every bucket
+size. After the first `group` there is no `timestamp` in scope, so the second `timebucket` must name
+the column: `timebucket(bucket, '#Timebucket#')`. A bare `timebucket('#Timebucket#')` there is
+rejected with HTTP 400.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+| group n = count() by bucket = timebucket('1m'), endpoint.name
+| group n = sum(n) by bucket = timebucket(bucket, '1h'), endpoint.name
+| limit 100
+```
+
+**Double grouping must re-aggregate correctly.** The second `group` sees the first one's results,
+not the events. A mean of means, or a median of medians, is wrong whenever the groups differ in size.
+Carry the parts through and divide at the end: `total = sum(x), n = count()` in the first `group`,
+`total = sum(total), n = sum(n)` in the second, then `| let mean = total / n`. Counts and sums add;
+`estimate_distinct`, percentiles and medians do not.
+
+**Exception: a very selective listing.** A table of fewer than about 100 events a day may group by
+`timestamp` or skip the Summary Service entirely; the raw scan is already cheap.
+
+### Check a panel
+
+From the tenant, the visible sign is load time: open the dashboard, wait a minute, and open it again
+over the same window. A panel the Summary Service answers is fast on the repeat load; a panel that is
+just as slow the second time is most likely scanning raw events, so walk the list above against everything before
+its first `group`.
 
 ---
 

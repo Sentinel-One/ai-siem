@@ -447,7 +447,7 @@ When a rule would otherwise fire too broadly, exclude known-good via a config-ma
 | limit 100
 ```
 
-This uses `lookup` with a config data table (`/datatables/allowlist_hosts`). Tables can be up to 150 MB; an exact `lookup` before the first `group` accepts a table of up to 10,000 rows (a larger table works after the first `group`). Prefer an opt-in allowlist, not an opt-out denylist, because the former is bounded.
+This uses `lookup` with a config data table (`/datatables/allowlist_hosts`). A `/datatables/` table is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `commands-reference.md`, `lookup`); an exact `lookup` before the first `group` accepts a table of up to 10,000 rows (a larger table works after the first `group`). Prefer an opt-in allowlist, not an opt-out denylist, because the former is bounded.
 
 ### 5. Join-based correlation
 
@@ -507,7 +507,7 @@ A scheduled (PowerQuery) rule **binds the Target Asset via an explicit `entityMa
 
 Working recipe for a scheduled rule with a mapped asset, two parts that must agree:
 
-1. Project the entity column(s) in the query body, e.g. `| columns endpoint.name = device.hostname, src_ip = src_endpoint.ip, ...`.
+1. Output the entity column(s) from a `| group`, e.g. `| group count = count() by endpoint.name = device.hostname, src_ip = src_endpoint.ip`. A body that only projects with `| columns` (no `group`) is rejected at save with `This PowerQuery cannot be used in an alert: must include a 'group' command`; a `| columns` after the `group` is fine.
 2. Set `data.entityMappings` to those exact output column names: `[{ "columnName": "endpoint.name" }, { "columnName": "src_ip" }]`.
 
 Confirmed on a live tenant: the same rule shows "Unknown Device" without `entityMappings` and maps the asset once `entityMappings` names its `endpoint.name` / `src_ip` columns.
@@ -805,7 +805,7 @@ Do not judge a rule "not firing", and do not strip attributes to debug binding, 
 
 ## Lookup table size and per-device detections (validated)
 
-- `savelookup` / `| lookup` datatables can be up to **150MB per table** (extensible by contacting SentinelOne); table size is essentially never the design blocker. Do not treat lookups as capped to a small row count.
+- `savelookup` / `| lookup` datatables are documented at **100,000 rows and 1.5 MB per table**; measured, `savelookup` wrote and `| lookup` read tables up to 144.6 MB in full (see `commands-reference.md`, `lookup`). Size a baseline or allowlist table with a coarse key, a volume floor, or only the top-K rows.
 - A `lookup` used INSIDE a scheduled `cloud-detection` rule is additionally validated for load size (on at least one tenant a ~26,800-row lookup table was rejected with "Maximum number of rows allowed is 10000"). Treat this as a soft, tenant-configurable limit: use a coarser key (hour-of-day = 24 buckets instead of hour-of-week = 168) or a volume floor to keep the rule's lookup small, or request an increase. It is not a reason to abandon a lookup-based detection.
 - Name the pipeline join expression differently from the table key: `| lookup col from t by <tableKey> = <expr>` (e.g. `by devkey = dk`), not `by devkey = devkey`, which can fail the rule parser with "Expected ')'".
 - Bound per-device / high-cardinality detections by doing the baseline `lookup` + `filter exp_gib > 0` per event BEFORE the `group`, so the intermediate stays within the 1,000-row alert budget.

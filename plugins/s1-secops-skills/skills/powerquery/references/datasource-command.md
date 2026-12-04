@@ -91,9 +91,13 @@ This is the supported way to turn inventory into an enrichment source that a par
 `| lookup ... from <name> by <tableCol> = <eventField>`. See `automatic-lookups.md` for the
 query-time/automatic-lookup side, and `commands-reference.md` for `lookup`/`savelookup`.
 
-A saved lookup datatable can be up to **150 MB per table**, so a `savelookup` builder can carry a
-high `| limit` for large inventories. The much smaller 100,000-row (unvalidated) / 5 MB / 50-column cap applies only
-to tables registered as automatic lookups, not to explicit `| lookup` or `dataset` reads.
+A saved lookup datatable is documented at **100,000 rows and 1.5 MB** (390 KB compressed;
+[savelookup KB](https://community.sentinelone.com/s/article/000010763)). Measured, `savelookup` wrote and `| lookup` read tables of 300,000 rows
+and of 144.6 MB in full; above about 1.6 MB the table is stored as a large datatable. A builder
+can carry a higher `| limit` than the documented bound; keep only the columns the enrichment
+needs. A parser `computeFields | lookup` read a 144 MB large datatable at ingest. Tables
+registered as automatic lookups have far smaller limits (see `automatic-lookups.md`). Limits in
+full: `commands-reference.md`, `lookup`.
 
 ```text
 // Identity enrichment table, keyed on samAccountName, empties suppressed

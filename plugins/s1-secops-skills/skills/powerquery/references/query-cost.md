@@ -139,3 +139,25 @@ down during the work that produced this file.
 4. **`estimate_distinct` error is material at scale.** Measured 45,622 against a true 46,668 distinct
    (zero duplicates, verified exactly with `group count() by <key> | filter count > 1`), a 2.2 %
    undercount. Use it for magnitude only. Never to prove uniqueness or reconcile a row count.
+
+---
+
+## 8. Predicate cost
+
+The query engine's guidance ranks predicates from cheapest to dearest: `=` (and `in (...)`), then
+`starts_with` / `ends_with`, then `contains`, then `matches`. Pick the cheapest one that states the
+intent.
+
+- **Exact values use `in`, not `contains`.** `src.process.name in:anycase ('certutil.exe', 'openssl')`
+  rather than a chain of `contains`.
+- **Match on the narrowest field.** `module.path contains 'libssl-1_1'` scans one column;
+  `message contains` or `* contains` scans every indexed field.
+- **Drop redundant predicates.** A filter on `account.name` inside a query already scoped to that
+  account costs time and changes nothing.
+- **Parse late.** `| parse` runs on every row it sees; put it after the most selective filter.
+- **Style.** Single quotes for strings; numbers unquoted (`dst.port.number = 443`, not `'443'`).
+
+Dashboard panels have one more constraint: the Summary Service decides from everything before the
+first `group` whether a panel can be pre-aggregated. See the sdl-dashboard skill's
+[`references/query-performance.md`](../../sdl-dashboard/references/query-performance.md),
+"Summary Service".

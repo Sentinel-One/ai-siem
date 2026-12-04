@@ -23,8 +23,9 @@
 // zero stddev ever happens (see ueba_detection.template.json). Ported from the
 // proven fix in mgmt-console-api/scripts/baseline_anomaly.py
 // (2026-07-29); build query shape live-validated read-only on 'Okta' 2026-08-01.
-// Top {{TOPK}} pairs by baseline_avg are kept so the table stays under the
-// 150 MB datatable cap on high-cardinality sources.
+// Top {{TOPK}} pairs by baseline_avg are kept so the table stays within the
+// savelookup limit (100,000 rows / 1.5 MB documented, 144.6 MB measured) on
+// high-cardinality sources.
 //
 // Run through the powerquery LRQ runner over the baseline window
 // (startTime = now - {{BASELINE_HOURS}}h, endTime = now).

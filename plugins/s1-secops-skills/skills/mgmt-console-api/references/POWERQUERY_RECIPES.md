@@ -81,8 +81,9 @@ event.type = 'LoginEvent' event.login.loginIsSuccessful = false
 Notes: the correct field is `event.login.loginIsSuccessful` (NOT
 `event.login.isSuccessful` -- that returns null on every tenant).
 Pair with `#ip = '<src>'` (the `#ip` shortcut) for single-IP
-pivoting in Event Search, but keep `src.ip.address` for scripted /
-API use because shortcuts 500 on some tenants.
+pivoting in Event Search. Shortcuts work only in the initial filter, so
+in rule bodies and saved panels prefer `src.ip.address`, which states
+exactly which field is matched.
 
 ## 4. Storyline activity summary
 

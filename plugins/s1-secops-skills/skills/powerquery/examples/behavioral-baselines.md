@@ -275,7 +275,7 @@ The end-to-end production shape with persisted baselines:
    - Runs the per-day count slices for the previous N days
    - Computes baseline per (pair, DoW) client-side
    - Writes the baseline rows to a lookup table via `| savelookup '<source>_baseline_dow', 'merge'`
-   - Lookup tables can be up to 150 MB per table (operator-confirmed 2026-07-29), so table size is rarely the constraint; for very high-cardinality sources, persisting only the top-K pairs by baseline_avg still keeps rule-time lookups fast
+   - A lookup table is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `references/commands-reference.md`, `lookup`); for high-cardinality sources persist only the top-K pairs by baseline_avg, which keeps the table bounded and rule-time lookups fast
 
 2. **Author the detection rule** as a PowerQuery Alert (`queryLang: "2.0"`,
    `queryType: "scheduled"`):

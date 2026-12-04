@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-skills plugin 1.4.8 (s1-secops-mcp unchanged at 1.6.4): PQC readiness and RemoteOps results to SDL
+
+- sdl-solutions: PQC readiness. Cryptography exposure from EDR runtime signals and a RemoteOps crypto inventory from the built-in Crypto Inventory scripts, with landing and coverage queries, the inventory schema, detection drafts and migration guidance (CNSA 2.0, NIST IR 8547 draft).
+- sdl-solutions: RemoteOps results to SDL. Run a Data Collection script on explicit endpoints into the Data Lake: Data Export Profile, execute body, guardrails and approval, the landed fields (`task.parentId`, `agent.uuid`, console output as `stdout` / `stderr` events), and delivery checks.
+- sdl-dashboard: Summary Service guidance for dashboard panels, including re-bucketing with `timebucket(bucket, '<unit>')`.
+- powerquery: predicate cost, shortcut fields in the initial filter only, RemoteOps result fields, and cryptography hunts.
+- powerquery and mgmt-console-api: scheduled rule asset binding through `entityMappings` on `| group` output columns.
+- powerquery and sdl-solutions: lookup table limits as documented (`savelookup` / `/datatables/` 100,000 rows and 1.5 MB, Custom Data Tables 150 MB, automatic lookups 100 rows, 5 MB and 50 columns combined), with measured results alongside, across the references, guides and savelookup templates.
+- hyperautomation: B15, a RemoteOps Data Collection run into the Data Lake.
+- Plugin bundle rebuilt at 1.4.8.
+
 ### Added - s1-secops-skills plugin 1.4.7 (s1-secops-mcp unchanged at 1.6.4): Hyperautomation action library
 
 - hyperautomation: the action library ships with the skill, 3,690 packaged actions across 226 integrations, searched locally with `scripts/find_action.py`. Each result gives the `public_action_id`, `integration_id`, method, path, and `url` and `payload` templates. The integration catalog documents the action library API and shows which actions workflows use most.

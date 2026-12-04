@@ -197,7 +197,15 @@ Lookup operators:
 | `=:wildcard` | `%` = zero or more characters, `_` = exactly one; patterns are read only from the data-table value, and a `%` or `_` in the event value is matched literally |
 | `=:cidr` | IPv4/IPv6 subnet membership; the data-table column is `1.2.3.0/24` style. When ranges overlap, the most specific prefix wins regardless of row order. An event value that is not an IP gives a null match with no error. A CIDR key can be combined with `=` keys in one `by` |
 
-Limits: lookup / `savelookup` datatables can be up to 150 MB per table (operator-confirmed 2026-07-29; consistent with `detection-rules.md` and `datasource-command.md`). `savelookup` doesn't support array values.
+Limits:
+
+- **Documented** (SentinelOne community KB): a table written by `savelookup` under `/datatables/` and read with `| lookup` or `| dataset` holds up to **100,000 rows and 1.5 MB** (390 KB compressed) ([savelookup KB](https://community.sentinelone.com/s/article/000010763)). The `lookup` command article gives 400 KB for the classic `/datatables/` path ([lookup KB](https://community.sentinelone.com/s/article/000006607)).
+- **Measured** (live-verified 2026-12): `savelookup` wrote, and both `| dataset` and `| lookup` read in full, tables of 300,000 rows (6.9 MB) and of 95,000 rows (144.6 MB). A table above about 1.6 MB is stored as a large datatable: its `/datatables/<name>` config file becomes a pointer stub whose `readme` says to manage it in the Datatables UI, and `sdl_get_file` returns the stub, not the rows. Design to the documented limit.
+- **150 MB** is the documented limit for Custom Data Tables, the CSV/JSON tables uploaded on the Operations Center Custom Data Tables page (S-26.2.2 and later, standard SaaS), which replace the older data table feature ([Custom Data Tables KB](https://community.sentinelone.com/s/article/000012663)). The KB does not apply it to `savelookup` output. Measured (2026-12): CSV uploads of 149,000,000 and 150,000,000 bytes were accepted and read in full with `| dataset` and `| lookup`; a 158,000,000-byte upload was rejected. An uploaded table is addressed by its file name, extension included (`| dataset 'config://datatables/<file>.csv'`, `| lookup ... from <file>.csv`), and is stored as a large datatable like large `savelookup` output.
+- Parser-time `computeFields | lookup` has no separate documented limit; the table it reads is bound by the table limit above. Measured (2026-12), a parser enriched events at ingest from tables of 100 rows, of 150,000 rows (2.25 MB, stored as a large datatable) and of 95,000 rows (144.0 MB).
+- `/automaticLookups`: documented at 100 rows, 5 MB and 50 columns, combined across all referenced tables ([automatic lookups KB](https://community.sentinelone.com/s/article/000010968)); the write-time checks measured on a tenant are in `automatic-lookups.md`.
+- In a scheduled rule, an exact `lookup` before the first `| group` accepts a table of up to 10,000 rows (measured on a tenant; see `detection-rules.md`, "Scheduled-rule limits").
+- `savelookup` doesn't support array values.
 
 Best practices: defer the `lookup` until after a `group`, so the lookup is performed once per group row instead of once per raw event. Don't join dynamic lookups inside an Alert.
 
@@ -212,7 +220,7 @@ Best practices: defer the `lookup` until after a `group`, so the lookup is perfo
 - **`savelookup` storage format** follows the name: `savelookup 'name'` writes JSON (`{"columnNames": [...], "rows": [[...]]}`, numbers stay numbers), `savelookup 'name.csv'` writes CSV with a header row. Either way the command returns one summary row (name, columns, rows, bytes). Literal rows need no event source: `| union ( | limit 1 | columns k='a', v=1 ), ( | limit 1 | columns k='b', v=2 ) | savelookup 'name'` (live-verified 2026-10).
 - `| dataset 'config://datatables/<name>'` reads a saved lookup table as the pipeline source. The leading `|` is required; without it the text is parsed as an initial filter and returns 0 rows.
 
-**Tenant-wide enrichment without a command:** to apply a lookup automatically to every search and PowerQuery (no `| lookup` typed), use the `/automaticLookups` config file instead. See `references/automatic-lookups.md` for the schema, the "output value fields must be unique across all specs" rule, the write-time limits (200 rows, 1 MB per table, 5 MB total, 10 output fields per spec, 50 total), and a full Windows Event Logs SID-to-username worked example.
+**Tenant-wide enrichment without a command:** to apply a lookup automatically to every search and PowerQuery (no `| lookup` typed), use the `/automaticLookups` config file instead. See `references/automatic-lookups.md` for the schema, the "output value fields must be unique across all specs" rule, the limits (100 rows, 5 MB and 50 columns combined across all referenced tables, per the SentinelOne KB, plus the write-time checks measured on a tenant), and a full Windows Event Logs SID-to-username worked example.
 
 ---
 

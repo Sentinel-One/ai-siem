@@ -20,7 +20,7 @@ flows, `sdl-dashboard` for the dashboard); it does not reimplement them.
 - **Email on every failure**: one alert-triggered notifier flow for all detections, plus a per-device ingest-loss watchdog.
 - **Comprehensive dashboard**: 5 tabs (Overview, Devices, Volume & Sources, Latency & Lag, Parser Health) using number, line, bar, donut, table, and honeycomb panels.
 - **Cost-aware**: `sca:bytesToCharge` drives volume and a chargeback view; validated cost, clock-skew, coverage-gap, and quota-trend extensions are included.
-- **Bounded and safe at scale**: a device floor plus a per-event baseline lookup keep high-cardinality sources within the detection-rule budget; lookup datatables can be up to 150MB (extensible via SentinelOne).
+- **Bounded and safe at scale**: a device floor plus a per-event baseline lookup keep high-cardinality sources within the detection-rule budget; the baseline lookup table stays well inside the `savelookup` limits (100,000 rows and 1.5 MB documented, 144.6 MB measured).
 
 ## Run it with one prompt
 
@@ -97,6 +97,6 @@ return bounded rows; the per-event baseline lookup before the group keeps high-c
 (thousands of transient syslog hosts) within the scheduled-rule budget; `avg`/`stddev`/percentiles
 and the device coalesce confirmed; detections deployed and enabled. Console-only steps remain: bind
 the "SentinelOne SDL" connection on the Baseline Builder and Watchdog flows and activate them, then
-the rules go Active within ~1 hour and the Alert Notifier emails. Lookup datatables are limited by
-size (150MB, extensible via SentinelOne), not a small row count; hour-of-day plus the device floor
-keep the rule lookups compact.
+the rules go Active within ~1 hour and the Alert Notifier emails. A lookup datatable is documented at
+100,000 rows and 1.5 MB (144.6 MB measured); hour-of-day plus the device floor keep the
+baseline table and the rule lookups compact.

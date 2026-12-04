@@ -501,6 +501,83 @@ event.login.loginIsSuccessful = true
 
 ---
 
+## Cryptography
+
+Runtime signals for post-quantum readiness from native EDR telemetry. They need no collector; the
+RemoteOps inventory is in sdl-solutions `references/pqc-readiness.md`.
+
+### End-of-life OpenSSL 1.x loaded
+
+**Use it when** finding processes with no upgrade path to post-quantum TLS.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Module Load'
+  (module.path contains 'libcrypto-1_1' or module.path contains 'libssl-1_1'
+   or module.path contains 'libcrypto-1_0' or module.path contains 'libeay32.dll'
+   or module.path contains 'ssleay32.dll')
+| group hosts = estimate_distinct(agent.uuid), loads = count() by src.process.name
+| sort -hosts
+| limit 20
+```
+
+### Private key export
+
+**Use it when** checking for certificate private keys being exported. Few or no rows is normal.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+  tgt.process.name in:anycase ('certutil.exe','powershell.exe','pwsh','pwsh.exe','openssl','openssl.exe','mimikatz.exe')
+  (tgt.process.cmdline contains 'exportPFX' or tgt.process.cmdline contains 'Export-PfxCertificate'
+   or tgt.process.cmdline contains 'pkcs12 -export' or tgt.process.cmdline contains 'crypto::capi'
+   or tgt.process.cmdline contains 'crypto::certificates' or tgt.process.cmdline contains 'crypto::cng')
+| group executions = count(), hosts = estimate_distinct(agent.uuid),
+        last_seen = newest(timestamp), sample_host = any(endpoint.name)
+  by tgt.process.name, src.process.name
+| sort -executions
+| limit 20
+```
+
+### Legacy algorithms or protocol versions forced on the command line
+
+**Use it when** finding tools that re-enable SHA-1 RSA, weak Diffie-Hellman or TLS 1.0/1.1.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+  tgt.process.name in:anycase ('ssh','ssh.exe','scp','scp.exe','sftp','sftp.exe','curl','curl.exe','wget','openssl','openssl.exe','java','java.exe','javaw.exe','powershell.exe','pwsh','pwsh.exe','git','git.exe')
+  (tgt.process.cmdline contains 'HostKeyAlgorithms=+ssh-rsa' or tgt.process.cmdline contains 'PubkeyAcceptedAlgorithms=+ssh-rsa'
+   or tgt.process.cmdline contains 'KexAlgorithms=+diffie-hellman' or tgt.process.cmdline contains 'diffie-hellman-group1-sha1'
+   or tgt.process.cmdline contains '-tls1_1' or tgt.process.cmdline contains '-ssl3'
+   or tgt.process.cmdline contains '--tlsv1.0' or tgt.process.cmdline contains '--tlsv1.1'
+   or tgt.process.cmdline contains 'jdk.tls.disabledAlgorithms')
+| group executions = count(), hosts = estimate_distinct(agent.uuid) by tgt.process.name, src.process.name
+| sort -hosts
+| limit 20
+```
+
+### Rare writers of crypto configuration (fleet prevalence)
+
+**Use it when** looking for an unusual process changing SSH or OpenSSL settings. The pattern
+generalises: group by the actor, count the hosts it acts on, keep the rare ones.
+
+```text
+dataSource.name = 'SentinelOne' event.type in ('File Creation','File Modification','File Rename')
+  (tgt.file.name in:anycase ('sshd_config','ssh_config','openssl.cnf','ssl.conf') or tgt.file.path contains '/etc/crypto-policies/')
+  !(src.process.name in:anycase ('dpkg','rpm','yum','dnf','apt','apt-get','unattended-upgrade','packagekitd','zypper','brew','installer','softwareupdated','msiexec.exe','trustedinstaller.exe','tiworker.exe','puppet','chef-client','ansible-playbook','salt-minion'))
+| group fleet_hosts = estimate_distinct(agent.uuid), changes = count(), first_ts = min(timestamp),
+        sample_host = any(endpoint.name), sample_file = any(tgt.file.path)
+  by writer = src.process.name
+| filter fleet_hosts <= 2
+| let first_seen = simpledateformat(first_ts, 'yyyy-MM-dd HH:mm:ss z', 'UTC')
+| columns writer, fleet_hosts, changes, sample_host, sample_file, first_seen
+| sort fleet_hosts
+| limit 20
+```
+
+**Tune**: extend the package and configuration manager list for the fleet; raise `fleet_hosts <= 2`
+on a large fleet.
+
+---
+
 ## Correlation patterns
 
 ### Process tree of a known bad storyline

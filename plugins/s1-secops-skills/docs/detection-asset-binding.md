@@ -75,15 +75,24 @@ parser-less `isParsed` events against a live account-scoped events rule, read ba
 ## Scheduled (PowerQuery) rules
 
 A scheduled rule (`queryType: "scheduled"`) does not auto-bind. It binds via an explicit
-`data.entityMappings` array mapping result columns to entities. Project the asset identity columns in the
-rule body (`| columns device_host = ..., device_assetid = ..., src_ip = ...`) and set:
+`data.entityMappings` array mapping result columns to entities. Group by the asset identity columns in
+the rule body:
+
+```text
+dataSource.name = '<source>' <filter>
+| group hits = count() by device_assetid, device_host = hostname, src_ip
+```
+
+and map those output columns:
 
 ```json
 "entityMappings": [ { "columnName": "device_assetid" }, { "columnName": "device_host" }, { "columnName": "src_ip" } ]
 ```
 
-`entityMappings` is capped at 3 columns. This path binds for any source type and is the general fallback
-when the events-rule auto-bind is not suitable.
+The body must contain a `| group`. A body that only projects with `| columns` is rejected when the rule
+is saved: `This PowerQuery cannot be used in an alert: must include a 'group' command`. `entityMappings`
+is capped at 3 columns, and each name must match a column the query outputs. This path binds for any
+source type and is the general fallback when the events-rule auto-bind is not suitable.
 
 ## Enrich your logs so this happens automatically
 

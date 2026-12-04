@@ -159,6 +159,35 @@ Module load: `event.type = 'Module Load'`, with `module.path`, `module.sha256`, 
 
 ---
 
+## RemoteOps script results
+
+A RemoteOps Data Collection script whose output destination is the Data Lake writes a results file
+that the Data Lake ingests with no parser: one event per record, the script's own fields at the top
+level, queryable in the XDR view. Every event from the run carries this context:
+
+| Field | Meaning |
+|---|---|
+| `dataSource.name`, `event.type` | `SentinelOne`, `RemoteOps Scripts` |
+| `task.parentId` | the run (the `parentTaskId` returned by execute) |
+| `task.id`, `task.runScript.name` | the task on one endpoint, and the script file name |
+| `agent.uuid`, `endpoint.name`, `endpoint.ip.address`, `endpoint.os`, `site.id` | the endpoint |
+| `artifact.type` | `stdout` or `stderr` on console output events, with the line in `task.runScript.stdData` |
+
+Find a run by its parent task, and filter on a field only the script writes so console output from
+the same task is never counted as records:
+
+```text
+event.type = 'RemoteOps Scripts' task.parentId = '<parentTaskId>' <marker_field> = *
+| group records = count() by agent.uuid, endpoint.name
+| sort -records
+| limit 100
+```
+
+Check the landed field layout on the first run before writing panels. Running scripts into the Data
+Lake: sdl-solutions `references/remoteops-to-sdl.md`.
+
+---
+
 ## Shortcut fields (one more time)
 
 Repeated from the syntax reference because they save real time:

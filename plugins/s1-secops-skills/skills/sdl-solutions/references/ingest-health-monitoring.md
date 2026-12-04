@@ -126,7 +126,8 @@ Mechanics:
 
 ## Gotchas (tenant-validated)
 
-- Lookup datatables: 150MB storage limit (extensible via S1), NOT a small row cap. A scheduled-rule
+- Lookup datatables: 100,000 rows and 1.5 MB per table documented, 144.6 MB measured (see
+  `powerquery/references/commands-reference.md`, `lookup`). A scheduled-rule
   `lookup` is additionally validated for load size; keep it small with hour-of-day + a device floor,
   or request an increase. Name the join expression differently from the table key (`by devkey = dk`,
   not `by devkey = devkey`) or the rule parser errors "Expected ')'".

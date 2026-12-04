@@ -1,5 +1,27 @@
 # Changelog
 
+## Plugin 1.4.8 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-12-04
+
+### sdl-solutions
+
+- New solution: PQC readiness (`references/pqc-readiness.md`, `docs/solutions/pqc-readiness.md`). Runtime signals from native EDR telemetry (end-of-life OpenSSL 1.x, private-key export, forced legacy algorithms, rare writers of crypto configuration), the built-in Crypto Inventory RemoteOps scripts delivered to the Data Lake, the PQC dashboard, landing and coverage queries, the inventory schema, detection drafts and migration guidance.
+- New solution: RemoteOps results to SDL (`references/remoteops-to-sdl.md`, `docs/solutions/remoteops-to-sdl.md`). Prerequisites, Data Export Profile lookup by `scopeLevel` and `scopeId`, guardrail check, the execute body with `SingularityXDR`, how results land (one event per record, the run in `task.parentId`, console output as separate events, XDR view), judging delivery by records, and troubleshooting.
+
+### powerquery
+
+- Shortcut fields: work in the initial filter and are rejected after a pipe (HTTP 400). `#cmdline` matches the three process command-line fields; `#name` covers more than the three process-name fields.
+- `references/query-cost.md`: predicate cost ranking and query hygiene.
+- `references/fields-and-schema.md`: RemoteOps script results: the run, endpoint and console-output fields (`task.parentId`, `agent.uuid`, `artifact.type`).
+- `examples/investigations.md`: cryptography hunts and the fleet-prevalence rarity pattern.
+
+### sdl-dashboard
+
+- `references/query-performance.md`: Summary Service eligibility, re-bucketing with `timebucket(bucket, '<unit>')` in a second `group`, correct two-stage aggregates, and how to check a panel. Tip numbering is sequential.
+
+### hyperautomation
+
+- `references/building-blocks-catalog.md`: B15, running a RemoteOps Data Collection script into the Data Lake (guardrail check, batches, status by `parentTaskId`, delivery check by PowerQuery).
+
 ## Plugin 1.4.7 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-11-27
 
 ### hyperautomation

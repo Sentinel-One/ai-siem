@@ -8,7 +8,8 @@ starts from the new launcher (downloaded) or passes the image explicitly (`--ima
 `-Image`). The current release is image `1.6.4`. If you are several releases behind, read the
 sections in between for what changed, then follow [1.6.3 to 1.6.4](#163-to-164-plugin-145).
 
-- [Plugin 1.4.6 to 1.4.7](#plugin-146-to-147) (current release: image `1.6.4`, s1-secops-mcp `1.6.4`, plugin `1.4.7`)
+- [Plugin 1.4.7 to 1.4.8](#plugin-147-to-148) (current release: image `1.6.4`, s1-secops-mcp `1.6.4`, plugin `1.4.8`)
+- [Plugin 1.4.6 to 1.4.7](#plugin-146-to-147)
 - [Plugin 1.4.5 to 1.4.6](#plugin-145-to-146)
 - [1.6.3 to 1.6.4 (plugin 1.4.5)](#163-to-164-plugin-145)
 - [Plugin 1.4.3 to 1.4.4](#plugin-143-to-144)
@@ -27,6 +28,25 @@ sections in between for what changed, then follow [1.6.3 to 1.6.4](#163-to-164-p
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
 - [Rolling back](#rolling-back)
+
+---
+
+## Plugin 1.4.7 to 1.4.8
+
+Skills only: the image and `s1-secops-mcp` stay at `1.6.4`, so there is nothing to reinstall.
+Download the new `.plugin` and replace the old one (Cowork → Customize → Browse plugins → upload →
+**Replace**). What changed:
+
+- **PQC readiness (new SDL solution):** where quantum-vulnerable cryptography sits and how far
+  migration has gone, from native EDR runtime signals and the built-in Crypto Inventory RemoteOps
+  scripts. Guide: [solutions/pqc-readiness.md](solutions/pqc-readiness.md).
+- **RemoteOps results to SDL (new SDL solution):** run a Data Collection script on chosen endpoints
+  and query its results in the Data Lake with no parser. Guide:
+  [solutions/remoteops-to-sdl.md](solutions/remoteops-to-sdl.md).
+- **PowerQuery:** shortcut fields belong in the initial filter; predicate cost; RemoteOps result
+  fields; cryptography hunts.
+- **Dashboards:** Summary Service eligibility and two-stage aggregates.
+- **Hyperautomation:** a building block for RemoteOps scripts that deliver to the Data Lake.
 
 ---
 
@@ -68,7 +88,8 @@ Download the new `.plugin` and replace the old one (Cowork → Customize → Bro
   `net_ipsubnet` is the CIDR function. A new Sigma and KQL conversion reference.
 - **Custom detection rules:** enable every rule after creating it, and when test events count for
   each rule type; one table for scheduled-rule restrictions (the part before the first `| group`);
-  lookup limits of 150 MB per table and 10,000 rows before the first `group`; `queryLang: "2.0"`
+  lookup limits (100,000 rows and 1.5 MB documented per `savelookup` table, 144.6 MB
+  measured) and 10,000 rows before the first `group`; `queryLang: "2.0"`
   on events rules that use 2.0 operators.
 - **Hunts and investigations:** value-anywhere IOC searches leave out SentinelOne's own `alert`,
   `indicator` and `ActivityFeed` records, which are not independent corroboration; TTP sweeps

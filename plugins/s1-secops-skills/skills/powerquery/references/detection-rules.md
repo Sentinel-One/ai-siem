@@ -621,9 +621,9 @@ scheduled rule:
 Every limit above is a limit of the scheduled-rule *evaluator*, not of the
 platform. A scheduled Hyperautomation workflow that runs the query itself and
 raises the alert itself is bound by none of them. In the deployers this pattern
-is called an **HA watchdog**, and it is best treated as a fourth way to build a
-detection alongside `events`, `correlation` and `scheduled`: the fallback for a
-PowerQuery a scheduled rule will not accept.
+is called an **HA watchdog**, and it is best treated as a fifth way to build a
+detection alongside `events`, `correlation`, `scheduled` and `uebafirstseen`: the
+fallback for a PowerQuery a scheduled rule will not accept.
 
 | Scheduled-rule limit | In an HA flow |
 |---|---|

@@ -86,12 +86,17 @@ time.
    because execution is not proven.
 6. **Correlate by entity and time.** Pivot leads onto shared keys to see whether independent
    signals converge on the same asset. SentinelOne's `alert`, `indicator` and `ActivityFeed`
-   records quote the values they describe, so a hit there is not an independent signal: count
-   sources only from telemetry. Then order events to test for an attack chain (recon ->
+   records, and `Threat Intelligence Indicators` match events, quote the values they describe, so
+   a hit there is not an independent signal: count sources only from telemetry. Then order events to test for an attack chain (recon ->
    access -> execution -> persistence -> lateral).
 7. **Enrich indicators with threat intelligence.** For notable external IPs / domains / hashes,
    pull reputation and relationships to promote or demote confidence; add confirmed-bad indicators
    to an IOC table.
+   Check for IOC matches the platform already made: `event.type = 'Threat Intelligence Indicators'`
+   for the endpoint or storyline gives the matched value (`tiIndicator.value`), its source and any
+   attribution, and `tiindicator.originalEvent.id` joins to the exact EDR event that matched
+   (`event.id`). A match says the value is on a list; it still needs enrichment before a verdict.
+   Fields and queries: the powerquery skill, `references/fields-and-schema.md`.
 8. **Disposition with raw evidence.** For each correlated cluster, pull the underlying raw events
    and decide true positive / false positive / benign. Name the disposition and the evidence.
    Watch for benign look-alikes (admin tooling, service accounts, vendor software), and do not

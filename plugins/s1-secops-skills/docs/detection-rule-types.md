@@ -1,11 +1,11 @@
 # STAR / Custom Detection rule types
 
-There are four ways to build a detection. Three are Custom Detection (STAR) rule types, created at
+There are five ways to build a detection. Four are Custom Detection (STAR) rule types, created at
 the same endpoint, `POST /web/api/v2.1/cloud-detection/rules`, with `queryLang: "2.0"`, and listed
 with `isLegacy=false` (omit that param and scheduled and correlation rules are silently dropped from
 the list). They differ in where the detection logic lives and what language it uses.
 
-The fourth, the **HA watchdog**, is not a rule. It is a Hyperautomation workflow that runs the query
+The fifth, the **HA watchdog**, is not a rule. It is a Hyperautomation workflow that runs the query
 itself and raises the alert itself, and it exists for the PowerQuery a scheduled rule will not
 accept. It is a fully supported option, not a workaround: the UEBA SILENT and DORMANT detections and
 ingest-health monitoring all ship as watchdogs.
@@ -43,14 +43,16 @@ matrix in [detection-asset-binding.md](./detection-asset-binding.md).
 | STAR single-event | `events` | `data.s1ql` | boolean S1QL, no pipes | per matching event, streaming at ingest | automatic from the matched event | inline Active Response (`treatAsThreat`/`networkQuarantine`) or HA flow | deterministic single-event signatures |
 | STAR multi-event (correlation) | `correlation` | `data.correlationParams` | boolean S1QL per sub-query, no pipes | when sub-query thresholds are met in a time window, grouped by an entity | automatic; `entityMappings` optional | inline Active Response (`treatAsThreat`/`networkQuarantine`, needs a process entity) or HA flow | thresholds (N of X) and A-then-B sequences |
 | Scheduled (PowerQuery) | `scheduled` | `data.scheduledParams.query` | PowerQuery, pipes allowed | on a schedule over a lookback window | set `entityMappings` on projected columns | via HA flow off the alert (`treatAsThreat` = `UNDEFINED`, no inline Active Response) | aggregation, baselines, lookup/anti-join exclusions |
+| First Seen (UEBA) | `uebafirstseen` | `data.s1ql` plus `data.uebaParams` | boolean filter, no pipes; tracked fields in `entitiesAndFields` | streaming, the first time a combination of tracked values appears after the baseline window | automatic from the matched event | none inline (`networkQuarantine` is refused); HA flow off the alert | "first time / never seen before" detections |
 | HA watchdog | not a rule | a Hyperautomation workflow | full PowerQuery via the LRQ API, no evaluator restrictions | on the workflow's own `scheduled_trigger` | you compose the alert, so any field can carry the asset | any HTTP call the flow can make | a query the scheduled evaluator rejects, or an alert body built from the result |
 
-**Mitigation is possible for all three types.** Single-event and correlation rules support inline Active Response on the rule itself (`treatAsThreat` = `Suspicious`/`Malicious`, `networkQuarantine`). Scheduled rules require `treatAsThreat` = `UNDEFINED`, so they have no inline Active Response, but their alerts, like any alert from any rule type, can trigger a Hyperautomation flow that performs the mitigation (isolate endpoint, block IOC, disable account, and so on). `treatAsThreat` = `UNDEFINED` does not mean mitigation is impossible, only that the rule does not act inline.
+**Mitigation is possible for every rule type.** Single-event and correlation rules support inline Active Response on the rule itself (`treatAsThreat` = `Suspicious`/`Malicious`, `networkQuarantine`). Scheduled and First Seen rules have none inline: scheduled rules require `treatAsThreat` = `UNDEFINED`, so they have no inline Active Response, but their alerts, like any alert from any rule type, can trigger a Hyperautomation flow that performs the mitigation (isolate endpoint, block IOC, disable account, and so on). `treatAsThreat` = `UNDEFINED` does not mean mitigation is impossible, only that the rule does not act inline.
 
 Decision guide:
 
 - One event you can describe with a boolean filter, use **single-event**.
 - "N occurrences" or "A then B" across several events correlated by a user/host/IP, use **correlation**.
+- "This value combination has never been seen before" for an entity (a new process on a host, a new destination for a host), use **First Seen**.
 - Anything needing `group`, `estimate_distinct`, `sum`, a `lookup`/anti-join, or any pipe, use **scheduled**.
 - The scheduled evaluator rejects the query, or the alert title and description must be built from the result, use an **HA watchdog**.
 
@@ -179,6 +181,41 @@ NOT auto-bind the asset, set `entityMappings` on the projected columns. It has n
   "filter": {"accountIds": ["<accountId>"]}
 }
 ```
+
+## 4. First Seen (`queryType: "uebafirstseen"`)
+
+A boolean filter in `data.s1ql` plus `data.uebaParams`: `entitiesAndFields` lists the tracked
+fields (OR inside a group, AND across groups) and `windowMinutes` sets the baseline lookback, 1440
+to 43200 minutes. Values seen in the lookback form the baseline; a new combination alerts once and
+does not alert again on repeats. The platform keeps the state, so there is no lookup table to
+refresh, and the alert binds to the endpoint.
+
+```json
+{
+  "data": {
+    "name": "First seen: process per endpoint",
+    "queryType": "uebafirstseen",
+    "queryLang": "2.0",
+    "severity": "Low",
+    "status": "Draft",
+    "expirationMode": "Permanent",
+    "s1ql": "event.type = 'Process Creation' AND endpoint.os = 'linux'",
+    "uebaParams": {
+      "entitiesAndFields": [["endpoint.name"], ["tgt.process.name"]],
+      "windowMinutes": 10080
+    }
+  },
+  "filter": {"siteIds": ["<siteId>"]}
+}
+```
+
+Limits: no pipes, no command-line fields, at most 5 tracked fields with the product of the group
+sizes at most 4, no inline Active Response, and at most 10 active custom First Seen rules per
+scope. Editing a rule resets its baseline, so expect a burst of alerts after an edit. First Seen
+rules are managed in the console: Detection as Code, Detection Exclusions and entity mapping do not
+apply to them. When a detection needs any of those, build it as a baseline lookup plus a scheduled
+rule (the UEBA solution's NEW-BEHAVIOR). The validation table is in the `mgmt-console-api` skill's
+`references/detection-rules.md`.
 
 ## S1QL backslash escaping in `events` / `correlation` bodies
 

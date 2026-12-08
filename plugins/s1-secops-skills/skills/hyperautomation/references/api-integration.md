@@ -555,7 +555,22 @@ Delete exists only on the v1 base: `DELETE /hyper-automate/api/v1/workflows/{id}
 `state` (not `status`) and no `error_actions`; only `GET /workflow-execution/{id}` (section 11)
 returns `error_actions` (measured 2026-10-09). `GET /v1/workflow-execution/{id}` returns the same
 object. There is no route for action outputs (`/workflow-execution/{id}/output` and `/actions` are
-404 on both bases), so prove a run by its `state`, `error_actions` and side effects.
+404 on both bases): one step's result is not readable on its own. Prove a run by its `state`,
+`error_actions` and side effects, or by the workflow's own output (next section).
+
+#### Reading a run's output
+
+Mark the variables a test should read with `"should_use_as_output": true` (a field on each entry
+in a `variable` action's `variables`). After the run, the execution's `has_execution_output` is
+`true` and
+
+`GET /hyper-automate/api/public/workflow-execution/output/{execution_id}/raw`
+
+returns them as `{"ExecutionOutput": {"<variable name>": <value>, ...}}`, with objects and arrays
+kept as JSON. It returns `404 "Object not found"` when nothing was marked. This is how to check an
+`llm` step's answer from a script: copy `{{<llm-slug>.data}}`, `{{<llm-slug>.status}}` or single
+fields into output variables, run the workflow, then read this route. A strict step's enum,
+integer and array come back with their types intact.
 
 ---
 
@@ -571,6 +586,22 @@ object. There is no route for action outputs (`/workflow-execution/{id}/output` 
 - Optional: `created_at`, `duration`, `error_actions` (array), `executed_actions` (integer),
   `scope_level` (enum), `singularity_response_event_type` (enum), `state` (enum),
   `time_saved` (number), `updated_at`, `workflow_state` (enum)
+
+---
+
+### 11a. LLM model tiers for a scope
+
+`GET /hyper-automate/api/v1/workflow-actions/{workflow_id}/{version_id}/models/available`
+
+**Query params**: `accountIds` or `siteIds` for the scope. Any workflow id and version id in that
+scope works; the list does not depend on the workflow.
+
+Returns `{"data": [...]}`, one entry per model tier the scope can use, with `id` (the value for an
+`llm` action's `data.model`), `model_name` (`quick`, `balanced`, `max`), `model_display_name`, the
+provider fields and `deprecation_date`. Read the ids here before writing an `llm` action; do not
+carry them between consoles. An `llm` action whose `model` the console does not offer still
+imports and activates, then fails at run time with `"Provided model is not authorized for this
+client."` in the execution's `error_actions`.
 
 ---
 

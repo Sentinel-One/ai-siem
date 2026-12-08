@@ -218,6 +218,14 @@ Two-step flow, both via the UAM GraphQL endpoint (`/web/api/v2.1/unifiedalerts/g
 
 Verdict enum: `UNKNOWN`, `TRUE_POSITIVE`, `FALSE_POSITIVE`.
 
+**Which alerts are eligible.** Eligibility depends on the alert type and on what is enabled for the
+console, so ask the alert rather than assume: `uam_available_actions` lists
+`S1/aiInvestigation/run` with `isDisabled` and `disabledReason`. On S-26.4.2 an EDR alert offers
+it; custom STAR alerts (single-event and scheduled rules) report `This alert type is not supported
+by AI investigations`. Agentic Investigations for custom STAR alerts is a separate capability that
+extends eligibility to those alerts where it is enabled: the same check shows when an alert
+qualifies.
+
 **Not available with an API token.** `aiInvestigation/run` via `alertTriggerActions` returned `SERVICE_ERROR` for service-account API tokens (2026-05-03) and still needs a browser session; s1-secops-mcp does not expose it. Run auto-investigation from the console. For an API-token workflow, combine `purple_ai_alert_summary` with your own investigation (`uam_get_alert`, `purple_ai_query`, `powerquery_run`).
 
 ### Python CLI

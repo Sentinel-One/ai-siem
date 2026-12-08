@@ -52,11 +52,12 @@ a snippet whenever you notice the same action graph appearing in more than one w
    `statusUpdate` (wrap note text in `Function.HTML_ENCODE`).
 9. *(optional)* **Ticket + collaboration**: create a ticket, open a Slack channel (snippet), invite,
    notify.
-10. **Response Decision**: an `llm` action returns ONE response action, expressed as the **name of a
-    response snippet**.
+10. **Response Decision**: an `llm` action with `response_format: "strict"` returns ONE response
+    action as the **name of a response snippet**: a schema with a required `snippet` field whose
+    `enum` lists the snippet names in the library (plus a reason field if wanted).
 11. **Response**: a **dynamic** `snippet_20` (`is_dynamic: true`,
-    `dynamic_snippet_name: "{{response-decision.data}}"`) that dispatches to the chosen response
-    snippet, passing the shared input contract.
+    `dynamic_snippet_name: "{{response-decision.data.snippet}}"`) that dispatches to the chosen
+    response snippet, passing the shared input contract.
 12. **Wrap-up**: `llm` action summary → update alert notes → update the collaboration channel.
 
 ## Trigger scope: one auto-run group makes the whole flow automatic
@@ -239,7 +240,8 @@ to any of them with one `inputs` map. A workable contract:
 
 The Response Decision LLM returns the name of one snippet in the library; the dynamic node runs it
 with these inputs. Adding a new response is then just: author a new snippet against the same
-contract and teach the LLM its name; no change to the parent workflow.
+contract and add its name to the Response Decision schema's `enum`; no other change to the parent
+workflow.
 
 ## Poll-until-complete loop (used by the Pause snippet)
 

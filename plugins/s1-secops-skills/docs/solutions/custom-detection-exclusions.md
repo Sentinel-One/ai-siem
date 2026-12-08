@@ -31,7 +31,8 @@ variant and the optional list refresh); it does not reimplement them.
 
 - **Works for all three rule types**: inline hardcoded negative list for single-event and
   correlation rules; a CSV lookup anti-join (managed outside the rule) plus an effectiveness
-  dashboard for scheduled rules. The skill asks which rule type first.
+  dashboard for scheduled rules. The skill asks which rule type first. A First Seen rule takes its
+  exclusion as a clause in its own filter.
 - **One CSV, applied at detection time** (scheduled): the analyst supplies an allowlist (assets or custom values); the rule omits matches with `| lookup ... | filter excl = null`, so excluded activity never alerts.
 - **Assets or custom values**: match by IP/subnet (`=:cidr`), hostname/value (`=:anycase`), prefix or suffix pattern (`=:wildcard`), or exact token (`=`); chain an asset list AND a value list in one rule.
 - **Effectiveness dashboard**: total candidate detections vs excluded vs net, exclusion rate, excluded over time, and the top suppressed values, so an over-broad exclusion hiding a real threat is visible. Excluded is the exact inverse of the anti-join, so excluded + kept = total by construction.

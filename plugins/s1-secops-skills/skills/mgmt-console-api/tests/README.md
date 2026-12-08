@@ -34,7 +34,8 @@ every GET + curated safe POSTs.
 | Hyperautomation workflow lifecycle | IMPORT (minimal manual-trigger workflow) → LIST (recent 20) → DELETE → VERIFY | `tests/test_hyperautomation_import_lifecycle.py` | Yes (REST DELETE, 204; validated 2026-06-13). See gotchas below. |
 | Detection rule ENABLE/DISABLE | CREATE (disabled) → ENABLE → VERIFY_ON (accepts activating) → DISABLE → VERIFY_OFF → DELETE → VERIFY (scheduled + events both exercised) | `tests/test_detection_rule_activate_lifecycle.py` | Yes (demo site; 24h window prevents real firing) |
 | XDR Graph Query | FORMAT DISCOVERY → SAVE → LIST → UPDATE → DELETE → VERIFY | `tests/test_xdr_graph_query_lifecycle.py` | Yes (skips gracefully if no saved queries exist on tenant to use as format template) |
-| STAR rules (events-type detection) | CREATE (Draft) → LIST → UPDATE → DELETE → VERIFY | `tests/test_star_rule_lifecycle.py` | Yes (Draft status, never activates; fictional process name in query) |
+| STAR rules (events-type and First Seen) | events: CREATE (Draft) → LIST → UPDATE → DELETE → VERIFY; First Seen: CREATE (Draft) → REJECT x2 (window, pipe) → LIST (`queryType=uebafirstseen`) → DELETE | `tests/test_star_rule_lifecycle.py` | Yes (Draft status, never activates; fictional process name in query). `--skip-first-seen` on a tenant without custom First Seen rules |
+| UAM Export API (S-26.4.2+) | REJECT x3 (no lower bound, window over 90 days, limit over 100) → one export cycle drained to `nextCursor: null` | `tests/test_uam_export.py` | N/A (read-only). `--account-id` when the token spans several accounts |
 
 Every lifecycle test embeds a unique `run_tag` in names and filters so
 parallel runs never collide and cleanup only touches what the current run

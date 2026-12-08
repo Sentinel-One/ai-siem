@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-skills plugin 1.4.9 (s1-secops-mcp unchanged at 1.6.4): First Seen rules, the alert Export API and LLM actions
+
+- mgmt-console-api: First Seen rules (`queryType: "uebafirstseen"`): create body, listing filter, validation rules, lifecycle, the alert they raise and current limits. Detection Library API: rule types, required scope, cursor paging.
+- mgmt-console-api: the UAM alert Export API (`GET /unifiedalerts/export`, S-26.4.2+) for bulk and incremental export, with paging, the indexing-time window, checkpoint cycle, limits and error codes.
+- mgmt-console-api: Lateral Movement alerts (source asset, target user and exclusion hash fields), AI investigation eligibility by alert type, and Cloud Funnel notes.
+- powerquery: the rule types side by side, First Seen, and Threat Intelligence Indicator events with a join back to the matched event.
+- sdl-solutions: First Seen or UEBA NEW-BEHAVIOR, First Seen in Detection as Code and exclusions, event collection filters, the exclusion hit-count review, and choosing an ingest path for a new source.
+- hyperautomation: MDR response action and escalation workflows.
+- hyperautomation: the native LLM step (tiers, response formats, strict schemas, output, credits, limits, enablement), LLM Cookbook template routing, six `llm` validation checks, reading a run's output, and a build, run and check loop. The autonomous SOC Response Decision uses a strict enum.
+- soc-investigator: Threat Intelligence Indicator matches in hunts, and alert severity on Windows Agent 26.3.
+- Tests: a First Seen round trip in the STAR rule lifecycle test, and a read-only alert Export API test.
+- Plugin bundle rebuilt at 1.4.9.
+
 ### Added - s1-secops-skills plugin 1.4.8 (s1-secops-mcp unchanged at 1.6.4): PQC readiness and RemoteOps results to SDL
 
 - sdl-solutions: PQC readiness. Cryptography exposure from EDR runtime signals and a RemoteOps crypto inventory from the built-in Crypto Inventory scripts, with landing and coverage queries, the inventory schema, detection drafts and migration guidance (CNSA 2.0, NIST IR 8547 draft).

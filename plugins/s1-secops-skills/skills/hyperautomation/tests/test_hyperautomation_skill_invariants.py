@@ -571,5 +571,93 @@ class November2026HAFieldFindings(unittest.TestCase):
         self.assertIn("1 to 20 cases", self.rules)
 
 
+class LlmActionLearnings(unittest.TestCase):
+    """Native LLM step: public KB facts plus behaviour measured on a live console."""
+
+    @staticmethod
+    def flat(text):
+        return " ".join(text.split())
+
+    @staticmethod
+    def section(text, start, end):
+        head, found, rest = text.partition(start)
+        assert found, f"heading not found: {start}"
+        body, found, _ = rest.partition(end)
+        assert found, f"end marker not found: {end}"
+        return body
+
+    def setUp(self):
+        ref = SKILL_DIR / "references"
+        self.blocks = (ref / "building-blocks.md").read_text(encoding="utf-8")
+        self.catalog = (ref / "building-blocks-catalog.md").read_text(encoding="utf-8")
+        self.rules = (ref / "validation-rules.md").read_text(encoding="utf-8")
+        self.api = (ref / "api-integration.md").read_text(encoding="utf-8")
+        self.skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        self.soc = (ref / "autonomous-soc-template.md").read_text(encoding="utf-8")
+        self.llm = self.section(self.blocks, "### LLM (native AI action)", "## COMMON PATTERNS")
+        self.a19 = self.section(self.catalog, "### A19. LLM (native AI step)", "## Section B")
+        self.tiers = self.section(self.api, "### 11a. LLM model tiers", "### 12.")
+        self.step7 = self.section(self.skill, "### Step 7: Build to an outcome", "## Reference files")
+
+    def test_model_ids_come_from_the_target_console(self):
+        self.assertIn("/models/available", self.tiers)
+        self.assertIn("/models/available", self.llm)
+        self.assertIn("Provided model is not authorized for this client.", self.flat(self.tiers))
+        self.assertIn("`model` is a tier id read from the target console", self.rules)
+        # No console-specific model id is shown as something to copy.
+        self.assertNotRegex(self.blocks, r'"model": "[0-9a-f]{8}-[0-9a-f]{4}-')
+
+    def test_tiers_and_formats_use_public_names_only(self):
+        for tier in ("| Quick |", "| Balanced |", "| Max |"):
+            self.assertIn(tier, self.llm)
+        for label in ("| Off |", "| JSON (Auto) |", "| JSON Schema (Strict) |"):
+            self.assertIn(label, self.llm)
+        self.assertIn('The prompt must contain the word "JSON"', self.flat(self.llm))
+        # Tiers are the interface; the native LLM sections name no underlying model or vendor.
+        # The opening line contrasts the step with a hand-built OpenAI/Anthropic http_request.
+        llm = self.llm.replace("**not** an OpenAI/Anthropic `http_request`", "")
+        for text in (llm, self.a19, self.tiers, self.step7):
+            self.assertNotRegex(text, r"(?i)\b(gpt[- ]?\d*|claude|anthropic|gemini|llama|mistral)\b")
+
+    def test_output_status_and_data(self):
+        llm = self.flat(self.llm)
+        self.assertIn("`status` (`success` when the model returned a usable response)", llm)
+        self.assertIn("{{llm-action-2.data}}", llm)
+        self.assertIn('Strict with `json_schema: ""` is accepted at import and behaves like auto', llm)
+        self.assertIn("check `{{<slug>.status}}` is `success` before any step uses `.data`", llm)
+
+    def test_credits_enablement_and_limits(self):
+        llm = self.flat(self.llm)
+        self.assertIn("Failed - Insufficient Credits", llm)
+        self.assertIn("enablement does not inherit", llm)
+        self.assertIn("32 MB maximum response", llm)
+        self.assertIn("15-minute request timeout", llm)
+        self.assertIn("Policy & Settings > AI Management", self.flat(self.skill))
+        self.assertIn("does not inherit from account to site", self.flat(self.a19))
+
+    def test_run_output_route_for_testing(self):
+        self.assertIn("workflow-execution/output/{execution_id}/raw", self.api)
+        self.assertIn('"should_use_as_output": true', self.api)
+        self.assertIn("Reading a run's output", self.flat(self.step7))
+        self.assertIn("There is no route for action outputs", self.api)
+
+    def test_llm_routing_prefers_the_native_step(self):
+        self.assertIn("A19 native `llm` step, `off` (B12 OpenAI only when LLM actions are not available)", self.skill)
+        self.assertIn("base it on LLM Cookbook 6 to 10", self.skill)
+        for n in range(1, 11):
+            self.assertIn(f"LLM Cookbook {n} - The ", self.llm)
+
+    def test_branching_llm_decisions_are_strict(self):
+        self.assertIn('`response_format: "strict"` returns ONE response', self.flat(self.soc))
+        self.assertIn("{{response-decision.data.snippet}}", self.soc)
+        self.assertNotIn('"dynamic_snippet_name": "{{response-decision.data}}"', self.soc)
+
+    def test_llm_validation_checks(self):
+        rules = self.flat(self.rules)
+        self.assertIn("`additionalProperties: false`, and an `enum` for each value a Condition tests", rules)
+        self.assertIn("no secret variable", rules)
+        self.assertIn('an `"auto"` prompt contains the word "JSON"', rules)
+
+
 if __name__ == "__main__":
     unittest.main()

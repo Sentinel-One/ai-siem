@@ -14,6 +14,10 @@
 
 Use UAM for any work on the Unified Alerts product: multi-source alert triage (EDR, XDR, Identity, STAR, Cloud, NGFW, Mimecast, Proofpoint, etc.), facet-style filtering, bulk actions, and alert notes. The v2.1 REST `/threats` endpoints cover the older "threats" surface only, for everything else that shows in the modern Alerts inbox, start here.
 
+**Bulk and incremental export to another system** (SIEM, data lake, ticketing, SOAR): use the
+REST Export API below, not paged GraphQL. It is built for a scheduled pull of every alert that
+changed since a checkpoint.
+
 UAM is a single GraphQL surface (17 queries + 4 mutations). Every query and mutation is built around the same `ScopeSelectorInput`, `OrFilterSelectionInput`, and `FilterInput` types, once you have those right, the rest is just picking fields.
 
 ---
@@ -448,6 +452,95 @@ Path("uam_schema.graphql").write_text(raw["_raw"])
 The SDL is ~225 KB and self-describing, if a field shape ever changes, grep the latest dump before guessing.
 
 ---
+
+## Export API: `GET /web/api/v2.1/unifiedalerts/export` (S-26.4.2 and later)
+
+A REST endpoint that pulls every alert changed since a checkpoint, in pages, for a SIEM, data
+lake, ticketing system or custom pipeline. Through the MCP use `s1_api_get` with the parameters
+below; the API token is the same one used for GraphQL. Tested with
+`tests/test_uam_export.py`.
+
+```text
+s1_api_get /web/api/v2.1/unifiedalerts/export
+  params: {"updatedAt__gte": "<checkpoint, ISO-8601 Z>", "limit": 100}
+  then the same params plus "cursor": "<pagination.nextCursor>" until nextCursor is null
+```
+
+- **Required:** a lower bound, `updatedAt__gte` or `updatedAt__gt`. The window is at most 90
+  days; for older history, split it into consecutive 90-day windows with `updatedAt__lt` and
+  run them one at a time. The upper bound defaults to the time of the first page and stays fixed
+  for the whole export.
+- **Optional filters (AND):** `limit` (default 50, maximum 100), `sortOrder` (`ASC` default or
+  `DESC`), `id__in`, `groupId__in`, `status__in` / `status__nin`, `severity__in` /
+  `severity__nin`, `accountId__in`, `siteId__in`. Unknown parameter names are ignored, so a
+  misspelled filter gives an unfiltered export.
+- **No default filters:** resolved and benign alerts are included. The response is
+  `{data: [...], pagination: {nextCursor}}` with no total count; each alert carries identity,
+  classification, verdict, severity, status, timestamps, product, assets, scope, indicators,
+  evidences, mitigation and detection-time assets.
+- **Paging:** pass `nextCursor` back as `cursor` with every other parameter unchanged (only
+  `limit` may change). A page can be short or empty while `nextCursor` is still set; follow the
+  cursor, not the item count.
+- **The window is indexing time.** `updatedAt__*` selects by when a change became visible to the
+  export, so an alert's own `updatedAt` can fall slightly outside the window. Delivery is
+  at-least-once: de-duplicate by `id` and keep the newest `updatedAt`.
+- **Cycle:** on a fixed schedule (every 5 minutes is typical), send the checkpoint as
+  `updatedAt__gte`, page to the end, then set the checkpoint to the time this cycle started. The
+  server already overlaps cycles by a one-minute lookback, so subtract nothing.
+- **Multi-account tokens:** a token whose permissions span several accounts (or sites) sends
+  exactly one `accountId__in` (or `siteId__in`) per request and runs one export per account.
+- **Limits:** 2 new exports per minute per service user (4291001), 5 exports in progress per
+  scope (4291002), 2 in progress per service user and scope (4291003); a 429 carries
+  `Retry-After`. Read every export to the last page without pausing: an export idle for 5
+  minutes is abandoned but holds its slot until then. Requests rejected with 400 do not use the
+  budget; a 403 does.
+- **Errors (code in `errors[].code`):** 4001001 no lower bound, 4001005 window over 90 days or
+  reversed, 4001002 `limit` out of range, 4001003 cursor altered, 4001004 a parameter changed
+  under a cursor, 4001006 non-numeric id, 4001007 several accounts or sites without exactly one
+  scope filter, 4001008 a value of the wrong type, 4031001 no View permission.
+- **Schema:** the OpenAPI document is at `/web/api/v2.1/unifiedalerts/api-docs/public` (JSON) and
+  `/web/api/v2.1/unifiedalerts/api-docs.yaml/public` (YAML), behind the same token, and matches
+  the connected platform version.
+
+## Lateral Movement alerts: where the source and the exclusion hash live
+
+On consoles at S-26.3.5 or later, Lateral Movement engine alerts raised by Windows agents carry
+the attack's source and the exclusion hash in dedicated fields. Linux Lateral Movement alerts keep
+the earlier layout, and macOS agents do not raise them. An alert name gives the source IP and user,
+then the indicator, and ends with "in lateral movement activity".
+
+| What you need | Read from (GraphQL `alert(id)` / `alerts`) | Raw OCSF JSON | Do not read |
+|---|---|---|---|
+| Source IP and host | `detectionTime { attacker { ip host } }` | the alert's source asset | `process.file.name` / `path` (now null) |
+| Target user | `detectionTime { targetUser { name domain displayName emailAddress } }` | target asset details | `process.user` |
+| Exclusion hash | `exclusionHashes { sha1 sha256 }` (`exclusionHash` is the deprecated SHA-1-only form) | `related_analytics[]` entries named `LM Exclusion Signature`, value in `uid` | `process.file.sha1` / `sha256` / `md5` |
+
+```graphql
+query { alert(id: "<alertId>") {
+  id name
+  exclusionHashes { sha1 sha256 }
+  detectionTime { attacker { ip host } targetUser { name domain } }
+} }
+```
+
+- The exclusion hash is a hash of the source IP and username, **not a file hash**. Use it for
+  exclusions, and never send it to threat intel as a file IOC. MD5 is not provided. Older agents
+  may report only the SHA-1, so `sha256` can be null.
+- When the alert involves no file, the raw JSON has no `process` object at all. Integrations
+  should treat `process` and `process.file` as optional.
+- `detectionTime.attacker` is a general field: other alert types fill it too (a STAR alert
+  carries the endpoint's host there), so key Lateral Movement logic on the detection engine, not
+  on the field being present.
+- Response from the alert: the console offers Block IP address (opens a prefilled firewall rule
+  that blocks inbound traffic from the source IP; needs Firewall Control, which the Core licence
+  does not include) and Disconnect / Reconnect for a managed source endpoint and for the target.
+  Through the API, resolve the endpoint from `attacker.ip` / `attacker.host`, then use
+  `POST /web/api/v2.1/agents/actions/disconnect` or `/connect`, and `POST
+  /web/api/v2.1/firewall-control` for a blocking rule.
+- Related but separate: SMB Ransomware Mitigation (Windows Agent 26.1 or later, a policy option
+  under Network Quarantine) blocks the offending user SID and IP pair on the agent and raises the
+  indicator `LateralMovementOverSmbBlocked`. An exclusion for it uses the SHA-256 of the username
+  (not the SID) combined with the IP address.
 
 ## Asset / entity binding on detection-rule alerts
 

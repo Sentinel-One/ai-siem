@@ -21,6 +21,12 @@ Run this checklist before outputting any workflow JSON.
 - [ ] `"snippet_workflow_id"` and `"snippet_version_id"` are `null` unless action is a snippet referencing another workflow
 - [ ] `llm`: `json_schema` is a string (`json.dumps`), not an object; `""` when `response_format` is `"off"`
 - [ ] `llm`: later steps read the output at `<slug>.data`, not `<slug>.body`
+- [ ] `llm`: `model` is a tier id read from the target console (`models/available`, see `api-integration.md`), not one copied from another console
+- [ ] `llm`: `"strict"` carries a non-empty schema with every field in `required`, `additionalProperties: false`, and an `enum` for each value a Condition tests
+- [ ] `llm`: an `"auto"` prompt contains the word "JSON"
+- [ ] `llm`: a decision feeds a Condition that tests `equals` against an enum member, with a safe default for anything else; destructive or irreversible actions also pass a human approval
+- [ ] `llm`: no secret variable (`is_secret: true`, connection secrets) appears in a prompt
+- [ ] `llm`: the step has an error branch or a later check of `<slug>.status`, so a failed run (for example no credits) does not pass silently
 - [ ] No `data_formation` action: it never reached GA. Rewrite it as a `variable` action
 - [ ] `switch`: 1 to 20 cases; case names unique, at most 20 characters, letters, numbers and spaces only
 - [ ] `switch`: downstream references use `switch_cases_matches` keys derived from the case name (lowercase, spaces to hyphens)

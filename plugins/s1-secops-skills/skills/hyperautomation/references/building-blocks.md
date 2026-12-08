@@ -775,8 +775,12 @@ Reference response: `{{wait-for-slack.body}}`, `{{wait-for-slack.timeout}}`,
 ### LLM (native AI action)
 
 A first-class core action, **not** an OpenAI/Anthropic `http_request` and **not**
-integration-backed. It needs no connection: `integration_id`, `connection_id` and
-`connection_name` are all `null` and `use_connection_name` is `false`.
+integration-backed. It sends one prompt through the SentinelOne AI Gateway and returns the
+model's response to later steps, so there is no API key or connection to manage:
+`integration_id`, `connection_id` and `connection_name` are all `null` and
+`use_connection_name` is `false`. Each run is stateless (no memory of earlier runs) and makes
+one synchronous request. In the editor it is **Add Action > Core > LLM Actions**. Public
+reference: KB article "The LLM action in Singularity Hyperautomation" (000013038).
 
 ```json
 {
@@ -789,7 +793,7 @@ integration-backed. It needs no connection: `integration_id`, `connection_id` an
   "data": {
     "name": "AI Summary of auth",
     "action_type": "llm",
-    "model": "019c981f-3ffe-7741-8c40-5babcc3f4432",
+    "model": "<model id from the target console>",
     "prompt": "Look at the results at {{local_var.auth_details}} and summarise with your verdict at the end.",
     "response_format": "off",
     "json_schema": ""
@@ -799,26 +803,105 @@ integration-backed. It needs no connection: `integration_id`, `connection_id` an
 
 | Field | Required | Notes |
 |---|---|---|
-| `model` | yes | Console-assigned model UUID. **Tenant-specific, do not hard-code across tenants**; read it off an existing `llm` action in the target console. The literal string `"deep"` also appears in the corpus, so the field is not strictly a UUID. |
-| `prompt` | yes | Free text; interpolate prior step output with the normal `{{...}}` expressions. |
-| `response_format` | yes | One of `"off"`, `"auto"`, `"strict"`; any other value is refused at import with 422 "Input should be 'off', 'auto' or 'strict'" (3 consoles). Use `"strict"` with a schema when a later step branches on the output. |
+| `model` | yes | The id of a model tier. Read the ids from the target console (below), never copy one from another console or from memory. |
+| `prompt` | yes | Free text with the normal `{{...}}` expressions. Reference workflow data through variables instead of pasting it, so the prompt stays the same across runs. Never put a secret variable in a prompt. |
+| `response_format` | yes | One of `"off"`, `"auto"`, `"strict"`; any other value is refused at import with 422 "Input should be 'off', 'auto' or 'strict'" (3 consoles). |
 | `json_schema` | yes | A JSON **string**, never an object: build it with `json.dumps(schema, indent=2)`. The console editor stores the schema as text, so an object only opens there after it is re-saved as a string. With `"off"`, use `""` (what the UI saves); `null` also appears in the corpus. |
 
-Read the output at `.data`, not `.body`: `{{ai-summary.data}}`.
+**Model tiers.** The editor offers tiers rather than named models:
 
-**Branching on a strict output.** Read each field with JQ and a fail-safe default, one variable
-per field, then branch on the variable:
+| Tier | Use it for |
+|---|---|
+| Quick | Classification, extraction and short results. Start here; it fits most triage work. |
+| Balanced | Condensing content, enrichment and judgments that weigh several factors. |
+| Max | Hard reasoning: conflicting evidence, high-consequence decisions, long documents. |
+
+Move up a tier only when Quick fails your own test cases. A higher tier costs more credits for
+the same request.
+
+To find the ids, call
+`GET /web/api/v2.1/hyper-automate/api/v1/workflow-actions/{workflow_id}/{version_id}/models/available`
+with `siteIds` or `accountIds` for the workflow's scope (any workflow id and version id in that
+scope works). Each entry has `id` (the value for `model`), `model_name` (`quick`, `balanced`,
+`max`) and `model_display_name`. Use whatever tiers the console returns. An id the console does not
+offer still imports and activates, and the step then fails at run time with
+`"Provided model is not authorized for this client."` The tier name (`"quick"`) in place of the
+id also runs, but the id is the form the editor writes, so emit the id.
+
+**Response format.** The editor labels map to the JSON values:
+
+| Editor label | `response_format` | What `data` holds |
+|---|---|---|
+| Off | `"off"` | Free text (a string). Best for report text, notes, email bodies. Do not feed it to a branch or a third-party tool. |
+| JSON (Auto) | `"auto"` | A parsed JSON object whose shape is not guaranteed. The prompt must contain the word "JSON", or the step returns an error. |
+| JSON Schema (Strict) | `"strict"` | An object that conforms to `json_schema`, built in the editor's field schema builder (Basic or Advanced). |
+
+Use **strict** for anything a later step branches on, loops over, or writes to another system.
+Give it a real schema: list every field under `required`, set `additionalProperties: false`, and
+use `enum` for any value a Condition tests. A strict step returns the enum, integer and array
+types its schema declares. Strict with `json_schema: ""` is accepted at import and behaves like
+auto (an object of no fixed shape), so it guarantees nothing.
+
+**Output.** The step returns `status` (`success` when the model returned a usable response) and
+`data`. When the response is JSON, `data` is the parsed object with keys normalised for dot
+access. Read the output at `.data`, not `.body`: `{{ai-summary.data}}`,
+`{{ai-summary.data.verdict}}`, `{{ai-summary.status}}`. A step added in the editor without being
+renamed is `{{llm-action.data}}`; a second one is `{{llm-action-2.data}}`.
+
+**Branching on a strict output.** A field can be read directly
+(`{{ai-triage.data.route}}`). When a missing or unexpected value must fall to a safe route, read
+it with JQ and a default, one variable per field, then branch on the variable:
 `{{Function.DEFAULT(Function.JQ(ai-triage.data, local_var.jq_triage_route, true), "investigate")}}`.
-Make the default the safe route (investigate or escalate), never the destructive one.
+Make the default the safe route (investigate or escalate), never the destructive one, and test
+the value with `equals` against an enum member.
 
-**If the console does not accept the `llm` action** (the import, activation or run is refused
-because of that step), the AI feature is not enabled for that tenant. Tell the user to contact
-their SentinelOne account team to turn it on, and offer the same flow without the `llm` step in
-the meantime.
+**Testing in the editor.** The step's **Test** section sends a real request and shows the model
+output, whether it conformed to the schema, and the credits the run consumed. Test runs are billed
+like production runs. Test Downstream, Manual Output and Save As Custom Action work as on other
+steps.
 
-Use it for: alert triage verdicts, human-readable incident summaries, and picking one response
-action by name from a fixed list (see `autonomous-soc-template.md`). It is rare in the corpus
-(16 actions), so treat the shape above as the whole known surface rather than a subset.
+**Credits.** Every run draws on the Singularity Credits balance shared with other SentinelOne AI
+features: at least 1 credit, in whole credits, priced at run time from the tokens sent and
+received and the tier. Short Quick requests usually cost the 1-credit minimum. When the balance
+runs out, the step shows **Failed - Insufficient Credits**, the rest of the workflow still runs,
+and the workflow stays active; later runs succeed once credits are restored. A failed step has no
+usable answer, so check `{{<slug>.status}}` is `success` before any step uses `.data`, and wire an
+error branch for the failure so a triggering workflow does not silently produce nothing.
+
+**Limits.** One request per run, no conversation context between runs, a 32 MB maximum response
+and a 15-minute request timeout. Responses are not deterministic: confirm critical decisions with
+a Condition step or a human approval (`references/interaction-forms.md`).
+
+**If the console does not accept the `llm` action** (the step is missing from the editor, or the
+import, activation or run is refused because of it), LLM actions are off for that scope. They are
+off by default and an admin turns them on per scope under **Policy & Settings > AI Management**;
+enablement does not inherit, so turning them on for an account leaves its sites off. If the option
+is not there, tell the user to contact their SentinelOne account team to turn it on, and offer the
+same flow without the `llm` step in the meantime.
+
+Use it for: alert triage verdicts, extracting indicators from free text, human-readable incident
+summaries, and picking one response action by name from a fixed list (see
+`autonomous-soc-template.md`).
+
+**Start from an LLM Cookbook template.** The console's template library (Hyperautomation >
+Templates) has ten LLM Cookbook workflows, each a working pattern. Find them by name; template ids
+differ between consoles. Cookbooks 1 to 5 set the output contract in the prompt; 6 to 10 use strict
+schemas and are the better base for anything that branches.
+
+| Job | Template |
+|---|---|
+| Route an alert to one of a few outcomes, with a separate human-readable rationale | LLM Cookbook 1 - The Router |
+| Extract indicators from pasted text in the Threat Intelligence API's own type names | LLM Cookbook 2 - The Extractor |
+| Produce email-ready HTML instead of markdown | LLM Cookbook 3 - The Renderer |
+| Rank a PowerQuery result by what needs attention, posted to Slack | LLM Cookbook 4 - The Analyst |
+| Propose a remediation, critique it in a second call, then ask for approval | LLM Cookbook 5 - The Advocate |
+| Route on an enum plus an integer confidence, with a threshold kept in the workflow | LLM Cookbook 6 - The Gatekeeper |
+| Return an array of typed IOCs and loop straight into the Threat Intelligence API | LLM Cookbook 7 - The Harvester |
+| Fill one nested analysis object and render it as both an email and an alert note | LLM Cookbook 8 - The Composer |
+| Daily digest of open HIGH/CRITICAL alerts that sends nothing on a quiet day | LLM Cookbook 9 - The Dispatcher |
+| Two calls in tension (proposal, typed objections) with an approval gate | LLM Cookbook 10 - The Tribunal |
+
+Full descriptions are in `marketplace-templates.md`.
 
 ---
 

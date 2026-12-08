@@ -177,6 +177,29 @@ For `"in"` operator, `compared_value` is a JSON array string: `"[\"HIGH\",\"CRIT
 
 ---
 
+## MDR workflows (Wayfinder MDR Essentials or Elite)
+
+With a Wayfinder MDR Essentials or Elite add-on, two kinds of workflow hang off the MDR policy
+(console: Policies and settings > Products > Threat Services):
+
+- **Response action workflows** (MDR response policy tab): one workflow per response action, for
+  Kill, Quarantine, Un-quarantine, Remediate, Rollback and Disconnect from network. When an MDR
+  analyst runs that action, the workflow runs **instead of** the standard action, so the workflow
+  must include the step that performs it (for example the kill itself) as well as any ticket,
+  notification or condition. A workflow runs only while its response action is enabled in the
+  policy. Other policy actions (blocklist, firewall control, file fetch, exclusions) keep the
+  standard behaviour.
+- **Escalation workflows** (MDR Escalation Policy tab): one per escalation type (P1 to P4). They run
+  in addition to the configured escalation contacts.
+
+Both are created from the policy page (Customize or Configure, then a template or a blank
+workflow) and are inherited by child scopes; an active child-scope workflow replaces the inherited
+one rather than running alongside it. The console creates the trigger, so start there and use
+`ha_export_workflow` to see the exported shape before editing the JSON. Not tested in this skill:
+it needs the MDR add-on.
+
+---
+
 ## Condition action: two styles
 
 ### Simple condition (nested `condition` object, `condition_type: "simple"`)

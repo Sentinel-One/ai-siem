@@ -100,6 +100,21 @@ available. Those operators are what enumerate the absent / zero-event pairs (a p
 baseline but with no events in the live window) by anti-joining the live counts against the baseline
 table. So each watchdog runs the anti-join as a full LRQ instead and posts one uniform OCSF alert per run.
 
+### Native First Seen rules or NEW-BEHAVIOR
+
+The platform also offers native First Seen rules (`queryType: "uebafirstseen"`), which alert the
+first time a combination of tracked field values appears for an entity, with the state kept by the
+platform. Choose by what the detection needs:
+
+- **Native First Seen** for a new value on an EDR or log event, tracked by up to 5 fields: a new
+  process on a host, a new parent and child pair, a new destination for a host. Nothing to
+  refresh, and the alert binds to the endpoint. Body and limits: the `mgmt-console-api` skill's
+  `references/detection-rules.md`, "First Seen rules".
+- **This solution's NEW-BEHAVIOR or GEO-NEW** when the detection needs an aggregation, a
+  command-line field, more than 5 tracked fields, a Detection Exclusion or Detection as Code
+  management, or when it sits alongside the deviation detections (SPIKE, DROP, FAN-OUT and the
+  rest) on one baseline and one dashboard.
+
 ## Choosing the scoring method
 
 SPIKE, DROP, and the advanced volume detections score the live window against the baseline. Two

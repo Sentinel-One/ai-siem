@@ -71,6 +71,13 @@ threat actors) to expand the picture. `found: false` is "no reputation data", ne
 no threat-intel tool is listed, say enrichment could not be run and cap the verdict. RFC1918 / internal / no-external-indicator events are
 enrichment-N/A; state that explicitly and never fabricate a lookup.
 
+Lateral Movement alerts carry an **exclusion hash** (`exclusionHashes.sha1` / `sha256`, or a
+`related_analytics[]` entry named `LM Exclusion Signature`). It is a hash of the source IP and
+username, not a file, so it is never a file IOC: do not send it to threat intel. Take the source
+from `detectionTime.attacker { ip host }` and the target account from
+`detectionTime.targetUser`; an internal source IP is enrichment-N/A like any other RFC1918 value.
+Field placement: `mgmt-console-api/references/UNIFIED_ALERTS.md`, "Lateral Movement alerts".
+
 ## Session init before any query
 
 - Enumerate `dataSource.name` live (`| group UniqueDataSourceNames = array_agg_distinct(dataSource.name) | limit 1000`).
@@ -96,6 +103,13 @@ closing.
 
 0 Unknown, 1 Informational, 2 Low, 3 Medium, 4 High, 5 Critical, 6 Fatal. Filter High+ with
 `severity_id >= 4` (cast with `number()` if the column may be string-typed).
+
+On Windows Agent 26.3 and later, an alert's severity is calculated only from the detection logic that
+is active, and each indicator carries the time it fired. For the same activity, expect more alerts at
+Informational and fewer at Medium and above than older agents produce. A High+ filter, or an
+unfiltered UAM query (which hides Informational alerts), therefore shows less of the picture on these
+agents. Include Informational when you count or compare alerts across agent versions, and pivot to
+Event Search from the indicator time.
 
 ## PowerQuery syntax rules (non-negotiable)
 

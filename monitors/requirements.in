@@ -2,7 +2,7 @@
 # Compile the hash-locked requirements.txt from this file:
 #   pip-compile --generate-hashes --output-file requirements.txt requirements.in
 requests==2.34.2
-pandas==3.1.1
+pandas==3.1.2
 numpy==2.5.5
 geoip2==5.4.0
 tabulate==0.10.0

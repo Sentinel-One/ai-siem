@@ -443,7 +443,7 @@ A PowerQuery scheduled-rule body is more constrained than a hunt query:
 - The rule should produce one row per finding, with stable columns the detection engine can map to alert fields (e.g., `agent.uuid`, `endpoint.name`, `src.process.storyline.id`, `timestamp`).
 - Keep the initial filter as specific as possible: it gates what the rule reads and what it costs.
 
-For all three rule types (API shapes, the correlation `correlationParams` block, the events/correlation S1QL escaping rule), detection patterns, and a checklist, see `references/detection-rules.md` and `examples/detection-library.md`.
+For every rule type (API shapes, the correlation `correlationParams` block, the events/correlation S1QL escaping rule), detection patterns, and a checklist, see `references/detection-rules.md` and `examples/detection-library.md`.
 
 ## A minimal but realistic example
 

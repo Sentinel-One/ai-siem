@@ -21,7 +21,8 @@ reference repository (GitHub Actions); Claude uses the s1-secops-mcp tools `dac_
   and Azure Pipelines run the same script in CLI mode. `dac_apply` serves repositories without
   CI and only applies a change set whose summary matches the one reviewed.
 - **All three rule types.** Events, correlation (including custom entities) and scheduled
-  PowerQuery rules, with Active Response, cool-off, hidden logic and entity mappings.
+  PowerQuery rules, with Active Response, cool-off, hidden logic and entity mappings. First Seen
+  rules are exported for reference but are managed in the console.
 - **Controlled removal.** Removing a file retains the rule as a normal console rule by default;
   deleting it takes `deletePolicy: Delete` and a second merge.
 

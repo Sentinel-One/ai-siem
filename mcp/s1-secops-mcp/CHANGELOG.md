@@ -1,5 +1,45 @@
 # Changelog
 
+## Plugin 1.4.9 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-12-09
+
+### mgmt-console-api
+
+- `references/detection-rules.md`: First Seen rules (`queryType: "uebafirstseen"`): the create body, listing filter, validation rules measured against the live API, lifecycle, the alert they raise, and what they do not support yet. Detection Library (`GET /detection-library/rules`): rule types, required scope, cursor paging and duplication.
+- `references/UNIFIED_ALERTS.md`: the alert Export API (`GET /unifiedalerts/export`, S-26.4.2+) for bulk and incremental export: required lower bound, filters, paging, the indexing-time window, checkpoint cycle, multi-account tokens, limits and error codes. Lateral Movement alerts: where the source asset and the exclusion hash live, and the new source and target actions.
+- `references/purple-ai.md`: which alert types are eligible for an AI investigation, checked with `uam_available_actions`.
+- `references/tags/Cloud_Funnel.md`: scope requirement, the onboarding response fields and the EDR Slim Schema option.
+- Tests: `tests/test_star_rule_lifecycle.py` adds a reversible First Seen lifecycle (`--skip-first-seen` to skip). New `tests/test_uam_export.py` (read-only) checks the Export API contract.
+
+### powerquery
+
+- `references/detection-rules.md`: the five ways to build a detection, First Seen as a rule type, and MITRE mapping through the HA watchdog.
+- `references/fields-and-schema.md`: Threat Intelligence Indicator events (`event.type = 'Threat Intelligence Indicators'`, `tiIndicator.*`), with per-endpoint and join-to-original-event queries.
+
+### sdl-solutions
+
+- UEBA anomaly detection: when to use a native First Seen rule and when to use NEW-BEHAVIOR or GEO-NEW.
+- Detection as Code: First Seen rules appear in the export and stay managed in the console. Detection exclusions: a First Seen rule takes an exclusion as a clause in its own filter.
+- Alert noise reduction: event collection filters for EDR volume (Linux and Container agents 24.3+) and the exclusion hit-count review.
+- Ingest health: a volume drop can come from an event collection filter.
+- Data source onboarding: choosing an ingest path (Data Pipelines integrations, Generic Collector, the WEF source, pipeline alerts).
+
+### hyperautomation
+
+- `references/workflow-schema.md`: MDR response action and escalation workflows (Wayfinder MDR Essentials or Elite), inheritance and how they combine with standard actions. Not tested in this skill: it needs the MDR add-on.
+- `references/building-blocks.md`: the native LLM step in full. Model tiers (Quick, Balanced, Max) and how to read their ids from the target console; the three response formats (Off, JSON (Auto), JSON Schema (Strict)) and what each returns; `status` and `data`; schema rules for anything that branches; Test, credits, running out of credits, enablement per scope and limits. A guide to the ten LLM Cookbook templates by job.
+- `references/api-integration.md`: the model tiers endpoint, and reading a run's marked output variables (`workflow-execution/output/{id}/raw`) to test a workflow from a script.
+- `references/validation-rules.md`: checks for the LLM step (model id from the console, strict schema shape, the word "JSON" for auto, a Condition with a safe default, no secrets in prompts, an error branch).
+- `SKILL.md`: LLM requests go to the native step (OpenAI only as a fallback), and a build-to-an-outcome loop that imports, runs and checks a workflow before handing it over.
+
+### soc-investigator
+
+- Threat Intelligence Indicator matches as a hunt step, and why they are not independent corroboration.
+- Alert severity on Windows Agent 26.3 and later: include Informational when counting or comparing across agent versions.
+
+### docs
+
+- `docs/detection-rule-types.md`: First Seen as the fourth rule type; mitigation per rule type.
+
 ## Plugin 1.4.8 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-12-04
 
 ### sdl-solutions

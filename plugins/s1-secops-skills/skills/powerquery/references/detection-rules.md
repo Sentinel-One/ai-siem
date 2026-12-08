@@ -2,21 +2,23 @@
 
 PowerQuery Alerts (and STAR / Custom Detection rules that use a PowerQuery body) have tighter limits than ad-hoc hunts. This file covers how to write detection rule bodies that are correct, cheap, and reliably fire.
 
-## The four ways to build a detection
+## The five ways to build a detection
 
-Three are Custom Detection (STAR) rule types, created at `POST /web/api/v2.1/cloud-detection/rules` with `queryLang: "2.0"` and listed with `isLegacy=false`. Each `queryType` puts its logic in a different field and uses a different language. The fourth, the HA watchdog, is not a rule at all: it is a Hyperautomation workflow that runs the query and raises the alert itself, and it exists for the PowerQuery a scheduled rule will not accept. Pick by what the detection needs to express.
+Four are Custom Detection (STAR) rule types, created at `POST /web/api/v2.1/cloud-detection/rules` with `queryLang: "2.0"` and listed with `isLegacy=false`. Each `queryType` puts its logic in a different field and uses a different language. The fifth, the HA watchdog, is not a rule at all: it is a Hyperautomation workflow that runs the query and raises the alert itself, and it exists for the PowerQuery a scheduled rule will not accept. Pick by what the detection needs to express.
 
 | Type | `queryType` | Body lives in | Body language | Fires | Asset binding | Mitigation (Active Response) | Use for |
 |---|---|---|---|---|---|---|---|
 | **STAR single-event** | `events` | `data.s1ql` | boolean S1QL, NO pipes | per matching event, streaming at ingest | automatic, from the matched event | inline Active Response (`treatAsThreat` Suspicious/Malicious, `networkQuarantine`) or HA flow | deterministic single-event signatures (a process + cmdline, a registry write, one log line) |
 | **STAR multi-event (correlation)** | `correlation` | `data.correlationParams` (`s1ql` stays `""`) | each sub-query is boolean S1QL, NO pipes | when sub-query match thresholds are met inside a time window, grouped by an entity | automatic, from the matched events; `entityMappings` optional | inline Active Response (`treatAsThreat`) or HA flow | thresholds (N of X), multi-stage chains, ordered sequences (A then B) |
 | **Scheduled (PowerQuery)** | `scheduled` | `data.scheduledParams.query` (`s1ql` stays `""`) | PowerQuery, pipes allowed | on a schedule (`runIntervalMinutes`) over a lookback window | NOT automatic, set `entityMappings` on the projected columns | via HA flow off the alert (`treatAsThreat` must be `UNDEFINED`, `networkQuarantine` false; no inline Active Response) | aggregation, statistics/baselines, cross-field grouping, lookup/anti-join exclusions |
+| **First Seen (UEBA)** | `uebafirstseen` | `data.s1ql` plus `data.uebaParams` (`entitiesAndFields`, `windowMinutes`) | boolean filter, NO pipes; tracked fields chosen in `entitiesAndFields` | streaming, the first time a combination of tracked values appears after the baseline window | automatic, from the matched event | none (`networkQuarantine` is refused) | "first time / never seen before": a new process on a host, a new parent and child pair, a new destination for a host, a new admin tool for a user |
 | **HA watchdog** | not a rule | a Hyperautomation workflow | full PowerQuery via the LRQ API, no evaluator restrictions | on the workflow's own `scheduled_trigger` | you compose the alert, so any field can carry the asset | any HTTP call the flow can make | a query the scheduled evaluator rejects (`dataset` or `datasource` as the source, `savelookup`, or the pre-`group` restrictions under "Scheduled-rule limits"), results past the 1,000-row cap, or an alert whose title and description must come from the result |
 
 Decision guide:
 
 - The signal is one event you can describe with a boolean filter, **single-event**.
 - The signal is "N occurrences" or "A then B" across several events, correlated by a user/host/IP, **correlation**.
+- The signal is "this value combination has never been seen before" (new process on a host, new destination for a host), **First Seen**. Fall back to a baseline lookup plus a scheduled rule when the detection needs a pipe, a command-line field, more than 5 tracked fields, an exclusion, or Detection as Code management (see pattern 6).
 - The signal needs `group`, `estimate_distinct`, `sum`, a `lookup` / anti-join, or any pipe, **scheduled**.
 - The scheduled evaluator rejects the query, or the alert body has to be built from the result, **HA watchdog**.
 
@@ -26,6 +28,7 @@ Framed by intent rather than by mechanics:
 |---|---|
 | A deterministic signature: this event, these fields | single-event |
 | The same entity does several things close together in time | correlation |
+| Something new for this entity, against its own history | First Seen |
 | Retrospective, query-shaped detection over history: low-and-slow, multi-stage, patterns that only appear once aggregated | scheduled |
 | The query the detection needs is valid PowerQuery but the scheduled rule refuses it | HA watchdog |
 
@@ -34,7 +37,7 @@ entity, waits for the configured behaviours to accumulate, and fires. Scheduled
 is a query run on a timer over a lookback window. That difference decides which
 one can see your pattern at all, before any question of convenience.
 
-**MITRE mapping.** None of the three STAR rule types can carry MITRE ATT&CK: `POST /cloud-detection/rules` rejects `mitre` and `mitreTechniques` with HTTP 400 `Unknown field`, and STAR alerts reach UAM with `mitreTactics` / `mitreTechniques` empty (MITRE IDs written into the description stay text). Library (platform) rules do carry `mitre[]`. When a custom detection must carry a queryable mapping, build it as an HA watchdog and put `attacks[]` on each `finding_info.related_events[]` entry of the alert it posts (`finding_info.attacks` is ignored). The packaged, tested version is the sdl-solutions "Custom detections with MITRE mapping" solution: `sdl-solutions/references/custom-detection-mitre-mapping.md`. Measured 2026-10-05 on S-26.3.4.
+**MITRE mapping.** None of the STAR rule types can carry MITRE ATT&CK: `POST /cloud-detection/rules` rejects `mitre` and `mitreTechniques` with HTTP 400 `Unknown field`, and STAR alerts reach UAM with `mitreTactics` / `mitreTechniques` empty (MITRE IDs written into the description stay text). Library (platform) rules do carry `mitre[]`. When a custom detection must carry a queryable mapping, build it as an HA watchdog and put `attacks[]` on each `finding_info.related_events[]` entry of the alert it posts (`finding_info.attacks` is ignored). The packaged, tested version is the sdl-solutions "Custom detections with MITRE mapping" solution: `sdl-solutions/references/custom-detection-mitre-mapping.md`. Measured 2026-10-05 on S-26.3.4.
 
 The "Hard limits" below and the "Scheduled detection rule, full option set" section apply to the scheduled (PowerQuery-body) type. Single-event and correlation bodies are boolean S1QL and are not bound by the 1,000-row / 1 MB PowerQuery limits.
 
@@ -474,6 +477,30 @@ This uses `lookup` with a config data table (`/datatables/allowlist_hosts`). A `
 | limit 100
 ```
 
+### 6. First seen: a new value combination for an entity
+
+"The first time this process runs on this host", "the first time this host talks to this
+destination". Build it as a native First Seen rule (`queryType: "uebafirstseen"`): the platform
+keeps the per-entity state and alerts once per new combination, with no lookup table to refresh.
+
+```text
+s1ql:        event.type = 'Process Creation' AND endpoint.os = 'linux'
+uebaParams:  {"entitiesAndFields": [["endpoint.name"], ["tgt.process.name"]], "windowMinutes": 10080}
+```
+
+The filter is boolean only. The tracked fields go in `entitiesAndFields` (at most 5 in total, and
+the product of the group sizes at most 4), and `windowMinutes` sets the baseline lookback (1 to 30
+days). The full body, validation table and lifecycle are in the `mgmt-console-api` skill's
+`references/detection-rules.md`, "First Seen rules".
+
+Use a baseline lookup plus a scheduled rule instead when the detection needs a pipe or an
+aggregation, a command-line field, more than 5 tracked fields, a Detection Exclusion or Detection
+as Code management, none of which First Seen supports today. The UEBA solution's NEW-BEHAVIOR
+and GEO-NEW detections are the tested form of that fallback: a baseline table refreshed on a
+schedule, and a rule that keeps live rows with no baseline entry
+(`| lookup ... by ... | filter !(baseline_col = *)`). See
+`sdl-solutions/references/ueba-anomaly-detection.md`.
+
 ## Checklist before saving a rule
 
 - [ ] Initial filter is specific enough that you'd expect far fewer than 1,000 intermediate rows in any realistic window.
@@ -589,7 +616,7 @@ scheduled rule:
 - Webhook notifications are not supported directly; route through a Hyperautomation flow.
 - A subset of PowerQuery functions is unsupported in scheduled rules.
 
-### The fourth rule type: the HA watchdog
+### The HA watchdog (not a rule)
 
 Every limit above is a limit of the scheduled-rule *evaluator*, not of the
 platform. A scheduled Hyperautomation workflow that runs the query itself and
@@ -766,7 +793,7 @@ Notes on the shape:
 
 If `POST /web/api/v2.1/cloud-detection/rules` returns an error indicating Scheduled Detections / PowerQuery Alerts are not licensed or not turned on for the tenant, do not retry, do not silently downgrade to S1QL. The measured form is HTTP 400 code `4000010` "scheduled rules toggle not enabled for scope site <id>" (or "... scope account <id>"): on 2026-10-09 one console returned it at site and at account scope while another accepted the identical body (created as Draft). It is a per-console setting, not a body error. **Stop and tell the user to enable the Scheduled Detections feature on the tenant before deploying.** Common surface for this in the console: *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections* (exact path varies by platform version). The user needs to enable it (or have their CS/SE enable it) and then the same POST will succeed.
 
-If the feature cannot be enabled, or the query is one the scheduled evaluator rejects, build it as an HA watchdog instead. See "The fourth rule type: the HA watchdog" below.
+If the feature cannot be enabled, or the query is one the scheduled evaluator rejects, build it as an HA watchdog instead. See "The HA watchdog (not a rule)" below.
 
 ### Updating and enabling a rule
 

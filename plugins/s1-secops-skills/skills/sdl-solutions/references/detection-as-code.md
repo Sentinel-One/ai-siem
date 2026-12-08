@@ -76,7 +76,11 @@ duplicating them.
 5. Only `queryLang: "2.0"` rules can be managed as code. A 1.0 rule fails the diff with
    `Only SYQL (queryLang 2.0) rules are supported`; rewrite it in 2.0 operators first (see the
    `powerquery` skill's `references/detection-rules.md`).
-6. Each `rules/<scopeLevel>-<scopeId>/` folder becomes one target in the manifest (Step 2).
+6. First Seen rules (`queryType: uebafirstseen`) are included in the export but are managed in
+   the console, not as code: a First Seen file in the bundle fails the diff with `First seen
+   rules are not supported through Detection-as-Code. Create them in the console.` Leave those
+   files out of the repository (the `dac_export` summary counts them under `byQueryType`).
+7. Each `rules/<scopeLevel>-<scopeId>/` folder becomes one target in the manifest (Step 2).
 
 `s1_api_download` on `/web/api/v2.1/cloud-detection/rules/export-vcs` (with `cursor` for later
 pages) returns the same ZIP when the `dac_*` tools are not available.
@@ -125,7 +129,7 @@ Templates: `assets/dac-native/deployments.template.yaml` (single-scope and multi
 | `name` | Must be unique in the tenant. `dac_diff` does not check names against rules outside DaC, so search before merging: `s1_api_get /web/api/v2.1/cloud-detection/rules` with `isLegacy=false` and `name__contains`. |
 | `description`, `severity`, `status` | `severity`: Low, Medium, High, Critical. `status`: Draft, Active, Disabled. |
 | `expirationMode`, `expiration` | `Permanent`, or `Temporary` with an ISO 8601 `expiration`. |
-| `queryType`, `queryLang` | `events`, `correlation` or `scheduled`; `queryLang` is always `"2.0"`. |
+| `queryType`, `queryLang` | `events`, `correlation` or `scheduled`; `queryLang` is always `"2.0"`. First Seen rules (`uebafirstseen`) stay in the console (Step 1). |
 | `s1ql` / `correlationParams` / `scheduledParams` | One, matching `queryType`. |
 | `treatAsThreat`, `networkQuarantine` | Inline Active Response for `events` and `correlation` rules only. Scheduled rules keep `UNDEFINED` and `false`. |
 | `coolOffSettings.renotifyMinutes` | Alert cool-off. |
@@ -252,6 +256,7 @@ count includes rules that were only disabled because they were still activating:
 | Symptom | Cause | Fix |
 |---|---|---|
 | `Only SYQL (queryLang 2.0) rules are supported` (often with `Cool Off is not supported for S1QL 1.0 rules`) | A `queryLang: "1.0"` rule | Rewrite with 2.0 operators and set `queryLang: "2.0"` |
+| `First seen rules are not supported through Detection-as-Code. Create them in the console.` | A `queryType: uebafirstseen` file in the bundle, often from an export | Remove the file and manage the rule in the console |
 | `Duplicate external_id '<id>' found in 2 files` | Two files share an `id` | Give each file a unique `id` |
 | `imported YAML does not match the live rule (drifted fields: ...)` | The import file was edited before the import | Commit the exported file unchanged; edit after the import is applied |
 | `importCustomRuleId '<ruleId>' does not reference an active rule` | The rule was deleted since the export | Re-export, or drop the file |

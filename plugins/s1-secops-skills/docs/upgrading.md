@@ -8,7 +8,8 @@ starts from the new launcher (downloaded) or passes the image explicitly (`--ima
 `-Image`). The current release is image `1.6.4`. If you are several releases behind, read the
 sections in between for what changed, then follow [1.6.3 to 1.6.4](#163-to-164-plugin-145).
 
-- [Plugin 1.4.7 to 1.4.8](#plugin-147-to-148) (current release: image `1.6.4`, s1-secops-mcp `1.6.4`, plugin `1.4.8`)
+- [Plugin 1.4.8 to 1.4.9](#plugin-148-to-149) (current release: image `1.6.4`, s1-secops-mcp `1.6.4`, plugin `1.4.9`)
+- [Plugin 1.4.7 to 1.4.8](#plugin-147-to-148)
 - [Plugin 1.4.6 to 1.4.7](#plugin-146-to-147)
 - [Plugin 1.4.5 to 1.4.6](#plugin-145-to-146)
 - [1.6.3 to 1.6.4 (plugin 1.4.5)](#163-to-164-plugin-145)
@@ -28,6 +29,27 @@ sections in between for what changed, then follow [1.6.3 to 1.6.4](#163-to-164-p
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
 - [Rolling back](#rolling-back)
+
+---
+
+## Plugin 1.4.8 to 1.4.9
+
+Skills only: the image and `s1-secops-mcp` stay at `1.6.4`, so there is nothing to reinstall.
+Download the new `.plugin` and replace the old one (Cowork → Customize → Browse plugins → upload →
+**Replace**). What changed:
+
+- **First Seen rules:** create, list, test and export native First Seen detections
+  (`queryType: "uebafirstseen"`), and choose between them and the UEBA solution's NEW-BEHAVIOR.
+  Guide: [detection-rule-types.md](detection-rule-types.md).
+- **Alert Export API:** bulk and incremental export of UAM alerts to another system.
+- **Lateral Movement alerts:** where the source asset and the exclusion hash appear.
+- **Threat Intelligence Indicator events:** query and join IOC matches back to the original event.
+- **LLM actions in Hyperautomation:** the native LLM step's tiers, response formats, output,
+  credits and limits, a guide to the LLM Cookbook templates, and workflows that are built,
+  run and checked against the outcome you asked for before they are handed over.
+- **Smaller additions:** AI investigation eligibility, the Detection Library API, event collection
+  filters, exclusion hit counts, MDR workflows, Data Pipelines ingest paths, Cloud Funnel's EDR
+  Slim Schema, and alert severity on Windows Agent 26.3.
 
 ---
 

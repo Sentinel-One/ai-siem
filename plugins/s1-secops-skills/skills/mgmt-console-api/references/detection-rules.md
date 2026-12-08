@@ -38,7 +38,7 @@ The list endpoint hides `queryType: "scheduled"` rules by default. **Without `is
 |---|---|---|---|
 | **PowerQuery (pipe syntax `\|`)** | **`scheduled`** | **`"2.0"`** | `data.scheduledParams.query` |
 | S1QL log-search / event search | `events` | `"1.0"` if omitted; set `"2.0"` when the filter uses 2.0 operators | `data.s1ql` |
-| EUEBA first-seen | `uebafirstseen` | n/a | per swagger schema |
+| First Seen (UEBA) | `uebafirstseen` | **`"2.0"`** | `data.s1ql` (single-event filter) plus `data.uebaParams`; see **First Seen rules** below |
 | Correlation | `correlation` | **`"2.0"`** | `data.correlationParams` (`entity`, `matchInOrder`, `subQueries[]`) |
 
 **Any time the rule body has the pipe character `\|` (i.e. PowerQuery), the only working path is `queryType: "scheduled"` + `queryLang: "2.0"`.** `queryType: "events"` rejects pipe syntax (HTTP 400 `Don't understand [|]`), and `queryLang: "2.1"` is not in the enum (HTTP 400 `queryLang: "2.1" is not a valid choice`). Confirmed against the live API, 2026-05.
@@ -88,6 +88,107 @@ Events rule gotchas confirmed against live API:
 `status` valid values: `"Draft"`, `"Activating"`, `"Active"`, `"Disabling"`, `"Disabled"`. Use `"Disabled"` to create a non-firing rule; the API returns `"Draft"` in the response for a rule that has never been activated.
 
 **PUT /cloud-detection/rules/{id}**, `status` is required in the PUT body even though it is read-only in practice. Omitting it returns 400 "Missing data for required field."
+
+### First Seen rules: `queryType: "uebafirstseen"`
+
+A First Seen rule alerts the first time a combination of tracked field values appears, measured
+against a baseline lookback window. Use it for "first time / never seen before" detections: a new
+process on a host, a new parent and child pair, a new destination for a host, a new admin tool for
+a user. The rule keeps its own state, so no lookup table or scheduled query is needed.
+
+The tenant needs custom First Seen rules enabled (platform S-26.3.6 or later). The detection
+library also ships First Seen rules, which list with `GET /web/api/v2.1/detection-library/rules?categories=UEBAFirstSeen`.
+Their queries are readable and `canDuplicate` is `true`: read one to see a working
+`uebaParams` shape, or duplicate it as a starting point.
+
+**CREATE: `POST /web/api/v2.1/cloud-detection/rules`**
+
+```json
+{
+  "data": {
+    "name": "First seen: process per endpoint",
+    "description": "New process name on an endpoint, 7-day baseline",
+    "severity": "Low",
+    "status": "Draft",
+    "expirationMode": "Permanent",
+    "queryType": "uebafirstseen",
+    "queryLang": "2.0",
+    "s1ql": "event.type = 'Process Creation' AND endpoint.os = 'linux'",
+    "uebaParams": {
+      "entitiesAndFields": [["endpoint.name"], ["tgt.process.name"]],
+      "windowMinutes": 10080
+    }
+  },
+  "filter": {"siteIds": ["<siteId>"]}
+}
+```
+
+- `s1ql` is a single-event filter: no pipes, no aggregation.
+- `uebaParams.entitiesAndFields` lists groups of tracked fields. Fields inside a group are
+  alternatives (OR), and groups combine (AND). The value combination across the groups is what
+  must be new.
+- `uebaParams.windowMinutes` is the baseline lookback, from 1440 (1 day) to 43200 (30 days). The
+  console offers 1, 7, 14 and 30 days.
+- Enable with `PUT /web/api/v2.1/cloud-detection/rules/enable` `{"filter": {"ids": ["<ruleId>"]}}`,
+  and delete with `DELETE /web/api/v2.1/cloud-detection/rules` `{"filter": {"ids": ["<ruleId>"]}}`.
+
+**Listing:** filter with lowercase `queryType=uebafirstseen` (and `isLegacy=false`, as for every
+listing). `queryType=UEBAFirstSeen` returns HTTP 400 "not a valid choice". The library endpoint
+is the opposite: it takes `categories=UEBAFirstSeen`.
+
+**Validation (each case measured against the live API):**
+
+| Request | Response |
+|---|---|
+| `windowMinutes` outside 1440 to 43200 | 400 `windowMinutes must be between 1440 and 43200` |
+| A pipe in `s1ql` (`... \| group ...`) | 400 `Don't understand [\|]` |
+| A command-line field tracked or filtered (`tgt.process.cmdline`) | 400 `rejected by denylist rule terminal_token='cmdline'` |
+| `networkQuarantine: true` | 400 `networkQuarantine is not supported for First seen rules` |
+| More than 5 tracked fields in total (for example 6 single-field groups) | 400 `produces 6 component(s); must not exceed 5` |
+| Alias groups whose sizes multiply past 4 (for example 3 + 3) | 400 `can map one event to 9 entities; maximum product of entities is 4` |
+| 4 single-field groups, or groups of 2 + 2 + 1 | 200 |
+
+So the budget is at most 5 tracked fields in total, and the product of the group sizes is at
+most 4.
+
+**Lifecycle:**
+
+- Enabling moves the rule to `Activating`, then to `Active` (about 2.5 minutes when measured).
+- Values seen during the lookback window form the baseline and do not alert. A new combination
+  alerts once; repeats of the same combination do not alert again.
+- Editing a rule resets its baseline, so expect a burst of alerts after an edit. Change rules
+  deliberately and avoid repeated small edits.
+- Events missing a tracked field are ignored.
+- At most 10 custom First Seen rules can be active per scope.
+
+**The alert** reaches UAM about a minute after the event, as detection source STAR
+("Custom Rule"), bound to the endpoint in `resources[]`. `finding_info.first_seen_time` holds the
+first occurrence of the new combination. Like other custom rules, the alert carries no MITRE
+mapping; use the "Custom detections with MITRE mapping" solution when one is needed.
+
+**Not supported on First Seen rules at present:**
+
+- Detection as Code create, update and import. Export includes First Seen rules, but a First Seen
+  file in a `parse-vcs` bundle fails with `First seen rules are not supported through
+  Detection-as-Code. Create them in the console.`
+- Entity mapping.
+- Detection Exclusions.
+- Shortcut fields such as `#cmdline` and `#dns` in the query; a rule that uses one is disabled
+  with `Don't understand [#]`.
+
+When a detection needs any of these, a pipe, a command-line field or more than 5 tracked fields,
+build it as a baseline lookup plus a scheduled rule instead (see the `powerquery` skill's
+`references/detection-rules.md`, rule-type choice).
+
+### Detection Library: GET /detection-library/rules
+
+The library holds ready-made rules of every type: single-event (`events`), `correlation`,
+First Seen (`uebafirstseen`) and scheduled PowerQuery (`scheduled`) rules, told apart by
+`queryType` (some entries carry none). Each entry has its MITRE mapping, severity and
+`canDuplicate`. Pass a scope (`accountIds` or `siteIds`): an unscoped call from an account-level
+token returns HTTP 400 (`can not create rule with higher scope`). The list pages with
+`pagination.nextCursor` (`limit` up to 200). To adapt a library rule, duplicate it into a custom
+rule when `canDuplicate` is `true`.
 
 ### Saved Filters: POST /filters
 

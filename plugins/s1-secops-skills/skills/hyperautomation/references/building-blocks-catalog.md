@@ -797,19 +797,20 @@ or the per-case `custom_handle`.
 ### A19. LLM (native AI step)
 
 **Purpose**: summarise, classify, extract or choose inside the workflow, with no API key or
-connection. It runs on Singularity Credits (every run, including editor test runs, costs at least
-1 credit) and an admin must enable it per scope under Settings > AI Management > Hyperautomation.
+connection. It needs the Hyperautomation license, a positive Singularity Credits balance (every
+run, including editor test runs, costs at least 1 credit) and LLM actions turned on for the
+scope: they are off by default, an admin enables them per scope under Policy & Settings > AI
+Management, and enablement does not inherit from account to site.
 
-**Shape**: `type` and `action_type` `"llm"`; `data` holds `model`, `prompt`, `response_format`
-and `json_schema`. Full field rules are in `building-blocks.md` → **LLM**. On a demo console with
-111 `llm` actions (2026-11-05), `response_format` was `off` 65 times, `auto` 41 and `strict` 5,
-and `model` was a console-assigned UUID (read it off an existing `llm` action in the target
-console; never copy one across consoles).
+**Shape**: `type` and `action_type` `"llm"`; `data` holds `model` (a tier id read from the target
+console), `prompt`, `response_format` (`off`, `auto` or `strict`) and `json_schema`. Full field
+rules, tiers, output and limits are in `building-blocks.md` → **LLM**.
 
-**Reach for it when**: a later step needs a decision (`strict` with a schema, read with JQ and a
-safe default), or a human-readable summary for a note, email or ticket (`off`). Do not loop it
-over a large collection, and chain two LLM steps only when the second needs data the first could
-not see.
+**Reach for it when**: a later step needs a decision (`strict` with an enum schema, then a
+Condition with a safe default), structured fields pulled from free text (`strict` with an array),
+or a human-readable summary for a note, email or ticket (`off`). Start on the Quick tier. Do not
+loop it over a large collection, and chain two LLM steps only when the second needs data the
+first could not see. Wire an error branch for a failed step (for example when credits run out).
 
 ---
 

@@ -88,12 +88,12 @@ snippet name at runtime**. The node dispatches to whichever snippet matches that
   "name": "Response", "action_type": "snippet_20",
   "inputs": "{\"Singularity-ID\":\"{{...}}\",\"Alert-Input\":\"{{...}}\"}",
   "use_latest_snippet_version": false, "is_dynamic": true,
-  "dynamic_snippet_name": "{{response-decision.data}}"
+  "dynamic_snippet_name": "{{response-decision.data.snippet}}"
 }
 ```
 
-An upstream LLM (or condition) emits one of several snippet names; the dynamic `snippet_20` routes
-to it. For this to work, **every candidate snippet must share one input contract** (identical
+An upstream LLM (a `strict` step whose schema has an `enum` of the snippet names) or a condition
+emits one of several snippet names; the dynamic `snippet_20` routes to it. For this to work, **every candidate snippet must share one input contract** (identical
 `snippet_trigger` `dynamic_properties`) so the same `inputs` map satisfies any of them. This is how
 an autonomous responder picks Isolate vs Quarantine vs Close-as-FP at runtime, see
 `autonomous-soc-template.md`.

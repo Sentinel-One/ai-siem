@@ -132,6 +132,15 @@ informational-only, or signal-worth-keeping. This table is the evidence for ever
   ("host made N C2/DGA lookups in an hour"), not per event.
 - **Real detections.** Confirm the S1-native detections (STAR/EDR/CWS/identity/email) are the small
   remainder and route triage there.
+- **EDR event volume (Linux and Container agents 24.3+).** When the noise is low-value EDR telemetry
+  rather than alerts, an event collection filter (console: Policies and settings > Event control)
+  stops matching events at the agent before they reach the Data Lake. Use its Simulate step (last 7
+  days) first. Filtered events are not searchable and no STAR rule fires on them, so never filter an
+  event pattern that a detection, investigation or compliance report depends on.
+- **Unused agent exclusions (Windows and macOS agents 26.2+).** The console Exclusions page shows a
+  hit count and recent activity for each exclusion. Use it to find exclusions that never match and
+  retire them. The Custom Detection exclusions API (`/cloud-detection/exclusions`) has no hit-count
+  field, so this review is a console step.
 
 State what is API-deployable (dashboard, HA flow, exclusion lookup, correlation rule) vs a console
 recommendation (the marketplace connector's ingestion severity filter). Never claim to have changed a

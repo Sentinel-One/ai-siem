@@ -70,6 +70,16 @@ If live discovery finds nothing, ask the user to upload a raw sample of the sour
 proceed from the sample. Confirm the source is sending now (recent `timestamp` values), not a
 stale historical trickle, before building anything on top of it.
 
+**When the source is not sending yet, pick the ingest path first.** Data Pipelines (DPM) offers
+ready integrations (a source plus an OCSF serializer), so the events arrive already parsed: the
+"Logs already parsed in DPM" row above. For a source with no integration, the Generic Collector
+(Open Beta, site version 2.47.0 or later) pulls on a schedule from an HTTP API or an object store
+(S3, Azure Blob, GCS), with jq for paging and record extraction. For Windows hosts without an
+agent, the Windows Event Forwarding source makes the pipeline a Windows Event Collector (Kerberos
+or mutual TLS). Data Pipelines alerts then watch the pipeline side (a source or destination that
+stops sending, errors, an ingestion drop or spike, a site down), which complements per-device ingest
+health in the Data Lake (`ingest-health-monitoring.md`).
+
 **Prefer live data, and ask before ingesting test samples.** Validate against the live stream
 wherever possible. If you need to HEC-ingest a synthetic sample to test the parser, ask the user
 for permission first every time. The live stream usually makes sample ingest unnecessary: deploy

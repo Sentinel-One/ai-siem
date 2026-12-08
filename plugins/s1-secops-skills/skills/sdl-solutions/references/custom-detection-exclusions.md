@@ -46,6 +46,8 @@ Whatever the prompt leaves out, confirm it with the questions below before deplo
 
 This solution can build the exclusion into any of three STAR Custom Detection rule types. **Always ask which one before configuring anything else**, because the parameters and the exclusion mechanic differ by type:
 
+First Seen rules (`queryType: "uebafirstseen"`) take an exclusion only as a clause in their own filter, for example `AND !(tgt.process.name in:anycase ('<name>', '<name>'))` in `data.s1ql`; the API accepts this form. The platform's Detection Exclusions feature does not apply to First Seen rules.
+
 | | Single-event (`queryType: "events"`) | Correlation (`queryType: "correlation"`) | Scheduled (`queryType: "scheduled"`) |
 |---|---|---|---|
 | Detection body | one boolean S1QL filter, NO pipes, in `data.s1ql` | boolean S1QL sub-queries (NO pipes) in `data.correlationParams.subQueries[]`; `s1ql` stays `""` | PowerQuery (pipes) in `data.scheduledParams.query` |

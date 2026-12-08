@@ -240,6 +240,25 @@ A workflow imported or created via the API is a **Private Draft owned by the tok
 
 - **Deactivate + delete (removal lifecycle).** To remove a workflow: if it is active, deactivate it first with `POST /hyper-automate/api/public/workflows/{workflow_id}/deactivate?siteIds=<id>` (bodyless, returns 204; no `version_id` needed), then `DELETE /hyper-automate/api/v1/workflows/{workflow_id}?siteIds=<id>` (returns 204, soft/recoverable). Deleting a still-active workflow returns `400 "Active workflows cannot be archived"`, so deactivate-then-delete is the required order. See `references/api-integration.md` sections 8 and 8b.
 
+### Step 7: Build to an outcome, then prove it (when the user asks for a tested workflow)
+
+When the user describes the result they want ("close the benign ones with a note", "pull the
+IOCs out of this advisory") rather than the steps, build the workflow and test it before handing
+it over. Only on a scope the user named, with write enabled:
+
+1. Write down the expected result for one positive and one negative input before building.
+2. Build, validate (Step 4), import, activate. Mark the values that prove the result (an `llm`
+   step's `.data` fields, a branch marker, a count) as workflow outputs with
+   `"should_use_as_output": true`.
+3. Run it: run-now for a manual or scheduled trigger; for an alert trigger, an alert that matches
+   its filter.
+4. Read `error_actions` and the run's output (`references/api-integration.md` → "Reading a run's
+   output"), compare with the expected result, fix and run again. An `llm` answer can vary between
+   runs, so check both cases, not one lucky run. Every run of an `llm` step costs credits.
+5. Hand over: leave it active, or deactivate it as a Shared Draft for review, and say which. Delete
+   anything that was only a test with the removal lifecycle in Step 6 (deactivate, then delete;
+   `references/api-integration.md` sections 8 and 8b) and confirm it is gone from the list.
+
 ---
 
 ## Reference files: when to read each
@@ -277,7 +296,8 @@ table to jump straight to the right starting point:
 | "AI investigates, human approves the action" | `references/autonomous-soc-template.md` → analyst-approved remediation variant | agentic investigation, poll snippet, `llm` brief, approval form |
 | "Periodic posture / UEBA report" | A3 + recipe C6 | B8 PowerQuery, B7 SDL ingest |
 | "Page through a paginated API" | B3 (cursor + break_loop) | B4 APPEND accumulator |
-| "Summarize this evidence with an LLM" | B12 (OpenAI) | B6 add-note |
+| "Summarize this evidence with an LLM" | A19 native `llm` step, `off` (B12 OpenAI only when LLM actions are not available) | B6 add-note |
+| "Classify / decide / extract IOCs with an LLM" | A19 native `llm` step, `strict` with an enum schema, then a Condition; base it on LLM Cookbook 6 to 10, or convert 1 to 5 to strict (`building-blocks.md` → LLM) | safe-default JQ read, human approval for destructive actions |
 | "Create a Threat Intelligence indicator" | B9 (TI IOC create) | B4 accumulator inside loop |
 | "Add a note on the alert" | B6 (UAM GraphQL addAlertNote) | always wrap text in `Function.HTML_ENCODE` |
 | "Auto-investigate and respond to alerts end to end" | `references/autonomous-soc-template.md` | reusable response snippets + dynamic `snippet_20` dispatch, poll-until-complete loop |
@@ -499,9 +519,11 @@ every account the token can reach, and `siteIds` alone misses account-level work
   integration connections on its `http_request` actions; (6) activate. The workflow id changes, so
   anything that stored the old id (run-now scripts, docs) must look it up again by name. Skipping
   step 5 can still return `204` on activation and then fail at run time. Or edit it in the UI.
-- **A console that does not accept the `llm` action** does not have the AI feature enabled. Tell
-  the user to contact their SentinelOne account team to turn it on, and offer the flow without the
-  `llm` step meanwhile (see `references/building-blocks.md`).
+- **A console that does not accept the `llm` action** has LLM actions off for that scope. An admin
+  turns them on per scope under Policy & Settings > AI Management (sites do not inherit the
+  account's setting). If the option is not there, tell the user to contact their SentinelOne
+  account team to turn it on, and offer the flow without the `llm` step meanwhile (see
+  `references/building-blocks.md`).
 - **An account-scope list includes other sites' workflows.** `accountIds=<acct>` also returns the
   site-level workflows of every site in the account. Before any delete-by-name, skip a workflow
   whose `scope_level == "site"` and whose `scope_id` is not the target site.

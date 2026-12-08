@@ -16,8 +16,8 @@ and look at what comes back. Typos in field names don't raise errors, missing fi
 
 | Field | Meaning |
 |---|---|
-| `event.type` | Event type, matched exactly and case-sensitively (`'Process Creation'`, not `'process creation'`). Process: `Process Creation`, `Process Termination`, `Open Remote Process Handle`, `Duplicate Process Handle`. File: `File Creation`, `File Modification`, `File Rename`, `File Deletion`. Registry: `Registry Value Create`, `Registry Value Modified`, `Registry Value Delete`, `Registry Key Create`, `Registry Key Delete`. Network: `IP Connect`, `IP Listen`, `DNS Resolved`, `DNS Unresolved`, and the HTTP method (`GET`, `POST`, ...) for `url` events. Also `Module Load`, `Named Pipe Creation`, `Named Pipe Connection`, `Task Register`, `Task Update`, `Task Start`, `Task Delete`, `Task Trigger`, `Driver Load`, `Command Script`, `Behavioral Indicators`, `Windows Event Log Creation`, `Login`. |
-| `event.category` | Event category: `process`, `file`, `registry`, `ip`, `dns`, `url`, `module`, `named_pipe`, `scheduled_task`, `cross_process`, `indicators`, `logins`, `driver`, `command_script`. There is no `network` category on EDR telemetry: use `ip`, `dns` or `url`. |
+| `event.type` | Event type, matched exactly and case-sensitively (`'Process Creation'`, not `'process creation'`). Process: `Process Creation`, `Process Termination`, `Open Remote Process Handle`, `Duplicate Process Handle`. File: `File Creation`, `File Modification`, `File Rename`, `File Deletion`. Registry: `Registry Value Create`, `Registry Value Modified`, `Registry Value Delete`, `Registry Key Create`, `Registry Key Delete`. Network: `IP Connect`, `IP Listen`, `DNS Resolved`, `DNS Unresolved`, and the HTTP method (`GET`, `POST`, ...) for `url` events. Also `Module Load`, `Named Pipe Creation`, `Named Pipe Connection`, `Task Register`, `Task Update`, `Task Start`, `Task Delete`, `Task Trigger`, `Driver Load`, `Command Script`, `Behavioral Indicators`, `Threat Intelligence Indicators`, `Windows Event Log Creation`, `Login`. |
+| `event.category` | Event category: `process`, `file`, `registry`, `ip`, `dns`, `url`, `module`, `named_pipe`, `scheduled_task`, `cross_process`, `indicators`, `logins`, `driver`, `command_script`, `threat_intelligence_indicators`. There is no `network` category on EDR telemetry: use `ip`, `dns` or `url`. |
 | `event.id` | Unique event ID |
 | `event.time` | Human-readable event time |
 | `timestamp` | Nanoseconds since epoch; renders as datetime in results |
@@ -144,6 +144,55 @@ SentinelOne's built-in behavioural indicators.
 | `indicator.name` | Specific indicator (`EventViewerTampering`, `PreloadInjection`, `RawVolumeAccess`, …) |
 | `indicator.description` | Longer description: use `contains` on this to find MITRE technique references, e.g., `indicator.description contains 'T1082'` |
 | `indicator.metadata` | Additional context |
+
+## Threat Intelligence Indicator fields (`tiIndicator.*`)
+
+A Threat Intelligence Indicator (TII) event is written when an EDR event matches an IOC, whether
+from your own IOC store (IOC Management), a Marketplace feed or the Mandiant repository. Matches
+found later by a retrospective (retro hunt) pass arrive as the same event type. Filter on
+`event.type = 'Threat Intelligence Indicators'` (`event.category = 'threat_intelligence_indicators'`,
+`dataSource.name = 'SentinelOne'`). The event also carries the matching process's `src.process.*`
+fields, storyline and endpoint fields.
+
+| Field | Meaning |
+|---|---|
+| `tiIndicator.value` | The IOC value that matched (domain, IP, URL or hash) |
+| `tiIndicator.type` | IOC type, for example `DNS`, `IPv4`, `URL`, `SHA1`, `SHA256`, `MD5` |
+| `tiIndicator.source` | IOC source, for example `Mandiant`. Values are case-sensitive with `=`: use `in:anycase (...)` |
+| `tiIndicator.comparisonMethod` | How it matched, for example `EQUALS` |
+| `tiIndicator.name`, `tiIndicator.uid` | IOC name and id, when the source provides them |
+| `tiIndicator.malwareNames`, `tiIndicator.threatActors` | Attribution from the source, often empty. Values are delimited by control characters, so match with `contains:anycase`, never `=` |
+| `tiIndicator.addedBy`, `tiIndicator.uploadTime`, `tiIndicator.modificationTime`, `tiIndicator.validUntil` | IOC lifecycle metadata |
+| `tiindicator.originalEvent.id` | `event.id` of the EDR event that matched. Note the lowercase `tiindicator` prefix: the camel-case `tiIndicator.originalEvent.*` form is not a field |
+| `tiindicator.originalEvent.traceId`, `.time`, `.index` | Batch trace id, time and index of the original event (`event.id` is `<traceId>_<index>`) |
+
+Matches per endpoint and source:
+
+```text
+event.type = 'Threat Intelligence Indicators'
+| group matches = count(), iocs = estimate_distinct(tiIndicator.value),
+        first_seen = min(event.time), last_seen = max(event.time)
+  by endpoint.name, tiIndicator.source, tiIndicator.type
+| sort -matches
+| limit 50
+```
+
+Each match with the event that triggered it (one-to-one on `event.id`):
+
+```text
+| join
+  ti = (event.type = 'Threat Intelligence Indicators'
+        | columns oid = tiindicator.originalEvent.id, ioc = tiIndicator.value),
+  orig = (event.type != 'Threat Intelligence Indicators' event.id = *
+          | columns oid = event.id, orig_type = event.type, dns = event.dns.request)
+  on oid
+| columns oid, ioc, orig_type, dns
+```
+
+Alerting on matches is a single-event STAR rule (`queryType: "events"`, `queryLang: "2.0"`), for
+example `event.type = 'Threat Intelligence Indicators' AND tiIndicator.source in:anycase ('Mandiant')`.
+Add conditions on `tiIndicator.type`, `tiIndicator.value` or the endpoint to scope it. See
+`detection-rules.md`.
 
 ---
 

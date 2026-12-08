@@ -53,9 +53,9 @@ The skill always asks which of three modes to use:
 
 | Mode | When applied | Stored on event | Needs parser in AI SIEM | Auto-maps asset on detections | Table cap |
 |---|---|---|---|---|---|
-| Ingest time (parser) | at ingest | yes, all fields | yes | yes | up to 150 MB per table |
-| Lookup (query time) | at query time | no | no | no | up to 150 MB per table |
-| Auto lookup | at query time, tenant-wide | no | no | no | 100 rows / 5 MB / 50 cols |
+| Ingest time (parser) | at ingest | yes, all fields | yes | yes | 100,000 rows / 1.5 MB documented, 144.6 MB measured |
+| Lookup (query time) | at query time | no | no | no | 100,000 rows / 1.5 MB documented, 144.6 MB measured |
+| Auto lookup | at query time, tenant-wide | no | no | no | 100 rows / 5 MB / 50 cols combined |
 
 Ingest-time mode requires the parser to be deployed in AI SIEM (Singularity Data Lake) and is the only
 mode that stamps the binding fields onto events so STAR detections auto-populate the Target Asset.
@@ -104,8 +104,13 @@ not `"[]"`. `metadata.version` is the parser propagation canary.
 
 ## Notes and limits
 
-- Lookup datatables can be up to 150 MB each, so the savelookup `limit` can be raised for large
-  inventories. The 100-row / 5 MB cap applies only to automatic lookups.
+- A `savelookup` table is documented at 100,000 rows and 1.5 MB ([KB](https://community.sentinelone.com/s/article/000010763)). Measured, it wrote
+  and `| lookup` read tables up to 144.6 MB in full; above about 1.6 MB the table is stored as a
+  large datatable. Raise the builder `limit` to cover the inventory, keep only the columns the
+  enrichment needs, and confirm the summary row's `rows` matches the inventory count. Ingest-time mode reads the table from a parser;
+  measured, a parser enriched events from a 144 MB large datatable. Confirm enrichment on a sample
+  event after the build. Automatic lookups are far smaller (100 rows / 5 MB
+  / 50 columns combined).
 - `samAccountName` is not unique across AD domains; use `principalName` (DOMAIN\\sam) when the logs
   carry that form.
 - The Hyperautomation refresh actions must bind the **SentinelOne SDL** connection (Bearer). The

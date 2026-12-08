@@ -304,7 +304,7 @@ Two ways, pick per the prompt:
 Confirm the load with a readback before wiring the rule:
 `<source filter> | lookup excl = reason from {{EXCL_TABLE}} by {{KEY_COL}} {{OP}} {{EVENT_FIELD}} | filter excl = * | group hits = count() by excl | sort -hits | limit 25`
 
-Limits: a lookup table can be up to 150 MB, and an exact lookup before the first `| group` of a scheduled rule accepts up to 10,000 rows; a `savelookup` target up to 100,000 rows / 1.5 MB.
+Limits: a `/datatables/` lookup table, including a `savelookup` target, is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `powerquery/references/commands-reference.md`, `lookup`), and an exact lookup before the first `| group` of a scheduled rule accepts up to 10,000 rows.
 Keep the list an opt-in allowlist (bounded), not an open-ended denylist.
 
 ## Step 2: render and preview the detection

@@ -193,23 +193,28 @@ user in (action='login' | group 1 by user)
 user in (action='login' | top 10 count() by user)
 ```
 
-### Shortcut fields as initial filter return 500
+### Shortcut fields after a pipe are rejected
 
 ```text
-#cmdline contains 'python'              ← 500 on many tenants
-#name = 'bash'                           ← 500
-#hash = *                                ← 500
+dataSource.name = 'SentinelOne' | filter #name = 'svchost.exe'    ← HTTP 400 "Don't understand [#]"
 ```
 
-The docs list `#cmdline`, `#name`, `#hash`, `#ip`, `#storylineid`, `#username`, `#dns` as multi-field shortcuts. In practice, they're unreliable across tenants; in this deployment they all return 500 as initial filters. Fix: use the explicit field.
+`#cmdline`, `#name`, `#hash`, `#ip`, `#storylineid`, `#username` and `#dns` are multi-field shortcuts
+for the initial filter. There they expand to every matching field: `#cmdline contains 'powershell'`
+returns the same events as the three process command-line fields ORed together. After the first
+pipe they are not accepted. Fix: move the predicate before the first pipe, or name the fields.
 
 ```text
-src.process.cmdline contains 'python'
-src.process.name = 'bash'
-tgt.file.sha256 = *
+#cmdline contains 'powershell' | group n = count() | limit 1
+(src.process.cmdline contains 'powershell' or tgt.process.cmdline contains 'powershell' or src.process.parent.cmdline contains 'powershell') | group n = count() | limit 1
 ```
 
-The explicit form is only a few characters longer and always works. Save shortcuts for interactive Event Search, not scripted queries.
+The two return the same count. A shortcut can cover more fields than the obvious ones: `#name`
+matches more events than `src.process.name`, `tgt.process.name` and `src.process.parent.name`
+together, so when exact coverage matters, list the fields.
+
+Shortcut support can vary by tenant: run one shortcut query once before scripting against it, and
+prefer explicit fields in rule bodies and saved panels, where the matched fields should be visible.
 
 ### `parse` with the wrong argument order
 

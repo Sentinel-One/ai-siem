@@ -563,7 +563,7 @@ When a rule is otherwise correct but fires on 1-2 known-good patterns, use a `lo
 
 The `group` destroys every non-aggregated field, so the lookup key MUST be carried through as an aggregate (`path = any(src.process.image.path)`) and the lookup keyed on that alias. Keying the lookup on `src.process.image.path` after the group suppresses nothing: A/B-validated read-only 2026-07-29 via LRQ v2, projecting `src.process.image.path` after this group returns 400 "undefined field 'src.process.image.path'", while the `path = any(...)` alias projects populated values. Alternatively, run the `lookup` BEFORE the `group` (see `references/detection-rules.md` pattern 4), at per-event cost.
 
-The allowlist datatable needs a key column `image_path` (the full process image path) and a column `allowed` (any truthy value). Table size is rarely the constraint (lookup datatables can be up to 150 MB per table, operator-confirmed; scheduled rules may enforce a smaller row cap, see `references/detection-rules.md`). Prefer an opt-in allowlist over an opt-out denylist; the allowlist stays bounded.
+The allowlist datatable needs a key column `image_path` (the full process image path) and a column `allowed` (any truthy value). A `/datatables/` table is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `references/commands-reference.md`, `lookup`); an exact `lookup` before the first `group` of a scheduled rule accepts up to 10,000 rows (see `references/detection-rules.md`). Prefer an opt-in allowlist over an opt-out denylist; the allowlist stays bounded.
 
 ---
 

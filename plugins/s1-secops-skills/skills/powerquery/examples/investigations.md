@@ -111,17 +111,7 @@ src.process.cmdline contains ('http://', 'https://', '\\\\', '-encodedcommand', 
 | limit 100
 ```
 
-`contains_any` does not exist in PowerQuery and returns "Unknown function" (live-verified 2026-07-29 via LRQ v2). Multi-value `contains ('a', 'b', ...)` as used above is the correct form. An explicit `or` chain is equivalent if you prefer it spelled out:
-
-```text
-... and (
-  src.process.cmdline contains 'http://' or
-  src.process.cmdline contains 'https://' or
-  src.process.cmdline contains '\\\\' or
-  src.process.cmdline contains '-encodedcommand' or
-  src.process.cmdline contains 'frombase64string'
-)
-```
+`contains_any` does not exist in PowerQuery and returns "Unknown function" (live-verified 2026-07-29 via LRQ v2). Multi-value `contains ('a', 'b', ...)` as used above is the canonical, faster single-field OR form; prefer it over chaining `or field contains '...'`.
 
 ### Encoded PowerShell
 
@@ -512,9 +502,7 @@ RemoteOps inventory is in sdl-solutions `references/pqc-readiness.md`.
 
 ```text
 dataSource.name = 'SentinelOne' event.type = 'Module Load'
-  (module.path contains 'libcrypto-1_1' or module.path contains 'libssl-1_1'
-   or module.path contains 'libcrypto-1_0' or module.path contains 'libeay32.dll'
-   or module.path contains 'ssleay32.dll')
+  module.path contains ('libcrypto-1_1', 'libssl-1_1', 'libcrypto-1_0', 'libeay32.dll', 'ssleay32.dll')
 | group hosts = estimate_distinct(agent.uuid), loads = count() by src.process.name
 | sort -hosts
 | limit 20
@@ -527,9 +515,7 @@ dataSource.name = 'SentinelOne' event.type = 'Module Load'
 ```text
 dataSource.name = 'SentinelOne' event.type = 'Process Creation'
   tgt.process.name in:anycase ('certutil.exe','powershell.exe','pwsh','pwsh.exe','openssl','openssl.exe','mimikatz.exe')
-  (tgt.process.cmdline contains 'exportPFX' or tgt.process.cmdline contains 'Export-PfxCertificate'
-   or tgt.process.cmdline contains 'pkcs12 -export' or tgt.process.cmdline contains 'crypto::capi'
-   or tgt.process.cmdline contains 'crypto::certificates' or tgt.process.cmdline contains 'crypto::cng')
+  tgt.process.cmdline contains ('exportPFX', 'Export-PfxCertificate', 'pkcs12 -export', 'crypto::capi', 'crypto::certificates', 'crypto::cng')
 | group executions = count(), hosts = estimate_distinct(agent.uuid),
         last_seen = newest(timestamp), sample_host = any(endpoint.name)
   by tgt.process.name, src.process.name
@@ -544,11 +530,7 @@ dataSource.name = 'SentinelOne' event.type = 'Process Creation'
 ```text
 dataSource.name = 'SentinelOne' event.type = 'Process Creation'
   tgt.process.name in:anycase ('ssh','ssh.exe','scp','scp.exe','sftp','sftp.exe','curl','curl.exe','wget','openssl','openssl.exe','java','java.exe','javaw.exe','powershell.exe','pwsh','pwsh.exe','git','git.exe')
-  (tgt.process.cmdline contains 'HostKeyAlgorithms=+ssh-rsa' or tgt.process.cmdline contains 'PubkeyAcceptedAlgorithms=+ssh-rsa'
-   or tgt.process.cmdline contains 'KexAlgorithms=+diffie-hellman' or tgt.process.cmdline contains 'diffie-hellman-group1-sha1'
-   or tgt.process.cmdline contains '-tls1_1' or tgt.process.cmdline contains '-ssl3'
-   or tgt.process.cmdline contains '--tlsv1.0' or tgt.process.cmdline contains '--tlsv1.1'
-   or tgt.process.cmdline contains 'jdk.tls.disabledAlgorithms')
+  tgt.process.cmdline contains ('HostKeyAlgorithms=+ssh-rsa', 'PubkeyAcceptedAlgorithms=+ssh-rsa', 'KexAlgorithms=+diffie-hellman', 'diffie-hellman-group1-sha1', '-tls1_1', '-ssl3', '--tlsv1.0', '--tlsv1.1', 'jdk.tls.disabledAlgorithms')
 | group executions = count(), hosts = estimate_distinct(agent.uuid) by tgt.process.name, src.process.name
 | sort -hosts
 | limit 20

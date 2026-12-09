@@ -83,7 +83,7 @@ that event. Mitigation (Active Response) is available.
     "expirationMode": "Permanent",
     "treatAsThreat": "UNDEFINED",
     "networkQuarantine": false,
-    "s1ql": "dataSource.name = 'SentinelOne' AND event.type = 'Process Creation' AND src.process.name in ('powershell.exe','pwsh.exe') AND src.process.cmdline matches '(?i)\\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\b'"
+    "s1ql": "dataSource.name = 'SentinelOne' AND event.type = 'Process Creation' AND src.process.name in ('powershell.exe','pwsh.exe') AND src.process.cmdline matches '(?i)\\\\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\\\b'"
   },
   "filter": {"accountIds": ["<accountId>"]}
 }
@@ -101,12 +101,18 @@ hardcode an inline negative list: `AND NOT (src.process.user in:anycase ('domain
 - `timeWindow.windowMinutes`: the correlation window, one of `10`, `30`, `60`, `240`, `480`, `720`. Use 60 unless the threat's tempo says otherwise, and always send it (a rule created without it stored 480).
 - `subQueries[]`: 1 to 10 entries, each `{ "matchesRequired": N, "subQuery": "<boolean S1QL, no pipes>" }`, at most 8,192 characters per sub-query. One sub-query with `matchesRequired: N` (N of 2 or more) is a threshold detection (N of the same event by entity within the window). Multiple sub-queries form a multi-stage or sequence detection.
 
-**Custom correlation entities** (`entity: "custom"`, enabled per tenant until on by default) take
+**Custom correlation entities** (`entity: "custom"`; Entity type **Custom** in the console) take
 `entitiesAndFields`, a list of groups: fields inside a group are OR'd (aliases for one identity),
 groups are AND'd (a compound key). Example: `[["agent.uuid"], ["src.process.uid"]]` is a process on
 an endpoint; `[["src.process.parent.storyline.id", "tgt.process.storyline.id"]]` is one storyline
-under either name. In a Detection as Code rule file the same block is
+under either name. Across data sources that name the same identity differently, put each source's
+field in one group, for example `[["actor.user.name", "user.name"]]` with one sub-query per source
+(validated with the alert as proof). In a Detection as Code rule file the same block is
 `correlationParams: { entity: Custom, entitiesAndFields: [[...]] }`. The rules that bite:
+
+- `matchInOrder: true` fires only when stage 1 is timestamped before stage 2 and does not
+  arrive after it (events in one batch count as arriving together). Sources reach the Data Lake with different delays, so use `matchInOrder: false` for
+  cross-source rules and let the time window bound the pair.
 
 - Field names must match `^[a-zA-Z][a-zA-Z0-9_]*(\[[0-9]+\])?(\.[a-zA-Z][a-zA-Z0-9_]*(\[[0-9]+\])?)*$`;
   `account.id`, `account.name`, `accountid`, `filterpurpose`, `ruleid`, `rule.id`, `filterid` (and
@@ -139,7 +145,7 @@ Built-in entity field sets, the full rejection table and troubleshooting:
       "matchInOrder": false,
       "timeWindow": {"windowMinutes": 60},
       "subQueries": [
-        {"matchesRequired": 2, "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\s-enc'"}
+        {"matchesRequired": 2, "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\\\s-enc'"}
       ]
     }
   },
@@ -219,12 +225,17 @@ rule (the UEBA solution's NEW-BEHAVIOR). The validation table is in the `mgmt-co
 
 ## S1QL backslash escaping in `events` / `correlation` bodies
 
-The detection engine matches against a SINGLE backslash. In the raw query text typed in the console
-UI, write one backslash (`matches '(?i)\s-...\b'`, `in:anycase ('domain\user')`). In the JSON POST
-body, double each backslash (`\\s`, `\\b`, `domain\\user`) so that after JSON decoding the engine
-receives one. Validated 2026-06-24: a single-backslash `in:anycase ('corp\jdoe')`
-excluded the account, while the double-backslash form let it leak through; `(?i)\s-no` matched live
-command lines but `(?i)\\s-no` matched nothing.
+Every backslash in the rule text is doubled, as in PowerQuery. In an `events` body or a correlation
+sub-query a single `\` escapes the next character: `'corp\jdoe'` is the string `corpjdoe` and
+`'\s-nop'` is the regex `s-nop`, so neither matches what it appears to. Write `in:anycase
+('corp\\jdoe')` and `matches '(?i)\\s-nop'`; a literal backslash in a regex takes four (`matches
+'(?i)\\\\appdata\\\\'`). A single trailing backslash fails the create with HTTP 400: `contains
+'\appdata\'` returns "Start quote with no matching end quote" and the regex `'(?i)\\appdata\\'`
+returns "Unescaped trailing backslash". Real-time alerts and PowerQuery agree case for case: the
+doubled forms alert on values that hold one backslash, and the single forms alert only on the
+escaped value (`corpjdoe`, `xs-nop`). The JSON POST body doubles every backslash again (`\\\\s` on
+the wire for `\\s`). The console shows the rule text, so the doubled form is also what to type
+there.
 
 ## Deploy, enable, verify (all types)
 

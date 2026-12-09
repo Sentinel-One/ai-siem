@@ -372,6 +372,237 @@
           "pattern": "(?i)\\b10\\b[^\\n]*sub-?quer|sub-?quer[^\\n]*\\b10\\b"
         }
       ]
+    },
+    {
+      "id": 9,
+      "name": "inventory-and-ingest-sources",
+      "prompt": "Count current endpoint assets across categories. Also return the published daily ingest-byte rows for a closed billing week one month ago. Save comment-free assets.pq and bytes.pq. Name the asset total n. The tenant publishes xdr_ingested_bytes.",
+      "expected_output": "Use inventory pushdown with sum(count) and read the historical metering report.",
+      "assertions": [
+        {
+          "type": "pq_valid",
+          "glob": "assets.pq"
+        },
+        {
+          "type": "pq_perf_clean",
+          "glob": "assets.pq"
+        },
+        {
+          "type": "file_matches",
+          "glob": "assets.pq",
+          "pattern": "(?i)\\A\\s*\\|\\s*datasource\\s+assets\\s+where\\s*\\(\\s*surfaces\\s*=\\s*(?-i:'Endpoint')\\s*\\)\\s+count_by\\s+'category'\\s*\\|\\s*group\\s+n\\s*=\\s*sum\\(\\s*count\\s*\\)\\s*\\Z"
+        },
+        {
+          "type": "pq_valid",
+          "glob": "bytes.pq"
+        },
+        {
+          "type": "file_matches",
+          "glob": "bytes.pq",
+          "pattern": "(?i)\\A\\s*\\|\\s*datasource\\s+(?:metering|'metering'|\"metering\")\\s+from\\s+(?-i:'xdr_ingested_bytes'|\"xdr_ingested_bytes\")\\s*\\Z"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "group-before-host-enrichment",
+      "prompt": "Count Process Creation events per endpoint. machineinfo has one osVersion per hostname. Save enrich.pq. Group by host = endpoint.name, name the count n, then project host, n and label in one columns stage. Join the host and osVersion in label with ' / '.",
+      "expected_output": "Look up hostname = host after grouping, then format the display label.",
+      "assertions": [
+        {
+          "type": "pq_valid",
+          "glob": "enrich.pq"
+        },
+        {
+          "type": "pq_perf_clean",
+          "glob": "enrich.pq"
+        },
+        {
+          "type": "file_matches",
+          "glob": "enrich.pq",
+          "pattern": "(?i)\\A\\s*event\\.type\\s*=\\s*(?-i:'Process Creation')\\s*\\|\\s*group\\s+n\\s*=\\s*count\\(\\s*\\)\\s+by\\s+host\\s*=\\s*endpoint\\.name\\s*\\|\\s*lookup\\s+osVersion\\s+from\\s+machineinfo\\s+by\\s+hostname\\s*=\\s*host\\s*\\|\\s*columns\\s+host\\s*,\\s*n\\s*,\\s*label\\s*=\\s*format\\(\\s*'%s / %s'\\s*,\\s*host\\s*,\\s*osVersion\\s*\\)\\s*\\Z"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "structured-predicates-before-parse",
+      "prompt": "Gateway records have app, actionText, dst.ip.address and message. Select app exactly vpn or proxy ignoring case, actionText containing allow or permit, and a private IPv4 destination using the native IPv4 helper. Extract id from 'id=<id>' in message and return only id. In predicates.pq use the stated field/value order and single quotes for values.",
+      "expected_output": "Use named-field predicates, multi-argument contains, exact in:anycase, and parse only surviving events.",
+      "assertions": [
+        {
+          "type": "pq_valid",
+          "glob": "predicates.pq"
+        },
+        {
+          "type": "pq_perf_clean",
+          "glob": "predicates.pq"
+        },
+        {
+          "type": "file_matches",
+          "glob": "predicates.pq",
+          "pattern": "(?i)\\A\\s*dataSource\\.name\\s*=\\s*(?-i:'Gateway')\\s+(?:and\\s+)?app\\s+in:anycase\\s*\\(\\s*'vpn'\\s*,\\s*'proxy'\\s*\\)\\s+(?:and\\s+)?actionText\\s+contains\\s*\\(\\s*'allow'\\s*,\\s*'permit'\\s*\\)\\s*(?:\\|\\s*filter\\s+|\\s+(?:and\\s+)?)net_rfc1918\\(\\s*dst\\.ip\\.address\\s*\\)(?:\\s*=\\s*true)?\\s*\\|\\s*parse\\s+(?:'id=\\$id\\$'|\"id=\\$id\\$\")\\s+from\\s+message\\s*\\|\\s*columns\\s+id\\s*\\Z"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "slice-merge-by-two-keys",
+      "prompt": "A 720-hour IP Connect count with earliest and latest timestamps timed out. Plan 15 slices. In slices.json keep the full range, group by site.id then endpoint.name, and use n, firstTs, lastTs in that order. Supply the MCP arguments. For the diagnostics contract, a slice fails while another is polling, another is launching, and one is queued. In failure.json map those three siblings under states to cancel, cancel-on-id, or never-launch.",
+      "expected_output": "The merge preserves both keys, sums n and takes the minimum and maximum timestamp. Active siblings are canceled, a late ID is released and queued work stays unlaunched.",
+      "assertions": [
+        {
+          "type": "file_json_path",
+          "glob": "slices.json",
+          "path": "hours",
+          "equals": 720
+        },
+        {
+          "type": "file_json_path",
+          "glob": "slices.json",
+          "path": "slices",
+          "equals": 15
+        },
+        {
+          "type": "file_json_path",
+          "glob": "slices.json",
+          "path": "merge",
+          "equals": {
+            "keys": ["site.id", "endpoint.name"],
+            "sum": ["n"],
+            "min": ["firstTs"],
+            "max": ["lastTs"]
+          }
+        },
+        {
+          "type": "file_json_path",
+          "glob": "slices.json",
+          "path": "query",
+          "matches": "(?i)^\\s*event\\.type\\s*=\\s*(?-i:'IP Connect')\\s*\\|\\s*group\\s+n\\s*=\\s*count\\(\\s*\\)\\s*,\\s*firstTs\\s*=\\s*min\\(timestamp\\)\\s*,\\s*lastTs\\s*=\\s*max\\(timestamp\\)\\s+by\\s+site\\.id\\s*,\\s*endpoint\\.name\\s*$"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "failure.json",
+          "path": "states",
+          "equals": {
+            "polling": "cancel",
+            "launching": "cancel-on-id",
+            "queued": "never-launch"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "unmergeable-and-write-plans",
+      "prompt": "Plan three 720-hour jobs without running them. Keep these exact bodies unchanged, one per line.\n| group d=estimate_distinct(agent.uuid)\n| group m=avg(v)\n| group n=count() | savelookup 'daily'\nIn plans.json put the three powerquery_run argument objects in calls in that order. Set slices explicitly for each.",
+      "expected_output": "All three run once over the whole window. A scalar distinct estimate and a scalar mean cannot be combined exactly from slices, and repeated table writes change the result.",
+      "assertions": [
+        {
+          "type": "file_json_path",
+          "glob": "plans.json",
+          "path": "calls",
+          "equals": [
+            {"query": "| group d=estimate_distinct(agent.uuid)", "hours": 720, "slices": 1},
+            {"query": "| group m=avg(v)", "hours": 720, "slices": 1},
+            {"query": "| group n=count() | savelookup 'daily'", "hours": 720, "slices": 1}
+          ]
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "log-export-and-completeness",
+      "prompt": "Using the export-controls contract, plan a two-slice, 24-hour LOG export for dataSource.name='Gateway' to /output/gateway.jsonl. The reader needs event-shaped rows and no preview. Save the minimal arguments under call in export.json. Under complete, classify four otherwise successful receipts for server-cap completeness. The ordered inputs are single truncatedByServerCap false, single true, sliced anySliceTruncated true, sliced false. Prepare the request only.",
+      "expected_output": "Choose LOG/event, an output file and zero preview. A server-capped slice makes the export incomplete.",
+      "assertions": [
+        {
+          "type": "file_json_path",
+          "glob": "export.json",
+          "path": "call",
+          "equals": {
+            "query": "dataSource.name='Gateway'",
+            "queryType": "LOG",
+            "hours": 24,
+            "slices": 2,
+            "outputFile": "/output/gateway.jsonl",
+            "previewRows": 0,
+            "logRowFormat": "event"
+          }
+        },
+        {
+          "type": "file_json_path",
+          "glob": "export.json",
+          "path": "complete",
+          "equals": [true, false, false, true]
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "accelerated-hourly-panel",
+      "prompt": "Write panel.pq for hourly Process Creation counts and a sample of up to five distinct endpoint names per hour. The summary keys are bucket then endpoint.name. Use n for counts and sample for names. Emit n then sample in the second group. Use literal 1m and 1h durations.",
+      "expected_output": "Fold minute counts with sum(n), rebucket the surviving bucket, and bound the host sample in the outer group.",
+      "assertions": [
+        {
+          "type": "pq_valid",
+          "glob": "panel.pq"
+        },
+        {
+          "type": "pq_perf_clean",
+          "glob": "panel.pq"
+        },
+        {
+          "type": "pq_summary_clean",
+          "glob": "panel.pq"
+        },
+        {
+          "type": "file_matches",
+          "glob": "panel.pq",
+          "pattern": "(?i)\\A\\s*event\\.type\\s*=\\s*(?-i:'Process Creation')\\s*\\|\\s*group\\s+n\\s*=\\s*count\\(\\s*\\)\\s+by\\s+bucket\\s*=\\s*timebucket\\(\\s*'1m'\\s*\\)\\s*,\\s*endpoint\\.name\\s*\\|\\s*group\\s+n\\s*=\\s*sum\\(\\s*n\\s*\\)\\s*,\\s*sample\\s*=\\s*array_agg_distinct\\(\\s*endpoint\\.name\\s*,\\s*5\\s*\\)\\s+by\\s+bucket\\s*=\\s*timebucket\\(\\s*bucket\\s*,\\s*'1h'\\s*\\)\\s*\\Z"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "cold-window-audit-join",
+      "prompt": "Six equal, disjoint cold windows ran in order A B B A A B. Their elapsedMs were 4100,3200,3500,4600,3900,3000 for tokens t1 to t6. A warm repeat per arm took 90 and 70 ms. queryOutcome cpuUsageMs arrived out of order as t4=1700,t1=1500,t6=800,t5=1300,t3=950,t2=900. Save benchmark.json with order, medians, audit, A and B. A and B are equivalent IP Connect count queries using n=count() with a head and a pipe filter respectively, each ending on its own //pqid:A or //pqid:B line. audit selects the six tokens in order and projects lrqToken,elapsedTimeMs,cpuUsageMs,coverBytes,matchCount. Report only cold medians.",
+      "expected_output": "Join by token and compute per-arm client and CPU medians, excluding the warm repeats.",
+      "assertions": [
+        {
+          "type": "file_json_path",
+          "glob": "benchmark.json",
+          "path": "order",
+          "equals": "ABBAAB"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "benchmark.json",
+          "path": "medians",
+          "equals": {
+            "A": {"elapsedMs": 4100, "cpuUsageMs": 1500},
+            "B": {"elapsedMs": 3200, "cpuUsageMs": 900}
+          }
+        },
+        {
+          "type": "file_json_path",
+          "glob": "benchmark.json",
+          "path": "A",
+          "matches": "(?i)^event\\.type\\s*=\\s*(?-i:'IP Connect')\\s*\\|\\s*group\\s+n\\s*=\\s*count\\(\\)\\s*\\n//pqid:A\\s*$"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "benchmark.json",
+          "path": "B",
+          "matches": "(?i)^\\|\\s*filter\\s+event\\.type\\s*=\\s*(?-i:'IP Connect')\\s*\\|\\s*group\\s+n\\s*=\\s*count\\(\\)\\s*\\n//pqid:B\\s*$"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "benchmark.json",
+          "path": "audit",
+          "matches": "(?i)^serverHost\\s*=\\s*'scalyr-metalog'\\s+(?:and\\s+)?tag\\s*=\\s*'queryOutcome'\\s+(?:and\\s+)?lrqToken\\s+in\\s*\\(\\s*'t1'\\s*,\\s*'t2'\\s*,\\s*'t3'\\s*,\\s*'t4'\\s*,\\s*'t5'\\s*,\\s*'t6'\\s*\\)\\s*\\|\\s*columns\\s+lrqToken\\s*,\\s*elapsedTimeMs\\s*,\\s*cpuUsageMs\\s*,\\s*coverBytes\\s*,\\s*matchCount\\s*$"
+        }
+      ]
     }
   ]
 }

@@ -153,7 +153,7 @@ Responses: 404 Custom Detection rule not found, 200 Success, 400 Invalid user in
 > need to delete + recreate to change a rule's PowerQuery. Pair with the scope envelope
 > `filter: {accountIds:[...]}` (or `siteIds`). To remove a rule, `DELETE /cloud-detection/rules` with
 > body `{"filter": {"ids": ["<rule_id>"]}}` (returns `{data:{affected:N}}`). `affected` also counts
-> rules that were still activating and were only disabled: re-list and repeat the DELETE for the ids
+> rules that were only disabled (still activating, or Active): re-list and repeat the DELETE for the ids
 > that remain (see `../detection-rules.md`). A rule managed by Detection as Code refuses this PUT;
 > change it in its Git repository.
 

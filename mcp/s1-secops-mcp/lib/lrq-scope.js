@@ -39,7 +39,7 @@ export function lrqScope(scope) {
 }
 
 // `| [sql] [inner|left|outer] join (q1), (q2) on k` and `| union (q1), (q2)`.
-const SUBQUERY_CMD = /^\|\s*(?:(?:sql\s+)?(?:inner|left|outer)\s+)?(join|union)\b/i;
+const SUBQUERY_CMD = /^\|\s*(?:sql\s+)?(?:(?:inner|left|outer)\s+)?(join|union)\b/i;
 // `| datasource <name>` reads SentinelOne-managed inventory, whose rows carry the
 // site under their own column, not site.id. Measured 2026-10-09 against the
 // S1-Scope ground truth on an account-level token: vulnerabilities 481 = 481,

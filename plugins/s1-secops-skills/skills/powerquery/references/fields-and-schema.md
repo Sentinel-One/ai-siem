@@ -292,8 +292,8 @@ Per-source volume leaderboard. `tag != 'logVolume'` drops SDL ingest-metering ro
 
 ```text
 sca:bytesToCharge=* dataSource.name=* tag != 'logVolume'
-| let gib = number(sca:bytesToCharge) / 1024 / 1024 / 1024
-| group GiB = sum(gib), events = count() by source = dataSource.name
+| group bytes = sum(number(sca:bytesToCharge)), events = count() by source = dataSource.name
+| let GiB = bytes / 1073741824
 | sort -GiB
 | limit 25
 ```
@@ -313,6 +313,13 @@ sca:ingestTime=* dataSource.name=* tag != 'logVolume'
 ```
 
 Source: used throughout the `sdl-solutions` ingest-health-monitoring templates (volume, chargeback, lag, and per-device baseline panels and detections).
+
+---
+
+## HEC-ingested (`isParsed`) timestamp behaviour
+
+- `event.time` is NOT populated on HEC `isParsed` events; the real event timestamp is `timestamp` (epoch **nanoseconds**). `newest(event.time)` returns null, while `newest(timestamp)` works. `strftime(event.time, '%H')` silently returns `"00"` for every row (causing off-hours filters such as `hod < '05'` to match every row), whereas `strftime(timestamp, '%H')` returns the real hour.
+- `timebucket()` reads the implicit event time and is unaffected. When comparing a table-stored nanosecond `timestamp` with an HA-injected epoch-millisecond timestamp, convert units explicitly (`number(last_ms) / 1000000` or multiply ms by `1_000_000`).
 
 ---
 

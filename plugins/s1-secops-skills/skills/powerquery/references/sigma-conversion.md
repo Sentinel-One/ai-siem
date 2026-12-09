@@ -40,9 +40,11 @@ Double every backslash inside a string literal or regex (`ends_with '\\svchost.e
 - `value_count`: two chained groups for an exact count:
   `| group per_value = count() by bucket = timebucket('<timespan>'), <field>, <keys> | group value_count = count() by bucket, <keys> | filter value_count >= N`.
   `estimate_distinct` is approximate, so a threshold on it can miss or misfire at the boundary.
-- Timing for correlations: `runIntervalMinutes = max(5, min(timespan, 60))` and
+- Timing for correlations: `runIntervalMinutes = max(5, min(timespan, 60))`, rounded up to the
+  next divisor of 1440 (an interval such as 7 or 25 is rejected), and
   `lookbackWindowMinutes = 2 x timespan + 5` (at least the interval), so every bucket is read whole
-  by at least one run. Keep lookback divided by interval at or under 96.
+  by at least one run. Stay inside the per-interval lookback caps in `references/detection-rules.md`
+  ("Interval and lookback limits"); a ratio above 96 is rejected on some consoles.
 - Scheduled bodies accept only simple aggregates inside `group` (`count()`, not `count_distinct`).
   Restrictions apply to the part before the first `| group`: see `references/detection-rules.md`.
 

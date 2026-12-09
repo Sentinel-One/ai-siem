@@ -295,7 +295,9 @@ class DocumentedQueriesLintClean(unittest.TestCase):
     def test_examples_pass_the_repo_linter(self):
         failures = []
         for f, body in self._blocks():
-            probe = SENTINEL + body if body.lstrip().startswith("|") else body
+            probe = (SENTINEL + body
+                     if body.lstrip().startswith("|") and not re.match(r"\|\s*union\b", body.lstrip(), re.I)
+                     else body)
             problems = LINTER.pq_problems(probe)
             if problems:
                 failures.append(f"{f.relative_to(ROOT)}:\n{body.strip()[:200]}\n  -> "

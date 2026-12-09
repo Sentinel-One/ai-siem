@@ -63,7 +63,11 @@ Strings support `.method()` chaining: `len(x)` → `x.len()`, `substr(x, y, z)` 
 Printf-style; up to 50 values.
 
 ```text
-| let line = format("%,d events for %s (%.2f%%)", ct, endpoint, ratio * 100)
+dataSource.name='SentinelOne' event.type='Process Creation'
+| group ct = count() by endpoint = endpoint.name
+| sort -ct
+| limit 20
+| let line = format("%,d events for %s", ct, endpoint)
 ```
 
 Specifiers:
@@ -85,7 +89,8 @@ Flags (between `%` and the letter): `-` left-justify, `+` force sign, ` ` (space
 
 `json_object_value(obj, "field")`, parse a JSON string, return the named field's value. Returns a primitive or an array of strings.
 
-```json
+```pq
+| limit 1
 | columns obj = '{"users":[{"name":"A"},{"name":"B"}]}'
 | let users = json_object_value(obj, "users")
 | let first_user = array_get(users, 0)
@@ -196,9 +201,10 @@ Array functions are only in PowerQueries (not alerts). Arrays cap at 8 MB. Creat
 
 ```text
 tgt.file.size = *
-| group sizes = array_agg(tgt.file.size) by endpoint.name
-| let big_files = sizes.filter(func(x) -> x > 1_000_000)
-| let avg_big = big_files.mean()
+| group avg_big = avg(tgt.file.size where tgt.file.size > 1_000_000),
+        sample_sizes = array_agg(tgt.file.size, 20)
+  by endpoint.name
+| let big_sample = sample_sizes.filter(func(x) -> x > 1_000_000)
 ```
 
 ---

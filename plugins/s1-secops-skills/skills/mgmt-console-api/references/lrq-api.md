@@ -166,11 +166,22 @@ LRQ returning `matchCount=0` with HTTP 200 is the most common silent-failure mod
 - `percentile(x, N)` - not real. Use `p50(x)`, `p95(x)`, `p99(x)`.
 - `filter x = null` before `x` has been defined - HTTP 500. Use `filter !(x = *)` instead.
 
-## Slicing & parallelism
+## Slicing decision matrix
 
-For long windows, split the time range into slices, run them in parallel, then merge client-side.
-On a 30-day window this is the single biggest speed-up available. `powerquery_run` does this with
-`slices` and `merge`; the measurements below are why its defaults are what they are.
+Choose slicing strategy from projected work per slice, merge semantics, and observed tenant response (not a blanket "always slice in parallel" rule):
+
+| Workload | Strategy | Stop / completeness condition |
+|---|---|---|
+| Short, selective read (`<= 24 h`) or unknown cost | Run one query first. For a new heavy shape, probe a bounded interval before choosing execution for the full window. | Keep the requested UTC bounds in the final result. |
+| Moderate-volume, mergeable PQ aggregate (`> 24 h`) | Use `powerquery_run` with `slices` 7-15 in parallel + `merge` (`count`/`sum`/`min`/`max`). On 14.1M/30d, 7-15 parallel slices ran in 4.7-5.2 s vs 20.9-40.0 s unsliced. | Name every group-by column in `keys` and every aggregate column in `sum`/`min`/`max`. Trailing `\| sort` / `\| limit` runs after the merge. |
+| Multi-hundred-million-row slices (~10^9 events/day heavy tenant) | Slice narrow (e.g., 1-day explicit UTC windows) and run **sequentially** (`slices: 1` per call, or Python `--workers 1`) with per-slice retry and a wall-clock deadline. | Measured on ~9e8/day tenant: 3 parallel 1d slices took 334 s with 2 failures vs 46 s/slice sequential. Increase concurrency only after measuring it. |
+| Non-additive stats (`estimate_distinct`, `avg`, percentiles, `top`) or cross-window joins | Run unsliced, or redesign into composable parts (`avg` = sum of sums / sum of counts). | Verify byte-identical totals on a closed window before switching. |
+| `savelookup` | Never slice. Run one authorized, unsliced publication (`s1-secops-mcp` rejects `slices > 1` with `savelookup` even without `merge`). | Default `savelookup` replaces the table; `'merge'` has no concurrent multi-writer guarantee. |
+| Raw `queryType: "LOG"` evidence export | Use filter-only `query`, explicit UTC bounds, `outputFile`, `previewRows: 0`, `logRowFormat: "event"`, no `merge`. | Check `truncatedByServerCap`, `anySliceTruncated`, `partialResultsDueToTimeLimit`, `omittedEvents`, and each `sliceSummary`. Subdivide only capped intervals; stop if `mid <= start` or `mid >= end`. |
+
+## Slicing & parallelism (moderate-volume benchmarks)
+
+For moderate-volume long windows with mergeable aggregates, splitting the time range into 7-15 parallel slices and merging client-side gives a 4x to 8x speedup. `powerquery_run` does this with `slices` and `merge`; for heavy multi-hundred-million-row scans use sequential narrow slices per the decision matrix above (see `query-cost.md` section 4).
 
 ### Measured on S-26.3.4 (2026-10-05)
 
@@ -227,9 +238,15 @@ The reference implementation (`merge_aggregate` in the runner) handles sum/min/m
 4. **parallel_run_roundrobin(clients, query, spans, max_workers)** - binds each span to `clients[i % len(clients)]` and runs each slice's full lifecycle on its bound client. One client is enough at about 15 in flight; extra tokens only help past the launch throttle.
 5. **merge_aggregate(results, key_cols, sum_cols, min_cols, max_cols)** - client-side post-aggregation.
 
+## Ingest metering and site scope
+
+Every ingest writes receive-time accounting rows (`tag='logVolume'`, fields `metric` / `value` / `path1`, plus `sca:bytesToCharge` and `sca:ingestTime`) under the source's own `dataSource.name`. `powerquery_run` and `pq.run_pq()` exclude them automatically (`tag != 'logVolume'`) unless `includeMetering: true` is set or the query already mentions `logVolume` or opens with `| datasource`, `| dataset`, `| join` (including typed joins), or `| union`.
+
+s1-secops-mcp 1.6.1 inserts the automatic predicate at the first top-level `|` (outside quotes, at parenthesis depth 0), so an initial filter holding a subquery (`f in (... | group 1 by f)`) keeps its parentheses: `tag != 'logVolume' and (<initial filter>) | ...`. The `site.id` term added for a `scope` of `"<accountId>:<siteId>"` is inserted at the same point. The predicate does not reach inside the subquery: when a subquery ranks or counts by source (`dataSource.name in (dataSource.name=* | group n=count() by dataSource.name | sort -n | limit 5 ...)`), write `tag != 'logVolume'` inside the subquery's own filter too. On s1-secops-mcp 1.6.0, upgrade to 1.6.1.
+
 ## LOG queries are a separate primitive
 
-For workflows that need every parsed field on every matching row (identity investigations, all-attribute hunts, evidence-grade exports), the right primitive is `queryType: "LOG"`, which has a different body shape and different failure modes from PQ. `powerquery_run` takes `queryType: "LOG"` directly (filter only in `query`, `logLimit` up to 5000, `truncatedByServerCap: true` when a slice hit the cap, combine with `slices` and `outputFile`). The host-only `scripts/pq.py` in `mgmt-console-api` runs `queryType: "PQ"` only.
+For workflows that need every parsed field on every matching row (identity investigations, all-attribute hunts, evidence-grade exports), the right primitive is `queryType: "LOG"`, which has a different body shape and different failure modes from PQ. `powerquery_run` takes `queryType: "LOG"` directly (filter only in `query`, `logLimit` up to 5000, `truncatedByServerCap: true` when a slice hit the cap, `logRowFormat: "event"` to emit `{timestamp, severity, values}` with `serverInfo` session fields merged into `values`, `previewRows: 0` for summary-only file receipts with `observedStart`/`observedEnd`/`undatedRows`, plus `slices` and `outputFile`). The host-only `scripts/pq.py` in `mgmt-console-api` runs `queryType: "PQ"` only.
 
 ### Body shape
 
@@ -268,8 +285,10 @@ def run_log_with_subdivision(client, filter_expr, start, end, limit=5000):
                         end_time=end, limit=limit)
     if len(res["matches"]) < limit:
         return res["matches"]                  # not capped
-    # Cap hit. Subdivide and recurse.
+    # Cap hit. Subdivide and recurse, stopping if the interval cannot be split further.
     mid = midpoint(start, end)
+    if mid <= start or mid >= end:
+        raise RuntimeError(f"LOG cap hit on indivisible interval {start} to {end}")
     return (run_log_with_subdivision(client, filter_expr, start, mid, limit)
             + run_log_with_subdivision(client, filter_expr, mid, end, limit))
 ```
@@ -306,8 +325,11 @@ When the LOG search predicate is an identity string (email, user id, IP), the re
 Cleanest separator observed: **presence of `dataSource.name`** indicates a parsed real-world event; absence indicates SDL platform-internal audit. Always partition the result set on this and report investigation-noise as a separate quantity.
 
 ```python
-subject = [r for r in matches if r.get("dataSource.name")]
-audit   = [r for r in matches if not r.get("dataSource.name")]
+def _row_fields(row):
+    return row["values"] if isinstance(row.get("values"), dict) else row
+
+subject = [r for r in matches if _row_fields(r).get("dataSource.name")]
+audit   = [r for r in matches if not _row_fields(r).get("dataSource.name")]
 ```
 
 ## Checklist before launching a programmatic PQ or LOG query

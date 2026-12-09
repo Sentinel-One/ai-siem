@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.6.5 and s1-secops-skills plugin 1.4.10: PowerQuery timing, exports and diagnostics
+
+- s1-secops-mcp: `powerquery_run` reports `elapsedMs` and SDL's completeness flags (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`) per result and per slice.
+- s1-secops-mcp: `previewRows` for `outputFile` receipts, `logRowFormat: "event"` for LOG rows, and the time range a LOG export holds.
+- s1-secops-mcp: `startTime` and `endTime` on `powerquery_enumerate_sources` and `powerquery_schema_discover`.
+- s1-secops-mcp: typed joins (including `| sql join`) run as written; short queries return from the launch response; LRQ failures name their cause; a failed slice cancels the others; a sliced `| savelookup` is refused; `outputFile` writes the whole result or leaves no file.
+- powerquery: a cost table in the entry point, one slicing decision matrix shared with sdl-api and mgmt-console-api, Summary Service rules, detection rule guidance (backslashes in rule text, scheduled interval and lookback limits, MITRE per scope), and a three-tier query linter with new evals.
+- powerquery: correlation rules with custom grouping across data sources (each source's field in one entity group), validated with alerts as the proof, and when an ordered rule fires.
+- sdl-dashboard: Summary Service rules for panels, and corrected panel examples.
+- sdl-solutions: detection testing proves single-event, correlation, First Seen and scheduled rules.
+- mgmt-console-api: raising an alert from a hunt finding (Event Search marks and `dv-mark-as-threat`); Detection Library created and updated times, release notification, sorting and paging; corrected PowerQuery recipes and custom detection rule lifecycle details.
+- soc-investigator and sdl-solutions: alerts raised by hand from Event Search are recognised and kept out of noise tuning.
+- Image: base updated to the current distroless Node 24 build (Node v24.23.0).
+- Plugin bundle rebuilt at 1.4.10.
+- Contributors: Pier-Luc Charbonneau (PowerQuery timing, completeness, export and diagnostics changes, and the PowerQuery skill rework).
+
 ### Added - s1-secops-skills plugin 1.4.9 (s1-secops-mcp unchanged at 1.6.4): First Seen rules, the alert Export API and LLM actions
 
 - mgmt-console-api: First Seen rules (`queryType: "uebafirstseen"`): create body, listing filter, validation rules, lifecycle, the alert they raise and current limits. Detection Library API: rule types, required scope, cursor paging.

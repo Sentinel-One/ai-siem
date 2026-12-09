@@ -78,7 +78,7 @@ src.process.cmdline matches '(?i)\\s-(e|en|enc|enco|encod|encode|encoded|encoded
 ```text
 event.type = 'Process Creation'
 src.process.name in ('certutil.exe', 'bitsadmin.exe', 'mshta.exe', 'regsvr32.exe', 'rundll32.exe')
-(src.process.cmdline contains 'http://' or src.process.cmdline contains 'https://' or src.process.cmdline contains 'frombase64string')
+src.process.cmdline contains ('http://', 'https://', 'frombase64string')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -96,7 +96,7 @@ src.process.name in ('certutil.exe', 'bitsadmin.exe', 'mshta.exe', 'regsvr32.exe
 ```text
 event.type = 'Process Creation'
 src.process.name = 'rundll32.exe'
-src.process.cmdline matches '(?i)javascript:'
+src.process.cmdline contains 'javascript:'
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -116,7 +116,7 @@ src.process.cmdline matches '(?i)javascript:'
 
 ```text
 event.type in ('Registry Value Create', 'Registry Value Modified')
-registry.keyPath matches '(?i)(\\\\Run\\\\|\\\\RunOnce\\\\|\\\\RunServices\\\\)'
+registry.keyPath contains ('\\Run\\', '\\RunOnce\\', '\\RunServices\\')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -152,7 +152,7 @@ src.process.cmdline matches '(?i)(schtasks\\s+/create|new-scheduledtask|register
 
 ```text
 event.type = 'Process Creation'
-src.process.cmdline matches '(?i)(__EventFilter|CommandLineEventConsumer|FilterToConsumerBinding)'
+src.process.cmdline contains ('__EventFilter', 'CommandLineEventConsumer', 'FilterToConsumerBinding')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -172,7 +172,7 @@ src.process.cmdline matches '(?i)(__EventFilter|CommandLineEventConsumer|FilterT
 
 ```text
 event.type in ('Registry Value Create', 'Registry Value Modified')
-registry.keyPath matches '(?i)\\\\Classes\\\\ms-settings\\\\Shell\\\\Open\\\\command'
+registry.keyPath contains '\\Classes\\ms-settings\\Shell\\Open\\command'
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -190,7 +190,7 @@ registry.keyPath matches '(?i)\\\\Classes\\\\ms-settings\\\\Shell\\\\Open\\\\com
 
 ```text
 event.type = 'Process Creation'
-src.process.cmdline matches '(?i)(printspoofer|juicypotato|tokenvator|getsystem)'
+src.process.cmdline contains ('printspoofer', 'juicypotato', 'tokenvator', 'getsystem')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -211,11 +211,7 @@ src.process.cmdline matches '(?i)(printspoofer|juicypotato|tokenvator|getsystem)
 
 ```text
 event.type = 'Process Creation'
-(
-  src.process.cmdline contains 'wevtutil cl'
-  or src.process.cmdline matches '(?i)Clear-EventLog'
-  or src.process.cmdline matches '(?i)Clear-WinEvent'
-)
+src.process.cmdline contains ('wevtutil cl', 'Clear-EventLog', 'Clear-WinEvent')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -276,7 +272,7 @@ event.type = 'Process Creation'
 event.type = 'Process Creation'
 (
   (src.process.name in ('procdump.exe', 'procdump64.exe') and src.process.cmdline contains 'lsass')
-  or src.process.cmdline matches '(?i)(mimikatz|sekurlsa|secretsdump|comsvcs\\.dll)'
+  or src.process.cmdline contains ('mimikatz', 'sekurlsa', 'secretsdump', 'comsvcs.dll')
 )
 | group
     count      = count(),

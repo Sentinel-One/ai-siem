@@ -118,7 +118,7 @@ const PROMPTS = [
 
 export const SERVER_INFO = {
   name: 's1-secops-mcp-server',
-  version: '1.6.4',
+  version: '1.6.5',
 };
 
 export const PROTOCOL_VERSION = '2024-11-05';

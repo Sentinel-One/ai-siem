@@ -112,7 +112,7 @@ Mechanics:
    ships separately in `assets/ingesthealth_detections_parser_drift_optional.template.json` and is OPTIONAL:
    it is environment-specific, do NOT deploy by default, tune the drift_ratio threshold first.
 4. Ingest loss: per device via `assets/ingesthealth_watchdog.workflow.template.json` (anti-join LRQ in a
-   POLL LOOP; the scheduled engine rejects `left join`, so this runs as an HA LRQ, not a STAR rule).
+   POLL LOOP; its baseline side reads a `| dataset` table, which a scheduled body cannot, so this runs as an HA LRQ, not a STAR rule).
 5. Notifier: `assets/ingesthealth_alert_notifier.workflow.template.json` (trigger `name contains 'Ingest
    Health'` -> send_email). Core actions only; activate directly.
 6. Dashboard: put_file `assets/ingesthealth_dashboard.template.json` -> `/dashboards/Ingest Health Monitoring`.

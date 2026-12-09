@@ -106,7 +106,7 @@ Deploy envelope (render `assets/exclusion_detection_single_event.template.json`)
 
 Single-event rule rules:
 
-- **Backslash escaping (validated).** The engine matches a SINGLE backslash. Write one backslash in the console UI (`('corp\jdoe')`, `matches '(?i)\s...'`); double each backslash in the JSON POST body (`corp\\jdoe`, `\\s`) so JSON decoding restores one. The double-backslash form typed into the UI does NOT match.
+- **Backslash escaping.** Double every backslash in the rule text, in the console and in the API rule text alike (`('corp\\jdoe')`, `matches '(?i)\\s...'`). A single backslash escapes the next character, so `('corp\jdoe')` is `corpjdoe` and never matches the account. The JSON POST body doubles each one again (`corp\\\\jdoe`). Details: `powerquery/references/detection-rules.md`, "S1QL string escaping".
 - **`in:anycase`** makes the exclusion case-insensitive. Match the exact value format the field carries (for example `src.process.user` is `DOMAIN\username` on EDR).
 - **No lookup, no dashboard.** The list is hardcoded; to change it, edit the rule body (`PUT /web/api/v2.1/cloud-detection/rules/{id}`). For a large or frequently-changing list, use the scheduled path instead.
 - **Auto-binds the Target Asset** from the matched event; no `entityMappings` needed.
@@ -137,7 +137,7 @@ Worked example (encoded-PowerShell spike per user, excluding engineering account
       "entity": "user", "matchInOrder": false, "timeWindow": {"windowMinutes": 60},
       "subQueries": [
         {"matchesRequired": 2,
-         "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\s-enc' and NOT (src.process.user in:anycase ('corp\\jdoe','corp\\asmith'))"}
+         "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\\\s-enc' and NOT (src.process.user in:anycase ('corp\\\\jdoe','corp\\\\asmith'))"}
       ]
     }
   },
@@ -148,8 +148,8 @@ Worked example (encoded-PowerShell spike per user, excluding engineering account
 Render `assets/exclusion_detection_correlation.template.json`. Correlation rule rules:
 
 - **`queryLang` MUST be `"2.0"`.** A correlation POST without it (or with `"1.0"`) returns HTTP 400 `query lang must be 2.0`. `s1ql` stays an empty string; the logic is in `correlationParams`.
-- **`correlationParams` shape:** `entity` is one of `user`/`process`/`ip`/`endpoint`/`storyline`/`custom`/`none`; `matchInOrder` (`true` = ordered A-then-B sequence); 1 to 10 `subQueries[]` each `{subQuery, matchesRequired}`; `timeWindow.windowMinutes` is one of {1,5,10,30,60,240,480,720}.
-- **Same backslash escaping as single-event** (one backslash in the UI, double each backslash in the JSON POST body so JSON decoding restores one).
+- **`correlationParams` shape:** `entity` is one of `user`/`process`/`ip`/`endpoint`/`storyline`/`custom`/`none`; `matchInOrder` (`true` = ordered A-then-B sequence); 1 to 10 `subQueries[]` each `{subQuery, matchesRequired}`; `timeWindow.windowMinutes` is one of {10,30,60,240,480,720}.
+- **Same backslash escaping as single-event** (every backslash doubled in the rule text, doubled again in the JSON POST body).
 - **Append the negative list to every sub-query keyed to the excluded entity**, or the allowlisted entity can still satisfy the threshold through an un-filtered sub-query.
 - **No lookup, no dashboard** (no pipes): the list is hardcoded in the sub-query; to change it, edit the rule (`PUT /web/api/v2.1/cloud-detection/rules/{id}`). For a large or dynamic list, use the scheduled path.
 - **Inline mitigation is available** (like single-event): set `treatAsThreat`/`networkQuarantine` deliberately for active response.

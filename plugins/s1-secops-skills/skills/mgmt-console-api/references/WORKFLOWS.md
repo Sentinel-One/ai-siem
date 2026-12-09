@@ -272,7 +272,7 @@ rule_body = {
 resp = c.post("/web/api/v2.1/cloud-detection/rules", json_body=rule_body)
 rule_id = resp["data"]["id"]
 
-# Enable. New rules are created in Draft regardless of the status field on POST.
+# Enable. A create with status "Disabled" is stored as Draft ("Active" goes straight to Activating).
 c.put(
     "/web/api/v2.1/cloud-detection/rules/enable",
     json_body={"filter": {"ids": [rule_id], "accountIds": ["<account_id>"]}},
@@ -291,6 +291,69 @@ Key points:
 - To list scheduled rules: `GET /web/api/v2.1/cloud-detection/rules?accountIds=...&isLegacy=false`. The `isLegacy=false` is required or the list call returns zero results for scheduled rules.
 - To delete rules: `DELETE /web/api/v2.1/cloud-detection/rules` with body `{"filter": {"ids": [...], "accountIds": [...]}}`.
 - When sources lack fully mapped OCSF fields, use `| parse "pattern=$var$ " from message` to extract fields from raw syslog/CEF message strings before grouping.
+
+---
+
+## 11. From a hunt finding to an alert (no rule)
+
+Event Search can raise an alert from one event you found, with no detection rule behind it. Three
+actions, one-time, nothing to tune afterwards. Per the product documentation:
+
+| Console action (Event Search > Actions) | Events | Where the alert lands | API route |
+|---|---|---|---|
+| **Mark as alert** | EDR and third-party (XDR) events, one at a time | Alerts > Custom alerts: product STAR, detection engine "Custom Rule", Initiated by the user | None for this exact action. To raise an alert from a finding through the API, post it with `uam_post_alert` (`UNIFIED_ALERTS.md`) |
+| **Mark as suspicious** | EDR events, one or more | Alerts > Endpoint; mitigation follows the endpoint policy | `POST /web/api/v2.1/threats/dv-mark-as-threat`, `status: "suspicious"` |
+| **Mark as threat** | EDR events, one or more | Alerts > Endpoint; mitigation follows the endpoint policy | the same endpoint, `status: "threat"` |
+
+Also per the product documentation: not eligible are events with neither `dataSource.name` nor
+`dataSource.vendor`, and SentinelOne's own `alert` and `ActivityFeed` records. Mark as alert
+raises one alert per mark (marking the same event again duplicates it), at most 20 per minute,
+and lets you pick which storyline id roots the alert (`src.process.storyline.id` by default, or
+`tgt.process.storyline.id`, `src.process.parent.storyline.id`, `osSrc.process.storyline.id`); its
+Active Response option (network quarantine, treat as threat) applies to EDR events only.
+Permissions: SDL Search Edit (for the Actions menu), "SDL - Mark as alert" Manage, Endpoint
+Threats Mark suspicious / Mark threat, and Network Quarantine to isolate.
+
+The API route for suspicious or threat:
+
+```json
+POST /web/api/v2.1/threats/dv-mark-as-threat
+{"data": {"events": [{"storyline": "<tgt.process.storyline.id>", "agentUuid": "<agent.uuid>"}],
+          "status": "suspicious", "initiatedBy": "dvManual"}}
+```
+
+`events` takes 1 to 1000 entries; the spec accepts `agentId` as well and gives `agentUuid`
+precedence. Measured 2026-12-10 on S-26.4.2 against a Linux agent in protect mode, with a benign
+test binary:
+
+- **`affected: 1` means sent, not done.** The command goes to the agent. Confirm the outcome in
+  the activity log (`GET /web/api/v2.1/activities`, the agent's site): 4101 "Mark as Suspicious
+  command ... has been sent", then either the threat activities or 4103 with `error:
+  "idNotFound"`.
+- **The storyline must still be live on the endpoint.** Marking the storyline of a process that
+  had exited three minutes earlier failed with 4103 ("the ID does not exist anymore in the
+  agent") and raised no alert. Marking a running process worked: within 3 s the analyst verdict
+  became Suspicious (2030), the protect policy killed the process (2001), and the file was
+  quarantined (2004). Mark promptly. On a detect-only policy, expect the policy to decide
+  mitigation (not measured).
+- **A suspicious mark mitigates too.** Under a protect policy the marked process was killed and
+  its file quarantined. Never mark a storyline whose image is a shared system binary or
+  interpreter (`bash`, `python`, `powershell.exe`, or a renamed copy of one) without the user's
+  explicit consent: on that endpoint it can be killed and quarantined.
+- **What it creates.** A threat (`GET /threats?ids=...`) with `detectionEngines` Manual,
+  `initiatedBy: "dv_command"`, `initiatingUsername` set to the caller, and `threatName` set to
+  the file name; and a UAM alert (severity Medium here, product CWS for this Linux agent) named
+  after the file and the storyline's behavioural indicator ("<file> - Creation of a suspicious
+  executable file detected" in this test), whose `analystVerdict` the mark set to
+  `TRUE_POSITIVE_BENIGN_BUT_SUSPICIOUS` within a second (activity 2030). In the `alert` data
+  source it shows `finding_info.analytic.name` `Deep Visibility Command` and no
+  `finding_info.analytic.uid`.
+- **Blocklist.** `status: "suspicious"` added no blocklist entry. The endpoint description says a
+  threat mark adds the item to the blocklist, so `status: "threat"` on a shared binary can block
+  that hash across the scope. Test with a file whose hash is unique.
+
+Treat these as actions with side effects: confirm with the user before marking, and close test
+alerts with a note.
 
 ---
 

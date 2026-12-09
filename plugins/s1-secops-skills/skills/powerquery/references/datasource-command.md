@@ -101,28 +101,27 @@ full: `commands-reference.md`, `lookup`.
 
 ```text
 // Identity enrichment table, keyed on samAccountName, empties suppressed
+// (starts with | sort id | let ... before columns to bypass single-page adapter truncation)
 | datasource assets from 'surface/identity'
+| sort id
+| let user_riskfactors = (riskFactors == '[]' ? null : riskFactors)
 | filter resourceType = 'AD User'
 | filter objectSid = *
 | columns username=samAccountName, user_principal=principalName, user_sid=objectSid,
           user_domain=domain, user_dn=distinguishedName, user_groups=memberOf,
-          user_privileged=privileged, user_criticality=assetCriticality, _rf=riskFactors
-| let user_riskfactors = (_rf == '[]' ? null : _rf)
-| columns username, user_principal, user_sid, user_domain, user_dn, user_groups,
-          user_privileged, user_criticality, user_riskfactors
+          user_privileged=privileged, user_criticality=assetCriticality, user_riskfactors
 | limit 1000
 | savelookup 'assetIdentityLookup'
 
 // Endpoint enrichment table, keyed on hostname
 | datasource assets from 'surface/endpoint'
+| sort id
+| let device_riskfactors = (riskFactors == '[]' ? null : riskFactors)
 | filter name = *
 | filter agentUuid = *
 | columns hostname=name, device_os=os, device_ip=agentLastReportedIp,
           device_agentuuid=agentUuid, device_lastuser=agentLastLoggedInUser,
-          device_site=s1SiteName, device_criticality=assetCriticality, _rf=riskFactors
-| let device_riskfactors = (_rf == '[]' ? null : _rf)
-| columns hostname, device_os, device_ip, device_agentuuid, device_lastuser,
-          device_site, device_criticality, device_riskfactors
+          device_site=s1SiteName, device_criticality=assetCriticality, device_riskfactors
 | limit 2000
 | savelookup 'assetEndpointLookup'
 ```
@@ -202,8 +201,8 @@ The `metering` datasource exposes Usage Metering reports for cost, usage, and (f
 // Active endpoints missing a protection surface
 | datasource assets
 | filter assetStatus = 'Active'
-| columns missingCoverage
-| group count() by missingCoverage
+| group count=count() by missingCoverage
+| sort -count
 
 // Vulnerability count by severity
 | datasource vulnerabilities
@@ -222,6 +221,7 @@ The `metering` datasource exposes Usage Metering reports for cost, usage, and (f
 
 ## Gotchas (quick list)
 
+- Avoid `| top` on `| datasource assets` (much slower: 64 s vs 3.7 s measured on about 20,000 assets); use `| group n=count() by <field> | sort -n, +<field> | limit 20` instead.
 - Single-quote any dataset name containing a slash: `from 'surface/identity'`.
 - On `| datasource assets`, put predicates after the pipe with `| filter`. `where (<predicate>)` returns
   at most 20 rows whatever the predicate, with no error (measured: Active 20 vs 249 with `| filter`;

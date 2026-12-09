@@ -23,7 +23,8 @@ export function sliceWindow(startTime, endTime, n) {
   const s = new Date(startTime).getTime();
   const e = new Date(endTime).getTime();
   if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) throw new Error('slicing needs a valid window with endTime after startTime');
-  const iso = (t) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
+  const keepMs = (s % 1000) !== 0 || (e % 1000) !== 0 || (e - s) < n * 1000;
+  const iso = (t) => keepMs ? new Date(t).toISOString() : new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
   const out = [];
   for (let i = 0; i < n; i++) {
     const a = s + Math.floor(((e - s) * i) / n);
@@ -33,11 +34,12 @@ export function sliceWindow(startTime, endTime, n) {
   return out;
 }
 
-async function pool(items, limit, fn) {
+async function pool(items, limit, fn, signal) {
   const results = new Array(items.length);
   let next = 0;
   async function worker() {
     while (next < items.length) {
+      if (signal?.aborted) break;
       const i = next++;
       results[i] = await fn(items[i], i);
     }
@@ -99,6 +101,7 @@ export function validateMergeSpec(merge, colNames) {
 }
 
 const NON_MERGEABLE = /\b(estimate_distinct|count_distinct|avg|median|percentile|p\d{2}|stddev|savelookup)\s*\(|\|\s*(top|savelookup)\b/i;
+const SAVELOOKUP_RE = /\|\s*savelookup\b|\bsavelookup\s*\(/i;
 
 /** Split a PQ string on top-level pipes (outside quotes). Exported for tests. */
 export function splitPipes(q) {
@@ -199,9 +202,12 @@ export function applyPost(rows, post) {
 }
 
 export async function slicedRun(query, opts) {
-  const { slices, merge, concurrency = MAX_SLICES, queryType = 'PQ' } = opts;
+  const { slices, merge, concurrency = MAX_SLICES, queryType = 'PQ', signal: callerSignal } = opts;
   const n = Math.max(1, Math.min(Number(slices) || 1, MAX_SLICES));
   const { startTime, endTime } = resolveLrqWindow(opts);
+  if (queryType === 'PQ' && n > 1 && SAVELOOKUP_RE.test(query)) {
+    throw new Error('savelookup cannot be sliced: parallel slices would race and overwrite the same lookup table. Run savelookup unsliced (or sequentially in separate calls).');
+  }
   if (queryType === 'PQ' && merge && NON_MERGEABLE.test(query)) {
     throw new Error('This query uses a non-additive aggregate or savelookup, which cannot be merged across slices. Run it unsliced, or slice the parts (avg = sum of sums / sum of counts).');
   }
@@ -214,20 +220,64 @@ export async function slicedRun(query, opts) {
     // recognisable; the post-run check below stays as the backstop.
     if (expectedCols) validateMergeSpec(merge, expectedCols);
   }
+  callerSignal?.throwIfAborted();
   const windows = sliceWindow(startTime, endTime, n);
   const t0 = Date.now();
-  const parts = await pool(windows, Math.min(concurrency, MAX_SLICES), async (w) => {
-    const r = await lrqRun(query, { ...opts, startTime: w.startTime, endTime: w.endTime, maxRows: Number.MAX_SAFE_INTEGER });
-    return { window: w, r };
-  });
+  const controller = new AbortController();
+  const forwardCallerAbort = () => {
+    if (!controller.signal.aborted) controller.abort(callerSignal.reason);
+  };
+  callerSignal?.addEventListener('abort', forwardCallerAbort, { once: true });
+  let parts;
+  try {
+    parts = await pool(windows, Math.min(concurrency, MAX_SLICES), async (w, index) => {
+      const failSlice = (err) => {
+        if (!controller.signal.aborted) {
+          controller.abort(new Error(`Slice ${index + 1} of ${n} (${w.startTime} to ${w.endTime}): ${err.message}`, { cause: err }));
+        }
+      };
+      try {
+        const r = await lrqRun(query, {
+          ...opts, ...w, maxRows: Number.MAX_SAFE_INTEGER, signal: controller.signal, onError: failSlice,
+        });
+        return { window: w, r };
+      } catch (err) {
+        failSlice(err);
+        throw controller.signal.reason;
+      }
+    }, controller.signal);
+  } finally {
+    callerSignal?.removeEventListener('abort', forwardCallerAbort);
+  }
+  // pool() stops taking slices once the signal aborts, so an abort that lands
+  // between slices returns gaps instead of rejecting: surface the abort reason.
+  if (controller.signal.aborted) throw controller.signal.reason;
   const elapsedMs = Date.now() - t0;
 
   const sliceSummary = parts.map(({ window, r }) => ({
     ...window,
     rows: r.totalRows,
     matchCount: r.matchCount,
+    elapsedMs: r.elapsedMs,
     ...(queryType === 'LOG' ? { truncatedByServerCap: r.truncatedByServerCap } : {}),
+    ...(r.partialResultsDueToTimeLimit !== undefined ? { partialResultsDueToTimeLimit: r.partialResultsDueToTimeLimit } : {}),
+    ...(r.omittedEvents !== undefined ? { omittedEvents: r.omittedEvents } : {}),
+    ...(r.discardedArrayItems !== undefined ? { discardedArrayItems: r.discardedArrayItems } : {}),
+    ...(r.warnings?.length ? { warnings: r.warnings } : {}),
   }));
+
+  const diagRollup = {};
+  if (sliceSummary.some(s => s.partialResultsDueToTimeLimit !== undefined)) {
+    diagRollup.anySlicePartial = sliceSummary.some(s => s.partialResultsDueToTimeLimit === true);
+  }
+  if (sliceSummary.some(s => s.omittedEvents !== undefined)) {
+    diagRollup.totalOmittedEvents = sliceSummary.reduce((a, s) => a + (Number(s.omittedEvents) || 0), 0);
+  }
+  if (sliceSummary.some(s => s.discardedArrayItems !== undefined)) {
+    diagRollup.totalDiscardedArrayItems = sliceSummary.reduce((a, s) => a + (Number(s.discardedArrayItems) || 0), 0);
+  }
+  const allWarnings = sliceSummary.flatMap(s => s.warnings || []);
+  if (allWarnings.length) diagRollup.warnings = [...new Set(allWarnings)];
 
   if (queryType === 'LOG') {
     const matches = parts.flatMap(p => p.r.matches);
@@ -236,6 +286,7 @@ export async function slicedRun(query, opts) {
       rows: matches, totalRows: matches.length,
       scopeApplied: parts[0]?.r.scopeApplied,
       anySliceTruncated: sliceSummary.some(s => s.truncatedByServerCap),
+      ...diagRollup,
       sliceSummary,
     };
   }
@@ -251,6 +302,7 @@ export async function slicedRun(query, opts) {
     note: merge ? undefined : 'Rows from every slice are concatenated, not merged. Pass merge {keys,sum,min,max} to combine group-by results across slices.',
     columns, rows, totalRows: rows.length,
     matchCount: parts.reduce((a, p) => a + (Number(p.r.matchCount) || 0), 0),
+    ...diagRollup,
     effectiveQuery: parts[0]?.r.effectiveQuery,
     scopeApplied: parts[0]?.r.scopeApplied,
     meteringExcluded: parts[0]?.r.meteringExcluded,

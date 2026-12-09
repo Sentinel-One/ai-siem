@@ -57,13 +57,6 @@ PQ_LANGS = {"text", "powerquery", "pq"}
 COUNTER_EXAMPLE = re.compile(r"←|^\s*(?:#|//)\s*(?:wrong|bad|do not|don't)\b",
                              re.I | re.M)
 
-# `tools/run_evals.py` rejects a leading `|` outright. SKILL.md documents the
-# empty-initial-filter form (`| group ct=count() by event.type`) as legal, and
-# `| join` MUST start with a pipe. Prepending a sentinel predicate bypasses that
-# one rule only; the rule is anchored to the start of the string, so every other
-# rule still applies to the whole block.
-SENTINEL = "event.time=*\n"
-
 # Floor on how many blocks get linted. Without it, an over-broad skip rule could
 # hollow the test out while it still reported green.
 MIN_BLOCKS = 120
@@ -98,8 +91,7 @@ class DocumentedQueriesLintClean(unittest.TestCase):
     def test_examples_pass_the_repo_linter(self):
         failures = []
         for f, body in _pq_blocks():
-            probe = SENTINEL + body if body.lstrip().startswith("|") else body
-            problems = LINTER.pq_problems(probe)
+            problems = LINTER.pq_problems(body)
             if problems:
                 failures.append(
                     f"{f.relative_to(ROOT)}:\n{body.strip()[:200]}\n  -> "
@@ -198,12 +190,12 @@ class LiveFindings20261009(unittest.TestCase):
         self.assertIn("`site.id='<siteId>'`, which matches both forms", self.lrq)
 
     def test_lrq_api_copies_stay_identical(self):
-        # mgmt-console-api's copy is mirrored by the lead; compare what exists.
         mine = (SKILL_DIR / "references" / "lrq-api.md").read_bytes()
-        other = ROOT / "sdl-api" / "references" / "lrq-api.md"
-        if other.is_file():
-            self.assertEqual(mine, other.read_bytes(),
-                             "powerquery and sdl-api copies of lrq-api.md diverged")
+        for sibling in ("sdl-api", "mgmt-console-api"):
+            other = ROOT / sibling / "references" / "lrq-api.md"
+            if other.is_file():
+                self.assertEqual(mine, other.read_bytes(),
+                                 f"powerquery and {sibling} copies of lrq-api.md diverged")
 
     def test_correlation_window_does_not_deduplicate(self):
         self.assertIn("A window also does not deduplicate.", self.rules)
@@ -216,14 +208,15 @@ class MeteringRewriteAtTopLevelPipe(unittest.TestCase):
 
     def setUp(self):
         self.skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-        self.rule21 = self.skill.split("21. **Exclude SDL ingest-metering rows")[1].split("\n22. ")[0]
+        lrq = (SKILL_DIR / "references" / "lrq-api.md").read_text(encoding="utf-8")
+        self.metering_section = lrq.split("## Ingest metering and site scope")[1].split("\n## ")[0]
 
-    def test_rule21_states_current_behaviour(self):
+    def test_metering_section_states_current_behaviour(self):
         self.assertIn("s1-secops-mcp 1.6.1 inserts the automatic predicate at the first top-level `|`",
-                      self.rule21)
-        self.assertIn("parenthesis depth 0", self.rule21)
-        self.assertRegex(self.rule21, r"`site\.id` term[^\n]*same point")
-        self.assertIn("On s1-secops-mcp 1.6.0, upgrade to 1.6.1.", self.rule21)
+                      self.metering_section)
+        self.assertIn("parenthesis depth 0", self.metering_section)
+        self.assertRegex(self.metering_section, r"`site\.id` term[^\n]*same point")
+        self.assertIn("On s1-secops-mcp 1.6.0, upgrade to 1.6.1.", self.metering_section)
 
     def test_no_known_issue_narrative(self):
         self.assertNotIn("Known issue", self.skill)
@@ -278,7 +271,8 @@ class CustomCorrelationEntities(unittest.TestCase):
         self.assertNotIn("\u2013", self.section)
 
     def test_availability_and_builtin_field_sets(self):
-        self.assertRegex(self.section, r"(?i)enabled per tenant until they are on by\s+default")
+        self.assertRegex(self.section, r"(?i)Custom grouping ships with Platform Detections")
+        self.assertRegex(self.section, r"Entity type \*\*Custom\*\*")
         for row in ("| Process | `src.process.uid` AND `agent.uuid` |",
                     "| Device | `agent.uuid` OR `device.uid` |",
                     "| Storyline | `src.process.storyline.id` AND `agent.uuid` |"):
@@ -368,6 +362,124 @@ class OutputFileUnderDocker(unittest.TestCase):
         self.assertIn("install --output-dir", row)
         self.assertIn("-OutputDir", row)
         self.assertIn("do not ask them to set `S1_OUTPUT_DIRS`", row)
+
+
+class MarkdownConventions(unittest.TestCase):
+    """Enforce sync.sh punctuation rules across every powerquery Markdown file."""
+
+    def test_no_en_or_em_dashes(self):
+        bad = []
+        for md in sorted(SKILL_DIR.rglob("*.md")):
+            for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+                for ch, label in (("\u2013", "U+2013 EN DASH"), ("\u2014", "U+2014 EM DASH")):
+                    if ch in line:
+                        bad.append(f"{md.relative_to(SKILL_DIR)}:{lineno} ({label})")
+        self.assertEqual([], bad, "Disallowed dashes found:\n" + "\n".join(bad))
+
+
+class ExecutionContract(unittest.TestCase):
+    """Pin PR #163/#164 + offline LOG export documentation in SKILL.md."""
+
+    def setUp(self):
+        self.skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_log_export_documentation_and_json_example(self):
+        for token in ("`previewRows`", "`logRowFormat`", "truncatedByServerCap",
+                      "anySliceTruncated", "observedStart", "observedEnd", "undatedRows"):
+            self.assertIn(token, self.skill)
+        json_blocks = [body for lang, body in FENCE.findall(self.skill) if lang == "json"]
+        parsed = [json.loads(b) for b in json_blocks]
+        log_ex = next((obj for obj in parsed if obj.get("queryType") == "LOG"), None)
+        self.assertIsNotNone(log_ex, "SKILL.md must include a valid JSON offline LOG export example")
+        self.assertEqual(log_ex.get("logRowFormat"), "event")
+        self.assertEqual(log_ex.get("previewRows"), 0)
+        self.assertIn("outputFile", log_ex)
+
+    def test_elapsed_and_sibling_failure_contract(self):
+        for token in ("`elapsedMs`", "sliceSummary", "cancels active/queued sibling slices",
+                      "partialResultsDueToTimeLimit"):
+            self.assertIn(token, self.skill)
+
+
+class SlicingGuidance(unittest.TestCase):
+    """Pin reconciled parallel vs sequential slicing matrix and cost links."""
+
+    def setUp(self):
+        self.skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        self.lrq = (SKILL_DIR / "references" / "lrq-api.md").read_text(encoding="utf-8")
+
+    def test_skill_links_cost_and_slicing_matrix(self):
+        self.assertIn("references/query-cost.md", self.skill)
+        self.assertIn("references/lrq-api.md#slicing-decision-matrix", self.skill)
+        self.assertIn("## Slicing decision matrix", self.lrq)
+        self.assertIn("sequential", self.skill.lower())
+        self.assertIn("savelookup", self.skill)
+        self.assertNotIn("the tool does not check them", self.skill)
+
+
+class SkillLoadBudget(unittest.TestCase):
+    """Prevent silent entrypoint bloat from eroding progressive disclosure."""
+
+    def test_entrypoint_byte_budget(self):
+        size = (SKILL_DIR / "SKILL.md").stat().st_size
+        self.assertLessEqual(
+            size, 28_000,
+            f"powerquery/SKILL.md grew to {size} bytes (ceiling 28,000); move detail to references/",
+        )
+
+
+class LinterTierTests(unittest.TestCase):
+    """Prove Tier 1, Tier 2, and Tier 3 rules catch real bugs and pass clean controls."""
+
+    @NEEDS_LINTER
+    def test_tier1_hard_syntax_rules(self):
+        bad_cases = [
+            "event.type='Process Creation' | group n=count_distinct(endpoint.name)",
+            "event.type='Process Creation' | group n=count(distinct endpoint.name)",
+            "event.type='Process Creation' | group n=count_if(src.process.pid > 0)",
+            "event.type='Process Creation' | group n=sum(if(src.process.pid > 0, 1, 0))",
+            "event.type='Process Creation' | columns *",
+            "event.type='Process Creation' src.process.name not in ('a.exe')",
+            "event.type='Process Creation' | group n=count(endpoint.name = *)",
+            "dataSource.name='Okta' user.name =:anycase 'alice@example.com'",
+            "event.type='Process Creation' | group n=count() by endpoint.name | transpose endpoint.name | limit 5",
+            "event.type='Process Creation' | union (event.type='DNS Resolved')",
+            "event.type='Process Creation' | group f=first(endpoint.name) by agent.uuid",
+            "src.process.name in (event.type='DNS Resolved' | group 1 by src.process.name) | nolimit",
+            "event.type='Process Creation' | group n=round(avg(src.process.pid)) by endpoint.name",
+            "event.type='Process Creation' | columns resources[0].name",
+        ]
+        for q in bad_cases:
+            self.assertTrue(LINTER.pq_problems(q), f"Tier 1 missed: {q}")
+
+        good_cases = [
+            "| union (event.type='Process Creation'), (event.type='DNS Resolved')",
+            "event.type='Process Creation' | sort timestamp | group f=first(endpoint.name) by agent.uuid",
+            "event.type='Process Creation' | let note = '| head 10 | count_distinct(x)' | limit 5",
+            "dataSource.name='Okta' user.name in:anycase ('alice@example.com') | group n=count(user.name != null)",
+            "event.type='Process Creation' | let note = 'resources[0].name round(x)' | limit 5",
+            "event.type='Process Creation' endpoint.name = {{trigger.data.resources[0].name}} | limit 5",
+        ]
+        for q in good_cases:
+            self.assertEqual([], LINTER.pq_problems(q), f"Tier 1 false positive on: {q}")
+
+    @NEEDS_LINTER
+    def test_tier2_perf_and_tier3_summary_rules(self):
+        self.assertTrue(LINTER.pq_perf_problems("src.process.cmdline contains 'a' or src.process.cmdline contains 'b'"))
+        self.assertTrue(LINTER.pq_perf_problems("event.type='Process Creation' | group arr=array_agg_distinct(endpoint.name)"))
+        self.assertTrue(LINTER.pq_perf_problems("| datasource assets | top 10 count() by assetStatus"))
+        self.assertTrue(LINTER.pq_perf_problems("event.type='Process Creation' | let s=format('%s', endpoint.name) | group n=count() by s"))
+        self.assertEqual([], LINTER.pq_perf_problems(
+            "event.type='Process Creation' src.process.cmdline contains ('a','b') | group arr=array_agg_distinct(endpoint.name, 20) by endpoint.name"
+        ))
+
+        self.assertTrue(LINTER.pq_summary_problems("event.type='Process Creation' | limit 10"))
+        self.assertTrue(LINTER.pq_summary_problems("event.type='Process Creation' | group n=count() by bucket=timebucket('10s')"))
+        self.assertTrue(LINTER.pq_summary_problems("event.type='Process Creation' | group n=count() by timestamp"))
+        self.assertTrue(LINTER.pq_summary_problems("event.type='Process Creation' | group n=count() | compare timeshift('-1d')"))
+        self.assertEqual([], LINTER.pq_summary_problems(
+            "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count() by bucket=timebucket('1m'), endpoint.name | group n=sum(n) by bucket=timebucket(bucket, '1h'), endpoint.name"
+        ))
 
 
 if __name__ == "__main__":

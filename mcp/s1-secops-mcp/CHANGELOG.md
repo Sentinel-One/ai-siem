@@ -1,5 +1,77 @@
 # Changelog
 
+## 1.6.5 (image `sentinelone/secops-mcps:1.6.5`, plugin 1.4.10), 2026-12-10
+
+The skills document the new `powerquery_run` fields and parameters as "1.6.5 or later" in `powerquery/SKILL.md` and `docs/mcp-tools.md`.
+
+Pier-Luc Charbonneau contributed the `powerquery_run` timing, completeness, export and diagnostics changes and the PowerQuery skill rework (cost table, slicing decision matrix, query linter and evals); his items are marked with his name.
+
+### s1-secops-mcp: added
+
+- `powerquery_run`: reports `elapsedMs` (client-observed LRQ time: launch, polling and cleanup) on single PQ and LOG results and on every `sliceSummary` entry, and passes through the completeness flags SDL returns (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`), rolled up on sliced results. (Pier-Luc Charbonneau)
+- `powerquery_run`: `previewRows` (0 to 50, default 5) sets the preview size on `outputFile` receipts, and `logRowFormat` (`"lrq"` default or `"event"`) returns LOG rows as `{timestamp, severity, values}` with the `serverInfo` session fields merged under the event's own fields, in inline results, files and previews. LOG file receipts report `observedStart`, `observedEnd` and `undatedRows`. (Pier-Luc Charbonneau)
+- `powerquery_enumerate_sources` and `powerquery_schema_discover`: accept `startTime`/`endTime` for fixed historical windows. On schema discovery both the V1 query and the LRQ LOG fallback get the same absolute window: a relative `startTime` such as `"24h"` counts back from `endTime`, and an `endTime` that is not a date is refused before any request. (Pier-Luc Charbonneau)
+
+### s1-secops-mcp: fixed
+
+- `powerquery_run`: a query that opens with a typed join (`| left join`, `| inner join`, `| outer join`, `| sql join` or `| sql left|inner|outer join`) is now sent unchanged, like `| join`. The metering filter used to be added in front of it, which SDL rejects with HTTP 400 "join can only be used as the first command in a query". The same fix is in `mgmt-console-api/scripts/pq.py`.
+- `powerquery_run`: uses a completed LRQ `POST` launch response directly when the step counters and the mode-specific payload are complete, so a short query no longer waits for the 1 s first poll and an extra `GET`. The best-effort `DELETE` still runs, and a relaunch after a 404 that itself fails no longer deletes the first query twice. (Pier-Luc Charbonneau)
+- `powerquery_run`: LRQ failures identify an empty response body and include `Retry-After` when present, add a syntax hint on a launch HTTP 500 and a scope and concurrency hint on a poll HTTP 403, and report the window length and last known progress on the 5 minute timeout. A failed slice names its index and UTC window and aborts active and queued siblings before cleanup is awaited, which fixes a race where an idle worker launched the next slice while the failed slice waited on its `DELETE`. (Pier-Luc Charbonneau)
+- `powerquery_run`: a sliced `| savelookup` is refused even without `merge`, and `sliceWindow` keeps milliseconds on sub-second windows. A caller abort that lands between slices rejects with the abort reason. (Pier-Luc Charbonneau)
+- `powerquery_run`: `outputFile` writes keep going until the whole buffer is flushed (a short `writeSync` used to leave a truncated file while the receipt reported the full size and hash); a write that fails removes the partial file, and sliced inline LOG results are capped to `maxRows` before the `"event"` conversion. (Pier-Luc Charbonneau)
+- Image: base re-pinned to the current `gcr.io/distroless/nodejs24-debian13` build (Node v24.23.0).
+- Docs: `docs/mcp-tools.md` now says the runner validates `merge` keys before launching and again against the returned columns, which it already did. (Pier-Luc Charbonneau)
+
+### powerquery
+
+- `SKILL.md`: progressive-disclosure slimming, from 52,550 bytes (499 lines) to 23,289 bytes (182 lines). The raw LRQ HTTP transcript, the metering rewrite, the HEC timestamp notes and the detection API payloads moved to the references that own them, and a "Query performance and cost" decision table now puts the cost rules in the entry point. (Pier-Luc Charbonneau)
+- `references/lrq-api.md`: one slicing decision matrix (parallel 7 to 15 slices for moderate volumes, sequential narrow slices on saturated tenants, never slice `savelookup`), kept identical in the `sdl-api` and `mgmt-console-api` copies. (Pier-Luc Charbonneau)
+- `references/query-cost.md`: a repeatable cold-window A/B benchmark protocol built on the `queryOutcome` audit fields, and the 15 to 30 day row re-measured (all windows completed). (Pier-Luc Charbonneau)
+- `examples/` and `references/`: OR-chained `contains`, literal-only regexes and unbounded `array_agg_distinct` replaced with the cheaper forms, a `sd > 0` guard in the baseline example, and `sort id | let` before `columns` on `datasource assets`. (Pier-Luc Charbonneau)
+- `evals/evals.json`: 8 new optimization and export evals (9 to 17 cases, 58 to 86 assertions). `tools/run_evals.py` grades saved PowerQuery in three tiers: `pq_valid` (hard syntax and correctness errors, including `count_distinct`, `count_if`, `sum(if())`, `| columns *`, infix `not in`, `count(f = *)`, `=:anycase` in a filter, a `transpose` or `compare` that is not last, a `union` that is not first, `first`/`last` without a `sort`, and `nolimit` with a subquery), plus the opt-in `pq_perf_clean` and `pq_summary_clean` (performance and Summary Service checks). Hyperautomation `{{...}}` template values inside a query are ignored by the linter, since they are substituted before the query runs. (Pier-Luc Charbonneau)
+- `tests/test_powerquery_skill_invariants.py`: pins the metering section of `references/lrq-api.md`, the dash rule, the export contract, the slicing matrix links, a 28,000 byte budget for `SKILL.md` and the linter tiers. (Pier-Luc Charbonneau)
+- `references/detection-rules.md` and `references/sigma-conversion.md`: "S1QL string escaping" rewritten (a single backslash escapes the next character, so double every backslash in the rule text; real-time alerts and PowerQuery agree case for case) and the JSON examples fixed; native MITRE as a per-scope capability; the interval must divide 1440 and the lookback cap depends on the interval, replacing the fixed ratio of 96; correlation intervals rounded up to a divisor of 1440.
+- `SKILL.md` and `references/query-cost.md`: a timebucket is optional for Summary Service eligibility, a scheduled-rule `timebucket` is only required to be at least 30 s when used, and the scheduled lookback reaches 30 days.
+- `SKILL.md` and `references/detection-rules.md`: custom correlation grouping across data sources: one entity group holding each source's field name, with a placeholder example and a second group for a compound key. Validated end to end on S-26.4.2 (alert as proof, positive and negative per shape). `matchInOrder: true` fires only when stage 1 is timestamped first and does not arrive in a later request than stage 2 (within one batch only event time counts), so cross-source rules should use `false`; a custom-entity alert carries one indicator per matched event, whose observables give the matched key, and events with no `site.id` put the alert in the account's Default site.
+
+### mgmt-console-api
+
+- `references/POWERQUERY_RECIPES.md`: replaced 7 calls to the nonexistent `count_distinct()` with `estimate_distinct()`. (Pier-Luc Charbonneau)
+- `references/lrq-api.md`: the slicing decision matrix. (Pier-Luc Charbonneau)
+- `references/detection-rules.md`, `references/WORKFLOWS.md` and `references/tags/Custom_Detection_Rule.md`: native MITRE as a per-scope capability, the first scheduled run before `Active`, First Seen activation in 2.5 to 11 minutes, the Device correlation preset is `endpoint`, a create with `status: "Active"` goes straight to Activating, and a bulk delete can leave Active rules disabled.
+- `references/WORKFLOWS.md`: a new recipe, from a hunt finding to an alert with no rule: the Event Search actions Mark as alert, Mark as suspicious and Mark as threat, their eligibility, limits and permissions, and the API route `POST /threats/dv-mark-as-threat`. Measured on a lab endpoint: `affected: 1` means the command was sent, the storyline must still be live (an exited process fails with activity 4103 `idNotFound`), and a suspicious mark sets the verdict, mitigates under a protect policy and adds no blocklist entry.
+- `references/querying-logs.md`: the UAM GraphQL mutations are the three note mutations and `alertTriggerActions` (introspected); alerts are raised with `uam_post_alert` or a mark.
+- `references/detection-rules.md` and `references/tags/Platform_Detection_Rules.md`: the Detection Library lists `createdAt` and `updatedAt` per rule (enable or disable does not change `updatedAt`), the release-summary notification setting, and per-rule change history in the console; `/detection-library/rules` takes `limit` up to 1000, cursor paging with the default sort, and `sortBy`/`sortOrder`, while `/detection-library/platform-rules` refuses the sort parameters; the cross-source correlation summary.
+
+### sdl-api
+
+- `references/lrq-api.md`: the slicing decision matrix. (Pier-Luc Charbonneau)
+
+### sdl-dashboard
+
+- `references/panel-types.md`: spaces around the arithmetic in the honeycomb example, and a guard against a zero range. (Pier-Luc Charbonneau)
+- Tests: the docs-lint harness no longer puts a filter in front of queries that start with `| union`, which the new Tier 1 rule requires to open the pipeline. (Pier-Luc Charbonneau)
+- `references/query-performance.md`: Summary Service rules: a timebucket in the first `group` is optional, tables come from an explicit `group` with `count()` and `max(timestamp)` instead of a raw-row listing (with a before and after example), classify after the first `group`, additive aggregates, conditional counts instead of a `| union`, predicate cost order, and the LRQ API gives no signal about summary use.
+- `references/panel-types.md`: the RFC1918 regex in the panel JSON doubles its backslashes, so `\.` reaches the query as an escaped dot instead of any character.
+
+### sdl-solutions
+
+- `references/query-slicing.md`: points at the unified slicing decision matrix. (Pier-Luc Charbonneau)
+- `references/detection-testing.md`: the alert proof (step 4) covers single-event, correlation, First Seen and scheduled rules, with the measured create constraints per type, enable-to-Active times, staged sends (near misses, a quiet period, then positives), the First Seen baseline, correlation legs in event-time order, per-type resend rules, per-case alert judging with an alert-count bound, the scheduled late pass, collateral alerts, and delete-and-read-back until no proof rule remains. Also: account Log Write Keys write `site.id` null, HEC places events by a top-level `time`, `entityMappings` `identifierType` values, native MITRE as a per-scope capability, scheduled interval and lookback caps, the `severities=` platform-rule filter, and doubled backslashes in real-time bodies.
+- `SKILL.md` and `docs/solutions/detection-testing.md`: alert timings per rule type and the staged-send rule.
+- `SKILL.md`, `references/custom-detection-exclusions.md`, `references/detection-as-code.md` and `references/ingest-health-monitoring.md`: native MITRE as a per-scope capability; every backslash doubled in real-time rule text, with the JSON examples fixed to match; correlation windows 10 to 720 only; a single correlation sub-query allowed when `matchesRequired` is above 1; a scheduled first run can come before `Active`; a bulk delete can leave Active rules disabled; the ingest-loss watchdog runs as an HA LRQ because its baseline reads a `| dataset` table.
+- `references/alert-noise-reduction.md`: alerts raised by hand from Event Search have no rule to tune and stay out of the noisiest-signature ranking; marked alerts carry `finding_info.analytic.name='Deep Visibility Command'`.
+
+### soc-investigator
+
+- `references/evidence-and-verdict-discipline.md`: recognising alerts a person raised from Event Search. A suspicious mark arrives with `TRUE_POSITIVE_BENIGN_BUT_SUSPICIOUS` already set; that records the hunter's escalation, not a review, so it is not a Benign precedence verdict.
+
+### docs
+
+- `docs/detection-rule-types.md`: the backslash rule and the JSON examples; custom correlation grouping across sources and the `matchInOrder` arrival rule.
+- `docs/mcp-tools.md`: HEC placement comes from the Log Write Key (a `site_id` field in the event stays an ordinary field).
+- `docs/upgrading.md`: the 1.6.4 to 1.6.5 section and a rollback to 1.6.4; current-version references across the docs, launchers and build files move to 1.6.5.
+
 ## Plugin 1.4.9 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-12-09
 
 ### mgmt-console-api

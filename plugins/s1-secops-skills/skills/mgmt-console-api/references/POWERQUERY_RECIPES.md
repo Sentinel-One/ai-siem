@@ -23,8 +23,8 @@ indicator floods from pre-sales demos.
 ```text
 event.type = 'IndicatorEvent'
 | group hits = count(),
-        endpoints = count_distinct(endpoint.name),
-        sites = count_distinct(site.id),
+        endpoints = estimate_distinct(endpoint.name),
+        sites = estimate_distinct(site.id),
         last_seen = max(timestamp)
   by indicator.name, indicator.category
 | sort -hits
@@ -32,9 +32,9 @@ event.type = 'IndicatorEvent'
 ```
 
 Notes: `indicator.name` and `indicator.category` are the OCSF-mapped
-fields surfaced by the UAM ingestion path. `count_distinct` on
-`endpoint.name` is cheap and more accurate than `count_distinct` on a
-high-cardinality UUID field.
+fields surfaced by the UAM ingestion path. `estimate_distinct` (SDL has
+no `count_distinct`) on `endpoint.name` gives an approximate host spread
+fast; use two-stage `group` when an exact distinct count is required.
 
 ## 2. PowerShell reaching public IPs (outbound C2 hunt)
 
@@ -64,14 +64,13 @@ per-event, which is usually what you want.
 
 What it finds: authentication failures bucketed by target endpoint
 and source address. Good for lateral-movement / password-spray
-triage; the `count_distinct(src.ip.address)` column lets you rank by
-"one attacker hitting many boxes" vs "noise".
+triage; `distinct_users` ranks targeted single-account noise vs
+multi-account sprays.
 
 ```text
 event.type = 'LoginEvent' event.login.loginIsSuccessful = false
 | group fails = count(),
-        distinct_users = count_distinct(event.login.userName),
-        distinct_srcs = count_distinct(src.ip.address),
+        distinct_users = estimate_distinct(event.login.userName),
         last_fail = max(timestamp)
   by endpoint.name, src.ip.address
 | sort -fails
@@ -95,9 +94,9 @@ when they open a UAM alert.
 ```text
 src.process.storyline.id = *
 | group events = count(),
-        procs = count_distinct(src.process.name),
-        files_touched = count_distinct(tgt.file.path),
-        distinct_dst_ips = count_distinct(dst.ip.address),
+        procs = estimate_distinct(src.process.name),
+        files_touched = estimate_distinct(tgt.file.path),
+        distinct_dst_ips = estimate_distinct(dst.ip.address),
         first_seen = min(timestamp),
         last_seen = max(timestamp),
         endpoints = array_agg_distinct(endpoint.name, 10)

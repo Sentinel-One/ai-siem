@@ -23,7 +23,7 @@ This is part of the `sdl-solutions` skill. Playbook:
 | 1. Platform coverage | Rule metadata | No | Whether a platform rule or an existing custom rule already covers the behaviour |
 | 2. Real-data validation | Real data | No | The body runs, its fields are populated, the expected volume |
 | 3. Query proof | Tagged synthetic events | Test events | The logic matches positives and ignores near misses |
-| 4. Alert proof | Tagged synthetic events | Temporary rules, deleted after | The rule deploys, activates and raises a UAM alert |
+| 4. Alert proof | Tagged synthetic events, near misses first | Temporary rules, deleted after | The rule deploys, activates and raises a UAM alert for every positive and none for a near miss, for single-event, correlation, First Seen and scheduled rules |
 | 5. Real telemetry | Harmless lookalikes on a test endpoint | Test endpoint activity | The agent records what the rule reads |
 | 6. Native versus custom | Real telemetry | No | What the platform raised on its own |
 | 7. A/B | The same synthetic and real data | Optional shadow rules | Which rule to keep |
@@ -34,7 +34,8 @@ This is part of the `sdl-solutions` skill. Playbook:
 - s1-secops-mcp with write enabled for steps 3, 4 and 5 ([read-only.md](../read-only.md)). Steps 1, 2
   and 6 and the A/B query are read only.
 - An SDL Log Write Key for the test account or site, and a console token that can create, enable and
-  delete Custom Detection rules there.
+  delete Custom Detection rules there. An account key writes events with no site, so proof rules are
+  created at the account in that case.
 - For real telemetry: a Windows test endpoint (with RemoteOps rights) or a Linux VM with the agent
   installed on the host. On macOS, Lima provides an Ubuntu VM in minutes.
 

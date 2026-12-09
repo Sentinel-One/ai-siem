@@ -140,7 +140,7 @@ Templates: `assets/dac-native/deployments.template.yaml` (single-scope and multi
 
 **Correlation rules with a custom entity:** `entity: Custom` with `entitiesAndFields` as a list
 of groups (OR inside a group, AND across groups), `timeWindow.windowMinutes` set to one of 10, 30,
-60, 240, 480 or 720 (always set it; 60 for new rules), and 2 to 10 sub-queries. Network Quarantine needs `agent.uuid` as its own group; Treat as Threat also
+60, 240, 480 or 720 (always set it; 60 for new rules), and 1 to 10 sub-queries (a single sub-query needs `matchesRequired` above 1). Network Quarantine needs `agent.uuid` as its own group; Treat as Threat also
 needs `src.process.storyline.id` or `src.process.uid` as its own group. The full rule set
 (built-in entity field sets, field-name pattern, reserved names, the 2,000,000-entity limit) is in
 the `powerquery` skill's `references/detection-rules.md`.
@@ -221,8 +221,8 @@ before sending anything if the rebuilt bundle hashes differently, then re-runs t
 unless the fresh summary equals `expectedSummary`, then applies. If an apply times out or fails
 without an answer, it may have been committed: run `dac_diff` before calling `dac_apply` again.
 It is refused in read-only mode. Confirm with the user before calling it, then verify with a rule
-search (`isLegacy=false`). Scheduled rules sit in `Activating` for up to an hour before their
-first run.
+search (`isLegacy=false`). Scheduled rules show `Activating` for up to an hour, and their first run
+can come before `Active`: poll for alerts from the enable time.
 
 ## Step 5: change, retain and delete
 
@@ -247,7 +247,7 @@ the Detections page, and `PUT /web/api/v2.1/cloud-detection/rules/{id}` returns 
 
 Deleting rules through the rule API instead (for example after a Retain) uses
 `DELETE /web/api/v2.1/cloud-detection/rules` with `{"filter": {"ids": [...]}}`. Its `affected`
-count includes rules that were only disabled because they were still activating: re-list with
+count includes rules that were only disabled (still activating, or Active): re-list with
 `isLegacy=false` and repeat the delete for the ids that remain until none do (see the
 `mgmt-console-api` skill's `references/detection-rules.md`).
 

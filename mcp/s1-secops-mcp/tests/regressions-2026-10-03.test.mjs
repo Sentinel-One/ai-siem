@@ -86,6 +86,13 @@ test('excludeMetering: rewrite table', () => {
     ["dataSource.name='X' tag='logVolume' | group n=count()", null],
     ["| datasource alerts | limit 5", null],
     ["| join a=(x=1), b=(y=2) on k", null],
+    // A join type before `join` is still a join, not a command named `left`.
+    ["| left join a=(x=1), b=(y=2) on k", null],
+    ["| inner join a=(x=1), b=(y=2) on k", null],
+    ["| outer join a=(x=1), b=(y=2) on k", null],
+    ["| sql left join a=(x=1), b=(y=2) on k", null],
+    ["|  LEFT  JOIN a=(x=1), b=(y=2) on k", null],
+    ["| leftover=1 | limit 5", "tag != 'logVolume' | leftover=1 | limit 5"],
     ["| union (a=1), (b=2)", null],
   ];
   for (const [input, want] of cases) {

@@ -288,7 +288,7 @@ dataSource.name = '<source>'
 | let dow = strftime(timestamp, '%a')
 | group live_count = count() by action, principal, dow
 | lookup avg=baseline_avg, sd=baseline_stddev from <source>_baseline_dow by action, principal, dow
-| filter avg = *
+| filter avg = * and sd > 0
 | let z = (live_count - avg) / sd
 | filter z >= 3.0 OR z <= -3.0
 | sort -z
@@ -320,8 +320,7 @@ with no error. See `references/pitfalls.md`. Compute first and last position ins
 `group` instead.
 
 ```text
-dataSource.name = 'Windows Event Logs' winEventLog.id=4624 winEventLog.data.event.eventData.targetUserName=* winEventLog.data.event.eventData.ipAddress=*
-| filter endpoint.name != null
+dataSource.name = 'Windows Event Logs' winEventLog.id=4624 winEventLog.data.event.eventData.targetUserName=* winEventLog.data.event.eventData.ipAddress=* endpoint.name=*
 | let loc = geo_ip_location(winEventLog.data.event.eventData.ipAddress)
 | let cc  = geo_ip_country_iso(winEventLog.data.event.eventData.ipAddress)
 | filter geo_is_point(loc)
@@ -330,7 +329,7 @@ dataSource.name = 'Windows Event Logs' winEventLog.id=4624 winEventLog.data.even
         last_ip   = max_by(winEventLog.data.event.eventData.ipAddress, timestamp),
         t0 = oldest(timestamp), t1 = newest(timestamp),
         places = estimate_distinct(loc), logons = count(),
-        countries = array_agg_distinct(cc), hosts = array_agg_distinct(endpoint.name)
+        countries = array_agg_distinct(cc, 20), hosts = array_agg_distinct(endpoint.name, 20)
   by principal_v = winEventLog.data.event.eventData.targetUserName, win = timebucket('4h')
 | filter places >= 2
 | let km    = geo_distance(first_loc, last_loc, 'kilometer')

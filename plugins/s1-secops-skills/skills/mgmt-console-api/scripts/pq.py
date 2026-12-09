@@ -260,6 +260,12 @@ def _cancel(base_url: str, jwt: str, qid: str, ftag: str, timeout: float
 METERING_PREDICATE = "tag != 'logVolume'"
 _PASSTHROUGH_COMMANDS = {"datasource", "dataset", "join", "union",
                          "inputlookup", "lookup", "savelookup"}
+# The opening command's name. A join can carry its type first
+# (`| [sql] [inner|left|outer] join`), so skip that prefix to reach `join`;
+# otherwise `| left join` reads as `left` and gets the predicate prepended,
+# which SDL rejects (400 "join can only be used as the first command").
+_OPENING_COMMAND = re.compile(
+    r"^\|\s*(?:(?:sql\s+)?(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.IGNORECASE)
 
 
 def _first_top_level_pipe(q: str) -> int:
@@ -301,7 +307,7 @@ def exclude_metering(query: str) -> Tuple[str, bool, str]:
     initial = (q if pipe == -1 else q[:pipe]).strip()
     rest = "" if pipe == -1 else q[pipe:]
     if not initial:
-        m = re.match(r"^\|\s*([A-Za-z_]+)", rest)
+        m = _OPENING_COMMAND.match(rest)
         if not m:
             return q, False, "empty query"
         cmd = m.group(1).lower()

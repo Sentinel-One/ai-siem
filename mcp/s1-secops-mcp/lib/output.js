@@ -16,7 +16,7 @@
  */
 
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, realpathSync, lstatSync, openSync, writeSync, closeSync, constants as fsConstants } from 'fs';
+import { existsSync, mkdirSync, realpathSync, lstatSync, openSync, writeSync, closeSync, unlinkSync, constants as fsConstants } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep, extname } from 'path';
 
@@ -100,7 +100,21 @@ export function writeOutput(p, data, { overwrite = false } = {}) {
   const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW || 0)
     | (overwrite ? fsConstants.O_TRUNC : fsConstants.O_EXCL);
   const fd = openSync(target, flags, 0o600);
-  try { writeSync(fd, buf, 0, buf.length, 0); } finally { closeSync(fd); }
+  try {
+    let offset = 0;
+    while (offset < buf.length) {
+      const written = writeSync(fd, buf, offset, buf.length - offset);
+      if (written <= 0) throw new Error(`Short write to ${target}: wrote ${offset} of ${buf.length} bytes`);
+      offset += written;
+    }
+  } catch (err) {
+    // The file was just created or truncated, so what is there is partial: remove
+    // it, so a retry is not refused as "already exists" and no truncated result stays.
+    closeSync(fd);
+    try { unlinkSync(target); } catch { /* already gone */ }
+    throw err;
+  }
+  closeSync(fd);
   return { path: target, bytes: buf.length, sha256: createHash('sha256').update(buf).digest('hex') };
 }
 

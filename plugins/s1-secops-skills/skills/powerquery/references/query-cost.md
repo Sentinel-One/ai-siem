@@ -19,7 +19,7 @@ Same 24-hour window, same tenant, same day:
 | Raw event lake, 15-30 days, one query | ~10^10 (documented, high-volume tenant) | documented as not completing; not reproduced |
 | Raw event lake, 90 days, `\| group count()`, 15 slices | ~4.4x10^7 (measured) | 12 s (one query: 18 s) |
 
-The 15-30 day row was inferred from row counts on a high-volume tenant and never measured end to end. Re-measured 2026-10-05 on S-26.3.4 with a broad count and no source filter: 15, 30 and 90 days all completed, 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Slice mergeable aggregates (see sdl-solutions `references/query-slicing.md`); never slice a `savelookup`.
+The 15-30 day row was inferred from row counts on a high-volume tenant and never measured end to end. Re-measured 2026-10-05 on S-26.3.4 with a broad count and no source filter: 15, 30 and 90 days all completed, 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Choose parallel vs. sequential slicing from [`lrq-api.md#slicing-decision-matrix`](lrq-api.md#slicing-decision-matrix); never slice a `savelookup`.
 
 **Before optimising a lake query, check whether the answer already exists pre-aggregated.** A real
 example: a dashboard was scanning ~9x10^8 events five times per tab load to compute numbers that
@@ -32,7 +32,9 @@ See the sdl-dashboard skill's [`references/query-performance.md`](../../sdl-dash
 ## 2. Aggregation placement can invert the usual advice
 
 "Filter early" is not always cheaper. A `lookup` before a `group` is evaluated **per event**; after
-the `group` it is evaluated per group. Identical 1-day windows, byte-identical 15-row output:
+the `group` it is evaluated per group. Byte-identical 15-row output. The runs were not on the same window (the 40 s run scanned more
+events, see below), so treat the gap as indicative and re-run under the A/B protocol in section 9 before
+relying on the exact ratio:
 
 | Shape | Wall |
 |---|---:|
@@ -40,7 +42,8 @@ the `group` it is evaluated per group. Identical 1-day windows, byte-identical 1
 | `lookup` after `group`, no `\| nolimit` | 40 s |
 | no `lookup` at all | 29 s |
 
-The post-`group` form was faster **while scanning 4.8x more events**, because the join it avoided
+The post-`group` form (40 s) was faster than the lookup-before-`group` form (118 s) **while scanning
+4.8x more events**, because the join it avoided
 cost more than the volume that join removed.
 
 Two things to know before applying this:
@@ -93,7 +96,7 @@ And the counter-intuitive part: **running slices concurrently made things worse.
 > effectively. Those are ~1-2 s pre-aggregated entity queries. This finding is specific to
 > concurrent multi-hundred-million-row scans of the event lake.
 
-Guidance: slice narrow, run sequential, retry per slice, and give each slice a wall-clock deadline.
+Guidance: for multi-hundred-million-row raw scans on saturated tenants, slice narrow, run sequential (`slices: 1` per call or Python `--workers 1`), retry per slice, and give each slice a wall-clock deadline. For moderate-volume mergeable aggregates (tens of millions of events over 7-90 d), 7-15 parallel slices via `powerquery_run` remain 4x-8x faster. See the unified matrix in [`lrq-api.md#slicing-decision-matrix`](lrq-api.md#slicing-decision-matrix).
 
 ---
 
@@ -150,14 +153,47 @@ intent.
 
 - **Exact values use `in`, not `contains`.** `src.process.name in:anycase ('certutil.exe', 'openssl')`
   rather than a chain of `contains`.
-- **Match on the narrowest field.** `module.path contains 'libssl-1_1'` scans one column;
-  `message contains` or `* contains` scans every indexed field.
+- **Match on the narrowest field.** `module.path contains 'libssl-1_1'` scans one column; `message contains` scans the raw message text blob, while `* contains` scans all indexed fields (use `* contains` only for deliberate cross-field discovery, and avoid placing `*` inside one branch of an `OR` when other branches are selective).
 - **Drop redundant predicates.** A filter on `account.name` inside a query already scoped to that
   account costs time and changes nothing.
 - **Parse late.** `| parse` runs on every row it sees; put it after the most selective filter.
-- **Style.** Single quotes for strings; numbers unquoted (`dst.port.number = 443`, not `'443'`).
+- **Format late.** `format()` runs per surviving row; apply display formatting after `group`, numeric `sort`, and `limit`.
+- **Style.** Single quotes for strings; numbers unquoted (`dst.port.number = 443`, not `'443'`). Use `in:anycase ('val')` even for a single case-insensitive match (never `=:anycase`, which silently searches `message`).
 
 Dashboard panels have one more constraint: the Summary Service decides from everything before the
-first `group` whether a panel can be pre-aggregated. See the sdl-dashboard skill's
-[`references/query-performance.md`](../../sdl-dashboard/references/query-performance.md),
+first `group` whether a panel can be pre-aggregated. Use static selective predicates, composable aggregates (`count`, `sum`, `min`, `max`), and, if the first `group` has a
+`timebucket`, a fixed one no finer than 30 s (it is optional: a count by host is eligible too).
+Re-bucket the named first bucket in a second `group`:
+
+```pq
+dataSource.name='SentinelOne' event.type='Process Creation'
+| group n=count() by bucket=timebucket('1m'), endpoint.name
+| group n=sum(n) by bucket=timebucket(bucket, '1h'), endpoint.name
+```
+
+See the sdl-dashboard skill's [`references/query-performance.md`](../../sdl-dashboard/references/query-performance.md),
 "Summary Service".
+
+---
+
+## 9. Repeatable A/B benchmarking protocol
+
+Use this procedure whenever validating a PowerQuery optimization so cache warming, poll floors, and
+load variance cannot invert the conclusion:
+
+1. **Prove answer equivalence first** on a separate closed holdout window (normalize row order; check
+   counts, keys, nulls, scope, and cap flags).
+2. **Run at least 3 cold runs per arm** over disjoint, completed weekday windows at the same UTC hour,
+   alternating order (`ABBAABBA`). Tag each trial with a trailing `//pqid:<arm>-<n>-<date>` comment
+   and record `queryId`, `elapsedMs`, and row counts from `powerquery_run`.
+3. **Join server-side audit telemetry** after a short ingest delay using `lrqToken` (for a `v2.`
+   `queryId`, decode its base64url JSON payload and read `token`):
+
+```pq
+serverHost='scalyr-metalog' tag='queryOutcome' lrqToken in ('<token-A>', '<token-B>')
+| columns lrqToken, elapsedTimeMs, cpuUsageMs, coverBytes, matchCount, outcome
+```
+
+4. **Report medians and spread** separately for client `elapsedMs` and server `elapsedTimeMs` /
+   `cpuUsageMs` / `coverBytes`, plus any failures or missing joins. Never infer Summary Service use
+   from a warm repeat alone.

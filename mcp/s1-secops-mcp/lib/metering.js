@@ -24,6 +24,13 @@ export const METERING_PREDICATE = "tag != 'logVolume'";
 // predicate would be wrong or rejected. They are passed through unchanged.
 export const PASSTHROUGH_COMMANDS = new Set(['datasource', 'dataset', 'join', 'union', 'inputlookup', 'lookup', 'savelookup']);
 
+// The opening command's name. A join can carry its type first
+// (`| [sql] [inner|left|outer] join`), so skip that prefix to reach `join`;
+// otherwise `| left join` reads as `left` and gets the predicate prepended,
+// which SDL rejects (400 "join can only be used as the first command").
+// Same prefix as SUBQUERY_CMD in lib/lrq-scope.js.
+const OPENING_COMMAND = /^\|\s*(?:sql\s+)?(?:(?:inner|left|outer)\s+)?([A-Za-z_]+)/i;
+
 /**
  * Index of the first `|` that is outside single or double quotes AND at
  * parenthesis depth 0, or -1. This is the split point between the initial
@@ -78,7 +85,7 @@ export function excludeMetering(query) {
   const rest = pipe === -1 ? '' : q.slice(pipe);
 
   if (!initial) {
-    const cmd = (rest.match(/^\|\s*([A-Za-z_]+)/) || [])[1]?.toLowerCase();
+    const cmd = (rest.match(OPENING_COMMAND) || [])[1]?.toLowerCase();
     if (!cmd) return { query: q, applied: false, reason: 'empty query' };
     if (PASSTHROUGH_COMMANDS.has(cmd)) {
       return { query: q, applied: false, reason: `query opens with | ${cmd}, which does not scan the event stream directly` };

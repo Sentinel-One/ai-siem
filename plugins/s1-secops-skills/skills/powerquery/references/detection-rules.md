@@ -37,7 +37,7 @@ entity, waits for the configured behaviours to accumulate, and fires. Scheduled
 is a query run on a timer over a lookback window. That difference decides which
 one can see your pattern at all, before any question of convenience.
 
-**MITRE mapping.** None of the STAR rule types can carry MITRE ATT&CK: `POST /cloud-detection/rules` rejects `mitre` and `mitreTechniques` with HTTP 400 `Unknown field`, and STAR alerts reach UAM with `mitreTactics` / `mitreTechniques` empty (MITRE IDs written into the description stay text). Library (platform) rules do carry `mitre[]`. When a custom detection must carry a queryable mapping, build it as an HA watchdog and put `attacks[]` on each `finding_info.related_events[]` entry of the alert it posts (`finding_info.attacks` is ignored). The packaged, tested version is the sdl-solutions "Custom detections with MITRE mapping" solution: `sdl-solutions/references/custom-detection-mitre-mapping.md`. Measured 2026-10-05 on S-26.3.4.
+**MITRE mapping.** Native MITRE on a custom rule is a per-scope capability: probe it, never assume it. Where the console supports it, `data.mitre` takes items with an `id` key (`[{"id": "T1059.001"}]`, at most 5; `tacticId` is an unknown field), and a scope without it returns "MITRE mapping is not enabled for scope". Older consoles reject `mitre` and `mitreTechniques` with HTTP 400 `Unknown field`, and their STAR alerts reach UAM with `mitreTactics` / `mitreTechniques` empty (MITRE IDs written into the description stay text). Library (platform) rules do carry `mitre[]`. When a custom detection must carry a queryable mapping, build it as an HA watchdog and put `attacks[]` on each `finding_info.related_events[]` entry of the alert it posts (`finding_info.attacks` is ignored). The packaged, tested version is the sdl-solutions "Custom detections with MITRE mapping" solution: `sdl-solutions/references/custom-detection-mitre-mapping.md`. Measured 2026-10-05 on S-26.3.4.
 
 The "Hard limits" below and the "Scheduled detection rule, full option set" section apply to the scheduled (PowerQuery-body) type. Single-event and correlation bodies are boolean S1QL and are not bound by the 1,000-row / 1 MB PowerQuery limits.
 
@@ -52,7 +52,7 @@ Body is one boolean S1QL expression with NO pipes, in `data.s1ql`. Operators mat
     "queryType": "events", "queryLang": "2.0",
     "severity": "High", "status": "Active", "expirationMode": "Permanent",
     "treatAsThreat": "UNDEFINED", "networkQuarantine": false,
-    "s1ql": "dataSource.name = 'SentinelOne' AND event.type = 'Process Creation' AND src.process.name in ('powershell.exe','pwsh.exe') AND src.process.cmdline matches '(?i)\\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\b'"
+    "s1ql": "dataSource.name = 'SentinelOne' AND event.type = 'Process Creation' AND src.process.name in ('powershell.exe','pwsh.exe') AND src.process.cmdline matches '(?i)\\\\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\\\b'"
   },
   "filter": {"accountIds": ["<accountId>"]}
 }
@@ -65,7 +65,7 @@ There is no `lookup` in a single-event body (no pipes). To exclude known-good ac
 `s1ql` stays empty; the logic lives in `data.correlationParams`:
 
 - `entity`: the correlation key. Built-in API values `user`, `ip`, `process` and `storyline` are tenant-confirmed (the field sets behind each preset are in "Custom correlation key" below); `device` is not an accepted API value (HTTP 400 `"device" is not a valid choice`), so read the Device preset's value from a rule created in the console before writing it. Set `custom` to key on field paths of your choosing. The field is required: omitting it, `""` and `null` are all HTTP 400. `entity: "none"` correlates across the whole rule scope with no key, so N matching events from unrelated hosts or users still fire (live-verified 2026-10: two events with different hosts fired one alert).
-- `matchInOrder`: `false` = sub-queries may match in any order; `true` = ordered sequence (sub-query 1, then 2, and so on). The order is the order events **reach the engine**, not their event timestamps: a stage-1 event that arrives after its stage-2 event does not complete the sequence even when its event time is earlier (live-verified 2026-10: 0 alerts for late-arriving stage 1, 1 alert for the in-order control). Back-filled or lagging sources break ordered rules silently; use `matchInOrder: false` for them.
+- `matchInOrder`: `false` = sub-queries may match in any order; `true` = ordered sequence (sub-query 1, then 2, and so on). An ordered rule fires only when stage 1 is timestamped before stage 2 **and** reaches the engine no later than stage 2: a stage-1 event that arrives in a later request than its stage-2 event does not complete the sequence even when its event time is earlier, and one that arrives first but is timestamped later does not either. Within one ingest batch, event time alone decides (live-verified 2026-12-10, table under "Custom correlation key"). Back-filled or lagging sources break ordered rules silently; use `matchInOrder: false` for them.
 - `timeWindow.windowMinutes`: the correlation window, one of `10`, `30`, `60`, `240`, `480`, `720` (10 minutes to 12 hours). Any other value is HTTP 400 `The window minutes size must be one of: 10, 30, 60, 240, 480, 720.` The console default is 60. Always send it: a rule created through the API without `timeWindow` stored 480.
 - `subQueries[]`: each `{ "matchesRequired": N, "subQuery": "<boolean S1QL, no pipes>" }`. A rule needs at least two sub-queries, or one with `matchesRequired` above 1: a single sub-query with `matchesRequired: 1` is HTTP 400 `must have at least 2 subqueries or 1 subquery with matches required > 1`, for any `entity` (use an events rule for a single-event match). At most 10 sub-queries: 11 is HTTP 400 `You must provide between 1 and 10 queries.` Each sub-query is at most 8,192 characters (HTTP 400 `sub_query exceeds maximum length of 8192 characters`; the cap is per sub-query, not on their sum). `matchesRequired` must be 1 to 1000; 1001 is HTTP 400 `The number of matches must be between 1 and 1000`. For larger thresholds use a scheduled rule (`| group n=count() by <key> | filter n > N`). One sub-query with `matchesRequired: N` is a threshold detection (N of the same event by entity in the window). Multiple sub-queries form a multi-stage / sequence detection.
 - Do not start a sub-query with `!`: open with a positive predicate and put the negation after it. The API accepts a leading `!`, so nothing catches the mistake at save time. Avoid `os = "windows"` in a sub-query.
@@ -82,7 +82,7 @@ There is no `lookup` in a single-event body (no pipes). To exclude known-good ac
       "matchInOrder": false,
       "timeWindow": {"windowMinutes": 60},
       "subQueries": [
-        {"matchesRequired": 2, "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\s-enc'"}
+        {"matchesRequired": 2, "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\\\s-enc'"}
       ]
     }
   },
@@ -120,10 +120,10 @@ expect one alert per seed.
 
 When no built-in entity fits, correlate on field paths of your choosing.
 
-**Availability.** Custom entities are enabled per tenant until they are on by
-default. If the API refuses `entity: "custom"` as unavailable (rather than with
-one of the shape errors below), the tenant needs the feature enabled; there is
-nothing to fix in the rule body.
+**Availability.** Custom grouping ships with Platform Detections; the console
+offers it as Entity type **Custom**. If the API refuses `entity: "custom"` as
+unavailable (rather than with one of the shape errors below), the feature is not
+enabled on that console; there is nothing to fix in the rule body.
 
 **Built-in entities and the fields behind them.** Prefer a preset when one fits;
 reach for `custom` only when none does.
@@ -182,6 +182,69 @@ events over HEC and reading the resulting alerts and their raw indicators:
 | same rule | same user, two different hosts | no alert (AND across groups) |
 | `[["actor"],["target"]]`, two sub-queries | stage a has only `actor=K`, stage b has only `target=K` | **no alert** |
 | same rule | both stages carry `actor=K2` and `target=T2` | fired |
+
+**Across data sources (the custom grouping use case).** Each source names the
+same identity its own way, so list every name in one group. Read the field names
+from each source's schema (`powerquery_schema_discover`), never assume them:
+
+```json
+"correlationParams": {
+  "entity": "custom",
+  "entitiesAndFields": [ ["<source_a_user_field>", "<source_b_user_field>"] ],
+  "matchInOrder": false,
+  "timeWindow": {"windowMinutes": 60},
+  "subQueries": [
+    {"matchesRequired": 1, "subQuery": "dataSource.name = '<source_a>' and <stage_a_filter>"},
+    {"matchesRequired": 1, "subQuery": "dataSource.name = '<source_b>' and <stage_b_filter>"}
+  ]
+}
+```
+
+Add a second group to require a second shared value as well, for example
+`[["<source_a_user_field>", "<source_b_user_field>"], ["<host_field>"]]` for
+"same user on the same host". The console builds the same structure: Entity type
+**Custom**, then one or more groups of entity fields.
+
+Live-validated 2026-12-10 on S-26.4.2 with two synthetic HEC sources, one carrying
+`actor.user.name` and the other `user.name` (the alert is the proof, a fresh key
+per case):
+
+| Rule shape | Events | Alert |
+|---|---|---|
+| `[["actor.user.name","user.name"]]`, a sub-query per source, unordered | source A `actor.user.name=K`, source B `user.name=K` | fired |
+| same rule | the two sources carry different values | no alert |
+| same, plus a group `["device.hostname"]` | same user value, same host | fired |
+| same rule | same user value, different hosts | no alert |
+| `[["actor.user.name","user.name"]]`, unordered | both events back-dated 110 to 120 s | fired |
+
+**`matchInOrder: true` needs stage A timestamped before stage B, and A must not
+arrive in a later request than B.** Measured on ordered rules of the same shape,
+each case with a fresh key:
+
+| How the two events were sent | A before B by event time | Alert |
+|---|---|---|
+| one batch, A listed first | yes | fired (twice, two keys) |
+| one batch, B listed first | yes | fired |
+| one batch, A listed first | no (A 30 s after B) | no alert |
+| one batch, B listed first | no | no alert |
+| B in one request, A in a later one | yes (A 25 s and 110 s earlier) | no alert |
+| A in one request, B in a later one | no (B 25 s and 110 s earlier) | no alert |
+
+Sources reach SDL with different delays, so an ordered rule across sources can miss
+a real sequence when the later stage's source is faster. Prefer
+`matchInOrder: false` for cross-source rules and let the time window bound the
+pair; keep ordered matching for stages that share one ingest path.
+
+**What the alert carries.** A custom-entity correlation alert lists one indicator
+per matched event. Each indicator's observables give the key field and value it
+matched on (UAM GraphQL `alert(id) { indicators { eventTime observables { name
+value } } }`), which ties an alert to its test case. In the measured alerts the
+indicator that completed the match carried the detection time as `eventTime`, the
+other its event time. The asset comes from the events (two HEC sources with no
+agent gave "Unknown Device", even with `device.hostname` set; see the
+mgmt-console-api skill's `ASSET_LINKAGE.md`). Events with no `site.id` (written
+with an account-level Log Write Key) put the alert in the account's Default site,
+not the site you may expect.
 
 **Do not give each sub-query its own group.** `[["actor"],["target"]]` across two
 sub-queries is accepted by the API and never fires when each stage carries only
@@ -347,7 +410,7 @@ PowerQuery body (pipes allowed) in `data.scheduledParams.query`; needs `entityMa
 
 ### S1QL string escaping in `events` / `correlation` bodies (validated)
 
-The detection engine matches against a SINGLE backslash. In the raw query text you type in the console UI, write one backslash (`matches '(?i)\s-...\b'`, `in:anycase ('domain\user')`). In the JSON POST body, double each backslash (`\\s`, `\\b`, `domain\\user`) so that after JSON decoding the engine receives one. Tenant-validated 2026-06-24: a single-backslash `in:anycase ('corp\jdoe')` excluded the account, while the double-backslash form let it leak through; likewise `(?i)\s-no` matched live command lines but `(?i)\\s-no` matched nothing.
+Every backslash in the rule text is doubled, as in PowerQuery. In an `events` body or a correlation sub-query a single `\` escapes the next character: `'corp\jdoe'` is the string `corpjdoe` and `'\s-nop'` is the regex `s-nop`, so neither matches what it appears to. Write `in:anycase ('corp\\jdoe')` and `matches '(?i)\\s-nop'`; a literal backslash in a regex takes four (`matches '(?i)\\\\appdata\\\\'`). A single trailing backslash fails the create with HTTP 400: `contains '\appdata\'` returns "Start quote with no matching end quote" and the regex `'(?i)\\appdata\\'` returns "Unescaped trailing backslash". Real-time alerts and PowerQuery agree case for case: the doubled forms alert on values that hold one backslash, and the single forms alert only on the escaped value (`corpjdoe`, `xs-nop`). The JSON POST body doubles every backslash again (`\\\\s` on the wire for `\\s`). The console shows the rule text, so the doubled form is also what to type there.
 
 ## Hard limits
 
@@ -783,7 +846,7 @@ Notes on the shape:
   - results that change every run alerted every run with dedup on: a new group key per run, a computed column such as `now()`, or an ungrouped body (each run returns different events).
 
   Turn dedup off for "alert every time this condition holds" (heartbeat, threshold-still-exceeded) rules, and keep it on when one alert per distinct finding is the goal.
-- **Hard cap: `lookbackWindowMinutes / runIntervalMinutes` must be <= 96.** Above that the create returns `HTTP 400 "Validation Error"` naming NEITHER field, so it reads as a malformed body. Probed at the boundary (2026-08-09): lookback 1440 accepts cadence 15 (ratio 96.0) and rejects 14 (102.9), 12, 10 and 5; lookback 60 accepts 5 and 10. A daily-baseline rule therefore cannot evaluate more often than every 15 minutes. If a UI or config offers a faster cadence (a 5-minute "demo" option is a common trap), clamp it: raise the requested interval to `ceil(lookback / 96)` rather than letting the whole deploy fail.
+- **Interval and lookback limits.** `runIntervalMinutes` must divide 1440 (14 is rejected: "should fill whole day without remainder"). The lookback cap depends on the interval: at most 60 at interval 1 and 360 at intervals 5 and 10; interval 15 accepted 1441, 30 accepted 2881, and 60, 120 and 1440 accepted 43200 (30 days). Some consoles also reject a lookback/interval ratio above 96 with `HTTP 400 "Validation Error"` naming neither field (lookback 1440 accepted interval 15 and rejected 10), while others accept far higher ratios. Pick the interval from the divisors of 1440, treat a ratio above 96 as a warning, and read the create response rather than assuming either limit.
 - **The cadence is also the floor on any end-to-end test.** There is no run-now for a scheduled rule, so validating that one fires costs at least one interval (15 min on a daily lookback). No amount of parallelism removes it; budget for it.
 - **`status`:** follow every create with an enable call and poll until `Active` (see "Activation and test timing" below). A `status: "Disabled"` create lands as `Draft`.
 - **No `disableAgentMitigation` field:** that property is not part of the scheduled-rule schema. Including it returns HTTP 400 `Unknown field`. Cloud-source PQ rules do not need it.
@@ -814,7 +877,7 @@ PUT /web/api/v2.1/cloud-detection/rules/disable     # same shape
 
 Poll the rule status before judging a test:
 
-```text
+```http
 GET /web/api/v2.1/cloud-detection/rules?ids=<id>&accountIds=<acct>&isLegacy=false
 # proceed only when data[0].status == "Active"
 ```

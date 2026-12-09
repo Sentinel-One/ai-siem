@@ -30,7 +30,10 @@ own count path, cache off):
 
 Every case completed, sliced or not. The older "15 to 30 days does not complete" figure was inferred
 from row counts on a high-volume tenant and is not reproduced here; treat long windows as a cost
-that grows with tenant volume, and slice whenever the aggregate merges.
+that grows with tenant volume. Parallel 7-15 slicing is the default for moderate-volume mergeable
+aggregates (tens of millions of events); on saturated ~10^9/day raw scans, narrow sequential slices
+outperform parallel fan-out. See the unified decision matrix in `powerquery` `references/lrq-api.md`
+(`Slicing decision matrix`).
 
 Merged totals matched the single query every time. The cache-free re-run launched the slices
 before the single query, so the slice timings are not riding on cached results.

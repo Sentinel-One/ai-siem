@@ -48,9 +48,9 @@ The list endpoint hides `queryType: "scheduled"` rules by default. **Without `is
 **Operational learnings, validated live (2026-07, custom detection rules + alerts):**
 
 - **1.0 operators do not evaluate under `queryLang 2.0`.** An events rule whose body used the S1QL-1.0 operator `ContainsCIS` was accepted at create time but never fired; rewriting it to the 2.0 operator `contains:anycase` fired immediately. `scheduled` and `correlation` rules are always 2.0, so their bodies must use 2.0 operators (`contains:anycase`, `in:anycase`, etc.), not 1.0 forms (`ContainsCIS`, `In`). For `events` rules the story is more subtle: omitting `queryLang` stores `"1.0"` (live-verified 2026-07-29: a POST without `queryLang` came back `queryLang: "1.0"`), but a fleet audit found 99 of 100 live events rules carry `"2.0"` because creators set it explicitly to get the 2.0 operator set. Decide deliberately: leave it defaulted to 1.0 and write 1.0 operators, OR set `queryLang: "2.0"` explicitly and write 2.0 operators. Mixing (2.0 rule, 1.0 operator, or vice versa) stores fine and silently matches nothing. Lint rule bodies for operator/lang mismatch before deploy.
-- **Alerts inherit the rule's `description`.** The generated alert carries the rule description verbatim (`ruleInfo.description` on `GET /cloud-detection/alerts`, and `description` on UAM alerts). Because the rule schema has no native MITRE/tag/custom-attribute field (`mitre` and `mitreTechniques` both return HTTP 400 `Unknown field`, measured 2026-10-05 on S-26.3.4), embedding metadata in the description (e.g. a `[DaC] MITRE: ... | Tags: ... | Owner: ...` footer) surfaces it as text for a human reader. It does **not** populate the alert's `mitreTactics` / `mitreTechniques` (empty on every STAR alert measured), so MITRE dashboards, filters and multi-tactic scoring do not see it. For a real, queryable mapping use the sdl-solutions "Custom detections with MITRE mapping" solution (`sdl-solutions/references/custom-detection-mitre-mapping.md`): a Hyperautomation watchdog runs the query and posts the alert with `attacks[]` on each `finding_info.related_events[]` entry.
+- **Alerts inherit the rule's `description`.** The generated alert carries the rule description verbatim (`ruleInfo.description` on `GET /cloud-detection/alerts`, and `description` on UAM alerts). Because native MITRE is a per-scope capability (older consoles return HTTP 400 `Unknown field` for `mitre` and `mitreTechniques`; newer ones accept `[{"id": "T..."}]` items only where MITRE mapping is enabled for the scope, see `powerquery/references/detection-rules.md`) and the schema has no tag or custom-attribute field, embedding metadata in the description (e.g. a `[DaC] MITRE: ... | Tags: ... | Owner: ...` footer) surfaces it as text for a human reader. It does **not** populate the alert's `mitreTactics` / `mitreTechniques` (empty on every STAR alert measured), so MITRE dashboards, filters and multi-tactic scoring do not see it. For a real, queryable mapping use the sdl-solutions "Custom detections with MITRE mapping" solution (`sdl-solutions/references/custom-detection-mitre-mapping.md`): a Hyperautomation watchdog runs the query and posts the alert with `attacks[]` on each `finding_info.related_events[]` entry.
 - **Alert-surface split by rule type.** `events` and `correlation` alerts appear in `GET /cloud-detection/alerts`; **scheduled** (PowerQuery) detection alerts do NOT surface there, they appear only in **UAM** (`unifiedalerts` / `uam_list_alerts`). Look for scheduled-rule alerts in UAM, not the REST alerts path. Also `sortBy=createdAt` on `/cloud-detection/alerts` returns `400 "not a valid choice"`, and a free-text `searchText` on `uam_list_alerts` can throw `Field * does not exist or not supported` (use structured filters / `viewType` instead).
-- **Scheduled-rule activation latency, and PUT resets it.** After enable, a scheduled rule sits in `Activating` ("will become Active within an hour") before its first run, then runs on `runIntervalMinutes`. Every PUT/update re-enters `Activating`, so repeated re-syncs delay firing. Enable once and avoid churn when waiting for a scheduled rule to fire.
+- **Scheduled-rule activation latency, and PUT resets it.** After enable, a scheduled rule shows `Activating` ("will become Active within an hour") and then runs on `runIntervalMinutes`. Its first run can come before the status reads `Active` (one first run detected about 5 minutes after enable, Active was first seen at 10 minutes), so poll for alerts from the enable time. Every PUT/update re-enters `Activating`, so repeated re-syncs delay firing. Enable once and avoid churn when waiting for a scheduled rule to fire.
 
 See the **PowerQuery Scheduled Detections** subsection below for the full scheduled-rule body, gotchas, and the feature-flag fallback path if the tenant has not enabled Scheduled Detections.
 
@@ -153,7 +153,7 @@ most 4.
 
 **Lifecycle:**
 
-- Enabling moves the rule to `Activating`, then to `Active` (about 2.5 minutes when measured).
+- Enabling moves the rule to `Activating`, then to `Active` (2.5 to 11 minutes when measured; allow up to 30).
 - Values seen during the lookback window form the baseline and do not alert. A new combination
   alerts once; repeats of the same combination do not alert again.
 - Editing a rule resets its baseline, so expect a burst of alerts after an edit. Change rules
@@ -186,9 +186,29 @@ The library holds ready-made rules of every type: single-event (`events`), `corr
 First Seen (`uebafirstseen`) and scheduled PowerQuery (`scheduled`) rules, told apart by
 `queryType` (some entries carry none). Each entry has its MITRE mapping, severity and
 `canDuplicate`. Pass a scope (`accountIds` or `siteIds`): an unscoped call from an account-level
-token returns HTTP 400 (`can not create rule with higher scope`). The list pages with
-`pagination.nextCursor` (`limit` up to 200). To adapt a library rule, duplicate it into a custom
-rule when `canDuplicate` is `true`.
+token returns HTTP 400 (`can not create rule with higher scope`). To adapt a library rule,
+duplicate it into a custom rule when `canDuplicate` is `true`.
+
+Paging and sorting (measured 2026-12-10, S-26.4.2):
+
+- `limit` is 1 to 1000 (`limit=1001` returns 400). The default sort (name, ascending) pages with
+  `pagination.nextCursor`, and the returned cursor is accepted on the next call.
+- `sortBy` and `sortOrder` (`asc`/`desc`) are accepted here, unlike on
+  `/detection-library/platform-rules`, which refuses them. `sortBy=generatedAlerts` with
+  `sortOrder=desc` returned a rule with 1,281 alerts first (a rule that has alerted also carries
+  `lastAlertTime`) and an empty `nextCursor`, so take one page of up to 1000 rules.
+  `sortBy=severity` was accepted, but the cursor it returned was keyed on `id`. Check the order of
+  the returned rows before relying on any sort.
+
+What changed in the library. Every entry carries `createdAt` and `updatedAt` (measured). Per the
+product documentation, Created at is when SentinelOne added the rule and Updated at its last
+content update, and enabling or disabling a rule in your scope does not change Updated at, so a
+newer `updatedAt` than your last review means the rule content changed. Filter client-side: the
+endpoint has no date filter parameters (spec). Also per the product documentation: the console
+setting Policy and Settings > Notifications > Platform Detection Rules > "New Platform Detection
+Rules Release summary" sends a summary of each library release, and a rule's change history is
+a console view (shown for scopes that do not inherit library rules, exportable as CSV). Through
+the API, enable events are readable as activity type 3776 (`tags/Platform_Detection_Rules.md`).
 
 ### Saved Filters: POST /filters
 
@@ -295,7 +315,7 @@ client.delete("/web/api/v2.1/cloud-detection/rules",
     {"filter": {"ids": [rule_id], "accountIds": [acct_id]}})
 ```
 
-**Verify deletion with GET (expect 0 hits), then repeat the DELETE for what remains.** The bulk DELETE reports every id in `filter.ids` as `affected`, but a rule that is still activating ("will become Active within an hour") is only **disabled**, not deleted. Delete is therefore a loop:
+**Verify deletion with GET (expect 0 hits), then repeat the DELETE for what remains.** The bulk DELETE reports every id in `filter.ids` as `affected`, but some rules are only **disabled**, not deleted: rules still activating, and Active rules too (a delete of 9 Active rules left 2 listed as Disabled). Delete is therefore a loop:
 
 1. `DELETE /web/api/v2.1/cloud-detection/rules` with `{"filter": {"ids": [...]}}`.
 2. Re-list those ids with `GET /cloud-detection/rules?isLegacy=false&ids=<id1>,<id2>,...`.
@@ -379,7 +399,12 @@ Summary only; the full treatment (examples, error strings, multi-valued fan-out)
 `powerquery` skill's `references/detection-rules.md`.
 
 - `correlationParams.entity: custom` with `entitiesAndFields: [[...], [...]]`: fields inside a
-  group are OR'ed, groups are AND'ed.
+  group are OR'ed, groups are AND'ed. To correlate sources that name one identity differently,
+  put each source's field in the same group (`[["actor.user.name", "user.name"]]`, one sub-query
+  per source); validated end to end on S-26.4.2.
+- `matchInOrder: true` needs stage 1 timestamped before stage 2, and stage 1 must not arrive in
+  a later request than stage 2 (within one batch only event time counts). Use `false` across
+  sources with different ingest delays.
 - Built-in entity field sets, for comparison:
 
   | Entity | Fields |
@@ -392,8 +417,8 @@ Summary only; the full treatment (examples, error strings, multi-valued fan-out)
   | None | no entity |
 
   API `entity` values accepted: `user`, `ip`, `process`, `storyline`, `custom` (`Custom` is
-  normalised to `custom`). `device` is rejected as "not a valid choice"; take the Device preset's
-  API value from a rule created in the console.
+  normalised to `custom`). `device` is rejected as "not a valid choice"; the Device preset's API
+  value is `endpoint`.
 
 - `timeWindow.windowMinutes` must be one of `10`, `30`, `60`, `240`, `480`, `720`. Always send it:
   a rule created without it stores 480. Use 60 for new rules.

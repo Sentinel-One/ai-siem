@@ -212,3 +212,9 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
   does not support.
 - Do not claim the connector ingestion filter was changed via API; it is a console setting.
 - Do not treat a single already-actioned signature tagged "High" as an urgent High.
+- Do not tune for alerts an analyst raised by hand from Event Search (Mark as alert, Mark as
+  suspicious, Mark as threat): no rule stands behind them, so there is nothing to suppress. Leave
+  them out of the noisiest-signature ranking. For a suspicious or threat mark the title is not a
+  signature either: in the measured case it was the file name followed by a behavioural
+  indicator. Those alerts carry `finding_info.analytic.name='Deep Visibility Command'` and no
+  `finding_info.analytic.uid` (measured); for Mark as alert, check the console's Initiated by.

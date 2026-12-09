@@ -62,6 +62,23 @@ If none exist, the maximum classification is **SUSPICIOUS - Pending Confirmation
 `TRUE_POSITIVE_BENIGN` (detection real, cause benign) is treated like FP/Benign for precedence, do
 not override without new evidence.
 
+**Alerts a person raised by hand.** An analyst can raise an alert straight from an Event Search
+result, with no detection rule behind it. Recognise these before reading the verdict:
+
+- "Mark as alert": in Custom alerts, product STAR, detection engine "Custom Rule", Initiated by a
+  named user rather than a rule.
+- "Mark as suspicious" / "Mark as threat": the threat record shows `detectionEngines` Manual and
+  `initiatedBy: "dv_command"` with `initiatingUsername`; in the `alert` data source,
+  `finding_info.analytic.name` is `Deep Visibility Command`. A suspicious mark arrives with
+  `analystVerdict: TRUE_POSITIVE_BENIGN_BUT_SUSPICIOUS`, set by the mark within seconds (activity
+  2030).
+
+That verdict records the hunter's escalation, not a review of the alert: it is not a Benign
+precedence verdict and does not close the question. Read the alert notes and the hunter's query
+for the reason it was raised, then investigate it like any other alert. The threat name is the file name, and in the measured case
+the alert name was the file name plus a behavioural indicator, so do not read either as the
+hunter's conclusion.
+
 ## IOC enrichment is mandatory and external-only
 
 Every external IP, domain, URL, or file hash is enriched through threat intel (by default the

@@ -541,7 +541,19 @@ event.type = 'Process Creation'
 !(src.process.parent.name in ('explorer.exe', 'svchost.exe', 'services.exe'))
 ```
 
-### `count(x)` doesn't count nulls; does count zero / false
+### `field =:anycase 'val'` silently searches `message` text instead of the structured field
+
+`=:anycase` does not perform case-insensitive equality on a structured column in normal filter expressions; it silently falls back to searching `message` text and returns 0 rows on populated structured fields. Always use `in:anycase ('val')` even for a single value:
+
+```text
+// Wrong: silently searches message text
+dataSource.name = 'Okta' user.name =:anycase 'alice@example.com'
+
+// Correct: case-insensitive exact match on the structured field
+dataSource.name = 'Okta' user.name in:anycase ('alice@example.com')
+```
+
+### `count(x)` counts truthy values (not null, zero, or false)
 
 `count()` counts rows. `count(expr)` counts rows where `expr` is truthy. Zero, `false`, and empty string are falsy; they DON'T count. But null is also falsy, so this matches intuition.
 
@@ -576,9 +588,10 @@ If all else fails and you need exact numbers over a long range, `| nolimit`, but
 
 The query timeout is 5 minutes. If a 30-day query times out:
 
+- Split a LOG export or a moderate-volume mergeable aggregate with `powerquery_run`'s `slices` parameter (up to 15). For a PQ group-by, supply the matching `merge` keys and aggregates; for a LOG file export, `previewRows: 0` and `logRowFormat: "event"` keep the response compact and offline-ready. On saturated ~10^9/day tenants, run narrow sequential 1-day slices instead of parallel ones (see [`lrq-api.md#slicing-decision-matrix`](lrq-api.md#slicing-decision-matrix)).
 - Narrow the initial filter (almost always the biggest lever).
-- Use `top` instead of `group`.
-- Consider running the query over 7-day chunks and `savelookup`-ing each, then `union`-ing.
+- Use `top` instead of `group` on raw event scans (avoid it on `| datasource assets`, where `top` is much slower, 64 s vs 3.7 s measured; use `| group n=count() by ... | sort -n | limit 20`).
+- Consider running the query over 7-day chunks sequentially and `savelookup`-ing each into separate tables, then `union`-ing via `dataset`.
 
 Note the chunking suggestion above cannot be spread across separate writers to one table: see
 "`savelookup` replaces, it does not append".
@@ -650,14 +663,14 @@ Grouping by full URL or full command line yields one row per variant, useless fo
 
 ### `lookup` before `group`
 
-A `lookup` before a `group` is evaluated per-event. Once per-group is always cheaper:
+A `lookup` before a `group` is evaluated per-event. When the join key survives the `group` unchanged and output grain is preserved, putting `lookup` after `group` is substantially cheaper (118 s lookup before `group` vs 40 s after, measured on different windows; keep pre-group `lookup` only when a selective lookup must prune rows before an intermediate cap or per-event membership changes the answer):
 
 ```text
-// ← slower
+// ← slower (per-event lookup when key survives grouping)
 | lookup os_version from machineinfo by endpoint.name
 | group count() by endpoint.name, os_version
 
-// ← faster
+// ← faster (per-group lookup)
 | group count() by endpoint.name
 | lookup os_version from machineinfo by endpoint.name
 ```
@@ -700,13 +713,13 @@ The `powerquery_run` MCP tool exposes two time-scoping parameters:
 
 When a bare `| group count()` with no `timebucket` dimension runs against a silently-expanded window, it aggregates across ALL SDL history for that source, not just the intended window. The result looks plausible (a single number) but can be off by orders of magnitude.
 
-**Failsafe for time-bounded aggregations:** add `by timebucket(timestamp, "<window>")` to force the engine to partition by time. Then `| sort -total | limit 1` returns only the most recent bucket:
+**Failsafe for time-bounded aggregations:** pass explicit validated UTC `startTime`/`endTime` bounds, and partition by `by bucket = timebucket(timestamp, "10m")`. Then `| sort -bucket | limit 1` returns the most recent bucket (note `timebucket` partitions scanned rows; it does not narrow the scan window on its own):
 
 ```text
 dataSource.name='MySource'
-| group total=count(), field_a=count(some.field)
-        by timebucket(timestamp, "10m")
-| sort -total
+| group total=count(), field_a=count(some.field != null)
+        by bucket=timebucket(timestamp, "10m")
+| sort -bucket
 | limit 1
 ```
 
@@ -792,7 +805,7 @@ The 1,000-row intermediate cap in Alerts means a heavy `group` silently drops ro
 
 ### Rule uses `compare` or a subquery
 
-Alerts don't support these. Move the correlation logic into a `join` (bounded) or rewrite as a single-pass `group`.
+Scheduled rules do not support subqueries in alert evaluation; `compare` was accepted at create time in probes with firing unverified (see `references/detection-rules.md`). Move correlation logic into a bounded `join` or rewrite as a single-pass `group`.
 
 ### Array or very wide string breaks 1 MB
 

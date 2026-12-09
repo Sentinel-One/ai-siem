@@ -21,6 +21,13 @@ CASES = [
     ("dataSource.name='X' tag='logVolume' | group n=count()", None),
     ("| datasource alerts | limit 5", None),
     ("| join a=(x=1), b=(y=2) on k", None),
+    # A join type before `join` is still a join, not a command named `left`.
+    ("| left join a=(x=1), b=(y=2) on k", None),
+    ("| inner join a=(x=1), b=(y=2) on k", None),
+    ("| outer join a=(x=1), b=(y=2) on k", None),
+    ("| sql left join a=(x=1), b=(y=2) on k", None),
+    ("|  LEFT  JOIN a=(x=1), b=(y=2) on k", None),
+    ("| leftover=1 | limit 5", "tag != 'logVolume' | leftover=1 | limit 5"),
     ("| union (a=1), (b=2)", None),
 ]
 

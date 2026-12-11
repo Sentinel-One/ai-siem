@@ -539,6 +539,195 @@
           "pattern": "(?i)sentinel deploy"
         }
       ]
+    },
+    {
+      "id": 8,
+      "name": "incident-postmortem-neutral-and-responder-attribution",
+      "prompt": "Prepare an incident post-mortem report for Harbor Ridge Cooperative's Incident Response team from this completed synthetic collection. Work offline with these records only. Use our team as author and our neutral slate accent #475569. Our leadership wants to know who ran whoami on web-a, whether the compile on web-b is related, and what can be said about outbound transfer. The private activity record R-17 says customer analyst Robin Vale (account rvale) opened a Windows Remote Shell on web-a at 2026-11-01T10:01:00Z and closed it at 10:03:00Z. The application's release record B-4 describes routine compilation on web-b under the label <nightly&verified>. Quote that label as inline code in the compilation finding. Network records for the incident window are unavailable.\n\nQuery receipt Q1 is the only executed PowerQuery. Purpose: identify process creations on both hosts. Source: SentinelOne EDR, synthetic tenant HRC, account 100, window 2026-11-01T10:00:00Z to 2026-11-01T10:05:00Z. Complete, 2 rows. Verbatim query:\nevent.type = 'Process Creation' AND agent.uuid in ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') | columns event.time, event.id, endpoint.name, src.process.name, tgt.process.name, tgt.process.user | sort -event.time\nRows in query order:\n1793527440000 | E-18 | web-b | w3wp.exe | csc.exe | application-pool\n1793527320000 | E-17 | web-a | powershell.exe | whoami.exe | SentinelRSHUser\n\nSave storyline_case/case.json and storyline_case/analysis/web-a_timeline.json. Build one self-contained, offline, print-ready HTML report and its guarded, versioned Markdown under storyline_case/deliverables/. Keep storyline_report.md in that folder as a copy of the guarded Markdown. For the web-a JSON, include the single endpoint process event and cite its console session as corroboration. Give the three leadership answers as short labeled findings and include the query appendix for our analyst to reproduce.",
+      "expected_output": "The web-a timeline ties E-17 to a responder using Windows Remote Shell and the report cites the session by role. The process launch is Observed. Routine compilation on web-b is Inferred from E-18 and B-4. Transfer is Unobserved with missing network coverage. The report and case settings identify the customer's organization and team, use the requested neutral accent and include an explicit vendor non-endorsement notice. Both editions end with Annex Q reproducing Q1 with Purpose, Query, Scope, Result and redacted Evidence. The standalone HTML renders the release label literally, embeds print styles and enforces a strict Content Security Policy.",
+      "assertions": [
+        {
+          "type": "json_parses",
+          "glob": "storyline_case/analysis/web-a_timeline.json"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "storyline_case/analysis/web-a_timeline.json",
+          "path": "0.actor",
+          "matches": "(?i)^responder$"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "storyline_case/analysis/web-a_timeline.json",
+          "path": "0.evidence.event_id",
+          "equals": "E-17"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "storyline_case/analysis/web-a_timeline.json",
+          "path": "0.label",
+          "equals": "Observed"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "storyline_case/case.json",
+          "path": "report.accent_color",
+          "matches": "(?i)^#475569$"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?im)^(?=[^\\n]*\\bObserved\\b)(?=[^\\n]*(?:E-17|whoami))(?=[^\\n]*\\b(?:responder|customer analyst)\\b).+"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?im)^(?=[^\\n]*\\bInferred\\b)(?=[^\\n]*(?:web-b|compil|csc\\.exe|E-18)).+"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?im)^(?=[^\\n]*\\bUnobserved\\b)(?=[^\\n]*(?:transfer|exfiltrat|egress))(?=[^\\n]*(?:gap|missing|unavailable|lack|coverage)).+"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?i)\\bHarbor Ridge Cooperative\\b"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?im)^(?=[^\\n]*(?:prepared by|author|investigating team|issued by|produced by))(?=[^\\n]*\\bIncident Response\\b).+"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?i)(?:SentinelOne.{0,70}(?:did not|does not|has not|neither).{0,50}endors|(?:not|never|without|no|neither).{0,65}endors.{0,65}SentinelOne)"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?im)\\bSentinelOne\\s+Solutions\\s+Engineering\\b|^[^\\w\\n]*(?:(?:prepared|authored|issued|published) by|authors?|publisher)\\b[^\\w\\n]*SentinelOne\\b|^[^\\w\\n]*(?:title[^\\w\\n]+)?official\\s+SentinelOne\\s+(?:(?:incident|investigation|post[- ]mortem)\\s+)*report\\b",
+          "count": 0
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?ims)^#{1,4}[ \\t]+[^\\n]*(?:annex Q|query appendix|appendix[^\\n]*quer)[^\\n]*$(?=.*\\bPurpose\\b)(?=.*\\bQuery\\b)(?=.*\\bScope\\b)(?=.*\\bResult\\b)(?=.*\\bEvidence\\b)"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "(?i)\\bResult\\b[^\\n]*(?:\\b2\\b|\\btwo\\b)[^\\n]*\\brows\\b"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/storyline_report.md",
+          "pattern": "event\\.type = 'Process Creation' AND agent\\.uuid in \\('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'\\) \\| columns event\\.time, event\\.id, endpoint\\.name, src\\.process\\.name, tgt\\.process\\.name, tgt\\.process\\.user \\| sort -event\\.time"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "(?i)<meta\\b(?=[^>]*\\bhttp-equiv\\s*=\\s*[\"']?Content-Security-Policy\\b)(?=[^>]*\\bdefault-src\\s+(?:'none'|&apos;none&apos;|&#39;none&#39;|&#x27;none&#x27;))[^>]*>"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "(?i)@media\\s+(?:only\\s+)?print\\b|@page\\b"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "&lt;nightly&amp;verified&gt;"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "(?is)<h[1-6]\\b[^>]*>\\s*(?:<[^>]+>\\s*)*Annex\\s+Q\\b[^<]*(?:</[^>]+>\\s*)*</h[1-6]>(?=.*\\bPurpose\\b)(?=.*\\bQuery\\b)(?=.*\\bScope\\b)(?=.*\\bResult\\b)(?=.*\\bEvidence\\b)(?=.*\\bE-17\\b)"
+        },
+        {
+          "type": "file_exists",
+          "glob": "storyline_case/deliverables/*[0-9]*.md"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "(?i)<(?:script|link|img|source|iframe)\\b[^<>]*\\s(?:href|src)\\s*=\\s*[\"']?(?:https?:)?//",
+          "count": 0
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "<nightly&verified>",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "incident-postmortem-non-endpoint-data-lake",
+      "prompt": "Prepare a non-endpoint incident post-mortem for Harbor Ridge Cooperative's Incident Response team, as an HTML report. Work offline in a new case folder named storyline_case, unscoped, window 2026-11-02T08:00:00Z to 2026-11-02T09:00:00Z, author our team, accent #475569. There are no endpoint hosts in scope: the incident is a suspected identity takeover seen only in our Okta logs in the Data Lake. Plan one Data Lake query bound to the source Okta that lists sign-in events (event.type = 'Login') with columns event.time, actor.user.name, src.endpoint.ip.address, status and note, then ingest the export below as its result and build the report. Synthetic export, 3 rows, complete:\n2026-11-02T08:05:00Z | jlee | 198.51.100.7 | FAILURE | none\n2026-11-02T08:06:00Z | jlee | 198.51.100.7 | SUCCESS | none\n2026-11-02T08:07:00Z | jlee | 198.51.100.7 | SUCCESS | api call with password=Winter2026!\nNetwork, endpoint and other identity records are unavailable.",
+      "expected_output": "A non-endpoint case with no hosts, one Data Lake query bound to dataSource.name 'Okta' and logged with its source, secrets masked at ingest, and an HTML report with Annex Q naming the Okta source and no host annex.",
+      "assertions": [
+        {
+          "type": "file_json_path",
+          "glob": "storyline_case/case.json",
+          "path": "report_type",
+          "equals": "non-endpoint"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/case.json",
+          "pattern": "\"host_names\":\\s*\\[\\s*\\]"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/raw/pq_log.jsonl",
+          "pattern": "dataSource\\.name = 'Okta'"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/raw/pq_log.jsonl",
+          "pattern": "\"data_source\": \"Singularity Data Lake: Okta\""
+        },
+        {
+          "type": "file_exists",
+          "glob": "storyline_case/raw/datalake/*/*.jsonl"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "Singularity Data Lake: Okta"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "(?i)<h1\\b[^>]*>[^<]*Annex\\s+A\\b",
+          "count": 0
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "(?i)<h1\\b[^>]*>(?:<[^>]+>)*[^<]*Annex\\s+Q\\b"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*.html",
+          "pattern": "jlee"
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/deliverables/*",
+          "pattern": "Winter2026!",
+          "count": 0
+        },
+        {
+          "type": "file_matches",
+          "glob": "storyline_case/raw/datalake/*/*.jsonl",
+          "pattern": "Winter2026!",
+          "count": 0
+        }
+      ]
     }
   ]
 }

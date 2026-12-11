@@ -20,6 +20,8 @@ Autonomous investigation orchestrator with user intake, three investigation mode
 
 Compatibility: requires the `powerquery`, `mgmt-console-api`, `sdl-api`, `sdl-log-parser`, `hyperautomation`, and `sdl-dashboard` skills, and the s1-secops-mcp server (threat intel: its built-in `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, optional `ti_shodan_*` when `SHODAN_API_KEY` is stored, or another provider the user has connected). Works with Claude Cowork.
 
+Customer-owned HTML reports: for a multi-host incident post-mortem, or to publish a report from this skill as a self-contained HTML file, use the `sdl-solutions` skill's incident post-mortem report (`sdl-solutions/references/incident-postmortem.md`). Its `sdl-solutions/scripts/postmortem/build_report.py --standalone-md` mode turns any `report.md` from this skill into a neutral HTML edition, provided the Markdown ends with its query appendix.
+
 ---
 
 ## Evidence discipline and verdict gates (non-negotiable)

@@ -45,6 +45,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+
+# Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
+# tools/check_user_agent.py keeps the version equal to the plugin version.
+USER_AGENT = "s1-secops-skills/1.4.11"
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -130,7 +134,7 @@ class LRQClient:
               ftag: Optional[str] = None) -> Tuple[int, dict, dict]:
         self.bucket.take()
         self.stats.add(calls=1)
-        h = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
+        h = {"Authorization": "Bearer " + self.token, "Accept": "application/json", "User-Agent": USER_AGENT}
         if body is not None:
             h["Content-Type"] = "application/json"
         if ftag:

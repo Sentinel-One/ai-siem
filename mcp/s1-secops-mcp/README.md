@@ -114,7 +114,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/Sentinel-O
   "mcpServers": {
     "s1-secops-mcp": {
       "command": "<home>/.local/bin/s1-secops-mcp-launch.sh",
-      "args": ["--image", "sentinelone/secops-mcps:1.6.5", "s1-secops-mcp"]
+      "args": ["--image", "sentinelone/secops-mcps:1.6.6", "s1-secops-mcp"]
     }
   }
 }
@@ -243,6 +243,8 @@ s1-secops-mcp/
   lib/
     cli.js                    setup / status / forget / exec subcommands
     server-core.js            Tool registry, JSON-RPC dispatch
+    version.js                Release version (serverInfo and User-Agent)
+    http.js                   fetch for every outbound request; adds User-Agent: s1-secops-mcp/<version>
     stdio-transport.js        stdin/stdout JSON-RPC loop
     keystore.js               OS keychain backends (macOS security, Linux secret-tool, @napi-rs/keyring)
     credentials.js            Per-value resolution: env, then keychain

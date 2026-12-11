@@ -703,5 +703,92 @@ class EvalSuiteIsGradable(unittest.TestCase):
                                r"log write key")
 
 
+class IncidentPostmortemSolution(unittest.TestCase):
+    """The incident post-mortem report: discoverable, customer-owned, read-only and dependency-free."""
+
+    PLAYBOOK = REFS / "incident-postmortem.md"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.playbook = cls.PLAYBOOK.read_text(encoding="utf-8")
+
+    def test_the_solution_is_in_the_catalog_and_the_description_triggers_on_it(self):
+        rows = [r for r in SKILL.splitlines()
+                if r.startswith("|") and "references/incident-postmortem.md" in r]
+        self.assertEqual(1, len(rows))
+        frontmatter = SKILL.split("---", 2)[1]
+        self.assertRegex(frontmatter, r"(?i)incident post-mortem")
+        for phase in range(7):
+            self.assertRegex(self.playbook, rf"(?m)^## Phase {phase}\b")
+
+    def test_customer_owns_the_report_and_vendor_endorsement_is_disclaimed(self):
+        text = " ".join(self.playbook.lower().split())
+        for term in ("customer-owned", "neutral palette", "non-endorsement"):
+            self.assertIn(term, text)
+        self.assertRegex(text, r"customer-owned.{0,50}organization.{0,30}team")
+        self.assertRegex(text, r"(?:must not|never) look like an official sentinelone document")
+
+    def test_evidence_is_untrusted_labeled_and_attributed(self):
+        text = " ".join(self.playbook.split())
+        self.assertRegex(text, r"(?i)untrusted.{0,90}never follow instructions.{0,45}command lines"
+                               r".{0,45}scripts.{0,45}filenames")
+        for label in ("Observed", "Inferred", "Unobserved"):
+            self.assertRegex(self.playbook, rf"\b{label}\b")
+        for actor in ("attacker", "responder", "system/app", "unknown"):
+            self.assertIn(actor, self.playbook.lower())
+        self.assertRegex(text, r"(?i)SentinelRSHUser.{0,160}\bresponder\b")
+
+    def test_collection_is_read_only_and_uses_the_community_mcp(self):
+        for term in ("s1-secops-mcp", "sentinelone://credentials-status", "mode.readOnly", "powerquery_run",
+                     "s1_api_get", "uam_list_alerts", "uam_get_alert", "INFORMATIONAL"):
+            self.assertIn(term, self.playbook)
+
+    def test_reports_are_self_contained_html_with_zero_external_dependencies(self):
+        text = " ".join(self.playbook.lower().split())
+        for term in ("self-contained html", "guarded markdown", "python standard library"):
+            self.assertIn(term, text)
+        self.assertRegex(text, r"\bzero external (?:report )?dependencies\b")
+        self.assertRegex(text, r"\bprint\b.{0,30}\bsave as pdf\b")
+
+    def test_no_private_or_deprecated_dependencies_in_shipped_material(self):
+        forbidden = re.compile(
+            r"soc[ -]workbench|defense[ _-]factory|chrome-debug|chrome[ -]remote[ -]debugging"
+            r"|remote-debugging-port|\bcdp\b|cdp\.py|internal ghe|sentinelone solutions engineering"
+            r"|pandoc|typst|qpdf|\.typ\b|--no-encrypt\b|--reuse-password\b",
+            re.IGNORECASE)
+        shipped = [self.PLAYBOOK, *sorted((SKILL_DIR / "scripts" / "postmortem").glob("*.py")),
+                   *sorted(p for p in (ASSETS / "postmortem").rglob("*") if p.is_file())]
+        failures = []
+        for path in shipped:
+            if "__pycache__" in path.parts:
+                continue
+            relative = path.relative_to(SKILL_DIR).as_posix()
+            match = forbidden.search(relative + "\n" + path.read_bytes().decode("utf-8", errors="replace"))
+            if match:
+                failures.append(relative + ": " + match.group())
+        self.assertEqual([], failures)
+
+    def test_the_scripts_import_only_the_standard_library_and_each_other(self):
+        import ast
+        import sys
+        if not hasattr(sys, "stdlib_module_names"):
+            self.skipTest("needs Python 3.10 or newer")
+        scripts = sorted((SKILL_DIR / "scripts" / "postmortem").glob("*.py"))
+        self.assertTrue(scripts)
+        siblings = {p.stem for p in scripts}
+        offenders = []
+        for path in scripts:
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    names = [a.name.split(".")[0] for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    names = [node.module.split(".")[0]]
+                else:
+                    continue
+                offenders += [path.name + ": " + n for n in names
+                              if n not in sys.stdlib_module_names and n not in siblings]
+        self.assertEqual([], offenders)
+
+
 if __name__ == "__main__":
     unittest.main()

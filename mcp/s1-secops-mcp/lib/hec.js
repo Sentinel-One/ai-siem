@@ -30,6 +30,7 @@
 
 import { gzipSync } from 'zlib';
 import { getCreds, setupHint } from './credentials.js';
+import { fetch } from './http.js';
 
 const MAX_UNCOMPRESSED = 10 * 1024 * 1024; // 10 MB per HEC docs
 

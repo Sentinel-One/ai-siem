@@ -69,13 +69,18 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+# Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
+# tools/check_user_agent.py keeps the version equal to the plugin version.
+USER_AGENT = "s1-secops-skills/1.4.11"
+
 
 # ---------------------------------------------------------------------- auth
 
 def _bearer_headers(jwt: str, forward_tag: Optional[str] = None
                     ) -> Dict[str, str]:
     h = {"Authorization": f"Bearer {jwt}",
-         "Content-Type": "application/json"}
+         "Content-Type": "application/json",
+         "User-Agent": USER_AGENT}
     if forward_tag:
         h["X-Dataset-Query-Forward-Tag"] = forward_tag
     return h

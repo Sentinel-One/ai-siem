@@ -15,6 +15,7 @@ import { parseJsonExact } from './json.js';
 import { scopeHeaders } from './sdl.js';
 import { excludeMetering, firstTopLevelPipe } from './metering.js';
 import { lrqScope, addSiteFilter, isAccountAccessRefusal } from './lrq-scope.js';
+import { fetch, USER_AGENT } from './http.js';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -624,7 +625,7 @@ export const PURPLE_RESULT_TYPES = Object.freeze(['MESSAGE', 'POWER_QUERY', 'STA
 function purpleTenantDetails(baseUrl) {
   // GraphQL input literal. Every dynamic value goes through JSON.stringify, which escapes it.
   return `tenantDetails: {
-      userDetails: { sessionId: null emailAddress: null userAgent: ${JSON.stringify('s1-secops-mcp')} buildDate: null buildHash: null }
+      userDetails: { sessionId: null emailAddress: null userAgent: ${JSON.stringify(USER_AGENT)} buildDate: null buildHash: null }
       consoleDetails: { consoleId: null tenantId: null accountId: null siteId: null baseUrl: ${JSON.stringify(baseUrl)} version: null }
     }`;
 }
@@ -732,14 +733,14 @@ export async function purpleAlertSummary(alertOcsfJson, { userDetails = null } =
         userDetails: userDetails || {
           teamToken: '',
           accountId:   '',
-          userAgent:   's1-secops-mcp/1.0',
-          buildDate:   new Date().toISOString(),
+          userAgent:   USER_AGENT,
+          buildDate:   '',
           buildHash:   '',
           emailAddress: '',
         },
         consoleDetails: {
           baseUrl: consoleUrl,
-          version: 'S-26.1.3#69',
+          version: '',
         },
       },
     },

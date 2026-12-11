@@ -59,6 +59,8 @@ MCP Server                      Live API access, outside the Cowork sandbox prox
 
 A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. There is no HTTP transport and no shared team server: each user runs their own instance with their own credentials.
 
+Every request the server sends, to the console, SDL, HEC, VirusTotal and Shodan, carries `User-Agent: s1-secops-mcp/<version>`, and Purple AI requests carry the same string as their `userAgent`. The skills' host-side Python clients send `User-Agent: s1-secops-skills/<plugin version>`. Use these labels to find or filter this traffic in proxy and audit logs.
+
 Bulk results do not have to pass through the model's context: `powerquery_run`, `s1_api_get`, `s1_api_download` and `ha_export_workflow` take an `outputFile` (an absolute path inside `S1_OUTPUT_DIRS`, default home and temp; files are created mode 0600 and never overwritten unless `overwrite` is true) and return a summary instead.
 
 It registers 62 MCP tools across nine groups. The four VirusTotal and Shodan tools are listed only when their API key is stored, so a client sees 58 tools with no threat-intel keys, 60 with VirusTotal only, and 62 with both:

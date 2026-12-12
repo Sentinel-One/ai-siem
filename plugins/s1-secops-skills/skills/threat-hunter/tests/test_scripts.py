@@ -449,5 +449,162 @@ class PipelineTests(unittest.TestCase):
         self.ok(run("hunt_state.py", "update", "--state", state, "--case-dir", self.case))
         self.assertNotIn("incomplete", json.loads(state.read_text())["runs"][-1])
 
+@unittest.skipUnless(HAVE_POSTMORTEM, "needs the sdl-solutions post-mortem scripts")
+class LongWindowTests(unittest.TestCase):
+    """Windows longer than one call's 15 one-day slices, and self-healing after a timeout."""
+    QUERY = ("dataSource.name = 'SentinelOne' and tag != 'logVolume' | group n=count(), first=min(event.time), "
+             "last=max(event.time) by endpoint.name | sort -n | limit 2")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.case = Path(self.tmp.name) / "case"
+        proc = subprocess.run([sys.executable, str(hc.POSTMORTEM / "storyline_case.py"), "init", str(self.case),
+                               "--org", "Example Org", "--start", "2026-11-13T00:00:00Z", "--end", END,
+                               "--unscoped", "--report-type", "hunt"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.sc, _ = hc.postmortem()
+        self.root, self.data = hc.load_case(self.case)
+        self.start, self.end = self.sc.window(self.data)
+        self.plan_path = self.case / "analysis" / "hunt" / "plan_tier1.json"
+        self.plan_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def save(self, items):
+        self.plan_path.write_text(json.dumps({"tier": "1", "window": self.data["window"], "items": items}))
+
+    def ingest(self, rows_by_label, errors=None):
+        plan = json.loads(self.plan_path.read_text())
+        for item in plan["items"]:
+            if item["label"] in rows_by_label:
+                path = Path(item["inputFile"])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                rows = rows_by_label[item["label"]]
+                path.write_text(json.dumps({"rows": rows, "matchCount": len(rows), "startTime":
+                                            item["arguments"]["startTime"], "endTime": item["arguments"]["endTime"]}))
+        args = ["ingest", "--case-dir", self.case, "--plan", self.plan_path]
+        if errors:
+            err = Path(self.tmp.name) / "ingest_errors.json"
+            err.write_text(json.dumps(errors))
+            args += ["--errors", err]
+        proc = run("hunt_eval.py", *args)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        return hc.logical_results(self.root, plan["items"], hc.latest_evidence(self.root))
+
+    @staticmethod
+    def row(host, n, first, last):
+        return {"endpoint.name": host, "n": n, "first": first, "last": last}
+
+    def test_long_window_runs_as_day_slices_and_recombines_exactly(self):
+        items = hc.plan_items(self.sc, self.root, self.data, None, "longwin", self.QUERY, self.start, self.end,
+                              "test", 200)
+        self.assertEqual(len(items), 2, "27 days is two calls of at most 15 one-day slices")
+        for item in items:
+            args = item["arguments"]
+            hours = (hc.parse_iso(args["endTime"]) - hc.parse_iso(args["startTime"])).total_seconds() / 3600
+            self.assertLessEqual(args["slices"], hc.MAX_SLICES)
+            self.assertLessEqual(hours / args["slices"], hc.SLICE_HOURS, "no slice is stretched past a day")
+            self.assertNotIn("limit", args["query"], "the limit moves after the merge")
+            self.assertTrue(args["query"].endswith("| sort -n"))
+            self.assertGreaterEqual(args["maxRows"], hc.PART_ROW_CAP)
+            self.assertEqual(item["post"], {"sort": "sort -n", "limit": 2})
+        self.save(items)
+        # b is first over the whole window but never in the top 2 of either part on its own.
+        results = self.ingest({
+            items[0]["label"]: [self.row("a", 10, 5, 9), self.row("c", 9, 6, 7), self.row("b", 8, 3, 4)],
+            items[1]["label"]: [self.row("d", 11, 50, 60), self.row("e", 9, 40, 41), self.row("b", 8, 20, 30)]})
+        self.assertEqual(len(results), 1)
+        lead, rows, record, parts = results[0]
+        self.assertEqual([(r["endpoint.name"], r["n"]) for r in rows], [("b", 16), ("d", 11)])
+        self.assertEqual((rows[0]["first"], rows[0]["last"]), (3, 30))
+        self.assertEqual(lead["label"], items[0]["partOf"])
+        self.assertEqual((lead["arguments"]["startTime"], lead["arguments"]["endTime"]),
+                         (self.sc.iso(self.start), self.sc.iso(self.end)))
+        self.assertNotIn(record["status"], ("ERROR", "PARTIAL"))
+        self.assertEqual(len(parts), 2)
+
+    def test_resplit_heals_a_timeout_and_keeps_the_answer(self):
+        end = self.start + hc.timedelta(days=4)
+        items = hc.plan_items(self.sc, self.root, self.data, None, "heal", self.QUERY, self.start, end, "test", 200)
+        self.assertEqual(len(items), 1)
+        self.save(items)
+        label = items[0]["label"]
+        errors = Path(self.tmp.name) / "errors.json"
+        errors.write_text(json.dumps({label: "LRQ query did not complete: timed out after 300 s"}))
+        proc = run("hunt_compile.py", "resplit", "--case-dir", self.case, "--plan", self.plan_path, "--errors", errors)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        parts = json.loads(self.plan_path.read_text())["items"]
+        self.assertEqual(len(parts), 4)
+        for part in parts:
+            self.assertEqual(part["partOf"], label)
+            self.assertNotIn("limit", part["arguments"]["query"])
+            self.assertEqual(part["post"]["limit"], 2)
+            self.assertIn("merge", part["arguments"], "a one-day part still runs as merged slices")
+            self.assertLessEqual(part["arguments"]["slices"], hc.MAX_SLICES)
+        results = self.ingest({
+            parts[0]["label"]: [self.row("a", 5, 1, 2)], parts[1]["label"]: [self.row("a", 5, 3, 4)],
+            parts[2]["label"]: [self.row("b", 9, 5, 6)], parts[3]["label"]: [self.row("c", 1, 7, 8)]})
+        lead, rows, record, _ = results[0]
+        self.assertEqual(lead["label"], label)
+        self.assertEqual([(r["endpoint.name"], r["n"]) for r in rows], [("a", 10), ("b", 9)])
+        self.assertEqual((rows[0]["first"], rows[0]["last"]), (1, 4))
+
+        # A part that fails again is split again and stays part of the same query.
+        errors.write_text(json.dumps({parts[1]["label"]: "HTTP 503 Service Unavailable"}))
+        self.assertEqual(run("hunt_compile.py", "resplit", "--case-dir", self.case, "--plan", self.plan_path,
+                             "--errors", errors).returncode, 0)
+        again = json.loads(self.plan_path.read_text())["items"]
+        self.assertEqual(len(again), 7)
+        self.assertEqual({p["partOf"] for p in again}, {label})
+
+    def test_a_failed_part_makes_the_result_partial(self):
+        items = hc.plan_items(self.sc, self.root, self.data, None, "partial", self.QUERY, self.start, self.end,
+                              "test", 200)
+        self.save(items)
+        results = self.ingest({items[0]["label"]: [self.row("a", 3, 1, 2)]},
+                              errors={items[1]["label"]: "timed out"})
+        _, rows, record, _ = results[0]
+        self.assertEqual(record["status"], "PARTIAL", "an undercount is never reported as a full result")
+        self.assertEqual([(r["endpoint.name"], r["n"]) for r in rows], [("a", 3)])
+        # The run cannot be called finished while a failure can still be healed, and resplit reads the
+        # failure from the case's query log without an errors file.
+        plan = json.loads(self.plan_path.read_text())
+        self.assertEqual(hc.healable(self.root, plan), [items[1]["label"]])
+        check = run("hunt_report.py", "check", "--case-dir", self.case)
+        self.assertIn("can still be split: run hunt_compile.py resplit", check.stdout)
+        self.assertEqual(run("hunt_compile.py", "resplit", "--case-dir", self.case, "--plan",
+                             self.plan_path).returncode, 0)
+        healed = json.loads(self.plan_path.read_text())["items"]
+        self.assertEqual(len(healed), 5)
+        self.assertEqual(hc.healable(self.root, json.loads(self.plan_path.read_text())), [])
+
+    def test_resplit_refuses_what_it_cannot_heal_exactly(self):
+        for text, expected in [("timed out after 300 s", True), ("HTTP 429 Too Many Requests", True),
+                               ("HTTP 500", True), ("HTTP 400: Unknown field foo", False),
+                               ("s1-secops-mcp is in read-only mode (S1_READ_ONLY)", False),
+                               ("Slice 11 of 13: LRQ poll failed (404): {} (after one relaunch)", True),
+                               ("HTTP 404: no such endpoint", False)]:
+            self.assertEqual(hc.retryable(text), expected, text)
+        end = self.start + hc.timedelta(days=3)
+        distinct = ("dataSource.name = 'SentinelOne' and tag != 'logVolume' "
+                    "| group hosts=estimate_distinct(endpoint.name) by event.type")
+        rows_query = ("dataSource.name = 'SentinelOne' and tag != 'logVolume' | columns event.time, endpoint.name "
+                      "| sort -event.time | limit 50")
+        tiny = hc.plan_items(self.sc, self.root, self.data, None, "tiny", self.QUERY, self.start,
+                             self.start + hc.timedelta(minutes=90), "test", 200)
+        items = (hc.plan_items(self.sc, self.root, self.data, None, "distinct", distinct, self.start, end, "t", 200)
+                 + hc.plan_items(self.sc, self.root, self.data, None, "rows", rows_query, self.start, end, "t", 50)
+                 + tiny)
+        errors = {i["label"]: "timed out" for i in items}
+        errors["permanent"] = "HTTP 400"
+        plan, replaced, stuck = hc.resplit(self.root, {"items": items}, errors, 4)
+        self.assertEqual(replaced, [items[1]["label"]], "row queries split exactly: concatenate, re-sort, re-limit")
+        self.assertEqual({label for label, _ in stuck}, {items[0]["label"], items[2]["label"]})
+        rows_parts = [i for i in plan["items"] if i.get("partOf") == items[1]["label"]]
+        self.assertEqual(len(rows_parts), 4)
+        self.assertTrue(all(p["combine"] == "rows" and p["arguments"]["query"] == rows_query for p in rows_parts))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -71,5 +71,21 @@ in any slice is recorded (`anySlicePartial`), like a whole query's.
 ## Failures
 
 Record every failed call: write `{"<label>": "<error text>"}` to a file and pass it to
-`hunt_eval.py ingest --errors`. A 400 is a library or registry problem (fix it, recompile); a 429 or
-5xx is retried once, then recorded. An unrecorded failure would read as "no evidence of".
+`hunt_eval.py ingest --errors`. An unrecorded failure would read as "no evidence of".
+
+A 400 is a library or registry problem: fix it and recompile. A timeout, 429, 5xx or a query the
+server dropped while polling (`LRQ poll failed (404)`, unlike a request 404) heals by
+splitting: `hunt_compile.py resplit --case-dir <run> --plan <plan>` reads the logged errors and
+replaces each failed item with four window parts (`--factor`), each sliced down to one-hour slices
+at most. The parts share a `partOf` label (`<label>~N`, nested on a second split) and evaluation
+recombines them: group rows by sum, min and max per key, event rows by concatenation, then the
+query's trailing sort and limit over the whole window. The parts run without that limit (up to 5000
+rows each), so the top N is exact. A result with some parts still failed is `PARTIAL`: its rows are an
+undercount and never feed a baseline. Two failures cannot heal by splitting: a query whose answer
+changes when split (a distinct count, `top`, `join`, a second group stage) and a part already at the
+one-hour floor. Narrow those by source or window, or report them by name. `hunt_report.py check`
+does not pass while a failure can still be split.
+
+Windows over 15 days are split at compile time the same way: one call takes at most 15 slices, so a
+mergeable query becomes consecutive parts of up to 15 one-day slices instead of stretching each slice
+past a day.

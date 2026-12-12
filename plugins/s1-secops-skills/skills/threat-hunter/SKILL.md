@@ -143,12 +143,21 @@ them. Detail: `references/continuous-operation.md`.
    give a calibrated verdict. Record every failed call in an errors file and pass it to
    `hunt_eval.py ingest --errors` so it is logged, not lost.
 
+**Self-heal failed queries.** A timeout, 429, 5xx or a query the server dropped while polling
+(`LRQ poll failed (404)`) is not a result. After ingesting the errors, run
+`hunt_compile.py resplit --case-dir <run> --plan <plan>`: it replaces each failed item with four
+smaller window parts (down to one-hour slices) that evaluation recombines exactly, then run the new
+parts, ingest and evaluate again. Repeat until it prints that nothing is left to split. Only a query
+whose answer changes when split, or one already at the one-hour floor, stays an error; report those
+by name. A 400 is a query problem: fix it and recompile.
+
 **Speed.** Query time is seconds; turns are what make a run slow. Send a plan's items as parallel
 `powerquery_run` calls, 15 in one message, batch after batch, passing each item's `arguments`
 unchanged, and do not read results between batches: every item writes its own `outputFile`, and
 ingest reads the files. Put Loop B's read-only GraphQL requests in the same batches as Tier 0. The
 compiler already slices items whose window is over two days (`slices` and `merge` in their
-arguments); never strip them. Skip an item marked `inputReady`: its result is already on disk.
+arguments, one slice per day); a window over 15 days becomes consecutive parts of up to 15 one-day
+slices, recombined exactly at evaluation. Never strip or change them. Skip an item marked `inputReady`: its result is already on disk.
 
 ## Loop B: threat-led hunting from the platform's vulnerability data
 

@@ -588,7 +588,7 @@ def registry_plan(case_root, case, roles, sources, schema_cache, discriminators)
                      " | sort -n | limit 300")
             edr.check_query(query)
             name = f"registry-{slug}-{index}"
-            items.append(plan_item(sc, case_root, case, scope, name, query, start, end,
+            items.extend(plan_items(sc, case_root, case, scope, name, query, start, end,
                                    f"Measure field population per event type in {source}", 300,
                                    extra={"registry": {"source": source, "paths": chunk,
                                                        "discriminators": discriminators}}))
@@ -628,15 +628,105 @@ def evidence_rows(case_root, item, latest):
     return rows, record
 
 
+def _numeric(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        try:
+            return float(str(value))
+        except (TypeError, ValueError):
+            return None
+
+
+def merge_rows(rows, spec):
+    """Recombine group-by rows from window parts: sum, min, max per key (the MCP's slice merge)."""
+    keys = spec.get("keys", [])
+    out, order = {}, []
+    for row in rows:
+        key = tuple(json.dumps(row.get(f), sort_keys=True, default=str) for f in keys)
+        if key not in out:
+            out[key] = dict(row)
+            order.append(key)
+            continue
+        acc = out[key]
+        for field in spec.get("sum", []):
+            a, b = _numeric(acc.get(field)), _numeric(row.get(field))
+            if a is not None or b is not None:
+                acc[field] = (a or 0) + (b or 0)
+        for field, pick in [(f, min) for f in spec.get("min", [])] + [(f, max) for f in spec.get("max", [])]:
+            a, b = _numeric(acc.get(field)), _numeric(row.get(field))
+            if b is not None and (a is None or pick(a, b) == b):
+                acc[field] = row.get(field)
+    return [out[k] for k in order]
+
+
+def apply_post(rows, post):
+    """Apply a query's trailing `sort` (nulls last) and `limit` to recombined rows."""
+    sort, limit = (post or {}).get("sort"), (post or {}).get("limit")
+    if sort:
+        fields = [f.strip() for f in re.sub(r"^sort\s+", "", sort, flags=re.I).split(",") if f.strip()]
+        for spec in reversed(fields):
+            name = spec.lstrip("+-").strip()
+            present = [r for r in rows if r.get(name) is not None]
+            absent = [r for r in rows if r.get(name) is None]
+            present.sort(key=lambda r: (0, _numeric(r[name])) if _numeric(r[name]) is not None else (1, str(r[name])),
+                         reverse=spec.startswith("-"))
+            rows = present + absent
+    return rows[:limit] if limit is not None else rows
+
+
+def logical_results(case_root, items, latest):
+    """One (item, rows, record, parts) per logical query, with window parts recombined exactly.
+
+    rows is None while any part is not ingested. A recombined record is ERROR when every part failed,
+    PARTIAL when some did (the rows then undercount and are never clean), truncated when any part was
+    cut off. parts lists (part item, its record or None) for coverage.
+    """
+    groups, order = {}, []
+    for item in items:
+        key = item.get("partOf") or item["label"]
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(item)
+    out = []
+    for key in order:
+        parts = groups[key]
+        results = [(part, *evidence_rows(case_root, part, latest)) for part in parts]
+        records = [(part, record) for part, _, record in results]
+        if len(parts) == 1 and not parts[0].get("partOf"):
+            out.append((parts[0], results[0][1], results[0][2], records))
+            continue
+        lead = dict(parts[0], label=key)
+        lead["arguments"] = dict(parts[0]["arguments"], startTime=min(p["arguments"]["startTime"] for p in parts),
+                                 endTime=max(p["arguments"]["endTime"] for p in parts))
+        if any(rows is None for _, rows, _ in results):
+            out.append((lead, None, None, records))
+            continue
+        statuses = [record["status"] for _, _, record in results]
+        good = [row for _, rows, record in results if record["status"] != "ERROR" for row in rows]
+        if parts[0].get("combine", "merge") == "merge":
+            good = merge_rows(good, parts[0].get("merge") or parts[0]["arguments"].get("merge") or {})
+        rows = apply_post(good, parts[0].get("post"))
+        status = ("ERROR" if all(s == "ERROR" for s in statuses)
+                  else "PARTIAL" if any(s in ("ERROR", "PARTIAL") for s in statuses) else statuses[0])
+        out.append((lead, rows, {"status": status, "parts": len(parts),
+                                 "truncated": any(record.get("truncated") for _, _, record in results)}, records))
+    return out
+
+
 def registry_build(case_root, roles, plan, previous=None):
     latest = latest_evidence(case_root)
     sources = {}
     missing = []
-    for item in plan["items"]:
+    for item, rows, record, _parts in logical_results(case_root, plan["items"], latest):
         reg = item.get("registry")
         if not reg:
             continue
-        rows, record = evidence_rows(case_root, item, latest)
         if rows is None:
             missing.append(item["label"])
             continue
@@ -901,6 +991,17 @@ def slugify(value, size=40):
 SLICE_HOURS = 24
 SLICE_MIN_HOURS = 48  # measured: two slices of a 1.2-day window were no faster than one query
 MAX_SLICES = 15
+MIN_SLICE_HOURS = 1  # resplit never goes below one-hour slices
+PART_ROW_CAP = 5000  # rows a window part may return once its trailing | limit moves after the merge
+RESPLIT_FACTOR = 4
+_RETRYABLE = re.compile(r"time\s?d?\s?out|deadline|\b(429|5\d\d)\b|rate.?limit|too many|cancel|exceeded|"
+                        r"unavailable|overloaded|reset|hang up|did not complete", re.I)
+_PERMANENT = re.compile(r"\b(400|401|403|404)\b|syntax|unknown (field|function|command)|parse error|"
+                        r"don't understand|read-only", re.I)
+# A long-running query the server dropped while it was being polled: the request was valid, run it again.
+_LOST = re.compile(r"poll(ing)? failed \((404|410)\)|query (was )?(not found|expired|evicted|no longer exists)", re.I)
+_ROW_BREAKING = re.compile(r"\|\s*(group|top|join|union|compare|savelookup|transpose|dedup|nolimit)\b", re.I)
+_TRAILING_POST = re.compile(r"(\s*\|\s*sort\s+[^|]+?)?(\s*\|\s*limit\s+(\d+))?\s*$", re.I)
 _NON_MERGEABLE = re.compile(r"\b(estimate_distinct|count_distinct|avg|median|percentile|p\d{2}|stddev|savelookup)"
                             r"\s*\(|\|\s*(top|savelookup|join|union|compare)\b", re.I)
 _MERGEABLE_AGG = re.compile(r"^([A-Za-z_][\w.]*)\s*=\s*(count|sum|min|max)\s*\(", re.I)
@@ -965,23 +1066,163 @@ def slice_plan(query, start, end):
     return slices, {k: v for k, v in spec.items() if v or k == "keys"}
 
 
-def plan_item(sc, case_root, case, scope, name, query, start, end, purpose, limit, extra=None, mcp_dir=None):
-    postmortem()[1].check_query(query)
+def retryable(error):
+    """A timeout, 429, 5xx or a query the server dropped while polling is retried on a smaller window; a
+    400, auth or syntax error is not."""
+    text = str(error or "")
+    return bool(_LOST.search(text)) or (bool(_RETRYABLE.search(text)) and not _PERMANENT.search(text))
+
+
+def combine_mode(query, merge):
+    """How window parts of this query recombine exactly: "merge" (sum, min, max by key), "rows" (events,
+    re-sorted and re-limited) or None when splitting the window would change the answer."""
+    if merge:
+        return "merge"
+    if _ROW_BREAKING.search(query) or _NON_MERGEABLE.search(query):
+        return None
+    return "rows"
+
+
+def trailing_post(query):
+    """(query without a trailing | limit, sort clause, limit) for the post-merge step."""
+    match = _TRAILING_POST.search(query)
+    sort = match.group(1).strip().lstrip("|").strip() if match and match.group(1) else None
+    limit = int(match.group(3)) if match and match.group(3) else None
+    body = query[:match.start(2)] if match and match.group(2) else query
+    return body.rstrip(), sort, limit
+
+
+def window_parts(start, end, hours_each):
+    parts, cur = [], start
+    while cur < end:
+        nxt = min(end, cur + timedelta(hours=hours_each))
+        parts.append((cur, nxt))
+        cur = nxt
+    return parts
+
+
+def _part_item(sc, case_root, scope, name, query, start, end, purpose, limit, extra, mcp_dir,
+               slices, merge, label, part_of, index, total, combine, post):
     qid = sc.signature(query, scope)
     _, stage = sc.evidence_paths(case_root, "datalake", name, None, start, end, qid, query)
-    slices, merge = slice_plan(query, start, end)
     arguments = {"query": query, "startTime": sc.iso(start), "endTime": sc.iso(end), "slices": slices,
                  "maxRows": limit, "previewRows": 0, "outputFile": sc.server_path(case_root, stage, mcp_dir)}
-    if merge:
+    if merge and slices > 1:
         arguments["merge"] = merge
     if scope:
         arguments["scope"] = scope
-    item = {"label": f"datalake|{name}|{sc.iso(start)}", "purpose": purpose, "tool": "powerquery_run",
-            "arguments": arguments, "inputFile": str(stage)}
+    item = {"label": label, "purpose": purpose, "tool": "powerquery_run", "arguments": arguments,
+            "inputFile": str(stage)}
+    item.update(extra or {})
+    if part_of:
+        item.update({"partOf": part_of, "part": index, "parts": total, "combine": combine, "post": post,
+                     **({"merge": merge} if merge else {})})
     if stage.is_file():
         item["inputReady"] = True
-    item.update(extra or {})
     return item
+
+
+def plan_items(sc, case_root, case, scope, name, query, start, end, purpose, limit, extra=None, mcp_dir=None):
+    """One powerquery_run item, or consecutive window parts when one call would need slices over a day.
+
+    A call takes at most 15 slices, so a mergeable query over more than 15 days is split into parts of
+    up to 15 one-day slices each; hunt_eval.py recombines the parts exactly (sum, min, max by key, then
+    the query's trailing sort and limit). The trailing limit moves after the merge, so a part returns
+    every group (up to PART_ROW_CAP rows) and the top N is taken over the whole window.
+    """
+    postmortem()[1].check_query(query)
+    slices, merge = slice_plan(query, start, end)
+    base = f"datalake|{name}|{sc.iso(start)}"
+    hours = (end - start).total_seconds() / 3600
+    if not merge or hours <= MAX_SLICES * SLICE_HOURS:
+        return [_part_item(sc, case_root, scope, name, query, start, end, purpose, limit, extra, mcp_dir,
+                           slices, merge, base, None, 0, 1, None, None)]
+    body, sort, post_limit = trailing_post(query)
+    part_query = f"{body} | {sort}" if sort else body
+    spans = window_parts(start, end, MAX_SLICES * SLICE_HOURS)
+    post = {"sort": sort, "limit": post_limit}
+    return [_part_item(sc, case_root, scope, name, part_query, a, b, purpose, max(limit, PART_ROW_CAP), extra,
+                       mcp_dir, min(MAX_SLICES, -(-int((b - a).total_seconds() // 3600) // SLICE_HOURS)) or 1,
+                       merge, f"{base}~{n + 1}", base, n + 1, len(spans), "merge", post)
+            for n, (a, b) in enumerate(spans)]
+
+
+def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
+    """Replace each item that failed with a retryable error by `factor` smaller window parts.
+
+    Returns (plan, replaced, stuck): stuck lists items that cannot be split further (a query whose
+    answer changes when split, or slices already at MIN_SLICE_HOURS) with the reason.
+    """
+    sc, _ = postmortem()
+    items, replaced, stuck = [], [], []
+    for item in plan["items"]:
+        error = errors.get(item["label"])
+        if error is None or not retryable(error):
+            items.append(item)
+            continue
+        args = item["arguments"]
+        query = args["query"]
+        merge = item.get("merge") or args.get("merge")
+        mode = item.get("combine") or combine_mode(query, merge)
+        start, end = parse_iso(args["startTime"]), parse_iso(args["endTime"])
+        hours = (end - start).total_seconds() / 3600
+        if mode is None:
+            stuck.append((item["label"], "its answer changes if the window is split (distinct count, top, join, "
+                                         "a second group); narrow the sources or the window instead"))
+            items.append(item)
+            continue
+        part_hours = hours / factor
+        slices = max(1, min(MAX_SLICES, int(part_hours // MIN_SLICE_HOURS))) if mode == "merge" else 1
+        if part_hours < MIN_SLICE_HOURS or (mode == "merge" and part_hours / slices < MIN_SLICE_HOURS / 2):
+            stuck.append((item["label"], f"already split to about {hours:.1f} h; a smaller window would go "
+                                         f"below {MIN_SLICE_HOURS} h slices"))
+            items.append(item)
+            continue
+        if item.get("partOf"):
+            part_of, post = item["partOf"], item.get("post")
+            part_query = query
+        else:
+            part_of = item["label"]
+            body, sort, post_limit = trailing_post(query)
+            post = {"sort": sort, "limit": post_limit}
+            part_query = (f"{body} | {sort}" if sort else body) if mode == "merge" else query
+        name = item["label"].split("|")[1]
+        extra = {k: v for k, v in item.items() if k not in ("label", "purpose", "tool", "arguments", "inputFile",
+                                                            "inputReady", "partOf", "part", "parts", "combine",
+                                                            "post", "merge")}
+        limit = max(args.get("maxRows", 200), PART_ROW_CAP) if mode == "merge" else args.get("maxRows", 200)
+        spans = window_parts(start, end, part_hours)
+        for n, (a, b) in enumerate(spans):
+            items.append(_part_item(sc, case_root, args.get("scope"), name, part_query, a, b, item.get("purpose", ""),
+                                    limit, extra, mcp_dir, slices, merge,
+                                    f"{item['label']}~{n + 1}", part_of, n + 1, len(spans), mode,
+                                    post))
+        replaced.append(item["label"])
+    plan = dict(plan, items=items)
+    plan.setdefault("resplits", []).extend(replaced)
+    return plan, replaced, stuck
+
+
+def logged_errors(case_root, plan):
+    """Plan label -> error text for every item whose newest ingested record is an ERROR."""
+    latest = latest_evidence(case_root)
+    out = {}
+    for item in plan["items"]:
+        args = item["arguments"]
+        record = latest.get((item["label"], args["startTime"], args["endTime"], args["query"]))
+        if record and record.get("status") == "ERROR":
+            out[item["label"]] = record.get("error") or "ERROR"
+    return out
+
+
+def healable(case_root, plan):
+    """Labels of failed items that resplit can still split (a dry run of resplit on the logged errors)."""
+    errors = logged_errors(case_root, plan)
+    return resplit(case_root, plan, errors)[1] if errors else []
+
+
+def parse_iso(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
 def eligible_sources(registry, families):
@@ -1039,7 +1280,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
                     continue
                 for leg, query, keys, sums, limit, bucket in compiled:
                     name = f"t{tier}-{hunt['id']}-{leg['name']}-{slugify(source)}"
-                    items.append(plan_item(
+                    items.extend(plan_items(
                         sc, case_root, case, scope, name, query, window_start, end,
                         f"{hunt['technique']} {hunt['title']} ({source})", limit, mcp_dir=mcp_dir,
                         extra={"hunt": hunt["id"], "leg": leg["name"], "source": source, "tier": tier,
@@ -1077,7 +1318,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
                     window_start = start - timedelta(days=int(shape.get("baselineDays", 7))) \
                         if shape["kind"] == "first_seen" else start
                     name = f"t1-{hunt['id']}-{leg['name']}-{slugify(view.name)}-{i // 20}"
-                    items.append(plan_item(
+                    items.extend(plan_items(
                         sc, case_root, case, scope, name, query, window_start, end,
                         f"{hunt['technique']} {hunt['title']}: {len(chunk)} entities ({view.name})", limit,
                         mcp_dir=mcp_dir,
@@ -1123,7 +1364,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
                     continue
                 produced = True
                 name = f"t2-{query_def['id']}-{slugify(target['entity'])}-{slugify(source)}"
-                items.append(plan_item(
+                items.extend(plan_items(
                     sc, case_root, case, scope, name, query, t_start, t_end,
                     f"{query_def['title']} for {target['entityType']} {target['entity']} ({source})", row_limit,
                     mcp_dir=mcp_dir,
@@ -1167,7 +1408,13 @@ def main(argv=None):
     rp = sub.add_parser("registry-plan", help="Plan field-population probes for each source")
     rb = sub.add_parser("registry-build", help="Build hunt_registry.json from ingested probe results")
     cp = sub.add_parser("compile", help="Compile one tier into a plan of powerquery_run calls")
-    for cmd in (rp, rb, cp):
+    rs = sub.add_parser("resplit", help="Self-heal: replace items that failed with a timeout, 429 or 5xx by smaller "
+                                        "window parts, recombined exactly at evaluation")
+    rs.add_argument("--plan", type=Path, required=True, help="The plan file to rewrite in place")
+    rs.add_argument("--errors", type=Path, help="JSON object: plan label -> error text (default: the errors "
+                    "already ingested for this plan, from the case's query log)")
+    rs.add_argument("--factor", type=int, default=RESPLIT_FACTOR, help="Parts per failed item (default 4)")
+    for cmd in (rp, rb, cp, rs):
         cmd.add_argument("--case-dir", default=".")
         cmd.add_argument("--mcp-case-dir", help="Absolute path of this case on the MCP server")
     rp.add_argument("--sources", help="Comma-separated dataSource.name values (default: the schema cache enumeration)")
@@ -1245,6 +1492,21 @@ def main(argv=None):
               + (f"; no family for: {', '.join(unfamilied)} (add a sourceFamilies entry or a roles.json family pattern)"
                  if unfamilied else ""))
         return 1 if registry["incomplete"] else 0
+
+    if args.command == "resplit":
+        if args.factor < 2:
+            raise SystemExit("--factor must be 2 or more")
+        plan = read_json(args.plan)
+        errors = read_json(args.errors) if args.errors else logged_errors(root, plan)
+        plan, replaced, stuck = resplit(root, plan, errors, args.factor, args.mcp_case_dir)
+        write_json(args.plan, plan)
+        new = [i for i in plan["items"] if re.sub(r"~[0-9]+$", "", i["label"]) in replaced]
+        print(f"{len(replaced)} failed item(s) split into {len(new)} smaller parts -> {args.plan}. "
+              "Run the new parts (skip items marked inputReady), then ingest and evaluate."
+              if replaced else "No failed item to split.")
+        for label, reason in stuck:
+            print(f"cannot split {label}: {reason}")
+        return 1 if stuck else 0
 
     registry = read_json(args.registry)
     for source, family in case.get("hunt", {}).get("sourceFamilies", {}).items():

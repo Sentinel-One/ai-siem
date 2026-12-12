@@ -38,11 +38,6 @@ WARM_RUNS = 3
 SPIKE = 3.0
 
 
-def item_rows(root, item, latest):
-    rows, record = hc.evidence_rows(root, item, latest)
-    return rows, record
-
-
 def ns(value):
     try:
         return int(float(value))
@@ -382,15 +377,18 @@ def evaluate(root, case, plan, lib, state):
     hunt_dir = root / "analysis" / "hunt"
     coverage = {"ran": [], "errors": [], "truncated": [], "notRun": []}
     by_hunt_source = defaultdict(dict)
-    for item in plan["items"]:
-        rows, record = item_rows(root, item, latest)
+    # Window parts of one query (a long window, or a self-healing resplit) come back recombined exactly.
+    for item, rows, record, parts in hc.logical_results(root, plan["items"], latest):
+        for part, part_record in parts:
+            if part_record is None:
+                coverage["notRun"].append(part["label"])
+                continue
+            (coverage["errors"] if part_record["status"] == "ERROR" else coverage["ran"]).append(part["label"])
+            if part_record.get("truncated"):
+                coverage["truncated"].append(part["label"])
         if rows is None:
-            coverage["notRun"].append(item["label"])
             continue
         status = record["status"]
-        (coverage["errors"] if status == "ERROR" else coverage["ran"]).append(item["label"])
-        if record.get("truncated"):
-            coverage["truncated"].append(item["label"])
         key = (item.get("hunt") or item.get("dfir"), item["source"], item.get("entity"))
         leg = item.get("leg", "main")
         good = rows if status != "ERROR" else []

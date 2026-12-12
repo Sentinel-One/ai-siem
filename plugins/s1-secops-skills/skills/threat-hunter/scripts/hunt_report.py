@@ -193,6 +193,12 @@ def progress(root):
         done = hunt_dir / {"0": "signals.json", "2": "dfir_findings.json"}.get(tier, f"hits_tier{suffix}.json")
         if not done.is_file():
             problems.append(f"{plan.name} was compiled but never run and evaluated (hunt_eval.py ingest, evaluate)")
+        heal = hc.healable(root, hc.read_json(plan))
+        if heal:
+            problems.append(f"{plan.name}: {len(heal)} queries failed with a timeout, 429, 5xx or dropped query and can "
+                            "still be split: "
+                            f"run hunt_compile.py resplit --case-dir <run> --plan {plan.relative_to(root)}, run the new "
+                            "parts, then ingest and evaluate again")
     for tier in ("1", "2"):
         targets = hunt_dir / f"tier{tier}_targets.json"
         if targets.is_file() and hc.read_json(targets) and not (hunt_dir / f"plan_tier{tier}.json").is_file():

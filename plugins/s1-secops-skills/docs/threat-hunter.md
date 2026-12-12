@@ -225,6 +225,12 @@ are read CVE by CVE, sorted by EPSS, with the CVEs already seen excluded, then o
 prioritised CVE (the top 30) returns its hosts with container images left out. On a tenant with about 528,000 KEV
 findings this read all 228 KEV CVEs in 37 requests; paging the set 100 at a time takes 5,278.
 
+Long windows run as parallel one-day slices. A window over 15 days becomes consecutive parts of up
+to 15 slices, recombined exactly when results are evaluated. A query that times out, gets a 429 or
+5xx, or is dropped by the server while it runs is split into smaller windows and run again, down to one-hour slices, and the run is not
+finished while a failure can still be split. Only a query whose answer would change if split (such
+as a distinct count) stays an error, and the report names it.
+
 ## FAQ
 
 ### Why should anyone rely on what it reports?

@@ -1,0 +1,458 @@
+{
+  "family": "evasion",
+  "queries": [
+    {
+      "id": "evasion_events",
+      "family": "evasion",
+      "title": "Event log clears and host firewall blocks on the host",
+      "tactic": "TA0112",
+      "techniques": ["T1685.005", "T1686"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "events",
+        "kinds": ["log_clear", "wfp_block"],
+        "keys": ["event_type"],
+        "optionalKeys": ["process_path"]
+      }
+    },
+    {
+      "id": "evasion_cmdline",
+      "family": "evasion",
+      "title": "Defense evasion commands on the host (log clearing, Defender, AMSI, firewall, boot config)",
+      "tactic": "TA0112",
+      "techniques": ["T1685", "T1685.005", "T1027"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "cmdline",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "cmdline",
+            "op": "contains_any",
+            "values": [
+              "wevtutil cl",
+              "wevtutil.exe cl",
+              "clear-eventlog",
+              "set-mppreference",
+              "add-mppreference",
+              "disablerealtimemonitoring",
+              "amsi",
+              "bcdedit",
+              "netsh advfirewall",
+              "sc stop",
+              "sc config",
+              "auditpol /clear",
+              "-encodedcommand",
+              " -enc ",
+              "frombase64string"
+            ]
+          }
+        ],
+        "keys": ["cmdline"]
+      }
+    },
+    {
+      "id": "eva_history_cmd",
+      "family": "evasion",
+      "title": "Shell history cleared from a command line",
+      "tactic": "TA0005",
+      "techniques": ["T1070.003"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "history",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "cmdline",
+            "op": "contains_any",
+            "values": [
+              "history -c",
+              "Clear-History",
+              "rm -rf ~/.bash_history",
+              "rm -rf ~/.zsh_history",
+              "del ConsoleHost_history.txt",
+              "Remove-Item ConsoleHost_history.txt"
+            ]
+          }
+        ],
+        "keys": ["cmdline"],
+        "optionalKeys": ["process"]
+      }
+    },
+    {
+      "id": "eva_history_files",
+      "family": "evasion",
+      "title": "PowerShell and shell history files created, changed or deleted",
+      "tactic": "TA0005",
+      "techniques": ["T1070.003"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "histfiles",
+        "kinds": ["any"],
+        "where": [
+          {"role": "file_path", "op": "contains_any", "values": ["ConsoleHost_history.txt", ".bash_history"]}
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["file_path", "process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_wipe_tools",
+      "family": "evasion",
+      "title": "Wiping and cleanup tools run (sdelete, bleachbit, ccleaner, shred)",
+      "tactic": "TA0005",
+      "techniques": ["T1070.004"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "wipe",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "process_any",
+            "op": "contains_any",
+            "values": [
+              "bleachbit",
+              "ccleaner",
+              "sdelete",
+              "eraser",
+              "wipe",
+              "shred",
+              "privazer",
+              "cleanmymac"
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"], "cmdline"]
+      }
+    },
+    {
+      "id": "eva_file_deletion",
+      "family": "evasion",
+      "title": "File deletion volume per day, by process (long lookback)",
+      "tactic": "TA0005",
+      "techniques": ["T1070.004"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "long": true,
+      "leg": {
+        "name": "deletes",
+        "kinds": ["file_delete"],
+        "keys": [["process", "process_user"]],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_recycle_bin",
+      "family": "evasion",
+      "title": "Recycle Bin and OneDrive deletion stores written (post-delete artefacts)",
+      "tactic": "TA0005",
+      "techniques": ["T1070.004"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "recycle",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "file_path",
+            "op": "contains_any",
+            "values": ["$Recycle.Bin", "Microsoft\\OneDrive\\settings\\Personal\\SafeDelete.db"]
+          }
+        ],
+        "keys": ["process"],
+        "optionalKeys": ["event_type"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_obfuscated_staging",
+      "family": "evasion",
+      "title": "Compressed or encrypted files staged, or encoding and encryption commands run",
+      "tactic": "TA0005",
+      "techniques": ["T1027"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "obfuscated",
+        "kinds": ["file_create", "file_modify", "process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "file_ext",
+                "op": "equals_any",
+                "values": ["zip", "7z", "rar", "gz", "tgz", "enc", "gpg"]
+              },
+              {
+                "role": "cmdline",
+                "op": "contains_any",
+                "values": ["Compress-Archive", "base64", "openssl enc", "gpg -c"]
+              }
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["file_path", "process", "cmdline"]
+      }
+    },
+    {
+      "id": "eva_archive_cleanup",
+      "family": "evasion",
+      "title": "Archives and user-folder files deleted or renamed",
+      "tactic": "TA0005",
+      "techniques": ["T1070.004"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "cleanup",
+        "kinds": ["file_delete", "file_rename"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "file_ext",
+                "op": "equals_any",
+                "values": ["7z", "zip", "rar", "pst", "mbox", "tgz", "gz", "tar"]
+              },
+              {
+                "role": "file_path",
+                "op": "contains_any",
+                "values": [
+                  "\\Downloads\\",
+                  "\\Desktop\\",
+                  "\\Documents\\",
+                  "/Downloads/",
+                  "/Desktop/",
+                  "/Documents/",
+                  "/tmp/",
+                  "/Temp/"
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["file_path", "process"]
+      }
+    },
+    {
+      "id": "eva_tamper",
+      "family": "evasion",
+      "title": "Security control tampering: EDR tamper indicators and service, registry or Defender changes",
+      "tactic": "TA0112",
+      "techniques": ["T1685"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "edr": true,
+      "leg": {
+        "name": "tamper",
+        "kinds": ["behavior_indicator", "process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "indicator_name",
+                "op": "equals_any",
+                "values": [
+                  "ImpairDefense",
+                  "AntiVirusEvasion",
+                  "EventTampering",
+                  "EtwTampering",
+                  "DisablingSecurityTools",
+                  "DisableSecurityTool",
+                  "ModifyFirewallConfiguration"
+                ]
+              },
+              {"role": "indicator_description", "op": "contains_any", "values": ["tamper"]},
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {
+                    "role": "process_any",
+                    "op": "contains_any",
+                    "values": ["sc.exe", "reg.exe", "powershell.exe"]
+                  },
+                  {
+                    "role": "cmdline",
+                    "op": "contains_any",
+                    "values": [
+                      "stop",
+                      "disable",
+                      "Set-MpPreference",
+                      "netsh advfirewall set allprofiles state off"
+                    ]
+                  }
+                ]
+              },
+              {
+                "role": "cmdline",
+                "op": "contains_any",
+                "values": ["DisableRealtimeMonitoring", "sc stop", "sc config"]
+              }
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["indicator_name", "process", "cmdline"]
+      }
+    },
+    {
+      "id": "eva_fw_rule",
+      "family": "evasion",
+      "title": "Windows Firewall rules changed (4946, 4947, 4948, 4950)",
+      "tactic": "TA0112",
+      "techniques": ["T1686"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "fwrule",
+        "kinds": ["fw_rule_change"],
+        "keys": ["event_type"],
+        "optionalKeys": ["user"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_time_change",
+      "family": "evasion",
+      "title": "System time changed (4616)",
+      "tactic": "TA0005",
+      "techniques": ["T1070.006"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "time",
+        "kinds": ["time_change"],
+        "keys": ["event_type"],
+        "optionalKeys": ["user", "process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_registry_tracking",
+      "family": "evasion",
+      "title": "Program tracking disabled (Start_TrackProgs)",
+      "tactic": "TA0112",
+      "techniques": ["T1112"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "trackprogs",
+        "kinds": ["any"],
+        "where": [
+          {"role": "registry_path", "op": "contains_any", "values": ["CurrentVersion\\Explorer\\Advanced"]},
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {"role": "registry_value_name", "op": "equals_any", "values": ["Start_TrackProgs"]},
+              {"role": "registry_path", "op": "contains_any", "values": ["Start_TrackProgs"]}
+            ]
+          }
+        ],
+        "keys": ["registry_path"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_hosts_file",
+      "family": "evasion",
+      "title": "hosts file modified",
+      "tactic": "TA0112",
+      "techniques": ["T1685"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "hosts",
+        "kinds": ["file_modify"],
+        "where": [
+          {
+            "role": "file_path",
+            "op": "equals_any",
+            "values": ["C:\\Windows\\System32\\drivers\\etc\\hosts", "/etc/hosts"]
+          }
+        ],
+        "keys": ["file_path"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_wsl",
+      "family": "evasion",
+      "title": "WSL used to reach the Windows drive or a new WSL distribution installed",
+      "tactic": "TA0005",
+      "techniques": ["T1202"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "wsl",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {
+                    "role": "process",
+                    "op": "equals_any",
+                    "values": ["bash.exe", "wsl.exe", "sh.exe", "zsh.exe"]
+                  },
+                  {"role": "cmdline", "op": "contains_any", "values": ["/mnt/c/"]}
+                ]
+              },
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {"role": "process", "op": "equals_any", "values": ["wsl.exe"]},
+                  {"role": "cmdline", "op": "contains_any", "values": ["--install", "--import"]}
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": ["cmdline"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "eva_uninstall",
+      "family": "evasion",
+      "title": "Software uninstalled with msiexec /x",
+      "tactic": "TA0112",
+      "techniques": ["T1685"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "uninstall",
+        "kinds": ["any"],
+        "where": [
+          {"role": "process", "op": "equals_any", "values": ["msiexec.exe"]},
+          {"role": "cmdline", "op": "contains_any", "values": ["/x"]}
+        ],
+        "keys": ["cmdline"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

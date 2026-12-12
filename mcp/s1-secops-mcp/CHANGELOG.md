@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.6.7 (image `sentinelone/secops-mcps:1.6.7`, plugin 1.4.11), 2026-12-12
+
+### s1-secops-mcp: added
+
+- `s1_api_post` accepts `outputFile` and `overwrite`. The full JSON response is written to the path (checked against `S1_OUTPUT_DIRS` before the request is sent) and the tool returns `outputFile`, `bytesWritten`, `sha256` and, for a GraphQL connection, the first `data` field's `totalCount`, edge count (`items`) and `pageInfo`, plus the number of GraphQL `errors` returned alongside data. `connectionSummary()` is exported for tests. `tests/regressions-1.6.7.test.mjs` covers it.
+
+### s1-secops-mcp: fixed
+
+- `npm test` runs `tests/regressions-1.6.5.test.mjs` again; the test list named a file that does not exist.
+
+### threat-hunter (new skill)
+
+- `SKILL.md` and `references/`: proactive hunting across every connected source and ATT&CK tactic in three tiers (baseline, targeted, DFIR), threat-led hunting from the tenant's vulnerability findings and named threats, continuous operation, and reporting.
+- `assets/hunts/TA*.json` (130 hunts over 14 tactics, written against field roles), `assets/roles.json` (role to field mappings and source overrides), `assets/dfir_packs/` (83 DFIR queries and their selection rules), `assets/cve_playbooks.json` (11 exposure-class playbooks), `assets/attack/enterprise-attack.json` (ATT&CK 20.1 catalog from `tools/gen_attack_catalog.py`).
+- `scripts/`: `hunt_compile.py` (library validation, per-tenant overrides, private packs from `S1_HUNT_PACKS_DIR`, compiling hunts to PowerQuery per source), `hunt_eval.py` (hit evaluation with fingerprints, baselines and suppressions), `cve_rank.py` (XSPM findings requests, CVE ranking, playbook matching, per-CVE targets), `hunt_state.py`, `dfir_select.py`, `hunt_report.py` (annexes for the post-mortem report engine).
+- Evals (5 cases), invariant tests and hermetic script tests.
+
+### mgmt-console-api
+
+- `references/XSPM_FINDINGS_GRAPHQL.md`: the vulnerability and misconfiguration findings GraphQL (filter types and field ids, score bands, status and maturity values, sorting, paging, worked requests). Linked from `SKILL.md`.
+
+### sdl-solutions
+
+- Incident post-mortem report: report type `hunt` (no hosts required, hunt annexes, `assets/postmortem/body_skeleton_hunt.md`).
+
+### soc-investigator, powerquery, sdl-dashboard
+
+- `soc-investigator/references/ttp-sweep.md` and `SKILL.md`: when to use SWEEP and when to use Threat Hunter. `powerquery/examples/detection-library.md`: promoting a hunt to a detection. `sdl-dashboard/references/data-source-patterns.md`: KEV data through the findings GraphQL.
+
+### tools and CI
+
+- Threat Hunter added to the plugin build, the ai-siem sync rules, the read-only check and the CI eval matrix (nine skills).
+
 ## 1.6.6 (image `sentinelone/secops-mcps:1.6.6`, plugin 1.4.11), 2026-12-11
 
 Pier-Luc Charbonneau contributed the incident post-mortem report solution and the SOC Investigator EDR field corrections; his items are marked with his name.

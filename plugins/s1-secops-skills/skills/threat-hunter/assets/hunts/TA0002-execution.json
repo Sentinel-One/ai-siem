@@ -1,0 +1,215 @@
+{
+  "tactic": "TA0002",
+  "hunts": [
+    {
+      "id": "ep_encoded_powershell",
+      "title": "Encoded or obfuscated PowerShell",
+      "tactic": "TA0002",
+      "technique": "T1059.001",
+      "techniqueName": "PowerShell",
+      "description": "A command line that runs PowerShell with an encoded command or decodes Base64 at run time.",
+      "severity": "high",
+      "noise": "Management agents (SCCM, RMM tools, monitoring) also send encoded commands; check the parent and the user.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": [" -enc ", " -encodedcommand ", " -ec ", "frombase64string(", " -e jab", " -e sqb"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_office_spawns_shell",
+      "title": "Office application starts a shell or script host",
+      "tactic": "TA0002",
+      "technique": "T1204.002",
+      "techniqueName": "Malicious File",
+      "description": "Word, Excel, PowerPoint, Outlook or OneNote creates a command shell, PowerShell or a script host.",
+      "severity": "high",
+      "noise": "Some add-ins and mail-merge macros start cmd.exe; rare in most estates.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "keys": ["host", "spawn_parent", "spawn_child"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["winword", "excel", "powerpnt", "outlook", "onenote", "msaccess", "mspub", "visio"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "bitsadmin", "certutil"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_psexec_style",
+      "title": "PsExec-style remote service execution",
+      "tactic": "TA0002",
+      "technique": "T1569.002",
+      "techniqueName": "Service Execution",
+      "description": "A PsExec, PAExec or RemCom service, a svcctl or PsExec-style stdin/stdout pipe opened over IPC$, or the service binary running.",
+      "severity": "high",
+      "noise": "IT teams and RMM tools (which reuse the PsExec pipe naming) run commands this way; a source account outside the admin and RMM service accounts is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "service",
+          "kinds": ["service_install"],
+          "where": [{"role": "service_name", "op": "contains_any", "values": ["psexesvc", "paexec", "remcom", "csexec"]}],
+          "keys": ["host", "service_name"]
+        },
+        {
+          "name": "pipe",
+          "kinds": ["share_access"],
+          "keys": ["host"],
+          "optionalKeys": ["user", "src_ip"],
+          "where": [
+            {"role": "share_name", "op": "contains_any", "values": ["ipc$"]},
+            {"role": "share_target", "op": "contains_any", "values": ["psexesvc", "svcctl", "remcom", "paexec", "-stdin", "-stdout", "-stderr"]}
+          ]
+        },
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["psexesvc", "paexec", "remcomsvc"]}],
+          "keys": ["host", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_new_package_mass_deploy",
+      "title": "New package deployed to many hosts",
+      "tactic": "TA0002",
+      "technique": "T1072",
+      "techniqueName": "Software Deployment Tools",
+      "description": "A package name first seen in the hunt window (7-day baseline in the same query) that reaches at least 5 hosts.",
+      "severity": "high",
+      "noise": "Patch Tuesday and planned releases; compare with the change calendar.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["any"], "keys": ["package", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "minDistinct": 5}
+    },
+    {
+      "id": "ep_rare_parent_child",
+      "title": "Rare parent and child process pair",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "A creator and created process pair first seen in the hunt window against a 7-day baseline in the same query, seen at most 3 times.",
+      "severity": "medium",
+      "noise": "New software versions create new pairs; useful when the child is a shell or script host.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["process_start"], "keys": ["spawn_parent", "spawn_child", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 2, "maxCount": 3}
+    },
+    {
+      "id": "ep_first_seen_process",
+      "title": "Process name first seen in the estate",
+      "tactic": "TA0002",
+      "technique": "T1204.002",
+      "techniqueName": "Malicious File",
+      "description": "A process name never seen in the 7-day baseline (same query) that starts at most 20 times in the hunt window.",
+      "severity": "low",
+      "noise": "Every new tool and update; useful for context and overlap with other hunts.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["process_start"], "keys": ["spawn_child", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "maxCount": 20}
+    },
+    {
+      "id": "email_link_clicked",
+      "title": "User clicked a link the gateway tracks",
+      "tactic": "TA0002",
+      "technique": "T1204.001",
+      "techniqueName": "Malicious Link",
+      "description": "A click on a rewritten URL reported by the email gateway.",
+      "severity": "medium",
+      "noise": "Most clicks are benign; a click on a message other hunts flagged is the signal.",
+      "families": ["email"],
+      "legs": [
+        {"name": "main", "kinds": ["email_click"], "keys": [["email_recipient", "email"]], "optionalKeys": ["domain", "src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "exec_wmi_spawns_shell",
+      "title": "WMI provider host starts a shell or script host",
+      "tactic": "TA0002",
+      "technique": "T1047",
+      "techniqueName": "Windows Management Instrumentation",
+      "description": "WmiPrvSE.exe creates a command shell, PowerShell, a script host or a proxy binary, the local footprint of WMI remote execution (wmic process call create, wmiexec, Invoke-WmiMethod).",
+      "severity": "high",
+      "noise": "SCCM, monitoring and inventory agents run PowerShell through WMI on a schedule; a child with an encoded command, a download or an output redirect to ADMIN$ is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["wmiprvse"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "certutil"]}
+          ],
+          "keys": ["host", "spawn_child"],
+          "optionalKeys": ["user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "exec_wmic_remote_process",
+      "title": "Process created on a remote host through WMI",
+      "tactic": "TA0002",
+      "technique": "T1047",
+      "techniqueName": "Windows Management Instrumentation",
+      "description": "A command line that creates a process through Win32_Process against another computer (wmic /node, Invoke-WmiMethod or Invoke-CimMethod with -ComputerName, or wmiexec).",
+      "severity": "high",
+      "noise": "Admin scripts restart services or collect inventory this way; the target host list and the account tell.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["process call create", "win32_process", "wmiexec"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/node:", "-computername", "-cimsession", "wmiexec"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "exec_linux_reverse_shell",
+      "title": "Reverse shell one-liner on a command line",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "A command line with a classic reverse-shell construction: bash redirected to /dev/tcp, nc or ncat with -e, a mkfifo pipe loop, socat exec, or a Python socket and pty spawn.",
+      "severity": "critical",
+      "noise": "Rare outside penetration tests and CTF labs; confirm the destination of the connection.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/dev/tcp/", "bash -i >&", "sh -i >&", "nc -e /bin/", "ncat -e /bin/", "nc.traditional -e", "mkfifo /tmp/", "socat exec:", "socat tcp-connect:", "import pty;pty.spawn", "import socket,subprocess"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    }
+  ]
+}

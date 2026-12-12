@@ -4,4 +4,4 @@
  * imports, so any module can read it without an import cycle. The smoke and
  * stdio tests check it against package.json.
  */
-export const VERSION = '1.6.6';
+export const VERSION = '1.6.7';

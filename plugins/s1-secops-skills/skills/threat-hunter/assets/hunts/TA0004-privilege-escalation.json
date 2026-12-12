@@ -1,0 +1,190 @@
+{
+  "tactic": "TA0004",
+  "hunts": [
+    {
+      "id": "id_privilege_grant",
+      "title": "Administrative privilege granted",
+      "tactic": "TA0004",
+      "technique": "T1098.003",
+      "techniqueName": "Additional Cloud Roles",
+      "description": "An account receives an administrator role or is added to a privileged group.",
+      "severity": "high",
+      "noise": "Planned role changes; compare with the access request system.",
+      "families": ["identity", "endpoint", "saas"],
+      "legs": [
+        {"name": "main", "kinds": ["privilege_grant"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "pe_privileged_group_add",
+      "title": "Member added to a built-in privileged group",
+      "tactic": "TA0004",
+      "technique": "T1098.007",
+      "techniqueName": "Additional Local or Domain Groups",
+      "description": "A member added to Administrators, Domain Admins, Enterprise Admins, Schema Admins, Backup Operators or Account Operators (4728, 4732, 4756), or net localgroup / net group /add and Add-LocalGroupMember / Add-ADGroupMember naming those groups on a command line.",
+      "severity": "critical",
+      "noise": "Workstation builds add a support group to local Administrators; a named user added, or an add on a domain controller outside the access process, is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "event",
+          "kinds": ["privilege_grant"],
+          "where": [{"role": "group_name", "op": "contains_any", "values": ["administrators", "domain admins", "enterprise admins", "schema admins", "backup operators", "account operators"]}],
+          "keys": ["host", "group_name"],
+          "optionalKeys": ["member_name", "process_user"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["localgroup administrators", "group \"domain admins\"", "group \"enterprise admins\"", "add-localgroupmember", "add-adgroupmember"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/add", "add-localgroupmember", "add-adgroupmember"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "pe_uac_bypass_registry",
+      "title": "UAC bypass registry hijack",
+      "tactic": "TA0004",
+      "technique": "T1548.002",
+      "techniqueName": "Bypass User Account Control",
+      "description": "A write to a per-user shell open command key that auto-elevating binaries read (ms-settings for fodhelper and computerdefaults, mscfile for eventvwr, exefile, Folder, Launcher.SystemSettings).",
+      "severity": "high",
+      "noise": "Almost never written by legitimate software; a few file-association tools touch exefile and Folder keys.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\classes\\ms-settings\\shell\\open\\command", "\\classes\\mscfile\\shell\\open\\command", "\\classes\\exefile\\shell\\open\\command", "\\classes\\folder\\shell\\open\\command", "\\classes\\launcher.systemsettings\\shell\\open\\command"]}],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "pe_uac_autoelevate_child",
+      "title": "Auto-elevating binary starts a shell",
+      "tactic": "TA0004",
+      "technique": "T1548.002",
+      "techniqueName": "Bypass User Account Control",
+      "description": "fodhelper, computerdefaults, eventvwr, sdclt, slui, wsreset or changepk creates a command shell, PowerShell or a script host, the execution half of a registry-hijack UAC bypass.",
+      "severity": "high",
+      "noise": "These binaries do not normally start shells.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["fodhelper", "computerdefaults", "eventvwr", "sdclt", "slui", "wsreset", "changepk"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32"]}
+          ],
+          "keys": ["host", "spawn_parent", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "pe_token_impersonation_tools",
+      "title": "Token impersonation or potato exploit tool",
+      "tactic": "TA0004",
+      "technique": "T1134.001",
+      "techniqueName": "Token Impersonation/Theft",
+      "description": "A command line naming a token-theft or potato privilege escalation tool (PrintSpoofer, JuicyPotato, RoguePotato, GodPotato, SweetPotato, EfsPotato, LocalPotato, Tokenvator, Incognito) or a getsystem command.",
+      "severity": "critical",
+      "noise": "Penetration tests and red-team exercises; confirm against the test schedule.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["printspoofer", "juicypotato", "roguepotato", "godpotato", "sweetpotato", "efspotato", "localpotato", "tokenvator", "incognito.exe", "getsystem"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "pe_ifeo_debugger",
+      "title": "Image File Execution Options debugger or silent exit monitor set",
+      "tactic": "TA0004",
+      "technique": "T1546.012",
+      "techniqueName": "Image File Execution Options Injection",
+      "description": "A Debugger, GlobalFlag or MonitorProcess value written under Image File Execution Options or SilentProcessExit, which runs a chosen binary whenever the target starts or exits (also the sethc and utilman accessibility backdoor).",
+      "severity": "high",
+      "noise": "Process Explorer replacing Task Manager and developer debugging setups write Debugger values; a debugger set for sethc, utilman, osk or a security tool is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["registry_write"],
+          "where": [
+            {"role": "registry_path", "op": "contains_any", "values": ["\\image file execution options\\", "\\silentprocessexit\\"]},
+            {"role": "registry_path", "op": "any", "of": [
+              {"role": "registry_path", "op": "contains_any", "values": ["debugger", "globalflag", "monitorprocess"]},
+              {"role": "registry_value_name", "op": "contains_any", "values": ["debugger", "globalflag", "monitorprocess"]}
+            ]}
+          ],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "pe_service_binpath_change",
+      "title": "Existing service binary path changed",
+      "tactic": "TA0004",
+      "technique": "T1543.003",
+      "techniqueName": "Windows Service",
+      "description": "sc config ... binpath= on a command line, or an ImagePath, ServiceDll or FailureCommand value under a service key written by a process other than the service control manager or an installer.",
+      "severity": "high",
+      "noise": "Software updates rewrite ImagePath through their installer; a script host or remote shell rewriting a service, or a path in a user folder, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["sc config", "sc.exe config"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["binpath"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "registry",
+          "kinds": ["registry_write"],
+          "where": [
+            {"role": "registry_path", "op": "contains_any", "values": ["\\currentcontrolset\\services\\"]},
+            {"role": "registry_path", "op": "contains_any", "values": ["\\imagepath", "\\servicedll", "\\failurecommand"]},
+            {"role": "process", "op": "not_contains_any", "values": ["services.exe", "msiexec", "trustedinstaller", "tiworker", "svchost"]}
+          ],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "pe_cloud_policy_attach",
+      "title": "Cloud IAM policy attached or rewritten",
+      "tactic": "TA0004",
+      "technique": "T1098.003",
+      "techniqueName": "Additional Cloud Roles",
+      "description": "A managed or inline policy attached to a user, role or group, a user added to a group, a new default policy version, or a role trust policy changed.",
+      "severity": "medium",
+      "noise": "Infrastructure-as-code pipelines attach policies on every deploy; a human principal, a new source IP, or a policy version set by the same principal it applies to (self-escalation) is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_priv_change"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    }
+  ]
+}

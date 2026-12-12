@@ -1,0 +1,203 @@
+{
+  "tactic": "TA0040",
+  "hunts": [
+    {
+      "id": "cloud_backup_tamper",
+      "title": "Cloud backup protection removed",
+      "tactic": "TA0040",
+      "technique": "T1490",
+      "techniqueName": "Inhibit System Recovery",
+      "description": "A backup vault lock, vault, plan or recovery point deleted, or cross-account backup turned off.",
+      "severity": "critical",
+      "noise": "Planned retention changes; rare and high impact.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_backup_tamper"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_shadow_copy_delete",
+      "title": "Shadow copy, backup catalog or recovery deletion",
+      "tactic": "TA0040",
+      "technique": "T1490",
+      "techniqueName": "Inhibit System Recovery",
+      "description": "vssadmin, wmic, wbadmin or bcdedit used to delete shadow copies or backups or to turn recovery off.",
+      "severity": "critical",
+      "noise": "Backup software rotates shadow copies; a delete with /all or /quiet outside a backup window is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["delete shadows", "shadowcopy delete", "resize shadowstorage", "delete catalog", "recoveryenabled no", "ignoreallfailures", "win32_shadowcopy"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_mass_rename",
+      "title": "Burst of file renames",
+      "tactic": "TA0040",
+      "technique": "T1486",
+      "techniqueName": "Data Encrypted for Impact",
+      "description": "One process renames at least 100 files within 10 minutes on a host, the shape of bulk encryption.",
+      "severity": "critical",
+      "noise": "Build tools, sync clients and archive extraction rename many files; check the extensions written.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["file_rename"], "keys": ["host", "process"], "bucketMinutes": 10}
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 100}
+    },
+    {
+      "id": "ep_ransom_note",
+      "title": "Ransom note or decryptor file written",
+      "tactic": "TA0040",
+      "technique": "T1486",
+      "techniqueName": "Data Encrypted for Impact",
+      "description": "A file whose name matches common ransom notes and decryptor names is created.",
+      "severity": "critical",
+      "noise": "Security training material and IR tooling sometimes carry these names.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["restore-my-files", "how_to_decrypt", "decrypt-files", "krab-decrypt", "recovery_instructions", "readme_for_decrypt", "-decrypt.txt", "-decrypt.html"]}],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "imp_service_stop_mass",
+      "title": "Burst of backup, database or security service stops",
+      "tactic": "TA0040",
+      "technique": "T1489",
+      "techniqueName": "Service Stop",
+      "description": "At least 5 net stop, sc stop, Stop-Service or taskkill commands aimed at backup, VSS, SQL, Exchange, database, hypervisor or security services on one host within 10 minutes, the ransomware pre-encryption step.",
+      "severity": "high",
+      "noise": "Patch and maintenance scripts stop SQL and backup services in sequence; a run outside the maintenance window or by a non-admin account is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["net stop", "net1 stop", "sc stop", "sc.exe stop", "stop-service", "taskkill /f /im", "taskkill /im", "sc config"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["vss", "sql", "backup", "veeam", "msexchange", "sophos", "memtas", "mepocs", "acronis", "bedbg", "oracle", "postgres", "mysql", "vmms", "svc$"]}
+          ],
+          "keys": ["host", "user"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 5}
+    },
+    {
+      "id": "imp_backup_tool_delete",
+      "title": "Windows backup or recovery environment removed",
+      "tactic": "TA0040",
+      "technique": "T1490",
+      "techniqueName": "Inhibit System Recovery",
+      "description": "wbadmin deleting system state or backup versions, reagentc /disable turning off the recovery environment, or Disable-ComputerRestore.",
+      "severity": "critical",
+      "noise": "Rare; storage reclamation on backup servers deletes old versions on a schedule.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["wbadmin delete systemstatebackup", "wbadmin delete backup", "wbadmin.exe delete systemstatebackup", "wbadmin.exe delete backup", "reagentc /disable", "reagentc.exe /disable", "disable-computerrestore"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "imp_mass_file_delete",
+      "title": "Burst of file deletions by one process",
+      "tactic": "TA0040",
+      "technique": "T1485",
+      "techniqueName": "Data Destruction",
+      "description": "One process deletes at least 500 files within 10 minutes on a host.",
+      "severity": "high",
+      "noise": "Temp and cache cleaners, build tools, installers and sync clients delete in bulk; a shell, script host or unknown binary deleting user documents or share content is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["file_delete"], "keys": ["host", "process"], "bucketMinutes": 10}
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 500}
+    },
+    {
+      "id": "imp_ransom_extension",
+      "title": "Files written with known ransomware extensions",
+      "tactic": "TA0040",
+      "technique": "T1486",
+      "techniqueName": "Data Encrypted for Impact",
+      "description": "At least 20 files created, modified or renamed with an extension on the compiler's ransomware extension list by one process on a host.",
+      "severity": "critical",
+      "noise": "Some extensions collide with legitimate formats (.lock files); the count per process and the original names tell.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["file_rename", "file_modify", "file_create"], "keys": ["host", "process", "file_ext"]}
+      ],
+      "shape": {"kind": "filter", "role": "file_ext", "test": "ransom_ext", "minCount": 20}
+    },
+    {
+      "id": "imp_edr_ransomware_indicator",
+      "title": "EDR ransomware behaviour on a process",
+      "tactic": "TA0040",
+      "technique": "T1486",
+      "techniqueName": "Data Encrypted for Impact",
+      "description": "A process whose EDR ransomware indicator counter is above zero, or a behavioural indicator in a ransomware category.",
+      "severity": "critical",
+      "noise": "Disk encryption, archivers and backup tools that rewrite many files can trip ransomware heuristics; the process name, signer and files touched tell.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "counter",
+          "kinds": ["any"],
+          "where": [{"role": "ind_ransomware", "op": "gt_num", "values": ["0"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["storyline"]
+        },
+        {
+          "name": "indicator",
+          "kinds": ["behavior_indicator"],
+          "where": [{"role": "indicator_category", "op": "contains_any", "values": ["ransomware"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["indicator_name"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "imp_cryptominer",
+      "title": "Cryptocurrency miner",
+      "tactic": "TA0040",
+      "technique": "T1496.001",
+      "techniqueName": "Compute Hijacking",
+      "description": "A command line with a stratum pool URL or miner arguments (XMRig, donate-level, CryptoNight, RandomX, MinerGate, NiceHash), or a lookup of a well-known mining pool domain.",
+      "severity": "high",
+      "noise": "Rare in corporate estates; research and lab machines occasionally run miners knowingly.",
+      "families": ["endpoint", "network"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["stratum+tcp", "stratum+ssl", "xmrig", "--donate-level", "cryptonight", "randomx", "minergate", "nicehash"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["minexmr", "xmrpool", "nanopool.org", "supportxmr.com", "moneroocean", "2miners.com", "f2pool.com", "hashvault.pro", "c3pool", "herominers", "unmineable.com", "nicehash.com"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    }
+  ]
+}

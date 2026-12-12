@@ -31,6 +31,7 @@ Pick the shape with `--report-type` when the case is created. Each seeds the rep
 | `intrusion` (default) | A compromise across one or more hosts | 11, from executive summary to limits, with a chapter per host |
 | `single-alert` | One alert on one host, triaged and written up | 6: summary and verdict, alert and scope, what happened, assessment, response, limits |
 | `non-endpoint` | Identity, cloud, network or application incidents | 9, organized by identity, application or resource. Hosts are optional |
+| `hunt` | A threat hunt run from the threat-hunter skill | 8: executive summary, scope and method, findings, deep dives, threat-led hunting, coverage and blind spots, recommendations, limits. No hosts; annexes for hunt coverage, findings and threat-led hunting |
 
 ## Evidence beyond the endpoint
 

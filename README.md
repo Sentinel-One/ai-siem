@@ -37,7 +37,7 @@ ai-siem/                # AI SIEM core structure (400+ components)
   │   └── sentinelone/ # 18 official marketplace parsers (*.conf + metadata)
   ├── workflows/       # Automated playbooks and responses (25+ workflows with metadata)
   ├── plugins/         # Claude plugins (skills bundled for Cowork / Claude Code)
-  │   └── s1-secops-skills/  # 8 SentinelOne SecOps skills + built .plugin/.skill bundles
+  │   └── s1-secops-skills/  # 9 SentinelOne SecOps skills + built .plugin/.skill bundles
   └── mcp/             # SentinelOne MCP server (Node.js) + container build
 ```
 
@@ -187,7 +187,7 @@ See [`workflows/community/README.md`](workflows/community/README.md) for the ful
 
 ## SentinelOne SecOps skills
 
-Eight Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills/` for Cowork and Claude Code:
+Nine Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills/` for Cowork and Claude Code:
 
 - **powerquery**: author, debug, and run PowerQuery (Deep Visibility / SDL hunts, STAR rule bodies).
 - **mgmt-console-api**: query and act on the S1 Management Console API (threats, alerts, cases, agents, IOCs, RemoteOps, UAM).
@@ -213,8 +213,9 @@ Eight Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills
   - [Incident post-mortem report](plugins/s1-secops-skills/docs/solutions/incident-postmortem.md): a customer-owned offline HTML report of an incident, built read-only from the console and the Data Lake.
 - **hyperautomation**: build and export Hyperautomation (SOAR) workflow JSON, using the packaged action library (3,690 actions across 226 integrations) and the 156 marketplace templates, searched locally.
 - **soc-investigator**: autonomous DFIR investigation over S1 alerts, cases and third-party sources.
+- **threat-hunter**: proactive, alert-free hunting across every connected source and ATT&CK tactic, plus threat-led hunting from the tenant's own exploitable CVEs, reported as an offline HTML report.
 
-**Current release:** plugin **1.4.11** (an incident post-mortem report solution, Remote Shell guidance, SOC Investigator EDR field corrections and a named User-Agent on every Python helper; [what changed](plugins/s1-secops-skills/docs/upgrading.md#165-to-166-plugin-1411)), Docker image **`sentinelone/secops-mcps:1.6.6`** (runs `s1-secops-mcp` 1.6.6: a named User-Agent on every request, a launcher that exits with its container, and a refreshed Node 24 base image, next to the PowerQuery, UAM, Case Management, Detection as Code, Asset Inventory and built-in Purple AI, VirusTotal and Shodan tools). Credentials live in the OS keychain; coming from 1.5.x, re-run `install` and follow the [1.5.7 to 1.6.0 upgrade guide](plugins/s1-secops-skills/docs/upgrading.md#157-to-160). What changed: [release notes 1.6.6](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.6.md). Install and upgrade: [plugin README](plugins/s1-secops-skills/README.md), [docs/installation.md](plugins/s1-secops-skills/docs/installation.md), [docs/upgrading.md](plugins/s1-secops-skills/docs/upgrading.md).
+**Current release:** plugin **1.4.11** (a Threat Hunter skill for proactive and CVE-led hunting, an incident post-mortem report solution, Remote Shell guidance, SOC Investigator EDR field corrections and a named User-Agent on every Python helper; [what changed](plugins/s1-secops-skills/docs/upgrading.md#166-to-167-plugin-1411)), Docker image **`sentinelone/secops-mcps:1.6.7`** (runs `s1-secops-mcp` 1.6.7: `s1_api_post` can write large responses to a file, a named User-Agent on every request and a launcher that exits with its container, next to the PowerQuery, UAM, Case Management, Detection as Code, Asset Inventory and built-in Purple AI, VirusTotal and Shodan tools). Credentials live in the OS keychain; coming from 1.5.x, re-run `install` and follow the [1.5.7 to 1.6.0 upgrade guide](plugins/s1-secops-skills/docs/upgrading.md#157-to-160). What changed: [release notes 1.6.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.7.md). Install and upgrade: [plugin README](plugins/s1-secops-skills/README.md), [docs/installation.md](plugins/s1-secops-skills/docs/installation.md), [docs/upgrading.md](plugins/s1-secops-skills/docs/upgrading.md).
 
 See [`plugins/s1-secops-skills/docs/skills.md`](plugins/s1-secops-skills/docs/skills.md) for details.
 

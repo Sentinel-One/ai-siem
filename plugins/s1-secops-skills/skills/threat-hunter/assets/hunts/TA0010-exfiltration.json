@@ -1,0 +1,122 @@
+{
+  "tactic": "TA0010",
+  "hunts": [
+    {
+      "id": "net_high_volume_outbound",
+      "title": "High-volume upload to one destination",
+      "tactic": "TA0010",
+      "technique": "T1048",
+      "techniqueName": "Exfiltration Over Alternative Protocol",
+      "description": "At least 50 MB sent from one source to one destination in the window.",
+      "severity": "high",
+      "noise": "Backups, cloud sync and video calls; check the destination category.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {"name": "main", "kinds": ["network_conn", "web_request"], "keys": [["host", "src_ip"], ["domain", "dst_ip"]], "sums": ["bytes_out"]}
+      ],
+      "shape": {"kind": "volume", "sumRole": "bytes_out", "minSum": 50000000}
+    },
+    {
+      "id": "exf_sync_tool_exec",
+      "title": "Cloud sync or transfer tool run",
+      "tactic": "TA0010",
+      "technique": "T1567.002",
+      "techniqueName": "Exfiltration to Cloud Storage",
+      "description": "rclone copy, sync or move, MEGAcmd or megatools, or gdrive upload on a command line, or one of those tools starting as a process.",
+      "severity": "high",
+      "noise": "IT migrations use rclone; a run on a server or under a regular user account, especially after archive or discovery hits, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["rclone copy", "rclone sync", "rclone move", "rclone.exe copy", "rclone.exe sync", "rclone.exe move", "mega-put", "megacmd", "megatools", "megaput", "gdrive upload"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["rclone", "megacmd", "mega-cmd", "megasync", "megatools"]}],
+          "keys": ["host", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "exf_file_share_upload_volume",
+      "title": "Large upload to a public file-sharing service",
+      "tactic": "TA0010",
+      "technique": "T1567.002",
+      "techniqueName": "Exfiltration to Cloud Storage",
+      "description": "At least 20 MB sent from one source to an anonymous or consumer file-sharing service (MEGA, transfer.sh, file.io, gofile, sendspace, pixeldrain, temp.sh, catbox, bashupload, WeTransfer, filebin).",
+      "severity": "high",
+      "noise": "Staff sending large files to customers over WeTransfer; anonymous services such as transfer.sh, temp.sh or file.io from a server are the signal.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["mega.nz", "mega.co.nz", "mega.io", "transfer.sh", "file.io", "gofile.io", "sendspace.com", "pixeldrain.com", "temp.sh", "catbox.moe", "bashupload.com", "wetransfer.com", "filebin.net"]}],
+          "keys": [["host", "src_ip"], "domain"],
+          "sums": ["bytes_out"]
+        }
+      ],
+      "shape": {"kind": "volume", "sumRole": "bytes_out", "minSum": 20000000}
+    },
+    {
+      "id": "exf_ftp_outbound",
+      "title": "FTP or TFTP connection to a public IP",
+      "tactic": "TA0010",
+      "technique": "T1048.003",
+      "techniqueName": "Exfiltration Over Unencrypted Non-C2 Protocol",
+      "description": "A connection to a public IP on FTP (20, 21) or TFTP (69).",
+      "severity": "medium",
+      "noise": "Legacy vendor and EDI integrations still use FTP; a workstation or a server with no such integration is the signal.",
+      "families": ["network", "endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "dst_port", "op": "equals_any", "values": ["20", "21", "69"]}],
+          "keys": [["host", "src_ip"], "dst_ip", "dst_port"]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "dst_ip", "test": "external_ip"}
+    },
+    {
+      "id": "exf_cloud_snapshot_share",
+      "title": "Cloud snapshot, image or bucket opened to another account",
+      "tactic": "TA0010",
+      "technique": "T1537",
+      "techniqueName": "Transfer Data to Cloud Account",
+      "description": "A snapshot, database snapshot, machine image attribute, bucket ACL or bucket policy changed, the calls used to share data with an attacker-held account.",
+      "severity": "medium",
+      "noise": "Sharing images and snapshots between the organisation's own accounts, and bucket policies set by infrastructure-as-code; an account id outside the organisation in the request is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_share_change"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "exf_cmdline_upload",
+      "title": "File upload from a command line",
+      "tactic": "TA0010",
+      "technique": "T1567",
+      "techniqueName": "Exfiltration Over Web Service",
+      "description": "curl --upload-file, -T or a multipart file=@ form, --data-binary @file, wget --post-file, PowerShell -InFile, or WebClient UploadFile / UploadData.",
+      "severity": "medium",
+      "noise": "CI jobs and admin scripts upload artefacts and logs; an upload of an archive or a credential file to an unknown host is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["--upload-file", "curl -t ", "curl.exe -t ", "-f file=@", "-f \"file=@", "--form file=@", "--data-binary @", "--post-file", "-infile ", "uploadfile(", "uploaddata("]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    }
+  ]
+}

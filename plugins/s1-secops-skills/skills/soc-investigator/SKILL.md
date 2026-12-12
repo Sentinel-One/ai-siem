@@ -254,7 +254,8 @@ Proceed? [YES | MODIFY | CANCEL]
 
 For LONG mode, include all 7 phases in the plan. For SHORT mode, show only Phase 1.
 For SWEEP mode, show the six sweep phases from `references/ttp-sweep.md` instead; the third-party
-block does not apply, because SWEEP already enumerates every source.
+block does not apply, because SWEEP already enumerates every source. For recurring, library-driven or
+CVE-led hunting with state between runs, use the `threat-hunter` skill instead of repeating SWEEP.
 Always show the optional third-party block at the bottom so the user knows it's available.
 
 If approval gates are OFF, omit the `→ APPROVAL GATE` lines from the plan.

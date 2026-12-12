@@ -1,0 +1,49 @@
+{
+  "tactic": "TA0043",
+  "hunts": [
+    {
+      "id": "recon_inbound_port_scan",
+      "title": "Inbound port scan from one source",
+      "tactic": "TA0043",
+      "technique": "T1595.001",
+      "techniqueName": "Scanning IP Blocks",
+      "description": "One source IP reaches at least 20 different destination ports on inbound traffic within 10 minutes, allowed or blocked.",
+      "severity": "low",
+      "noise": "Internet background scanning never stops and most of it is blocked; a scanning source that later gets an allowed connection, or one that also appears in identity or web logs, is the signal. Authorised external scanners should be in the exclusion list.",
+      "families": ["network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "direction", "op": "contains_any", "values": ["inbound", "incoming"]}],
+          "keys": ["src_ip", "dst_port"],
+          "optionalKeys": ["action"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "dst_port", "min": 20, "perBucket": true},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "recon_ips_scan_signature",
+      "title": "Scanner or vulnerability probe signature from a public IP",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "A firewall, IPS or proxy threat name that identifies scanning or a known scanner (nmap, masscan, zgrab, Nikto, sqlmap, Acunetix, Nessus, OpenVAS, Nuclei, DirBuster, Gobuster) with a public source IP.",
+      "severity": "medium",
+      "noise": "Internet-wide scanners and the organisation's own authorised external scanning; a probe against a host that then shows exploitation or new processes is the signal.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["av_detect", "network_conn", "web_request"],
+          "where": [{"role": "threat_name", "op": "contains_any", "values": ["scan", "nmap", "masscan", "zgrab", "nikto", "sqlmap", "acunetix", "nessus", "openvas", "nuclei", "dirbuster", "gobuster"]}],
+          "keys": ["src_ip", "threat_name"],
+          "optionalKeys": ["dst_ip"]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "src_ip", "test": "external_ip"}
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Skills Reference
 
-Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All eight skills are bundled in the `s1-secops-skills` plugin.
+Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All nine skills are bundled in the `s1-secops-skills` plugin.
 
 Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They run on the user's machine and read credentials from environment variables or the OS keychain, so they work from Cowork, whose sandbox cannot reach `*.sentinelone.net`. The Python scripts listed below are host-only: they run from Claude Code or a terminal and read the same environment variables or keychain entries. No skill reads or writes a credentials file, and when a value is missing the skills ask the user to run `s1-secops-mcp setup` rather than ask for a token in chat.
 
@@ -168,6 +168,26 @@ Full reference: `sdl-solutions/SKILL.md`
 **Depends on:** `mgmt-console-api`, `powerquery`, `sdl-api`, `sdl-log-parser`, `sdl-dashboard`, `hyperautomation`, and threat intelligence: the built-in `ti_vt_*` and `ti_shodan_*` tools, or any provider MCP you connect. Authored by Joel Mora (<joelm@sentinelone.com>).
 
 Full reference: `soc-investigator/SKILL.md`
+
+---
+
+## threat-hunter
+
+How a principal SOC analyst and incident-response hunter works, passed on as a skill: assume breach, hunt behaviour across every source, hunt the threats that matter this week, go deep only where the evidence earns it, and leave a report a SOC leader can act on.
+
+**Triggers on:** proactive hunting with no alert to start from. "hunt across all our logs", "run a threat hunt", "hunt every ATT&CK tactic", "are we exposed to the latest critical CVEs", "hunt for exploitation of our KEV findings", "hunt for <named threat or campaign>", "run the hunter every day".
+
+**What it provides:**
+
+- A library of 130 role-based hunts across 14 ATT&CK tactics. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
+- Three tiers: a Tier 0 baseline over every source, Tier 1 targeted hunts where Tier 0 found signal, and Tier 2 DFIR packs (83 queries) for the hosts, users and IPs a hit names.
+- Threat-led hunting from the tenant's own vulnerability findings (KEV-listed, exploited in the wild, EPSS, exploit maturity, risk score), read through the XSPM findings GraphQL and ranked, then matched to CVE playbooks that select the hunts and DFIR queries for that kind of exposure.
+- Continuous operation: run state with EWMA baselines, first-seen tracking and suppressions, per-tenant threshold overrides, and private hunt packs that add or replace hunts without changing the public library.
+- A report through the sdl-solutions incident post-mortem engine as report type `hunt`, with coverage, findings, CVE and query annexes. Hunt hits are hypotheses: confirmed findings go to soc-investigator for verdicts.
+
+**Depends on:** `powerquery`, `mgmt-console-api` (XSPM findings), `sdl-solutions` (post-mortem report engine), `soc-investigator` (hand-off), and threat intelligence for every IOC.
+
+Full reference: `threat-hunter/SKILL.md`
 
 ---
 

@@ -1,0 +1,82 @@
+# Field roles and the hunt registry
+
+Hunts never name vendor fields. They name **roles** (`host`, `user`, `process`, `dst_ip`,
+`registry_path`) and **event kinds** (`process_start`, `auth_failure`). `assets/roles.json` lists the
+candidate field paths for each role and the discriminator values for each kind. The **hunt registry**
+records which of those candidates each source in this tenant actually populates, per event type.
+`hunt_compile.py` joins the two and writes the PowerQuery.
+
+## roles.json
+
+| Key | Holds |
+|---|---|
+| `discriminators` | the fields that name an event type: `event.type`, `winEventLog.id`, `activity_name`, `class_uid` |
+| `roles` | `{role: {entity, paths}}`. `entity` (`host`, `user`, `ip`, `domain`, `url`, `process`, `cmdline`, `file`, `hash`, `package` or null) makes the role a hit's primary entity when it is a group key |
+| `derived` | roles computed from others, described in words; the compiler implements them (below) |
+| `sourceOverrides` | `{dataSource.name: {field: role}}` for sources whose fields no generic path covers. Field names only |
+| `kinds` | `{kind: [{field, values, where?}]}`: an event kind as discriminator values, optionally narrowed by a predicate |
+| `families` | `[[family, regex], ...]` matched against source name, vendor and category |
+
+Derived roles split the `process` and `cmdline` paths, whatever `roles` lists for them:
+
+| Role | Fields |
+|---|---|
+| `process` | process paths without `parent` and not starting `tgt.` (the actor) |
+| `parent_process` | process paths containing `parent` (any case) |
+| `target_process` | process paths starting `tgt.` (the created or targeted process) |
+| `cmdline` | command-line paths without `parent` |
+| `spawn_parent`, `spawn_child` | creator and created process of a process start: `process`/`target_process` where the source has target fields (SentinelOne), else `parent_process`/`process` (Windows 4688) |
+| `process_any` | `process` plus `target_process` |
+| `event_type` | the source's discriminator field |
+
+## The registry
+
+`hunt_registry.json` is per tenant and lives in the hunter home beside the state file. Rebuild it
+when it is older than 30 days, when a source is added, or when a hunt skips with "role X is not
+present" for a source you know carries that field.
+
+```json
+{"registry_version": "<UTC>", "ttl_days": 30,
+ "sources": {"<dataSource.name>": {
+   "vendor": "...", "category": "...", "family": "endpoint", "discriminator": "event.type",
+   "events": 123456,
+   "types": {"Process Creation": {"n": 50211, "fields": {"src.process.name": 50211, "...": 0}}}}}}
+```
+
+`registry-plan` writes one probe query per source per 40 candidate paths:
+`dataSource.name = '<src>' tag != 'logVolume' | group n=count(), p0=count(<path> != null), ... by dataSource.vendor, dataSource.category, <discriminators> | sort -n | limit 300`.
+A field PowerQuery does not know counts 0 with no error, so unknown candidates are harmless. With
+`--schema-cache`, candidates the cache never saw for that source are left out. `registry-build`
+picks each source's discriminator (the one populated on most events), sums field population per
+event type, and classifies the family. SentinelOne's own derived streams (`alert`, `indicator`,
+`ActivityFeed`, assets, vulnerabilities, misconfigurations, findings) are never hunted: they quote
+detections and are not independent telemetry.
+
+The probe window is the case window. Use at least 24 hours so quiet event types appear; a type with
+no events in the window is not in the registry, and hunts on it skip with "discriminator values not
+in the registry".
+
+## Sources without a family
+
+A source whose name, vendor and category match no family pattern is not hunted. Classify it in the
+run's `case.json`:
+
+```json
+"hunt": {"sourceFamilies": {"<dataSource.name>": "network"}}
+```
+
+Families: `endpoint`, `identity`, `network`, `proxy`, `cloud`, `saas`, `email`. Pick by what the
+events describe, not by vendor. A firewall that also logs VPN logons is `network`; its logons are
+still hunted when the logon kind resolves for it.
+
+## Skip reasons
+
+| Reason | Meaning | Action |
+|---|---|---|
+| `no primary source of family X` | no source of the hunt's families has events | a coverage gap: onboarding |
+| `no K events in this source (discriminator values not in the registry)` | the kind's event types did not occur in the probe window | widen the registry window, or add the source's literal to the kind |
+| `role X is not present` | no candidate field for the role is populated on those event types | add the source's field to `sourceOverrides`, or accept the gap |
+| `query refused: ...` | a value failed the safety check, or the guard refused the query | fix the library entry |
+
+A new path or kind literal goes into `roles.json` as a field name or discriminator value only, and is
+proven by rebuilding the registry and seeing the hunt compile.

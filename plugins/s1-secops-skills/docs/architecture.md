@@ -61,7 +61,7 @@ A local Node.js process (or the Docker image, started by the host launcher) that
 
 Every request the server sends, to the console, SDL, HEC, VirusTotal and Shodan, carries `User-Agent: s1-secops-mcp/<version>`, and Purple AI requests carry the same string as their `userAgent`. The skills' host-side Python clients send `User-Agent: s1-secops-skills/<plugin version>`. Use these labels to find or filter this traffic in proxy and audit logs.
 
-Bulk results do not have to pass through the model's context: `powerquery_run`, `s1_api_get`, `s1_api_download` and `ha_export_workflow` take an `outputFile` (an absolute path inside `S1_OUTPUT_DIRS`, default home and temp; files are created mode 0600 and never overwritten unless `overwrite` is true) and return a summary instead.
+Bulk results do not have to pass through the model's context: `powerquery_run`, `s1_api_get`, `s1_api_post`, `s1_api_download` and `ha_export_workflow` take an `outputFile` (an absolute path inside `S1_OUTPUT_DIRS`, default home and temp; files are created mode 0600 and never overwritten unless `overwrite` is true) and return a summary instead.
 
 It registers 62 MCP tools across nine groups. The four VirusTotal and Shodan tools are listed only when their API key is stored, so a client sees 58 tools with no threat-intel keys, 60 with VirusTotal only, and 62 with both:
 
@@ -216,8 +216,9 @@ ai-siem/
       hyperautomation/              Hyperautomation workflow authoring and import
       sdl-solutions/                Repeatable SDL solution deployment (onboarding, enrichment)
       soc-investigator/             Autonomous DFIR alert investigation and correlation
+      threat-hunter/                Proactive threat and CVE hunting across all sources
     scripts/build.sh                Builds the plugin and the per-skill .skill files
-    dist/                           The .plugin bundle and the eight .skill files
+    dist/                           The .plugin bundle and the nine .skill files
   mcp/
     s1-secops-mcp/                  MCP server (Node.js): 62 tools, stdio
     docker/                         Image build (one server, distroless), dispatcher, host keychain launchers and their tests

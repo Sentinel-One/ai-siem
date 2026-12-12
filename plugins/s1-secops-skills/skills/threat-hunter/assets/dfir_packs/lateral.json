@@ -1,0 +1,82 @@
+{
+  "family": "lateral",
+  "queries": [
+    {
+      "id": "lateral_ports",
+      "family": "lateral",
+      "title": "Connections from the host on lateral-movement ports (RPC, SMB, RDP, WinRM, LDAP)",
+      "tactic": "TA0008",
+      "techniques": ["T1021.002", "T1021.001", "T1021.006"],
+      "pivots": ["host"],
+      "families": ["endpoint", "network"],
+      "leg": {
+        "name": "ports",
+        "kinds": ["network_conn"],
+        "where": [
+          {
+            "role": "dst_port",
+            "op": "equals_num",
+            "values": ["135", "445", "3389", "5985", "5986", "389", "636"]
+          }
+        ],
+        "keys": ["dst_ip", "dst_port"],
+        "optionalKeys": ["process"]
+      }
+    },
+    {
+      "id": "lateral_shares",
+      "family": "lateral",
+      "title": "Network share access on the host (5145): shares, targets and sources",
+      "tactic": "TA0008",
+      "techniques": ["T1021.002", "T1080"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "shares",
+        "kinds": ["share_access"],
+        "keys": ["share_name", "share_target"],
+        "optionalKeys": ["user", "src_ip"]
+      }
+    },
+    {
+      "id": "lat_rdp_enable",
+      "family": "lateral",
+      "title": "Remote Desktop enabled (fDenyTSConnections) or SystemPropertiesRemote run",
+      "tactic": "TA0008",
+      "techniques": ["T1021.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "rdp",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {"role": "registry_path", "op": "contains_any", "values": ["Terminal Server"]},
+                  {
+                    "role": "event_type",
+                    "op": "any",
+                    "of": [
+                      {"role": "registry_value_name", "op": "equals_any", "values": ["fDenyTSConnections"]},
+                      {"role": "registry_path", "op": "contains_any", "values": ["fDenyTSConnections"]}
+                    ]
+                  }
+                ]
+              },
+              {"role": "process", "op": "equals_any", "values": ["SystemPropertiesRemote.exe"]}
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["registry_path", "process"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

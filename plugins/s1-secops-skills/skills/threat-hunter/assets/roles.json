@@ -1,0 +1,1360 @@
+{
+  "version": 1,
+  "discriminators": [
+    "event.type",
+    "winEventLog.id",
+    "activity_name",
+    "class_uid"
+  ],
+  "roles": {
+    "user": {
+      "entity": "user",
+      "paths": [
+        "actor.user.name",
+        "user.name",
+        "src.process.user",
+        "tgt.process.user",
+        "src.process.parent.user",
+        "actor.process.user.name",
+        "process.user.name"
+      ]
+    },
+    "email": {
+      "entity": "user",
+      "paths": [
+        "actor.user.email_addr",
+        "user.email_addr",
+        "email.from",
+        "email.to[*]",
+        "email.cc[*]",
+        "email.smtp_from",
+        "email.smtp_to[*]"
+      ]
+    },
+    "host": {
+      "entity": "host",
+      "paths": [
+        "endpoint.name",
+        "device.hostname",
+        "device.name",
+        "src_endpoint.hostname"
+      ]
+    },
+    "src_ip": {
+      "entity": "ip",
+      "paths": [
+        "src.ip.address",
+        "src_endpoint.ip",
+        "device.ip",
+        "client.ip"
+      ]
+    },
+    "dst_ip": {
+      "entity": "ip",
+      "paths": [
+        "dst.ip.address",
+        "dst_endpoint.ip",
+        "server.ip"
+      ]
+    },
+    "domain": {
+      "entity": "domain",
+      "paths": [
+        "event.dns.request",
+        "dst_endpoint.domain",
+        "url.hostname",
+        "url.domain",
+        "query.hostname",
+        "http_request.url.hostname",
+        "dns_query.hostname"
+      ]
+    },
+    "url": {
+      "entity": "url",
+      "paths": [
+        "url.address",
+        "url.url_string",
+        "url.full",
+        "http_request.url.url_string"
+      ]
+    },
+    "action": {
+      "entity": null,
+      "paths": [
+        "disposition",
+        "action",
+        "status"
+      ]
+    },
+    "process": {
+      "entity": "process",
+      "paths": [
+        "src.process.name",
+        "tgt.process.name",
+        "src.process.parent.name",
+        "process.name",
+        "actor.process.name"
+      ]
+    },
+    "cmdline": {
+      "entity": "cmdline",
+      "paths": [
+        "src.process.cmdline",
+        "tgt.process.cmdline",
+        "src.process.parent.cmdline",
+        "process.cmd_line",
+        "actor.process.cmd_line"
+      ]
+    },
+    "file_name": {
+      "entity": "file",
+      "paths": [
+        "tgt.file.name",
+        "tgt.file.path",
+        "file.name",
+        "file.path",
+        "tgt.file.oldPath"
+      ]
+    },
+    "file_hash_sha256": {
+      "entity": "hash",
+      "paths": [
+        "tgt.file.sha256",
+        "src.process.image.sha256",
+        "tgt.process.image.sha256",
+        "src.process.parent.image.sha256",
+        "file.hashes.sha256"
+      ]
+    },
+    "file_hash_sha1": {
+      "entity": "hash",
+      "paths": [
+        "tgt.file.sha1",
+        "src.process.image.sha1",
+        "tgt.process.image.sha1",
+        "src.process.parent.image.sha1",
+        "file.hashes.sha1"
+      ]
+    },
+    "file_hash_md5": {
+      "entity": "hash",
+      "paths": [
+        "tgt.file.md5",
+        "src.process.image.md5",
+        "tgt.process.image.md5",
+        "src.process.parent.image.md5",
+        "file.hashes.md5"
+      ]
+    },
+    "package": {
+      "entity": "package",
+      "paths": []
+    },
+    "parent_process": {
+      "entity": "process",
+      "paths": []
+    },
+    "target_process": {
+      "entity": "process",
+      "paths": []
+    },
+    "spawn_parent": {
+      "entity": "process",
+      "paths": []
+    },
+    "spawn_child": {
+      "entity": "process",
+      "paths": []
+    },
+    "process_any": {
+      "entity": "process",
+      "paths": []
+    },
+    "event_type": {
+      "entity": null,
+      "paths": []
+    },
+    "process_path": {
+      "entity": "file",
+      "paths": [
+        "src.process.image.path",
+        "winEventLog.data.event.eventData.newProcessName",
+        "winEventLog.data.event.eventData.application",
+        "process.file.path"
+      ]
+    },
+    "dst_port": {
+      "entity": null,
+      "paths": [
+        "dst.port.number",
+        "dst_endpoint.port",
+        "unmapped.dport",
+        "unmapped.dstport",
+        "winEventLog.data.event.eventData.destPort"
+      ]
+    },
+    "bytes_out": {
+      "entity": null,
+      "paths": [
+        "traffic.bytes_out",
+        "unmapped.sentbyte",
+        "unmapped.bytes_sent",
+        "unmapped.requestsize"
+      ]
+    },
+    "registry_path": {
+      "entity": null,
+      "paths": [
+        "registry.keyPath",
+        "winEventLog.data.event.eventData.objectName"
+      ]
+    },
+    "registry_value": {
+      "entity": null,
+      "paths": [
+        "registry.value",
+        "winEventLog.data.event.eventData.objectValueName",
+        "winEventLog.data.event.eventData.newValue"
+      ]
+    },
+    "task_name": {
+      "entity": "file",
+      "paths": [
+        "task.name",
+        "task.path",
+        "winEventLog.data.event.eventData.taskName"
+      ]
+    },
+    "service_name": {
+      "entity": "file",
+      "paths": [
+        "winEventLog.data.event.eventData.serviceName"
+      ]
+    },
+    "service_path": {
+      "entity": "file",
+      "paths": [
+        "winEventLog.data.event.eventData.imagePath"
+      ]
+    },
+    "share_name": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.shareName"
+      ]
+    },
+    "share_target": {
+      "entity": "file",
+      "paths": [
+        "winEventLog.data.event.eventData.relativeTargetName"
+      ]
+    },
+    "country": {
+      "entity": null,
+      "paths": [
+        "src_endpoint.location.country",
+        "unmapped.client.geographicalContext.country"
+      ]
+    },
+    "email_sender": {
+      "entity": "user",
+      "paths": [
+        "email.from",
+        "email.smtp_from",
+        "unmapped.sender"
+      ]
+    },
+    "email_recipient": {
+      "entity": "user",
+      "paths": [
+        "unmapped.recipient",
+        "email.to[*]",
+        "email.smtp_to[*]"
+      ]
+    },
+    "email_subject": {
+      "entity": null,
+      "paths": [
+        "email.subject"
+      ]
+    },
+    "threat_name": {
+      "entity": null,
+      "paths": [
+        "malware.name",
+        "malware[*].name",
+        "unmapped.threatname",
+        "unmapped.threatid",
+        "unmapped.threatID",
+        "unmapped.classification",
+        "unmapped.threat_category",
+        "indicator.name",
+        "unmapped.threatsInfoMap"
+      ]
+    },
+    "cloud_operation": {
+      "entity": null,
+      "paths": [
+        "api.operation",
+        "unmapped.eventName",
+        "unmapped.Operation"
+      ]
+    },
+    "logon_type": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.logonType",
+        "event.login.type"
+      ]
+    },
+    "file_ext": {
+      "entity": null,
+      "paths": [
+        "tgt.file.extension"
+      ]
+    },
+    "storyline": {
+      "entity": null,
+      "paths": [
+        "src.process.storyline.id"
+      ]
+    },
+    "process_user": {
+      "entity": "user",
+      "paths": [
+        "src.process.user",
+        "winEventLog.data.event.eventData.subjectUserName"
+      ]
+    },
+    "integrity_level": {
+      "entity": null,
+      "paths": [
+        "src.process.integrityLevel",
+        "winEventLog.data.event.eventData.mandatoryLabel"
+      ]
+    },
+    "ind_ransomware": {
+      "entity": null,
+      "paths": [
+        "src.process.indicatorRansomwareCount"
+      ]
+    },
+    "ind_evasion": {
+      "entity": null,
+      "paths": [
+        "src.process.indicatorEvasionCount"
+      ]
+    },
+    "ind_persistence": {
+      "entity": null,
+      "paths": [
+        "src.process.indicatorPersistenceCount"
+      ]
+    },
+    "ind_injection": {
+      "entity": null,
+      "paths": [
+        "src.process.indicatorInjectionCount"
+      ]
+    },
+    "ind_infostealer": {
+      "entity": null,
+      "paths": [
+        "src.process.indicatorInfostealerCount"
+      ]
+    },
+    "ind_recon": {
+      "entity": null,
+      "paths": [
+        "src.process.indicatorReconnaissanceCount"
+      ]
+    },
+    "logon_status": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.status"
+      ]
+    },
+    "logon_substatus": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.subStatus"
+      ]
+    },
+    "ticket_encryption": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.ticketEncryptionType"
+      ]
+    },
+    "file_path": {
+      "entity": "file",
+      "paths": [
+        "tgt.file.path",
+        "winEventLog.data.event.eventData.objectName"
+      ]
+    },
+    "file_location": {
+      "entity": null,
+      "paths": [
+        "tgt.file.location"
+      ]
+    },
+    "file_size": {
+      "entity": null,
+      "paths": [
+        "tgt.file.size"
+      ]
+    },
+    "indicator_name": {
+      "entity": null,
+      "paths": [
+        "indicator.name"
+      ]
+    },
+    "indicator_category": {
+      "entity": null,
+      "paths": [
+        "indicator.category"
+      ]
+    },
+    "indicator_description": {
+      "entity": null,
+      "paths": [
+        "indicator.description"
+      ]
+    },
+    "registry_value_name": {
+      "entity": null,
+      "paths": [
+        "registry.valueName",
+        "winEventLog.data.event.eventData.objectValueName"
+      ]
+    },
+    "login_user": {
+      "entity": "user",
+      "paths": [
+        "event.login.userName"
+      ]
+    },
+    "child_image_path": {
+      "entity": "file",
+      "paths": [
+        "tgt.process.image.path"
+      ]
+    },
+    "web_category": {
+      "entity": null,
+      "paths": [
+        "unmapped.urlcategory",
+        "unmapped.urlsupercategory",
+        "http_request.url.categories",
+        "unmapped.category"
+      ]
+    },
+    "proxy_flag": {
+      "entity": null,
+      "paths": [
+        "unmapped.securityContext.isProxy",
+        "unmapped.request.ipChain.ipDetails.isProxy"
+      ]
+    },
+    "geo_city": {
+      "entity": null,
+      "paths": [
+        "src_endpoint.location.city",
+        "unmapped.client.geographicalContext.city"
+      ]
+    },
+    "idp_event_type": {
+      "entity": null,
+      "paths": [
+        "unmapped.eventType",
+        "unmapped.legacyEventType"
+      ]
+    },
+    "op_params": {
+      "entity": null,
+      "paths": [
+        "unmapped.Parameters",
+        "unmapped.requestParameters"
+      ]
+    },
+    "signature_state": {
+      "entity": null,
+      "paths": [
+        "file.signature.state"
+      ]
+    },
+    "privilege_name": {
+      "entity": null,
+      "paths": [
+        "unmapped.debugContext.debugData.privilegeGranted"
+      ]
+    },
+    "logon_process": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.logonProcessName"
+      ]
+    },
+    "preauth_type": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.preAuthType"
+      ]
+    },
+    "ds_properties": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.properties"
+      ]
+    },
+    "group_name": {
+      "entity": null,
+      "paths": [
+        "winEventLog.data.event.eventData.targetUserName",
+        "group.name"
+      ]
+    },
+    "member_name": {
+      "entity": "user",
+      "paths": [
+        "winEventLog.data.event.eventData.memberName"
+      ]
+    },
+    "original_file_name": {
+      "entity": null,
+      "paths": [
+        "tgt.process.image.originalFileName"
+      ]
+    },
+    "direction": {
+      "entity": null,
+      "paths": [
+        "event.network.direction",
+        "connection_info.direction"
+      ]
+    }
+  },
+  "derived": {
+    "process": "the fields of the process role whose path does not contain 'parent' (case-insensitive) and does not start with 'tgt.': the actor process",
+    "parent_process": "the fields of the process role whose path contains 'parent' (case-insensitive)",
+    "target_process": "the fields of the process role whose path starts with 'tgt.'",
+    "cmdline": "the fields of the cmdline role whose path does not contain 'parent' (case-insensitive)",
+    "spawn_parent": "the creator of a process start: the process fields when the source has any target_process field (SentinelOne model, src.process creates tgt.process), otherwise the parent_process fields (Windows 4688, parentProcessName creates newProcessName)",
+    "spawn_child": "the created process of a process start: the target_process fields when the source has any target_process field, otherwise the process fields",
+    "process_any": "the union of the process and target_process fields, de-duplicated (the actor or the created process)",
+    "event_type": "the source's own discriminator field from the hunt registry (one of discriminators), when it is queryable"
+  },
+  "sourceOverrides": {
+    "SentinelOne": {
+      "src.endpoint.ip.address": "src_ip",
+      "osSrc.process.user": "user",
+      "osSrc.process.parent.user": "user",
+      "osSrc.process.name": "process",
+      "osSrc.process.parent.name": "process",
+      "osSrc.process.cmdline": "cmdline",
+      "osSrc.process.parent.cmdline": "cmdline",
+      "osSrc.process.image.sha256": "file_hash_sha256",
+      "osSrc.process.parent.image.sha256": "file_hash_sha256",
+      "osSrc.process.image.sha1": "file_hash_sha1",
+      "osSrc.process.parent.image.sha1": "file_hash_sha1",
+      "osSrc.process.image.md5": "file_hash_md5",
+      "osSrc.process.parent.image.md5": "file_hash_md5",
+      "osSrc.process.image.path": "file_name",
+      "src.process.image.path": "file_name",
+      "src.process.parent.image.path": "file_name",
+      "tgt.process.image.path": "file_name",
+      "tgt.file.oldSha256": "file_hash_sha256",
+      "tgt.file.oldSha1": "file_hash_sha1",
+      "tgt.file.oldMd5": "file_hash_md5",
+      "cmdScript.sha256": "file_hash_sha256",
+      "cmdScript.content": "cmdline",
+      "src.process.activeContent.hash": "file_hash_sha1",
+      "src.process.parent.activeContent.hash": "file_hash_sha1",
+      "tgt.process.activeContent.hash": "file_hash_sha1"
+    },
+    "Okta": {
+      "unmapped.client.ipAddress": "src_ip",
+      "unmapped.debugContext.debugData.targetUser": "email"
+    },
+    "Proofpoint": {
+      "unmapped.recipient": "email",
+      "unmapped.sender": "email",
+      "unmapped.clickIP": "src_ip",
+      "unmapped.url": "url"
+    },
+    "Zscaler Internet Access": {
+      "unmapped.clientpublicIP": "src_ip",
+      "unmapped.serverip": "dst_ip",
+      "unmapped.deviceowner": "user",
+      "unmapped.devicehostname": "host",
+      "unmapped.url": "url",
+      "dst_endpoint.hostname": "domain",
+      "unmapped.action": "action"
+    },
+    "Palo Alto Networks Firewall": {
+      "unmapped.src": "src_ip",
+      "unmapped.dst": "dst_ip",
+      "dst_endpoint.hostname": "domain",
+      "unmapped.action": "action"
+    },
+    "FortiGate": {
+      "unmapped.srcip": "src_ip",
+      "unmapped.dstip": "dst_ip",
+      "dst_endpoint.hostname": "domain",
+      "unmapped.hostname": "domain",
+      "unmapped.url": "url",
+      "unmapped.action": "action",
+      "unmapped.filename": "file_name"
+    },
+    "Windows Event Logs": {
+      "winEventLog.data.event.system.computer": "host",
+      "winEventLog.data.event.eventData.workstationName": "host",
+      "winEventLog.data.event.eventData.subjectUserName": "user",
+      "winEventLog.data.event.eventData.targetUserName": "user",
+      "winEventLog.data.event.eventData.accountName": "user",
+      "winEventLog.description.userid": "user",
+      "sid_username": "user",
+      "winEventLog.data.event.eventData.ipAddress": "src_ip",
+      "winEventLog.data.event.eventData.sourceAddress": "src_ip",
+      "winEventLog.data.event.eventData.destAddress": "dst_ip",
+      "src.endpoint.ip.address": "src_ip",
+      "winEventLog.data.event.eventData.commandLine": "cmdline",
+      "winEventLog.data.event.eventData.newProcessName": "process",
+      "winEventLog.data.event.eventData.parentProcessName": "process",
+      "winEventLog.data.event.eventData.imagePath": "file_name",
+      "winEventLog.data.event.eventData.relativeTargetName": "file_name",
+      "winEventLog.data.event.eventData.deployPackage": "package"
+    },
+    "CloudTrail": {
+      "unmapped.userIdentity.arn": "user"
+    },
+    "Microsoft O365": {
+      "unmapped.ClientIP": "src_ip",
+      "unmapped.UserId": "email",
+      "unmapped.ResultStatus": "action"
+    }
+  },
+  "kinds": {
+    "process_start": [
+      {
+        "field": "event.type",
+        "values": [
+          "Process Creation"
+        ]
+      },
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4688
+        ]
+      }
+    ],
+    "network_conn": [
+      {
+        "field": "event.type",
+        "values": [
+          "IP Connect",
+          "traffic"
+        ]
+      },
+      {
+        "field": "class_uid",
+        "values": [
+          4001
+        ]
+      },
+      {
+        "field": "activity_name",
+        "values": [
+          "Traffic",
+          "Allow",
+          "Deny",
+          "Drop"
+        ]
+      }
+    ],
+    "web_request": [
+      {
+        "field": "activity_name",
+        "values": [
+          "GET",
+          "POST",
+          "CONNECT",
+          "PUT"
+        ]
+      },
+      {
+        "field": "event.type",
+        "values": [
+          "GET",
+          "POST",
+          "CONNECT",
+          "PUT"
+        ]
+      },
+      {
+        "field": "class_uid",
+        "values": [
+          4002
+        ]
+      }
+    ],
+    "dns_query": [
+      {
+        "field": "event.type",
+        "values": [
+          "DNS Resolved",
+          "DNS Unresolved"
+        ]
+      },
+      {
+        "field": "class_uid",
+        "values": [
+          4003
+        ]
+      }
+    ],
+    "file_create": [
+      {
+        "field": "event.type",
+        "values": [
+          "File Creation"
+        ]
+      }
+    ],
+    "file_rename": [
+      {
+        "field": "event.type",
+        "values": [
+          "File Rename"
+        ]
+      }
+    ],
+    "file_modify": [
+      {
+        "field": "event.type",
+        "values": [
+          "File Modification"
+        ]
+      }
+    ],
+    "registry_write": [
+      {
+        "field": "event.type",
+        "values": [
+          "Registry Value Create",
+          "Registry Value Modified",
+          "Registry Key Create"
+        ]
+      },
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4657
+        ]
+      }
+    ],
+    "task_create": [
+      {
+        "field": "event.type",
+        "values": [
+          "Task Register",
+          "Task Update"
+        ]
+      },
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4698,
+          4702,
+          106
+        ]
+      }
+    ],
+    "service_install": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          7045,
+          4697
+        ]
+      }
+    ],
+    "log_clear": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          1102,
+          104
+        ]
+      }
+    ],
+    "share_access": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          5145,
+          5140
+        ]
+      }
+    ],
+    "wfp_block": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          5157,
+          5152
+        ]
+      }
+    ],
+    "remote_handle": [
+      {
+        "field": "event.type",
+        "values": [
+          "Open Remote Process Handle",
+          "Duplicate Process Handle"
+        ]
+      }
+    ],
+    "auth_success": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4624
+        ]
+      },
+      {
+        "field": "event.type",
+        "values": [
+          "User single sign on to app",
+          "user.session.start",
+          "UserLoggedIn",
+          "ConsoleLogin"
+        ]
+      },
+      {
+        "field": "event.type",
+        "values": [
+          "Logon",
+          "Login"
+        ],
+        "where": [
+          {
+            "role": "action",
+            "op": "not_contains_any",
+            "values": [
+              "fail",
+              "deny",
+              "denied",
+              "reject"
+            ]
+          }
+        ]
+      }
+    ],
+    "auth_failure": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4625,
+          4771,
+          4776
+        ]
+      },
+      {
+        "field": "event.type",
+        "values": [
+          "UserLoginFailed",
+          "Logon Failed",
+          "Failed Logon",
+          "User login to Okta failed"
+        ]
+      },
+      {
+        "field": "event.type",
+        "values": [
+          "Logon",
+          "Login",
+          "user.session.start",
+          "ConsoleLogin"
+        ],
+        "where": [
+          {
+            "role": "action",
+            "op": "contains_any",
+            "values": [
+              "fail",
+              "deny",
+              "denied",
+              "reject"
+            ]
+          }
+        ]
+      }
+    ],
+    "mfa_push_denied": [
+      {
+        "field": "event.type",
+        "values": [
+          "User rejected Okta Verify push",
+          "user.mfa.okta_verify.deny_push"
+        ]
+      }
+    ],
+    "mfa_reset": [
+      {
+        "field": "event.type",
+        "values": [
+          "Reset all factors for user",
+          "user.mfa.factor.reset_all",
+          "Deactivate factor for user"
+        ]
+      }
+    ],
+    "mfa_bypass": [
+      {
+        "field": "event.type",
+        "values": [
+          "User attempted to bypass multifactor authentication"
+        ]
+      }
+    ],
+    "privilege_grant": [
+      {
+        "field": "event.type",
+        "values": [
+          "Privilege granted to user",
+          "user.account.privilege.grant",
+          "Add member to role."
+        ]
+      },
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4728,
+          4732,
+          4756
+        ]
+      }
+    ],
+    "cloud_logging_off": [
+      {
+        "field": "event.type",
+        "values": [
+          "StopLogging",
+          "DeleteTrail",
+          "UpdateTrail",
+          "PutEventSelectors",
+          "DeleteFlowLogs",
+          "DeleteLogGroup",
+          "DeleteLogStream"
+        ]
+      }
+    ],
+    "cloud_backup_tamper": [
+      {
+        "field": "event.type",
+        "values": [
+          "DeleteBackupVaultLockConfiguration",
+          "UpdateGlobalSettings",
+          "DeleteBackupVault",
+          "DeleteRecoveryPoint",
+          "DeleteBackupPlan",
+          "DeleteBackupSelection",
+          "PutBackupVaultAccessPolicy"
+        ]
+      }
+    ],
+    "cloud_new_key": [
+      {
+        "field": "event.type",
+        "values": [
+          "CreateAccessKey",
+          "CreateLoginProfile",
+          "UpdateLoginProfile",
+          "CreateUser"
+        ]
+      }
+    ],
+    "cloud_object_read": [
+      {
+        "field": "event.type",
+        "values": [
+          "GetObject",
+          "ListObjects",
+          "ListObjectsV2"
+        ]
+      }
+    ],
+    "mail_rule": [
+      {
+        "field": "event.type",
+        "values": [
+          "New-InboxRule",
+          "Set-InboxRule",
+          "UpdateInboxRules",
+          "Set-Mailbox",
+          "New-TransportRule",
+          "Set-TransportRule"
+        ]
+      }
+    ],
+    "oauth_consent": [
+      {
+        "field": "event.type",
+        "values": [
+          "Consent to application.",
+          "Add OAuth2PermissionGrant.",
+          "Add delegated permission grant.",
+          "app.oauth2.as.consent.grant"
+        ]
+      }
+    ],
+    "mail_policy_off": [
+      {
+        "field": "event.type",
+        "values": [
+          "Disable-AntiPhishRule",
+          "Remove-AntiPhishRule",
+          "Remove-AntiPhishPolicy",
+          "Disable-SafeLinksRule",
+          "Remove-SafeLinksRule",
+          "Disable-SafeAttachmentRule",
+          "Remove-SafeAttachmentRule",
+          "Disable-MalwareFilterRule"
+        ]
+      }
+    ],
+    "saas_download": [
+      {
+        "field": "event.type",
+        "values": [
+          "FileDownloaded",
+          "FileSyncDownloadedFull",
+          "GetObject"
+        ]
+      }
+    ],
+    "email_message": [
+      {
+        "field": "event.type",
+        "values": [
+          "Scan",
+          "Delivered",
+          "Message Delivered",
+          "messagesDelivered"
+        ]
+      }
+    ],
+    "email_click": [
+      {
+        "field": "event.type",
+        "values": [
+          "Click",
+          "clicksPermitted"
+        ]
+      }
+    ],
+    "av_detect": [
+      {
+        "field": "event.type",
+        "values": [
+          "virus",
+          "utm"
+        ]
+      }
+    ],
+    "kerberos": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4768,
+          4769,
+          4771
+        ]
+      }
+    ],
+    "lockout": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4740
+        ]
+      }
+    ],
+    "file_delete": [
+      {
+        "field": "event.type",
+        "values": [
+          "File Deletion"
+        ]
+      }
+    ],
+    "behavior_indicator": [
+      {
+        "field": "event.type",
+        "values": [
+          "Behavioral Indicators"
+        ]
+      }
+    ],
+    "login_event": [
+      {
+        "field": "event.type",
+        "values": [
+          "Login"
+        ]
+      }
+    ],
+    "account_delete": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4726,
+          4743
+        ]
+      }
+    ],
+    "fw_rule_change": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4946,
+          4947,
+          4948,
+          4950
+        ]
+      }
+    ],
+    "time_change": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4616
+        ]
+      }
+    ],
+    "shutdown": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          41,
+          1074
+        ]
+      }
+    ],
+    "package_update": [
+      {
+        "field": "event.type",
+        "values": [
+          "package.updated"
+        ]
+      },
+      {
+        "field": "metadata.event_code",
+        "values": [
+          "package.updated"
+        ]
+      },
+      {
+        "field": "activity_name",
+        "values": [
+          "Update",
+          "package.updated"
+        ],
+        "where": [
+          {
+            "role": "package",
+            "op": "present"
+          }
+        ]
+      }
+    ],
+    "mfa_enroll": [
+      {
+        "field": "event.type",
+        "values": [
+          "Activate factor for user",
+          "user.mfa.factor.activate",
+          "Enroll factor for user",
+          "User set up MFA factor"
+        ]
+      }
+    ],
+    "account_create": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4720
+        ]
+      }
+    ],
+    "cloud_account_create": [
+      {
+        "field": "event.type",
+        "values": [
+          "Add user.",
+          "user.lifecycle.create"
+        ]
+      }
+    ],
+    "ds_access": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4662
+        ]
+      }
+    ],
+    "audit_policy_change": [
+      {
+        "field": "winEventLog.id",
+        "values": [
+          4719
+        ]
+      }
+    ],
+    "cloud_iam_enum": [
+      {
+        "field": "event.type",
+        "values": [
+          "ListUsers",
+          "ListRoles",
+          "ListGroups",
+          "ListPolicies",
+          "ListAccessKeys",
+          "ListAttachedUserPolicies",
+          "ListAttachedRolePolicies",
+          "ListUserPolicies",
+          "ListRolePolicies",
+          "ListGroupsForUser",
+          "ListMFADevices",
+          "GetAccountAuthorizationDetails",
+          "GetLoginProfile"
+        ]
+      }
+    ],
+    "cloud_priv_change": [
+      {
+        "field": "event.type",
+        "values": [
+          "AttachUserPolicy",
+          "AttachRolePolicy",
+          "AttachGroupPolicy",
+          "PutUserPolicy",
+          "PutRolePolicy",
+          "PutGroupPolicy",
+          "AddUserToGroup",
+          "CreatePolicyVersion",
+          "SetDefaultPolicyVersion",
+          "UpdateAssumeRolePolicy"
+        ]
+      }
+    ],
+    "cloud_security_off": [
+      {
+        "field": "event.type",
+        "values": [
+          "DeleteDetector",
+          "UpdateDetector",
+          "DisassociateFromMasterAccount",
+          "StopMonitoringMembers",
+          "DeleteMembers",
+          "DisableSecurityHub",
+          "DeleteConfigRule",
+          "StopConfigurationRecorder",
+          "DeleteConfigurationRecorder",
+          "DeleteDeliveryChannel"
+        ]
+      }
+    ],
+    "cloud_share_change": [
+      {
+        "field": "event.type",
+        "values": [
+          "ModifySnapshotAttribute",
+          "ModifyDBSnapshotAttribute",
+          "ModifyDBClusterSnapshotAttribute",
+          "ModifyImageAttribute",
+          "PutBucketAcl",
+          "PutBucketPolicy"
+        ]
+      }
+    ],
+    "ca_policy_change": [
+      {
+        "field": "event.type",
+        "values": [
+          "Update conditional access policy",
+          "Delete conditional access policy",
+          "policy.lifecycle.deactivate",
+          "policy.lifecycle.delete",
+          "policy.rule.deactivate",
+          "policy.rule.delete"
+        ]
+      }
+    ],
+    "saas_audit_change": [
+      {
+        "field": "event.type",
+        "values": [
+          "Set-AdminAuditLogConfig",
+          "Set-MailboxAuditBypassAssociation"
+        ]
+      }
+    ],
+    "mailbox_export": [
+      {
+        "field": "event.type",
+        "values": [
+          "New-MailboxExportRequest",
+          "New-ComplianceSearch",
+          "New-ComplianceSearchAction"
+        ]
+      }
+    ],
+    "mailbox_delegate": [
+      {
+        "field": "event.type",
+        "values": [
+          "Add-MailboxPermission",
+          "Add-RecipientPermission",
+          "Add-MailboxFolderPermission"
+        ]
+      }
+    ]
+  },
+  "families": [
+    [
+      "endpoint",
+      "(?i)sentinelone|windows event|sysmon|crowdstrike|defender for endpoint|linux|auditd|osquery|carbon black"
+    ],
+    [
+      "identity",
+      "(?i)okta|entra|azure ad|active directory|duo|ping ?identity|onelogin|identity"
+    ],
+    [
+      "proxy",
+      "(?i)zscaler|proxy|netskope|bluecoat|squid|umbrella"
+    ],
+    [
+      "network",
+      "(?i)fortigate|palo alto|firewall|check ?point|cisco|netflow|zeek|suricata|meraki|sonicwall"
+    ],
+    [
+      "cloud",
+      "(?i)cloudtrail|aws|gcp|google cloud|azure activity|azure monitor"
+    ],
+    [
+      "saas",
+      "(?i)o365|office 365|microsoft 365|google workspace|gsuite|box|salesforce|slack|github"
+    ],
+    [
+      "email",
+      "(?i)proofpoint|mimecast|email|abnormal|ironport"
+    ]
+  ]
+}

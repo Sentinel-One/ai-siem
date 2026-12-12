@@ -364,7 +364,7 @@ class CaseTests(unittest.TestCase):
         base = ["--org", "Acme Corp", "--start", START, "--end", END, "--unscoped"]
         for kind, filename in engine.REPORT_TYPES.items():
             target = self.parent / ("type-" + kind)
-            hosts = [] if kind == "non-endpoint" else ["--hosts", "web01"]
+            hosts = [] if kind in engine.HOSTLESS else ["--hosts", "web01"]
             self.cli("init", target, *base, *hosts, "--report-type", kind)
             self.assertEqual((target / "report/src/body.md").read_bytes(),
                              (SKILL / "assets/postmortem" / filename).read_bytes())
@@ -374,6 +374,13 @@ class CaseTests(unittest.TestCase):
         self.assertIn("Data Lake sources", case["report"]["scope_line"])
         with self.assertRaisesRegex(ValueError, "--hosts"):
             self.cli("init", self.parent / "no-hosts", *base, "--report-type", "single-alert")
+        hunt = engine.read_json(self.parent / "type-hunt/case.json")
+        self.assertEqual(hunt["host_names"], [])
+        self.assertTrue(hunt["report"]["title"].startswith("Threat hunt at "))
+        self.assertIn("threat hunt", hunt["report"]["keywords"])
+        files = [a["file"] for a in hunt["report"]["annexes"]]
+        self.assertEqual(files, ["annex_hunt_coverage.md", "annex_hunt_findings.md", "annex_hunt_cves.md", "annex_queries.md"])
+        self.assertEqual([a["file"] for a in case["report"]["annexes"]], ["annex_queries.md"])
 
     def test_data_lake_modes_plan_bound_and_log_non_edr_queries(self):
         inventory, = self.plan("sources")

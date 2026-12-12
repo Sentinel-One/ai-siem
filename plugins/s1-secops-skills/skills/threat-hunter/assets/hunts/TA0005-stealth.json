@@ -1,0 +1,200 @@
+{
+  "tactic": "TA0005",
+  "hunts": [
+    {
+      "id": "ep_lolbin_network",
+      "title": "Living-off-the-land binary with network activity",
+      "tactic": "TA0005",
+      "technique": "T1218",
+      "techniqueName": "System Binary Proxy Execution",
+      "description": "A signed Windows binary that is commonly abused as a proxy (certutil, mshta, regsvr32, rundll32 ...) opens a connection or resolves a name.",
+      "severity": "high",
+      "noise": "rundll32 and msiexec reach update and licence servers; filter by destination reputation.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn", "dns_query"],
+          "where": [{"role": "process", "op": "contains_any", "values": ["certutil", "mshta", "regsvr32", "rundll32", "bitsadmin", "wscript", "cscript", "installutil", "regasm", "msbuild", "odbcconf"]}],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "st_masquerade_system_binary",
+      "title": "System binary name running from a user-writable path",
+      "tactic": "TA0005",
+      "technique": "T1036.005",
+      "techniqueName": "Match Legitimate Resource Name or Location",
+      "description": "A process named like a core Windows binary (svchost, lsass, csrss, services, winlogon, smss, wininit, spoolsv, taskhostw, dllhost, conhost, rundll32) whose image sits under Users, AppData, Temp, ProgramData, PerfLogs or the Recycle Bin.",
+      "severity": "high",
+      "noise": "Very rare; portable tool bundles and some sandboxes copy system binaries into Temp.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "process", "op": "contains_any", "values": ["svchost.exe", "lsass.exe", "csrss.exe", "services.exe", "winlogon.exe", "smss.exe", "wininit.exe", "spoolsv.exe", "taskhostw.exe", "dllhost.exe", "conhost.exe", "rundll32.exe"]},
+            {"role": "process_path", "op": "contains_any", "values": ["\\users\\", "\\appdata\\", "\\temp\\", "\\programdata\\", "\\perflogs\\", "\\$recycle.bin\\"]}
+          ],
+          "keys": ["host", "process_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "st_renamed_utility",
+      "title": "Renamed copy of an admin or attack utility",
+      "tactic": "TA0005",
+      "technique": "T1036.003",
+      "techniqueName": "Rename Legitimate Utilities",
+      "description": "A process starts whose PE original file name is a shell, proxy binary or dual-use tool (PowerShell, cmd, certutil, rundll32, regsvr32, mshta, wmic, PsExec, ProcDump, rclone, nltest, 7-Zip, bitsadmin) while its file name carries none of those names.",
+      "severity": "high",
+      "noise": "Vendors ship renamed copies of 7-Zip and PowerShell hosts inside their products; check the path and the signer.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "original_file_name", "op": "contains_any", "values": ["powershell.exe", "cmd.exe", "certutil.exe", "rundll32.exe", "regsvr32.exe", "mshta.exe", "wmic.exe", "psexec.c", "procdump", "rclone.exe", "nltest.exe", "7z.exe", "bitsadmin.exe"]},
+            {"role": "spawn_child", "op": "not_contains_any", "values": ["powershell", "cmd.exe", "certutil", "rundll32", "regsvr32", "mshta", "wmic", "psexec", "procdump", "rclone", "nltest", "7z", "bitsadmin"]}
+          ],
+          "keys": ["host", "spawn_child", "original_file_name"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "st_timestomp",
+      "title": "File timestamps rewritten from a command line",
+      "tactic": "TA0005",
+      "technique": "T1070.006",
+      "techniqueName": "Timestomp",
+      "description": "PowerShell setting CreationTime, LastWriteTime or LastAccessTime, a timestomp or SetMACE tool, or touch -t, -r or -d.",
+      "severity": "medium",
+      "noise": "Build and deployment scripts normalise timestamps, and backup scripts use touch -r; a timestamp copied from a system binary onto a new file is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": [".creationtime =", ".creationtime=", ".lastwritetime =", ".lastwritetime=", ".lastaccesstime =", ".lastaccesstime=", "timestomp", "setmace", "touch -t ", "touch -r ", "touch -d "]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "st_indicator_removal_cmd",
+      "title": "File wiping or self-deletion command",
+      "tactic": "TA0005",
+      "technique": "T1070.004",
+      "techniqueName": "File Deletion",
+      "description": "fsutil setzerodata, USN journal deletion, sdelete, cipher /w, shred, or the self-delete idiom (a ping or timeout delay followed by del of the payload).",
+      "severity": "high",
+      "noise": "Disk-hygiene and decommissioning scripts use sdelete and cipher /w; uninstallers use the delay-then-delete idiom. A delete aimed at a binary that just ran is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "any", "of": [
+              {"role": "cmdline", "op": "contains_any", "values": ["fsutil file setzerodata", "fsutil usn deletejournal", "sdelete", "cipher /w:", "cipher.exe /w:", "shred -u", "shred -zu"]},
+              {"role": "cmdline", "op": "all", "of": [
+                {"role": "cmdline", "op": "contains_any", "values": ["ping 127.0.0.1 -n", "ping -n 1 127.0.0.1", "choice /c y /n /d y /t", "timeout /t"]},
+                {"role": "cmdline", "op": "contains_any", "values": ["& del ", "&& del ", "& erase "]}
+              ]}
+            ]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "st_rundll32_suspicious",
+      "title": "Rundll32 proxying script or a known abuse entry point",
+      "tactic": "TA0005",
+      "technique": "T1218.011",
+      "techniqueName": "Rundll32",
+      "description": "rundll32 running javascript:, mshtml RunHTMLApplication, or an entry point commonly abused to launch payloads (url.dll FileProtocolHandler or OpenURL, advpack or ieadvpack LaunchINFSection, setupapi InstallHinfSection, zipfldr RouteTheCall, pcwutl LaunchApplication, shell32 ShellExec_RunDLL).",
+      "severity": "high",
+      "noise": "Some installers and control-panel shortcuts use ShellExec_RunDLL and InstallHinfSection; javascript: and RunHTMLApplication are rarely benign.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["rundll32"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["javascript:", "mshtml,runhtmlapplication", "url.dll,fileprotocolhandler", "url.dll,openurl", "advpack.dll,launchinfsection", "ieadvpack.dll,launchinfsection", "setupapi.dll,installhinfsection", "zipfldr.dll,routethecall", "pcwutl.dll,launchapplication", "shell32.dll,shellexec_run"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "st_regsvr32_scriptlet",
+      "title": "Regsvr32 loading a remote or scriptlet COM object",
+      "tactic": "TA0005",
+      "technique": "T1218.010",
+      "techniqueName": "Regsvr32",
+      "description": "regsvr32 with scrobj.dll or an /i: argument pointing at a URL or UNC path (Squiblydoo).",
+      "severity": "high",
+      "noise": "Rare; legitimate registrations use a local DLL path.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["regsvr32"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["scrobj.dll", "/i:http", "-i:http", "/i:ftp", "/i:\\\\"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "st_mshta_remote",
+      "title": "Mshta running remote or inline script",
+      "tactic": "TA0005",
+      "technique": "T1218.005",
+      "techniqueName": "Mshta",
+      "description": "mshta started with a URL, javascript: or vbscript: argument, or mshta started by an Office application or mail client.",
+      "severity": "high",
+      "noise": "A few legacy line-of-business HTAs run from intranet URLs; ransom screens also run as local HTAs, so check the file.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "inline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_child", "op": "contains_any", "values": ["mshta"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["http://", "https://", "javascript:", "vbscript:"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "office",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["winword", "excel", "powerpnt", "outlook"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["mshta"]}
+          ],
+          "keys": ["host", "spawn_parent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    }
+  ]
+}

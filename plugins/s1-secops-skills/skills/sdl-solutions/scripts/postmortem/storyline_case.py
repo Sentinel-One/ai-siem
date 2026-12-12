@@ -32,7 +32,13 @@ REPORT_TYPES = {
     "intrusion": "body_skeleton.md",
     "single-alert": "body_skeleton_single_alert.md",
     "non-endpoint": "body_skeleton_non_endpoint.md",
+    "hunt": "body_skeleton_hunt.md",
 }
+# Report types whose evidence is Data Lake sources, so a case may name no hosts.
+HOSTLESS = ("non-endpoint", "hunt")
+HUNT_ANNEXES = [{"title": "Annex C. Hunt coverage", "file": "annex_hunt_coverage.md"},
+                {"title": "Annex F. Hunt findings", "file": "annex_hunt_findings.md"},
+                {"title": "Annex V. Threat-led hunting", "file": "annex_hunt_cves.md"}]
 SOURCE_INVENTORY = ("dataSource.name = * | group events=count() by dataSource.vendor, dataSource.name, "
                     "dataSource.category | sort -events")
 PQ_STRING = r"'(?:\\.|[^'\\])*'" + "|" + r'"(?:\\.|[^"\\])*"'
@@ -185,8 +191,8 @@ def initialize(args):
             or int(args.accent_color[1:], 16) in {0x6B0AEA, 0x0B0C1B, 0x39F0BA}):
         raise ValueError("Choose a six-digit customer accent color")
     hosts = [component(h) for h in csv_values(args.hosts)] if args.hosts and args.hosts.strip() else []
-    if not hosts and args.report_type != "non-endpoint":
-        raise ValueError("Pass --hosts, or --report-type non-endpoint for an incident without endpoint hosts")
+    if not hosts and args.report_type not in HOSTLESS:
+        raise ValueError("Pass --hosts, or --report-type non-endpoint or hunt for a case without endpoint hosts")
     if len({h.casefold() for h in hosts}) != len(hosts):
         raise ValueError("Duplicate hostname with different capitalization")
     start, end = map(iso, interval(args.start, args.end))
@@ -197,6 +203,7 @@ def initialize(args):
         raise ValueError("Pass --scope <accountId[:siteId]> so every console read and query is bound to the "
                          "customer's account, or --unscoped when the token reaches a single account")
     apps = csv_values(args.app_processes)
+    hunt = args.report_type == "hunt"
     case_id = args.case_id or re.sub(r"[^\w]+", "-", f"{organization}-{start[:10]}".lower()).strip("-")
     config = {
         "case_id": case_id, "report_type": args.report_type, "organization": organization, "team": team, "console": args.console,
@@ -204,15 +211,17 @@ def initialize(args):
         "window": {"start": start, "end": end}, "host_windows": {}, "app_processes": apps, "scope_days": 14,
         "collection": {"slice_hours": 24, "slices": 1, "row_limit": 10000, "edr_strict": True},
         "report": {
-            "title": f"{args.incident or 'Incident investigation'} at {organization}",
-            "subtitle": "Sequence of events and post-mortem", "prepared_for": args.prepared_for or organization,
+            "title": f"{args.incident or ('Threat hunt' if hunt else 'Incident investigation')} at {organization}",
+            "subtitle": "Hunt findings, coverage and threat-led hunting" if hunt else "Sequence of events and post-mortem", "prepared_for": args.prepared_for or organization,
             "organization": organization, "team": team, "author": author, "author_title": args.author_title,
             "accent_color": args.accent_color,
             "non_endorsement": f"The findings and conclusions are those of {team}. Product references identify evidence sources.",
             "version": "0.1", "release": False, "date_iso": datetime.now(UTC).date().isoformat(),
             "scope_line": f"{', '.join(hosts) or 'Data Lake sources'} from {start} to {end}", "classification": "Confidential",
-            "keywords": ["incident report", "post-mortem", "DFIR"], "annex_a_hosts": None,
-            "annexes": [{"title": "Annex Q. PowerQueries run", "file": "annex_queries.md"}], "hunt_purposes": {},
+            "keywords": (["threat hunt", "MITRE ATT&CK", "DFIR", "CVE"] if hunt
+                         else ["incident report", "post-mortem", "DFIR"]), "annex_a_hosts": None,
+            "annexes": [*(HUNT_ANNEXES if hunt else []), {"title": "Annex Q. PowerQueries run", "file": "annex_queries.md"}],
+            "hunt_purposes": {},
         },
     }
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -966,9 +975,9 @@ def arguments():
     init.add_argument("dir")
     for name in ("org", "start", "end"):
         init.add_argument("--" + name, required=True)
-    init.add_argument("--hosts", help="Comma-separated hostnames (optional for --report-type non-endpoint)")
+    init.add_argument("--hosts", help="Comma-separated hostnames (optional for --report-type non-endpoint or hunt)")
     init.add_argument("--report-type", choices=tuple(REPORT_TYPES), default="intrusion",
-                      help="Report skeleton: intrusion (multi-host, default), single-alert or non-endpoint")
+                      help="Report skeleton: intrusion (multi-host, default), single-alert, non-endpoint or hunt")
     for name in ("team", "console", "scope", "author", "prepared-for", "case-id"):
         init.add_argument("--" + name)
     init.add_argument("--incident", default="")

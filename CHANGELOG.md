@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.6.7 and s1-secops-skills plugin 1.4.11: Threat Hunter skill
+
+- threat-hunter (new skill): alert-free hunting across every connected source and ATT&CK tactic. 130 role-based hunts compiled against each source's real fields, a baseline pass, targeted hunts and 83 DFIR queries, run state with baselines and suppressions, per-tenant tuning and private hunt packs. Scoring lowers hits from hunts that fire on many entities and raises hosts with a KEV or critical CVE. Threat-led hunting ranks the tenant's open vulnerability findings (KEV, exploited in the wild, EPSS, exploit maturity, risk score) and hunts the affected assets. Reports through the incident post-mortem engine as report type `hunt`. Guide: [skills](plugins/s1-secops-skills/docs/skills.md#threat-hunter).
+- s1-secops-mcp: `s1_api_post` accepts `outputFile` and `overwrite`; the response goes to disk and the tool returns a summary (total count, paging cursor, rows on the page, bytes, SHA-256).
+- mgmt-console-api: a reference for the vulnerability and misconfiguration findings GraphQL.
+- sdl-solutions: report type `hunt` in the incident post-mortem report.
+- soc-investigator, powerquery, sdl-dashboard: pointers to Threat Hunter and the findings GraphQL.
+- Image: base unchanged (the current distroless Node 24 build); no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.6.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.7.md).
+
 ### Added - s1-secops-mcp 1.6.6 and s1-secops-skills plugin 1.4.11: incident post-mortem report, named User-Agent, launcher exit
 
 - sdl-solutions: the incident post-mortem report (solution 16). A customer-owned, offline HTML report (plus Markdown) built read-only from the console and the Data Lake, in three shapes (intrusion, single alert, non-endpoint), with secrets masked at ingest and every executed query in an annex. Guide: [incident post-mortem report](plugins/s1-secops-skills/docs/solutions/incident-postmortem.md).

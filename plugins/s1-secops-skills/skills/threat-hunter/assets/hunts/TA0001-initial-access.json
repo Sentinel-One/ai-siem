@@ -1,0 +1,130 @@
+{
+  "tactic": "TA0001",
+  "hunts": [
+    {
+      "id": "email_lookalike_sender",
+      "title": "Sender domain looks like a known domain",
+      "tactic": "TA0001",
+      "technique": "T1566.002",
+      "techniqueName": "Spearphishing Link",
+      "description": "A sender domain one or two edits away from a recipient domain or from a more frequent sender domain (vendor impersonation), or the same name with a hyphen or digit added.",
+      "severity": "high",
+      "noise": "Legitimate sister domains (brand-mail.com and brandmail.com); check the registration age.",
+      "families": ["email"],
+      "legs": [
+        {"name": "main", "kinds": ["email_message"], "keys": ["email_sender", "email_recipient"]}
+      ],
+      "shape": {"kind": "filter", "role": "email_sender", "test": "lookalike_domain"}
+    },
+    {
+      "id": "email_malicious_delivery",
+      "title": "Message classified as malware or phishing delivered",
+      "tactic": "TA0001",
+      "technique": "T1566.001",
+      "techniqueName": "Spearphishing Attachment",
+      "description": "The email gateway classified a message as malware, phishing or impostor and the message has a recipient.",
+      "severity": "medium",
+      "noise": "Bulk phishing that was rewritten or quarantined later; check the delivery status.",
+      "families": ["email"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["email_message"],
+          "where": [{"role": "threat_name", "op": "contains_any", "values": ["malware", "phish", "impostor"]}],
+          "keys": ["email_recipient", "email_sender"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "id_impossible_travel",
+      "title": "Same account from distant places within an hour",
+      "tactic": "TA0001",
+      "technique": "T1078",
+      "techniqueName": "Valid Accounts",
+      "description": "Successful sign-ins for one account from two countries (or, with no country, two unrelated public networks) less than an hour apart.",
+      "severity": "high",
+      "noise": "Corporate VPN egress and mobile networks; country data from IP geolocation can be wrong.",
+      "families": ["identity"],
+      "legs": [
+        {"name": "main", "kinds": ["auth_success"], "keys": [["user", "email"], "src_ip"], "optionalKeys": ["country"]}
+      ],
+      "shape": {"kind": "travel", "withinMinutes": 60}
+    },
+    {
+      "id": "id_dormant_account_use",
+      "title": "Account signs in for the first time in 14 days",
+      "tactic": "TA0001",
+      "technique": "T1078",
+      "techniqueName": "Valid Accounts",
+      "description": "A successful sign-in by an account with no successful sign-in in the 14-day baseline of the same query.",
+      "severity": "low",
+      "noise": "Returning staff, new hires and a short baseline on a new tenant.",
+      "families": ["identity"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["auth_success"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 1}
+    },
+    {
+      "id": "id_new_source_ip_for_user",
+      "title": "Account signs in from a public IP first seen for it",
+      "tactic": "TA0001",
+      "technique": "T1078.004",
+      "techniqueName": "Cloud Accounts",
+      "description": "A successful sign-in for an account from a public IP not seen for that account in the 7-day baseline of the same query.",
+      "severity": "medium",
+      "noise": "Travel and home networks; strongest with other hits on the same account.",
+      "families": ["identity"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["auth_success"], "keys": [["user", "email"], "src_ip"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 2, "external": "src_ip"}
+    },
+    {
+      "id": "ia_rdp_from_internet",
+      "title": "Remote interactive logon from a public IP",
+      "tactic": "TA0001",
+      "technique": "T1133",
+      "techniqueName": "External Remote Services",
+      "description": "A successful remote interactive (RDP, logon type 10) logon whose source address is a public IP, meaning RDP is reachable from the internet or forwarded through.",
+      "severity": "high",
+      "noise": "Cloud-hosted servers administered over the internet and RDP gateways that pass the client address; a source outside the admin and gateway ranges is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [{"role": "logon_type", "op": "equals_any", "values": ["10", "REMOTE_INTERACTIVE"]}],
+          "keys": [["user", "email"], "src_ip", "host"]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "src_ip", "test": "external_ip"}
+    },
+    {
+      "id": "ia_public_app_child_shell",
+      "title": "Java application server starts a shell or recon tool",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A Java application server process (Tomcat, WebLogic, JBoss, WildFly, WebSphere or a java process) creates a command shell, PowerShell, a download tool or a recon command, the shape of a deserialisation or template-injection exploit.",
+      "severity": "high",
+      "noise": "Developer workstations run IDEs and build tools as java processes that start shells all day; scope to servers, and treat whoami, nltest or certutil as the strong children.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["tomcat", "weblogic", "jboss", "wildfly", "websphere", "java"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "bash", "dash", "whoami", "curl", "wget", "certutil", "nltest", "net.exe", "net1.exe"]}
+          ],
+          "keys": ["host", "spawn_parent", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    }
+  ]
+}

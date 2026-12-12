@@ -8,6 +8,8 @@ Ready-to-deploy PowerQuery bodies for STAR / Custom Detection / PowerQuery Alert
 - Carries `oldest(timestamp)` / `newest(timestamp)` as first / last seen.
 - Ends with `| sort -count | limit N` to cap alert volume.
 
+Hunts are not rules: the `threat-hunter` skill keeps 130 role-based hunts (`threat-hunter/assets/hunts/`) that compile against each source's discovered fields. A hunt that fires on real attacker behaviour and stays quiet on benign activity over several runs is a candidate for this library: rewrite it for the target source as a rule body here, then test it with the sdl-solutions detection testing solution.
+
 Before deploying, run the body in Event Search over 24 hours and walk the threshold down until it's below real activity but above benign noise. See `references/detection-rules.md` for the checklist.
 
 ---

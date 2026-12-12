@@ -550,6 +550,11 @@ def main(argv=None):
     ev.add_argument("--registry", type=Path, help="hunt_registry.json, for source families in hit records")
     args = parser.parse_args(argv)
     root, case = hc.load_case(args.case_dir)
+    with hc.run_lock(root, args.command):
+        return run_command(args, root, case)
+
+
+def run_command(args, root, case):
     plan = hc.read_json(args.plan)
     if args.command == "ingest":
         errors = hc.read_json(args.errors) if args.errors else {}

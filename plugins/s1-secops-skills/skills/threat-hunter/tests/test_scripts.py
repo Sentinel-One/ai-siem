@@ -605,6 +605,38 @@ class LongWindowTests(unittest.TestCase):
         self.assertEqual(len(rows_parts), 4)
         self.assertTrue(all(p["combine"] == "rows" and p["arguments"]["query"] == rows_query for p in rows_parts))
 
+    def test_an_unrecognised_error_is_split_once_then_reported(self):
+        self.assertEqual(hc.error_class("socket closed by peer: ECONNABORTED"), "once")
+        self.assertEqual(hc.error_class("timed out after 300 s"), "retry")
+        self.assertEqual(hc.error_class("HTTP 400: Unknown field foo"), "never")
+        self.assertEqual(hc.error_class(""), "never")
+        self.assertEqual(hc.error_class(None), "never")
+        end = self.start + hc.timedelta(days=4)
+        items = hc.plan_items(self.sc, self.root, self.data, None, "odd", self.QUERY, self.start, end, "t", 200)
+        odd = "socket closed by peer: ECONNABORTED"
+        plan, replaced, stuck = hc.resplit(self.root, {"items": items}, {items[0]["label"]: odd}, 4)
+        self.assertEqual((replaced, stuck), ([items[0]["label"]], []))
+        parts = [i for i in plan["items"] if i.get("partOf")]
+        self.assertTrue(parts and all(p.get("retriedUnknown") for p in parts))
+        # The same unknown error on a part is reported, not split again.
+        plan2, replaced2, stuck2 = hc.resplit(self.root, plan, {parts[0]["label"]: odd}, 4)
+        self.assertEqual(replaced2, [])
+        self.assertEqual([label for label, _ in stuck2], [parts[0]["label"]])
+        self.assertIn("ECONNABORTED", stuck2[0][1])
+        # A timeout on such a part is still healed as usual.
+        _, replaced3, _ = hc.resplit(self.root, plan, {parts[0]["label"]: "timed out"}, 4)
+        self.assertEqual(replaced3, [parts[0]["label"]])
+
+
+    def test_a_second_writer_on_the_same_case_is_refused(self):
+        with hc.run_lock(self.root, "evaluate"):
+            with self.assertRaises(SystemExit) as refused:
+                with hc.run_lock(self.root, "resplit"):
+                    self.fail("a second writer got the lock")
+            self.assertIn(f"pid {hc.os.getpid()}, evaluate", str(refused.exception))
+        self.assertEqual((self.root / "analysis/hunt/.run.lock").stat().st_mode & 0o777, 0o600)
+        with hc.run_lock(self.root, "resplit"):
+            pass  # released when the first run ends
 
 if __name__ == "__main__":
     unittest.main()

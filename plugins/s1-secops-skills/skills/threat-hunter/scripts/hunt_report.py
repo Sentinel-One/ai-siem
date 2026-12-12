@@ -195,8 +195,7 @@ def progress(root):
             problems.append(f"{plan.name} was compiled but never run and evaluated (hunt_eval.py ingest, evaluate)")
         heal = hc.healable(root, hc.read_json(plan))
         if heal:
-            problems.append(f"{plan.name}: {len(heal)} queries failed with a timeout, 429, 5xx or dropped query and can "
-                            "still be split: "
+            problems.append(f"{plan.name}: {len(heal)} failed queries can still be split: "
                             f"run hunt_compile.py resplit --case-dir <run> --plan {plan.relative_to(root)}, run the new "
                             "parts, then ingest and evaluate again")
     for tier in ("1", "2"):

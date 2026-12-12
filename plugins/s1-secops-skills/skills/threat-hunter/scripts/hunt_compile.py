@@ -15,6 +15,8 @@ A hunt the tenant cannot run is skipped with a reason. Skips are coverage findin
 """
 
 import argparse
+import errno
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -69,6 +71,47 @@ def postmortem():
 def read_json(path):
     with Path(path).open(encoding="utf-8-sig") as stream:
         return json.load(stream)
+
+
+LOCK_OFFSET = 1024
+
+
+@contextmanager
+def run_lock(root, command):
+    """One writer per case. A second threat-hunter command that rewrites plans, results or state while
+    another is running refuses at once instead of racing it. The OS releases the lock if a run dies."""
+    path = Path(root) / "analysis" / "hunt" / ".run.lock"
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stream = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf-8")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(LOCK_OFFSET)  # lock past the holder text so a refused run can still read it
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK):
+            stream.close()
+            raise  # not contention (for example a file system without locks): show the real error
+        try:
+            stream.seek(0)
+            holder = stream.read(LOCK_OFFSET).strip()
+        except OSError:
+            holder = ""
+        stream.close()
+        raise SystemExit(f"Another threat-hunter command is writing this case ({holder or 'holder unknown'}). "
+                         "Wait for it to finish, then run this again. Two runs on one case overwrite each "
+                         "other's plans and results.") from None
+    try:
+        stream.seek(0)
+        stream.truncate()
+        stream.write(f"pid {os.getpid()}, {command}, since {now_iso()}\n")
+        stream.flush()
+        yield
+    finally:
+        stream.close()
 
 
 def write_json(path, value):
@@ -1066,11 +1109,23 @@ def slice_plan(query, start, end):
     return slices, {k: v for k, v in spec.items() if v or k == "keys"}
 
 
+def error_class(error):
+    """How resplit treats a failed query: "retry" (a timeout, 429, 5xx or a query the server dropped while
+    polling), "never" (a 400, auth, syntax or read-only error: splitting cannot fix it) or "once" (an error
+    neither list knows: split once, and report it if the smaller parts fail again)."""
+    text = str(error or "").strip()
+    if not text:
+        return "never"  # no error text: nothing says splitting would help
+    if _LOST.search(text):
+        return "retry"
+    if _PERMANENT.search(text):
+        return "never"
+    return "retry" if _RETRYABLE.search(text) else "once"
+
+
 def retryable(error):
-    """A timeout, 429, 5xx or a query the server dropped while polling is retried on a smaller window; a
-    400, auth or syntax error is not."""
-    text = str(error or "")
-    return bool(_LOST.search(text)) or (bool(_RETRYABLE.search(text)) and not _PERMANENT.search(text))
+    """True when resplit may split the failed query: every error except a 400, auth, syntax or read-only one."""
+    return error_class(error) != "never"
 
 
 def combine_mode(query, merge):
@@ -1157,7 +1212,13 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
     items, replaced, stuck = [], [], []
     for item in plan["items"]:
         error = errors.get(item["label"])
-        if error is None or not retryable(error):
+        kind = error_class(error) if error is not None else None
+        if kind is None or kind == "never":
+            items.append(item)
+            continue
+        if kind == "once" and item.get("retriedUnknown"):
+            stuck.append((item["label"], "failed again with an error that is neither a timeout nor a request "
+                                         f"error after one re-split; read it before retrying: {str(error)[:160]}"))
             items.append(item)
             continue
         args = item["arguments"]
@@ -1190,6 +1251,8 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
         extra = {k: v for k, v in item.items() if k not in ("label", "purpose", "tool", "arguments", "inputFile",
                                                             "inputReady", "partOf", "part", "parts", "combine",
                                                             "post", "merge")}
+        if kind == "once":
+            extra["retriedUnknown"] = True  # its parts get one more chance, not an endless loop
         limit = max(args.get("maxRows", 200), PART_ROW_CAP) if mode == "merge" else args.get("maxRows", 200)
         spans = window_parts(start, end, part_hours)
         for n, (a, b) in enumerate(spans):
@@ -1449,6 +1512,11 @@ def main(argv=None):
         return 1 if errors else 0
 
     root, case = load_case(args.case_dir)
+    with run_lock(root, args.command):
+        return run_command(args, lib, root, case)
+
+
+def run_command(args, lib, root, case):
     lib = apply_overrides(lib, case.get("hunt", {}).get("overrides"))
     hunt_dir = root / "analysis" / "hunt"
     if args.command == "registry-plan":

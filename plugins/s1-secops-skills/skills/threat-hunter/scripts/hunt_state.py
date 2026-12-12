@@ -176,21 +176,8 @@ def main(argv=None):
         return 0 if wait.total_seconds() <= 0 else 1
     if args.command == "update":
         root, _ = hc.load_case(args.case_dir)
-        problems = unfinished(root)
-        if problems and not args.incomplete:
-            for problem in problems:
-                print(problem)
-            raise SystemExit("Finish the run first: do each step named above, then Loop D (annexes, body.md, "
-                             "hunt_report.py check, build_report.py). To fold a run that failed part way, pass "
-                             "--incomplete \"<reason>\".")
-        run = update(state, root)
-        if problems:
-            run["incomplete"] = args.incomplete
-            state["runs"][-1] = run
-        save(args.state, state)
-        print(f"Run folded in: {run['signals']} signals, {run['hits']} hits ({run['newHits']} new), "
-              f"{run['cveP1']} P1 CVEs; next interval {state['interval']} min")
-        return 0
+        with hc.run_lock(root, "state update"):
+            return update_command(args, state, root)
     if args.command == "suppress":
         if not args.fingerprint.startswith(("hf_", "hg_")):
             raise SystemExit("Suppress a hit (hf_) or entity group (hg_) fingerprint")
@@ -204,6 +191,25 @@ def main(argv=None):
     state["suppressions"] = [s for s in state["suppressions"] if s["fingerprint"] != args.fingerprint]
     save(args.state, state)
     print(f"Removed suppression {args.fingerprint}")
+    return 0
+
+
+def update_command(args, state, root):
+    state = load(args.state)  # re-read under the lock
+    problems = unfinished(root)
+    if problems and not args.incomplete:
+        for problem in problems:
+            print(problem)
+        raise SystemExit("Finish the run first: do each step named above, then Loop D (annexes, body.md, "
+                         "hunt_report.py check, build_report.py). To fold a run that failed part way, pass "
+                         "--incomplete \"<reason>\".")
+    run = update(state, root)
+    if problems:
+        run["incomplete"] = args.incomplete
+        state["runs"][-1] = run
+    save(args.state, state)
+    print(f"Run folded in: {run['signals']} signals, {run['hits']} hits ({run['newHits']} new), "
+          f"{run['cveP1']} P1 CVEs; next interval {state['interval']} min")
     return 0
 
 

@@ -73,9 +73,11 @@ in any slice is recorded (`anySlicePartial`), like a whole query's.
 Record every failed call: write `{"<label>": "<error text>"}` to a file and pass it to
 `hunt_eval.py ingest --errors`. An unrecorded failure would read as "no evidence of".
 
-A 400 is a library or registry problem: fix it and recompile. A timeout, 429, 5xx or a query the
-server dropped while polling (`LRQ poll failed (404)`, unlike a request 404) heals by
-splitting: `hunt_compile.py resplit --case-dir <run> --plan <plan>` reads the logged errors and
+A 400, 401, 403, a request 404, a syntax or unknown-field error and a read-only refusal are never
+split: fix the library, registry or access and recompile. A timeout, 429, 5xx or a query the server
+dropped while polling (`LRQ poll failed (404)`) heals by splitting, as often as needed. Any other
+error is split once: its parts carry `retriedUnknown`, and if a part fails again with an error resplit
+does not recognise, it is reported with that error instead of being split again. Splitting: `hunt_compile.py resplit --case-dir <run> --plan <plan>` reads the logged errors and
 replaces each failed item with four window parts (`--factor`), each sliced down to one-hour slices
 at most. The parts share a `partOf` label (`<label>~N`, nested on a second split) and evaluation
 recombines them: group rows by sum, min and max per key, event rows by concatenation, then the
@@ -85,6 +87,11 @@ undercount and never feed a baseline. Two failures cannot heal by splitting: a q
 changes when split (a distinct count, `top`, `join`, a second group stage) and a part already at the
 one-hour floor. Narrow those by source or window, or report them by name. `hunt_report.py check`
 does not pass while a failure can still be split.
+
+One run writes a case at a time. `hunt_compile.py`, `hunt_eval.py`, `dfir_select.py` and
+`hunt_state.py update` hold `analysis/hunt/.run.lock` while they work; a second one started on the
+same case stops at once and names the process holding it. Wait for that run to finish rather than
+starting another: two runs on one case overwrite each other's plans and results.
 
 Windows over 15 days are split at compile time the same way: one call takes at most 15 slices, so a
 mergeable query becomes consecutive parts of up to 15 one-day slices instead of stretching each slice

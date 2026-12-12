@@ -143,13 +143,13 @@ them. Detail: `references/continuous-operation.md`.
    give a calibrated verdict. Record every failed call in an errors file and pass it to
    `hunt_eval.py ingest --errors` so it is logged, not lost.
 
-**Self-heal failed queries.** A timeout, 429, 5xx or a query the server dropped while polling
-(`LRQ poll failed (404)`) is not a result. After ingesting the errors, run
+**Self-heal failed queries.** A failed query is not a result. After ingesting the errors, run
 `hunt_compile.py resplit --case-dir <run> --plan <plan>`: it replaces each failed item with four
 smaller window parts (down to one-hour slices) that evaluation recombines exactly, then run the new
 parts, ingest and evaluate again. Repeat until it prints that nothing is left to split. Only a query
-whose answer changes when split, or one already at the one-hour floor, stays an error; report those
-by name. A 400 is a query problem: fix it and recompile.
+whose answer changes when split, one already at the one-hour floor, or one whose parts fail again
+with an error resplit does not recognise stays an error; report those by name with the error. A 400,
+auth, syntax or read-only error is never split: fix the query or the access and recompile.
 
 **Speed.** Query time is seconds; turns are what make a run slow. Send a plan's items as parallel
 `powerquery_run` calls, 15 in one message, batch after batch, passing each item's `arguments`

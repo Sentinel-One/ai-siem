@@ -279,6 +279,11 @@ def main(argv=None):
                         "no hits file needed")
     args = parser.parse_args(argv)
     root, case = hc.load_case(args.case_dir)
+    with hc.run_lock(root, "dfir_select"):
+        return run_command(args, root, case)
+
+
+def run_command(args, root, case):
     hunt_dir = root / "analysis" / "hunt"
     if args.iocs:
         sc, _ = hc.postmortem()

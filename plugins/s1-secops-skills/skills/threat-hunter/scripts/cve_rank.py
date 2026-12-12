@@ -5,10 +5,17 @@ The data comes from the SentinelOne platform (XSPM vulnerability findings over
 `s1_api_post /web/api/v2.1/xspm/findings/vulnerabilities/graphql`, a read). KEV is a filter on
 that API, not a field, so the KEV-flagged findings are fetched by their own request.
 
+A large tenant carries hundreds of millions of open findings, so the sets are never paged in full.
+Each set is read CVE by CVE: pages sort by EPSS, highest first, and every request after the first
+excludes the CVEs already seen, so each page brings new CVEs. Then one read per prioritised CVE
+returns its affected assets, with container images left out.
+
 Subcommands:
-  requests [--since ISO] [--page-size N]   print the GraphQL request bodies to send, in order
-  rank --findings F [F ...] --kev-findings K [K ...] [--kev-catalog C] [--state S] [--out O]
-                                           tier the CVEs and attach hunt playbooks
+  requests [--since ISO] [--page-size N]   print the first request of each set
+  next --request NAME --pages P [P ...]    print the set's next request, or {"done": true}
+  rank --findings F [F ...] --kev-findings K [K ...] [--asset-pages A [A ...]] [--kev-catalog C]
+       [--state S] [--out O]               tier the CVEs and attach hunt playbooks
+  assets --cves C [--priorities P1,P2]     print one affected-asset request per prioritised CVE
   targets --cves C --registry R --out O [--priorities P1,P2]
                                            Tier 1 targets: each playbook hunt scoped to the affected hosts
 
@@ -34,19 +41,27 @@ NODE = ("id name severity status detectedAt lastSeenAt product vendor "
         "asset { id name type category subcategory } "
         "cve { id publishedDate epssScore exploitedInTheWild exploitMaturity riskScore nvdBaseScore } "
         "software { name version fixVersion vendor type }")
-QUERY = ("query Hunt($filters: [FilterInput!], $first: Int!, $after: String) { "
-         "vulnerabilities(filters: $filters, first: $first, after: $after) { totalCount "
+QUERY = ("query Hunt($filters: [FilterInput!], $first: Int!, $after: String, $sorts: [SortInput!]) { "
+         "vulnerabilities(filters: $filters, first: $first, after: $after, sorts: $sorts) { totalCount "
          f"edges {{ node {{ {NODE} }} }} pageInfo {{ hasNextPage endCursor }} }} }}")
 # Open = anything not closed. RISK_ACKED stays in: an accepted risk is still exploitable.
 OPEN = {"fieldId": "status", "stringIn": {"values": ["RESOLVED", "SUPPRESSED"]}, "isNegated": True}
 CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
+SORT = [{"by": "cveEpssScore", "order": "DESC"}]
+# Asset types that are not hosts. "Container Image" is filtered on the server; the pattern also
+# catches repositories, registries and functions when building host hunt values.
+NOT_HOST_TYPES = ["Container Image"]
+NOT_HOST = re.compile(r"image|repositor|registry|function|lambda|serverless", re.IGNORECASE)
+MAX_CVES = 500
+MAX_ASSET_READS = 30
 
 
-def requests(since=None, page_size=100):
-    """The ordered request list. Page each with `after` = pageInfo.endCursor until hasNextPage is false."""
+def requests(since=None, page_size=200):
+    """The first request of each set. `next_request` builds the following ones from the pages read."""
     def body(name, filters):
         return {"name": name, "tool": "s1_api_post", "path": PATH,
-                "body": {"query": QUERY, "variables": {"first": page_size, "filters": [OPEN, *filters]}}}
+                "body": {"query": QUERY, "variables": {"first": page_size, "filters": [OPEN, *filters],
+                                                       "sorts": SORT}}}
     out = [
         body("kev", [{"fieldId": "cveKevAvailable", "booleanEqual": {"value": True}}]),
         body("exploited", [{"fieldId": "cveExploitedInTheWild", "booleanEqual": {"value": True}}]),
@@ -58,6 +73,57 @@ def requests(since=None, page_size=100):
         start = int(datetime.fromisoformat(since.replace("Z", "+00:00")).timestamp() * 1000)
         out.append(body("new_since_last_run", [{"fieldId": "detectedAt", "dateTimeRange": {"start": start}}]))
     return out
+
+
+def not_seen(cves):
+    return {"fieldId": "cveId", "match": {"values": list(cves), "operator": "exactMatch"}, "isNegated": True}
+
+
+def next_request(name, pages, since=None, page_size=200, max_cves=MAX_CVES):
+    """The set's next request, or (None, reason) when it is complete or at the CVE cap."""
+    bodies = {b["name"]: b for b in requests(since, page_size)}
+    if name not in bodies:
+        raise SystemExit(f"Unknown request {name}; use one of {', '.join(bodies)}")
+    seen, last = [], None
+    for path in pages:
+        last = [n for n in nodes(path) if isinstance(n.get("cve"), dict) and n["cve"].get("id")]
+        before = len(seen)
+        seen.extend(c for c in dict.fromkeys(n["cve"]["id"] for n in last) if c not in seen)
+        if last and len(seen) == before:
+            return None, f"{name}: a page brought no new CVE; the set is read ({len(seen)} CVEs)"
+    if last is not None and not last:
+        return None, f"{name}: complete, {len(seen)} CVEs in {len(pages)} requests"
+    if len(seen) >= max_cves:
+        return None, f"{name}: stopped at {len(seen)} CVEs (--max-cves {max_cves}); the rest have lower EPSS"
+    body = json.loads(json.dumps(bodies[name]))
+    if seen:
+        body["body"]["variables"]["filters"].append(not_seen(seen))
+    return body, None
+
+
+def asset_requests(cves, priorities, first=500, max_reads=MAX_ASSET_READS):
+    """One read per prioritised CVE, in rank order: its open findings on hosts, container images left out.
+    Returns the reads and the CVEs over the budget, whose assets come from the findings pages alone."""
+    out, over = [], []
+    for record in cves.get("ranked", []):
+        if record["priority"] not in priorities:
+            continue
+        if len(out) >= max_reads:
+            over.append(record["cve"])
+            continue
+        filters = [OPEN, {"fieldId": "cveId", "match": {"values": [record["cve"]], "operator": "exactMatch"}},
+                   {"fieldId": "assetType", "stringIn": {"values": NOT_HOST_TYPES}, "isNegated": True}]
+        out.append({"name": f"assets:{record['cve']}", "cve": record["cve"], "tool": "s1_api_post", "path": PATH,
+                    "body": {"query": QUERY, "variables": {"first": first, "filters": filters}}})
+    return out, over
+
+
+def total_count(path):
+    data = hc.read_json(path)
+    if isinstance(data, dict) and isinstance(data.get("body"), dict):
+        data = data["body"]
+    vulns = (data.get("data") or {}).get("vulnerabilities") if isinstance(data, dict) else None
+    return vulns.get("totalCount") if isinstance(vulns, dict) else None
 
 
 def nodes(path):
@@ -139,7 +205,16 @@ def match_playbooks(entry, playbooks):
     return matched
 
 
-def rank(findings, kev_findings, kev_catalog, state, playbooks, top_assets=500):
+def rank(findings, kev_findings, kev_catalog, state, playbooks, top_assets=500, asset_pages=()):
+    """asset_pages: (nodes, totalCount) per affected-asset read, one CVE each."""
+    host_totals = {}
+    asset_nodes = []
+    for page_nodes, total in asset_pages:
+        ids = {(n.get("cve") or {}).get("id") for n in page_nodes} - {None}
+        if len(ids) == 1 and total is not None:
+            cid = ids.pop()
+            host_totals[cid] = max(host_totals.get(cid, 0), total)
+        asset_nodes.extend(page_nodes)
     kev_ids = {n["cve"]["id"] for n in kev_findings if isinstance(n.get("cve"), dict) and n["cve"].get("id")}
     catalog = {}
     if kev_catalog:
@@ -150,7 +225,7 @@ def rank(findings, kev_findings, kev_catalog, state, playbooks, top_assets=500):
     previous = set((state or {}).get("cve", {}).get("kevSeen", []))
     first_run = not (state or {}).get("cve", {}).get("runs")
     by_cve = {}
-    for node in [*findings, *kev_findings]:
+    for node in [*findings, *kev_findings, *asset_nodes]:
         cve = node.get("cve") or {}
         cid = cve.get("id")
         if not cid or not CVE_ID.match(cid):
@@ -210,6 +285,8 @@ def rank(findings, kev_findings, kev_catalog, state, playbooks, top_assets=500):
             "software": sorted(entry["software"]), "softwareVendors": sorted(entry["vendors"]),
             "titles": sorted(entry["titles"])[:5], "detectedBy": sorted(entry["detectedBy"]), "fixAvailable": bool(entry["fixVersions"]),
             "assetCount": len(entry["assets"]), "findingCount": len(entry["findings"]),
+            "hostFindings": host_totals.get(entry["cve"]),
+            "assetsTruncated": host_totals.get(entry["cve"], 0) > len(entry["assets"]),
             "assets": [{"id": k, **v} for k, v in list(entry["assets"].items())[:top_assets]],
             "firstDetected": entry["firstDetected"],
             "kevDateAdded": info.get("dateAdded"), "knownRansomwareUse": info.get("ransomware"),
@@ -238,10 +315,16 @@ def rank(findings, kev_findings, kev_catalog, state, playbooks, top_assets=500):
 INTEL_KEV, INTEL_CRITICAL = 15, 10
 
 
+def is_host(asset):
+    return not any(NOT_HOST.search(asset.get(k) or "") for k in ("type", "category"))
+
+
 def host_values(assets):
-    """Asset names as hunt values: the name, and its short form when it is a DNS name."""
+    """Host asset names as hunt values: the name, and its short form when it is a DNS name."""
     values = []
     for asset in assets:
+        if not is_host(asset):
+            continue
         name = (asset.get("name") or "").strip()
         if not name or hc.value_problem(name):
             continue
@@ -258,9 +341,13 @@ def targets(cves, registry, lib, priorities, max_queries=80):
     for record in cves.get("ranked", []):
         if record["priority"] not in priorities:
             continue
-        values = host_values(record.get("assets", []))
+        assets = record.get("assets", [])
+        values = host_values(assets)
+        left_out = sum(1 for a in assets if not is_host(a))
+        if left_out:
+            reasons.append(f"{record['cve']}: {left_out} non-host assets left out (images, repositories, functions)")
         if not values:
-            reasons.append(f"{record['cve']}: no asset names to scope to")
+            reasons.append(f"{record['cve']}: no host names to scope to")
             continue
         for hid in record.get("hunts", []):
             hunt = hunts.get(hid)
@@ -296,10 +383,24 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     req = sub.add_parser("requests")
     req.add_argument("--since")
-    req.add_argument("--page-size", type=int, default=100)
+    req.add_argument("--page-size", type=int, default=200)
+    nx = sub.add_parser("next")
+    nx.add_argument("--request", required=True)
+    nx.add_argument("--pages", type=Path, nargs="*", default=[])
+    nx.add_argument("--since")
+    nx.add_argument("--page-size", type=int, default=200)
+    nx.add_argument("--max-cves", type=int, default=MAX_CVES)
+    asr = sub.add_parser("assets")
+    asr.add_argument("--cves", type=Path, required=True)
+    asr.add_argument("--priorities", default="P1,P2")
+    asr.add_argument("--first", type=int, default=500)
+    asr.add_argument("--max-reads", type=int, default=MAX_ASSET_READS,
+                     help="Most CVEs to read assets for, in rank order; the rest keep the assets their findings show")
     rk = sub.add_parser("rank")
     rk.add_argument("--findings", type=Path, nargs="*", default=[])
     rk.add_argument("--kev-findings", type=Path, nargs="*", default=[])
+    rk.add_argument("--asset-pages", type=Path, nargs="*", default=[],
+                    help="Responses to the `assets` requests, one CVE each")
     rk.add_argument("--kev-catalog", type=Path, help="Optional CISA KEV catalogue JSON (dateAdded, ransomware use)")
     rk.add_argument("--state", type=Path)
     rk.add_argument("--playbooks", type=Path,
@@ -322,10 +423,23 @@ def main(argv=None):
             print(reason)
         print(f"{len(out)} Tier 1 targets from {args.priorities} CVEs -> {args.out}")
         return 0
+    if args.command in ("requests", "next") and not 1 <= args.page_size <= 500:
+        raise SystemExit("Use a page size of 1 to 500")
     if args.command == "requests":
-        if not 1 <= args.page_size <= 500:
-            raise SystemExit("Use a page size of 1 to 500")
         print(json.dumps(requests(args.since, args.page_size), indent=2))
+        return 0
+    if args.command == "next":
+        body, reason = next_request(args.request, args.pages, args.since, args.page_size, args.max_cves)
+        print(json.dumps(body if body else {"done": True, "reason": reason}, indent=2))
+        return 0
+    if args.command == "assets":
+        reads, over = asset_requests(hc.read_json(args.cves), set(args.priorities.split(",")), args.first,
+                                     args.max_reads)
+        print(json.dumps(reads, indent=2))
+        if over:
+            print(f"{len(over)} more {args.priorities} CVEs are over the asset-read budget (--max-reads "
+                  f"{args.max_reads}): they keep the assets their findings pages show, which may be partial "
+                  f"(assetsTruncated). Report them, do not stop.", file=sys.stderr)
         return 0
     findings = [n for path in args.findings for n in nodes(path)]
     kev = [n for path in args.kev_findings for n in nodes(path)]
@@ -334,7 +448,10 @@ def main(argv=None):
               "--kev-catalog, if given; send the 'kev' request from `requests` to cover them.", file=sys.stderr)
     catalog = hc.read_json(args.kev_catalog) if args.kev_catalog else None
     state = hc.read_json(args.state) if args.state and args.state.is_file() else None
-    result = rank(findings, kev, catalog, state, load_playbooks(args.playbooks) if args.playbooks else hc.load_library()["playbooks"])
+    pages = [(nodes(path), total_count(path)) for path in args.asset_pages]
+    result = rank(findings, kev, catalog, state,
+                  load_playbooks(args.playbooks) if args.playbooks else hc.load_library()["playbooks"],
+                  asset_pages=pages)
     hc.write_json(args.out, result)
     c = result["counts"]
     print(f"{len(result['ranked'])} prioritised CVEs (P1 {c['P1']}, P2 {c['P2']}, P3 {c['P3']}), "

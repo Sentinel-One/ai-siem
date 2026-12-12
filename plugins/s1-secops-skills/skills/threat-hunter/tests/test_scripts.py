@@ -27,6 +27,7 @@ SKILL = Path(__file__).resolve().parents[1]
 SCRIPTS = SKILL / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import cve_rank  # noqa: E402
+import dfir_select  # noqa: E402
 import hunt_compile as hc  # noqa: E402
 
 START, END = "2026-12-09T00:00:00Z", "2026-12-10T00:00:00Z"
@@ -132,6 +133,7 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(hits[-1]["score"], 60)
         self.assertEqual(hunt_eval.intel_points({"intel": {"srv1": 15}}, "SRV1.corp.example"), 15)
         self.assertEqual(hunt_eval.intel_points({"intel": {"srv1": 15}}, "other"), 0)
+        self.assertEqual(hunt_eval.intel_points({"intel": {"srv1": 15}}, "w3wp.exe", "srv1.corp.example"), 15)
 
 
 class CveRankTests(unittest.TestCase):
@@ -178,7 +180,97 @@ class CveRankTests(unittest.TestCase):
         self.assertEqual(intel.get("ws-2"), cve_rank.INTEL_CRITICAL)
 
 
+    @staticmethod
+    def page(nodes, total=None):
+        return {"data": {"vulnerabilities": {"totalCount": len(nodes) if total is None else total,
+                                             "edges": [{"node": n} for n in nodes],
+                                             "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+
+    def test_web_app_playbook_matches_distro_php_and_dotnet_network_rce(self):
+        books = hc.load_library(pack_paths=[])["playbooks"]
+        php = self.node("CVE-2024-44444", "web-1", software="php8.3", title="Session serializer mismatch")
+        dotnet = self.node("CVE-2024-55555", "web-2", software="Windows Server 2022 Datacenter",
+                           title="Code injection in .NET Framework allows an attacker to execute code over a network.")
+        result = cve_rank.rank([php, dotnet], [php, dotnet], None, None, books)
+        for record in result["ranked"]:
+            self.assertIn("public_web_app", record["playbooks"], record["cve"])
+
+    def test_discovery_reads_cve_by_cve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, err = cve_rank.next_request("kev", [])
+            self.assertIsNone(err)
+            variables = first["body"]["variables"]
+            self.assertEqual(variables["sorts"], [{"by": "cveEpssScore", "order": "DESC"}])
+            self.assertEqual(len(variables["filters"]), 2)
+            p1 = Path(tmp) / "p1.json"
+            p1.write_text(json.dumps(self.page([self.node("CVE-2024-11111", "a"), self.node("CVE-2024-11111", "b"),
+                                                self.node("CVE-2024-22222", "c")], total=900)))
+            second, err = cve_rank.next_request("kev", [p1])
+            negated = second["body"]["variables"]["filters"][-1]
+            self.assertEqual(negated, {"fieldId": "cveId", "match": {"values": ["CVE-2024-11111", "CVE-2024-22222"],
+                                       "operator": "exactMatch"}, "isNegated": True})
+            p2 = Path(tmp) / "p2.json"
+            p2.write_text(json.dumps(self.page([])))
+            done, reason = cve_rank.next_request("kev", [p1, p2])
+            self.assertIsNone(done)
+            self.assertIn("complete, 2 CVEs", reason)
+            capped, reason = cve_rank.next_request("kev", [p1], max_cves=2)
+            self.assertIsNone(capped)
+            self.assertIn("--max-cves", reason)
+
+    def test_asset_reads_and_host_targeting(self):
+        books = hc.load_library(pack_paths=[])["playbooks"]
+        kev = [self.node("CVE-2024-11111", "ws-1")]
+        result = cve_rank.rank(kev, kev, None, None, books)
+        reads, over = cve_rank.asset_requests(result, {"P1"})
+        self.assertEqual([r["cve"] for r in reads], ["CVE-2024-11111"])
+        self.assertEqual(over, [])
+        many = [self.node(f"CVE-2024-2{i:04d}", "ws-1") for i in range(5)]
+        capped, over = cve_rank.asset_requests(cve_rank.rank(many, many, None, None, books), {"P1"}, max_reads=3)
+        self.assertEqual((len(capped), len(over)), (3, 2))
+        filters = reads[0]["body"]["variables"]["filters"]
+        self.assertIn({"fieldId": "assetType", "stringIn": {"values": ["Container Image"]}, "isNegated": True}, filters)
+        image = self.node("CVE-2024-11111", "registry.example/app:1")
+        image["asset"]["type"] = "Container Image"
+        hosts = [self.node("CVE-2024-11111", f"srv-{i}") for i in range(3)]
+        result = cve_rank.rank(kev, kev, None, None, books, asset_pages=[(hosts + [image], 40)])
+        record = result["ranked"][0]
+        self.assertEqual(record["hostFindings"], 40)
+        self.assertTrue(record["assetsTruncated"])
+        targets, reasons = cve_rank.targets(result, registry(), hc.load_library(pack_paths=[]), {"P1"})
+        values = {v for t in targets for v in t["values"]}
+        self.assertIn("srv-1", values)
+        self.assertNotIn("registry.example/app:1", values)
+        self.assertTrue(any("non-host assets left out" in r for r in reasons))
+
+
 @unittest.skipUnless(HAVE_POSTMORTEM, "sdl-solutions post-mortem scripts not installed beside threat-hunter")
+class IocTests(unittest.TestCase):
+    def test_classify_refangs_and_drops_what_cannot_be_swept(self):
+        c = dfir_select.classify_ioc
+        self.assertEqual(c("203.0.113[.]5"), (None, "private, reserved or special-use IP"))
+        self.assertEqual(c("hxxp://8.8.4[.]4/x"), ("ip", "8.8.4.4"))
+        self.assertEqual(c("https://dl.badhost.top/a.exe"), ("domain", "dl.badhost.top"))
+        self.assertEqual(c("10.1.2.3")[0], None)
+        self.assertEqual(c("foo.example")[0], None)
+        self.assertEqual(c("payload.exe"), (None, "file name, not a domain"))
+        self.assertEqual(c("payload.exe", "file_name")[0], None)
+        self.assertEqual(c("evil.zip", "domain"), ("domain", "evil.zip"))
+        self.assertEqual(c("A" * 64), ("hash", "a" * 64))
+        self.assertEqual(c("a" * 128)[0], None)
+
+    def test_targets_batch_per_type_and_dedupe(self):
+        from datetime import datetime, timezone
+        window = (datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc))
+        values = [(f"8.8.{i // 250}.{i % 250 + 1}", "ip") for i in range(25)] + [("8.8.0.1", None),
+                  ("dl.badhost.top", "domain"), ("10.0.0.1", "ip"), ("x.exe", None)]
+        targets, counts, dropped = dfir_select.ioc_targets(values, window)
+        self.assertEqual(counts, {"ip": 25, "domain": 1, "hash": 0})
+        self.assertEqual([len(t["values"]) for t in targets], [20, 5, 1])
+        self.assertTrue(all(t["query"] == "ioc_sweep" and t["stage"] == "ioc" for t in targets))
+        self.assertEqual(sum(dropped.values()), 2)
+
+
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -204,10 +296,26 @@ class PipelineTests(unittest.TestCase):
         case_json.write_text(json.dumps(case))
         hunt_dir = self.case / "analysis" / "hunt"
 
-        self.ok(run("hunt_compile.py", "registry-plan", "--case-dir", self.case, "--sources", "SentinelOne,alert"))
+        self.assertNotEqual(run("hunt_compile.py", "registry-plan", "--case-dir", self.case,
+                                "--sources", "SentinelOne").returncode, 0, "the shared schema cache is required")
+        fields = sorted({f for t in registry()["sources"]["SentinelOne"]["types"].values() for f in t["fields"]})
+        cache = Path(self.tmp.name) / "s1_sdl_schema_cache.json"
+        stale = {"schema_cache_version": "2020-01-01T00:00:00Z", "ttl_days": 30, "schemas": {"SentinelOne": fields}}
+        cache.write_text(json.dumps(stale))
+        proc = run("hunt_compile.py", "registry-plan", "--case-dir", self.case, "--schema-cache", cache)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("days old", proc.stdout + proc.stderr)
+        cache.write_text(json.dumps(stale | {"schema_cache_version": hc.now_iso(),
+                                             "pending_rediscovery": ["Undiscovered Source"],
+                                             "data_source_enumeration": {"UniqueDataSourceNames": [
+                                                 "SentinelOne", None, "alert", "Undiscovered Source"]}}))
+        self.ok(run("hunt_compile.py", "registry-plan", "--case-dir", self.case, "--schema-cache", cache))
         probe = json.loads((hunt_dir / "plan_registry.json").read_text())
         self.assertIn("tag != 'logVolume'", probe["items"][0]["arguments"]["query"])
-        self.assertEqual(probe["skipped"][0]["source"], "alert")
+        self.assertEqual([s["source"] for s in probe["skipped"]], ["alert", "Undiscovered Source"])
+        self.assertIn("powerquery_schema_discover", probe["skipped"][1]["reason"])
+        probed = {p for item in probe["items"] for p in item["registry"]["paths"]}
+        self.assertTrue(probed and probed <= set(fields), "only fields discovery has seen are probed")
 
         self.ok(run("hunt_compile.py", "compile", "--case-dir", self.case, "--registry", self.reg, "--tier", "full"))
         plan = json.loads((hunt_dir / "plan_tierfull.json").read_text())
@@ -286,12 +394,60 @@ class PipelineTests(unittest.TestCase):
         self.ok(run("dfir_select.py", "--case-dir", self.case, "--trigger", "val-host"))
         self.ok(run("hunt_compile.py", "compile", "--case-dir", self.case, "--registry", self.reg, "--tier", "2",
                     "--targets", hunt_dir / "tier2_targets.json"))
+        # Indicators from outside the run: ioc_sweep targets, grouped by the indicator field too.
+        iocs = hunt_dir / "iocs.json"
+        iocs.write_text(json.dumps({"iocs": [{"type": "ip", "value": "8.8.4.4"}, {"type": "file_name", "value": "a.exe"},
+                                             "dl.badhost.top", "b" * 64]}))
+        out = run("dfir_select.py", "--case-dir", self.case, "--iocs", iocs)
+        self.ok(out)
+        self.assertIn("1 IPs, 1 domains, 1 hashes", out.stdout)
+        self.ok(run("hunt_compile.py", "compile", "--case-dir", self.case, "--registry", self.reg, "--tier", "2",
+                    "--targets", hunt_dir / "tier2_targets.json"))
+        ioc_plan = json.loads((hunt_dir / "plan_tier2.json").read_text())
+        self.assertTrue(ioc_plan["items"])
+        self.assertTrue(all(i["dfir"] == "ioc_sweep" for i in ioc_plan["items"]))
+        for item in ioc_plan["items"]:
+            pivots = hc.load_library(hc.ASSETS)["selection"]["pivotRoles"][item["entityType"]]
+            self.assertTrue(set(item["keys"]) & set(pivots), item["keys"])
         self.ok(run("hunt_report.py", "annexes", "--case-dir", self.case, "--registry", self.reg))
         coverage = (self.case / "report" / "src" / "annex_hunt_coverage.md").read_text()
         self.assertIn("## Tenant tuning", coverage)
         self.assertIn("golden image churn", coverage)
         self.assertIn("## Blind spots", coverage)
 
+
+    def test_state_update_waits_for_a_finished_run(self):
+        state = Path(self.tmp.name) / "state.json"
+        self.ok(run("hunt_state.py", "init", "--state", state))
+        refused = run("hunt_state.py", "update", "--state", state, "--case-dir", self.case)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Finish the run first", refused.stderr)
+        self.assertEqual(json.loads(state.read_text())["runs"], [])
+        self.ok(run("hunt_state.py", "update", "--state", state, "--case-dir", self.case,
+                    "--incomplete", "query budget spent"))
+        self.assertEqual(json.loads(state.read_text())["runs"][-1]["incomplete"], "query budget spent")
+        src = self.case / "report" / "src"
+        (src / "body.md").write_text("No hunt matched in this window.\n")
+        (src / "annex_queries.md").write_text("# Annex Q\n")
+        hunt_dir = self.case / "analysis" / "hunt"
+        hunt_dir.mkdir(parents=True, exist_ok=True)
+        (hunt_dir / "plan_tier0.json").write_text('{"tier": "0", "items": []}')
+        (hunt_dir / "plan_tier1.json").write_text('{"tier": "1", "items": []}')
+        (hunt_dir / "signals.json").write_text('{"signals": []}')
+        not_run = run("hunt_report.py", "check", "--case-dir", self.case)
+        self.assertIn("plan_tier1.json was compiled but never run", not_run.stdout)
+        (hunt_dir / "hits_tier1.json").write_text('{"hits": [], "groups": []}')
+        (hunt_dir / "plan_tier2.json").write_text('{"tier": "2", "items": []}')
+        dfir_owed = run("hunt_report.py", "check", "--case-dir", self.case)
+        self.assertIn("plan_tier2.json was compiled but never run", dfir_owed.stdout)
+        (hunt_dir / "dfir_findings.json").write_text('{"entities": [], "coverage": {}}')
+        (hunt_dir / "cve_priorities.json").write_text('{"counts": {"P1": 2, "P2": 1}, "ranked": []}')
+        not_hunted = run("hunt_report.py", "check", "--case-dir", self.case)
+        self.assertIn("ranks 3 P1 and P2 CVEs, but they were never hunted", not_hunted.stdout)
+        (hunt_dir / "plan_tier1_cve.json").write_text('{"tier": "1", "name": "cve", "items": []}')
+        (hunt_dir / "hits_tier1_cve.json").write_text('{"hits": [], "groups": []}')
+        self.ok(run("hunt_state.py", "update", "--state", state, "--case-dir", self.case))
+        self.assertNotIn("incomplete", json.loads(state.read_text())["runs"][-1])
 
 if __name__ == "__main__":
     unittest.main()

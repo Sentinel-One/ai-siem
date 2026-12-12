@@ -275,14 +275,18 @@ def prevalence_penalty(entities):
     return 30
 
 
-def intel_points(item, entity):
-    """Points a threat-led (CVE) target gave this entity's host: 15 for a KEV CVE, 10 for another critical one."""
-    intel = item.get("intel") or {}
-    if not intel or entity is None:
-        return 0
-    text = str(entity).lower()
-    short = text.split(".")[0]
-    return max((p for v, p in intel.items() if str(v).lower() in (text, short)), default=0)
+def intel_points(item, *names):
+    """Points a threat-led (CVE) target gave this hit's host: 15 for a KEV CVE, 10 for another critical one.
+
+    Pass the entity and the hit's host key: a process or user hit on a targeted host earns them too."""
+    intel = {str(v).lower(): p for v, p in (item.get("intel") or {}).items()}
+    best = 0
+    for name in names:
+        if name is None:
+            continue
+        text = str(name).lower()
+        best = max(best, intel.get(text, 0), intel.get(text.split(".")[0], 0))
+    return best
 
 
 def score_hits(hits, critical_entities):
@@ -491,7 +495,7 @@ def evaluate(root, case, plan, lib, state):
                        "entityType": etype or "other", "entity": entity, "entityRole": role, "keys": values,
                        "n": hc.number(row.get("n")), "first": ns(row.get("first")), "last": ns(row.get("last")),
                        "label": item["label"], "noise": hunt.get("noise"),
-                       **({"intel": intel_points(item, entity), "cves": item.get("cves", [])}
+                       **({"intel": intel_points(item, entity, values.get("host")), "cves": item.get("cves", [])}
                           if item.get("intel") else {}),
                        "detail": {k: row[k] for k in ("distinct", "sample", "buckets", "cv", "places", "failures")
                                   if k in row},

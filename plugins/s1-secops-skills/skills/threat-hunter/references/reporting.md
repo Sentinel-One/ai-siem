@@ -25,8 +25,9 @@ the CVE priorities. The steps:
 3. Write `report/src/body.md` (case file, not shipped) from the hunt skeleton: Executive summary, Scope sources and method,
    Findings, Deep dives, Threat-led hunting, Coverage and blind spots, Recommendations, Limits and
    open questions. Answer or delete every TODO.
-4. `hunt_report.py check --case-dir <run>`: fails on leftover TODO text, on a CVE or fingerprint the
-   run did not produce, and on a missing Annex Q.
+4. `hunt_report.py check --case-dir <run>`: fails on a step the run still owes (a plan compiled but
+   not run, Tier 1 or Tier 2 targets not hunted, P1 or P2 CVEs ranked but not hunted), on leftover
+   TODO text, on a CVE or fingerprint the run did not produce, and on a missing Annex Q.
 5. `build_report.py --case-dir <run>` renders the neutral HTML and the Markdown edition under
    `deliverables/`.
 

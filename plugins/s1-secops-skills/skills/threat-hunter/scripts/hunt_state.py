@@ -65,6 +65,13 @@ def save(path, state):
     path.chmod(0o600)
 
 
+def unfinished(root):
+    """What a run still owes before it is folded in: every plan run, every target hunted, a checked report."""
+    import hunt_report  # noqa: PLC0415
+
+    return hunt_report.check(root)
+
+
 def update(state, root):
     hunt_dir = root / "analysis" / "hunt"
     stamp = iso(now())
@@ -136,6 +143,8 @@ def main(argv=None):
         cmd.add_argument("--state", type=Path, required=True)
     commands["init"].add_argument("--interval-minutes", type=int, default=15)
     commands["update"].add_argument("--case-dir", required=True)
+    commands["update"].add_argument("--incomplete", metavar="REASON",
+                                    help="Fold a run that stopped part way; the reason is kept in the run history")
     for name in ("suppress", "unsuppress"):
         commands[name].add_argument("--fingerprint", required=True)
     commands["suppress"].add_argument("--reason", required=True)
@@ -167,7 +176,17 @@ def main(argv=None):
         return 0 if wait.total_seconds() <= 0 else 1
     if args.command == "update":
         root, _ = hc.load_case(args.case_dir)
+        problems = unfinished(root)
+        if problems and not args.incomplete:
+            for problem in problems:
+                print(problem)
+            raise SystemExit("Finish the run first: do each step named above, then Loop D (annexes, body.md, "
+                             "hunt_report.py check, build_report.py). To fold a run that failed part way, pass "
+                             "--incomplete \"<reason>\".")
         run = update(state, root)
+        if problems:
+            run["incomplete"] = args.incomplete
+            state["runs"][-1] = run
         save(args.state, state)
         print(f"Run folded in: {run['signals']} signals, {run['hits']} hits ({run['newHits']} new), "
               f"{run['cveP1']} P1 CVEs; next interval {state['interval']} min")

@@ -261,6 +261,8 @@ These are real questions you can ask. Claude will pick the right skill automatic
 - *"Hunt for signs of ransomware staging across every source this week"*
 - *"Run the hunter every morning and report only new findings"*
 
+How it works, its coverage, and its limits: [docs/threat-hunter.md](./docs/threat-hunter.md).
+
 ### Behavioural baselining and anomaly detection
 
 - *"Build a 30-day behavioural baseline for Okta and show me anomalies for today"*

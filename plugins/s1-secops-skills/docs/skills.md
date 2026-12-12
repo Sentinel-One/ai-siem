@@ -187,7 +187,7 @@ How a principal SOC analyst and incident-response hunter works, passed on as a s
 
 **Depends on:** `powerquery`, `mgmt-console-api` (XSPM findings), `sdl-solutions` (post-mortem report engine), `soc-investigator` (hand-off), and threat intelligence for every IOC.
 
-Full reference: `threat-hunter/SKILL.md`
+How it works, how comprehensive it is, and why it holds up for new CVEs and threats: [threat-hunter.md](threat-hunter.md). Full reference: `threat-hunter/SKILL.md`
 
 ---
 

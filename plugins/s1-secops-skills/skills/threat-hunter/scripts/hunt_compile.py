@@ -530,6 +530,29 @@ def all_role_paths(roles, source=None):
     return list(dict.fromkeys(p for p in paths if FIELD.match(p)))
 
 
+SCHEMA_STEPS = ("the shared schema discovery every s1-secops skill uses: powerquery_enumerate_sources, then "
+                "powerquery_schema_discover per source, written to s1_sdl_schema_cache.json (CLAUDE.md Step 0 to 2)")
+UNDISCOVERED = ("no schema in the shared cache; run powerquery_schema_discover for it, add it to the cache's "
+                "schemas, then plan again")
+
+
+def schema_cache_or_exit(path, now=None):
+    """The shared schema cache, fresh. The registry only probes fields that discovery has seen."""
+    if not path or not Path(path).is_file():
+        raise SystemExit(f"registry-plan needs --schema-cache. Build it with {SCHEMA_STEPS}.")
+    cache = read_json(path)
+    version = cache.get("schema_cache_version")
+    try:
+        built = datetime.fromisoformat(str(version).replace("Z", "+00:00"))
+    except ValueError:
+        raise SystemExit(f"{path} has no valid schema_cache_version. Rebuild it with {SCHEMA_STEPS}.")
+    ttl = cache.get("ttl_days", 30)
+    age = ((now or datetime.now(timezone.utc)) - built).days
+    if age > ttl:
+        raise SystemExit(f"{path} is {age} days old (ttl_days {ttl}). Refresh it with {SCHEMA_STEPS}.")
+    return cache
+
+
 def cached_fields(schema_cache, source):
     fields = (schema_cache or {}).get("schemas", {}).get(source)
     return set(fields) if isinstance(fields, list) and fields else None
@@ -875,12 +898,82 @@ def slugify(value, size=40):
     return f"{slug}_{hashlib.sha256(value.encode()).hexdigest()[:6]}"
 
 
+SLICE_HOURS = 24
+SLICE_MIN_HOURS = 48  # measured: two slices of a 1.2-day window were no faster than one query
+MAX_SLICES = 15
+_NON_MERGEABLE = re.compile(r"\b(estimate_distinct|count_distinct|avg|median|percentile|p\d{2}|stddev|savelookup)"
+                            r"\s*\(|\|\s*(top|savelookup|join|union|compare)\b", re.I)
+_MERGEABLE_AGG = re.compile(r"^([A-Za-z_][\w.]*)\s*=\s*(count|sum|min|max)\s*\(", re.I)
+_KEY = re.compile(r"[A-Za-z_][\w.]*")
+
+
+def _split_top(text, sep):
+    """Split on sep outside quotes and parentheses."""
+    out, cur, depth, quote = [], "", 0, None
+    for ch in text:
+        if quote:
+            cur += ch
+            quote = None if ch == quote else quote
+            continue
+        if ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == sep and depth == 0:
+            out.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    out.append(cur)
+    return [part.strip() for part in out]
+
+
+def slice_plan(query, start, end):
+    """Time slices and merge spec for powerquery_run, or (1, None) when the query must run whole.
+
+    Slicing pays on windows over two days (one slice per day, at most 15). Only a single `| group` of count, sum, min or max with
+    plain keys, followed by nothing but `| sort` / `| limit`, merges exactly across slices; a
+    distinct count, a second group stage or a computed key would change the answer, so those run
+    unsliced.
+    """
+    hours = (end - start).total_seconds() / 3600
+    if hours <= SLICE_MIN_HOURS or _NON_MERGEABLE.search(query):
+        return 1, None
+    parts = _split_top(query, "|")
+    groups = [i for i, part in enumerate(parts) if i > 0 and re.match(r"group\b", part, re.I)]
+    if len(groups) != 1:
+        return 1, None
+    last = groups[0]
+    if any(not re.fullmatch(r"(sort\s+\S.*|limit\s+\d+)", part, re.I | re.S) for part in parts[last + 1:]):
+        return 1, None
+    match = re.fullmatch(r"group\s+(.+?)(?:\s+by\s+(.+))?", parts[last], re.I | re.S)
+    if not match:
+        return 1, None
+    keys = _split_top(match.group(2), ",") if match.group(2) else []
+    if any(not _KEY.fullmatch(key) for key in keys):
+        return 1, None
+    spec = {"keys": keys, "sum": [], "min": [], "max": []}
+    for agg in _split_top(match.group(1), ","):
+        found = _MERGEABLE_AGG.match(agg)
+        if not found:
+            return 1, None
+        fn = found.group(2).lower()
+        spec["sum" if fn in ("count", "sum") else fn].append(found.group(1))
+    slices = min(MAX_SLICES, -(-int(hours) // SLICE_HOURS))
+    return slices, {k: v for k, v in spec.items() if v or k == "keys"}
+
+
 def plan_item(sc, case_root, case, scope, name, query, start, end, purpose, limit, extra=None, mcp_dir=None):
     postmortem()[1].check_query(query)
     qid = sc.signature(query, scope)
     _, stage = sc.evidence_paths(case_root, "datalake", name, None, start, end, qid, query)
-    arguments = {"query": query, "startTime": sc.iso(start), "endTime": sc.iso(end), "slices": 1,
+    slices, merge = slice_plan(query, start, end)
+    arguments = {"query": query, "startTime": sc.iso(start), "endTime": sc.iso(end), "slices": slices,
                  "maxRows": limit, "previewRows": 0, "outputFile": sc.server_path(case_root, stage, mcp_dir)}
+    if merge:
+        arguments["merge"] = merge
     if scope:
         arguments["scope"] = scope
     item = {"label": f"datalake|{name}|{sc.iso(start)}", "purpose": purpose, "tool": "powerquery_run",
@@ -1012,6 +1105,11 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
                 if query_def.get("edr") and not view.population("agent.uuid"):
                     continue
                 leg = query_def["leg"]
+                if target.get("stage") == "ioc":
+                    # A batch of indicators: also group by the indicator's own fields, so each row says
+                    # which indicator matched.
+                    pivot = selection.get("pivotRoles", {}).get(target["entityType"], [])
+                    leg = {**leg, "optionalKeys": list(dict.fromkeys([*leg.get("optionalKeys", []), *pivot]))}
                 try:
                     _, types = resolve_kinds(view, leg)
                     scope_term = entity_scope(view, target["entityType"], target["values"], selection, types)
@@ -1107,29 +1205,34 @@ def main(argv=None):
     lib = apply_overrides(lib, case.get("hunt", {}).get("overrides"))
     hunt_dir = root / "analysis" / "hunt"
     if args.command == "registry-plan":
-        cache = read_json(args.schema_cache) if args.schema_cache and args.schema_cache.is_file() else None
+        cache = schema_cache_or_exit(args.schema_cache)
         if args.sources:
             sources = [s.strip() for s in args.sources.split(",") if s.strip()]
-        elif cache:
+        else:
             enum = cache.get("data_source_enumeration", {})
             sources = enum.get("UniqueDataSourceNames") or list(cache.get("schemas", {}))
-        else:
-            raise SystemExit("Pass --sources or --schema-cache")
+        # Events with no dataSource.name enumerate as a null name: nothing to probe.
+        sources = [s.strip() for s in sources if isinstance(s, str) and s.strip()]
+        undiscovered = [s for s in sources if not is_derived(s) and cached_fields(cache, s) is None]
         discriminators = [d.strip() for d in args.discriminators.split(",") if d.strip()]
         for d in discriminators:
             if not FIELD.match(d):
                 raise SystemExit(f"Bad discriminator field {d!r}")
         sc, _ = postmortem()
-        items = registry_plan(root, case, lib["roles"], sources, cache, discriminators)
+        items = registry_plan(root, case, lib["roles"], [s for s in sources if s not in undiscovered], cache,
+                              discriminators)
         if args.mcp_case_dir:
             for item in items:
                 item["arguments"]["outputFile"] = sc.server_path(root, Path(item["inputFile"]), args.mcp_case_dir)
         plan = {"tier": "registry", "generated": now_iso(), "window": case["window"], "discriminators": discriminators,
                 "items": items, "skipped": [{"source": s, "reason": "SentinelOne derived stream, not hunted"}
-                                            for s in sources if is_derived(s)]}
+                                            for s in sources if is_derived(s)]
+                + [{"source": s, "reason": UNDISCOVERED} for s in undiscovered]}
         write_json(hunt_dir / "plan_registry.json", plan)
         print(f"{len(items)} probe queries for {len(sources) - len(plan['skipped'])} sources -> "
               f"{hunt_dir / 'plan_registry.json'}")
+        for source in undiscovered:
+            print(f"not probed, {UNDISCOVERED}: {source}")
         return 0
 
     if args.command == "registry-build":

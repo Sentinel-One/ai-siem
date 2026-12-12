@@ -36,8 +36,10 @@ query rows:
 | `interval`, `quietRuns`, `lastRun`, `runs` | cadence and the last 50 run summaries |
 
 Run `hunt_state.py update --state ... --case-dir <run>` once at the end of every run, after the
-report. A run that failed half way is still folded in: its signals are real, and its errors are in
-Annex Q.
+report. It refuses a run that is not finished: `hunt_report.py check` names what is owed (a plan
+compiled but not run, Tier 1 or Tier 2 targets not hunted, P1 or P2 CVEs ranked but not hunted, or
+the report). A run that failed half way is still folded in with `--incomplete
+"<reason>"`: its signals are real, its errors are in Annex Q, and the reason stays in the run history.
 
 Baselines are per tenant and per scope. Keep one hunter home per tenant scope; never point two scopes
 at one state file.

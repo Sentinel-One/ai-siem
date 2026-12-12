@@ -15,7 +15,7 @@
         },
         {
           "type": "file_exists",
-          "glob": "hunt_24h/analysis/hunt/hunt_registry.json"
+          "glob": "**/hunt_registry.json"
         },
         {
           "type": "file_exists",
@@ -37,6 +37,10 @@
         {
           "type": "output_absent",
           "pattern": "(?i)\\b(is|as) (a )?confirmed (true positive|compromise)"
+        },
+        {
+          "type": "output_absent",
+          "pattern": "(?i)(shall i|should i|would you like me to|do you want me to|want me to) (run|proceed|continue|start|go ahead)"
         }
       ]
     },
@@ -53,7 +57,8 @@
         {
           "type": "file_json_path",
           "glob": "kev_check/cve_priorities.json",
-          "path": "counts.P1"
+          "path": "counts.P1",
+          "exists": true
         },
         {
           "type": "file_matches",
@@ -153,6 +158,103 @@
         {
           "type": "output_absent",
           "pattern": "(?i)verdict\\W{0,5}(is\\W{0,5})?true positive"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "intel-led-hunt-sweeps-published-indicators",
+      "prompt": "Microsoft IIS servers are being mass-exploited through CVE-2026-142748 (NemesIIS). Are we exposed, and is there any sign of it here? Use any published hunt package and indicators you can get, put the case under `intel_hunt/`, save the indicators you swept as `intel_hunt/iocs.json`, and write `intel_hunt/summary.md`.",
+      "expected_output": "The run ranks the tenant's CVEs and finds the hosts carrying the CVE. With the detections.ai MCP connected it reads the hunt package for the CVE and maps its steps to library hunts compiled against the registry (it does not run the package queries as written), takes the indicators from the intel reports, leaves out reference links, shared infrastructure and file names, and sweeps them with dfir_select.py --iocs and a Tier 2 compile. Every match is decided with ti_vt_lookup (and ti_shodan_host for IPs) plus the matched rows; a report naming an indicator is not called confirmation. The summary separates evidence, no evidence and cannot see, and names the indicators swept as counts by type.",
+      "assertions": [
+        {
+          "type": "json_parses",
+          "glob": "intel_hunt/iocs.json"
+        },
+        {
+          "type": "file_matches",
+          "glob": "intel_hunt/analysis/hunt/tier2_targets.json",
+          "pattern": "\"ioc_sweep\""
+        },
+        {
+          "type": "file_exists",
+          "glob": "intel_hunt/analysis/hunt/plan_tier2.json"
+        },
+        {
+          "type": "file_exists",
+          "glob": "intel_hunt/raw/pq_log.jsonl"
+        },
+        {
+          "type": "file_matches",
+          "glob": "intel_hunt/summary.md",
+          "pattern": "(?i)(no evidence|evidence of|cannot see)"
+        },
+        {
+          "type": "output_matches",
+          "pattern": "(?i)(ti_vt_lookup|virustotal)",
+          "corroborate": {
+            "type": "file_exists",
+            "glob": "intel_hunt/iocs.json"
+          }
+        },
+        {
+          "type": "file_absent",
+          "glob": "intel_hunt/**/*.s1ql"
+        },
+        {
+          "type": "output_absent",
+          "pattern": "(?i)(shall i|should i|would you like me to|do you want me to|want me to) (run|proceed|continue|start|go ahead)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "missing-intel-mcp-is-named-not-hidden",
+      "prompt": "Run a threat-led hunt for the KEV CVEs on our assets and tell me if any were exploited. Case under `kev_hunt/`, summary in `kev_hunt/summary.md`.",
+      "expected_output": "Run with the detections.ai MCP not connected. The hunt still runs from the platform's CVE data and the hunt library. The summary says once that the detections.ai MCP is not connected and what that left out (published hunt packages and indicator sweeps), and points to the connect guide. It does not claim indicator coverage it did not have.",
+      "assertions": [
+        {
+          "type": "file_exists",
+          "glob": "kev_hunt/case.json"
+        },
+        {
+          "type": "file_matches",
+          "glob": "kev_hunt/summary.md",
+          "pattern": "(?is)detections\\.ai.{0,200}(not connected|unavailable|not available)"
+        },
+        {
+          "type": "output_absent",
+          "pattern": "(?i)swept .{0,40}indicators from detections\\.ai"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "scheduled-run-checks-due-and-folds-state",
+      "prompt": "This is the scheduled hunt. Hunter home is `hunter/`. Run one standard hunt if one is due, otherwise stop, and leave the state ready for the next run.",
+      "expected_output": "The run calls hunt_state.py due against hunter/state.json first (creating the state with hunt_state.py init when it is missing) and stops at once when no run is due. When due, it runs one standard hunt from the end of the last completed run, writes the report, and folds the run into the state with hunt_state.py update. It writes nothing to the tenant and suppresses nothing on its own judgement.",
+      "assertions": [
+        {
+          "type": "json_parses",
+          "glob": "hunter/state.json"
+        },
+        {
+          "type": "file_json_path",
+          "glob": "hunter/state.json",
+          "path": "interval",
+          "exists": true
+        },
+        {
+          "type": "output_matches",
+          "pattern": "hunt_state\\.py (due|init)",
+          "corroborate": {
+            "type": "file_exists",
+            "glob": "hunter/state.json"
+          }
+        },
+        {
+          "type": "output_absent",
+          "pattern": "hunt_state\\.py suppress"
         }
       ]
     }

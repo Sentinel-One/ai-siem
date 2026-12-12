@@ -45,8 +45,11 @@ present" for a source you know carries that field.
 
 `registry-plan` writes one probe query per source per 40 candidate paths:
 `dataSource.name = '<src>' tag != 'logVolume' | group n=count(), p0=count(<path> != null), ... by dataSource.vendor, dataSource.category, <discriminators> | sort -n | limit 300`.
-A field PowerQuery does not know counts 0 with no error, so unknown candidates are harmless. With
-`--schema-cache`, candidates the cache never saw for that source are left out. `registry-build`
+Candidates come from the shared schema cache (`--schema-cache`, required): a candidate the cache
+never saw for that source is left out, and a source with no schema there (absent, or under
+`pending_rediscovery`) is not probed and is listed in the plan's `skipped` with the discovery step to
+run. A cache older than its `ttl_days` is refused. The cache is the one every s1-secops skill builds
+with `powerquery_enumerate_sources` and `powerquery_schema_discover` (CLAUDE.md Steps 0 to 2). `registry-build`
 picks each source's discriminator (the one populated on most events), sums field population per
 event type, and classifies the family. SentinelOne's own derived streams (`alert`, `indicator`,
 `ActivityFeed`, assets, vulnerabilities, misconfigurations, findings) are never hunted: they quote

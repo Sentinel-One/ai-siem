@@ -179,10 +179,36 @@ def cve_annex(cves):
     return "\n".join(lines)
 
 
+def progress(root):
+    """Steps the run still owes: a compiled plan never ingested, targets never hunted, ranked CVEs never hunted."""
+    hunt_dir = root / "analysis" / "hunt"
+    plans = sorted(hunt_dir.glob("plan_tier*.json"))
+    if not plans:
+        return ["no hunt plan was compiled and run (Loop A Tier 0 to 2, or Loop B step 3)"]
+    problems = []
+    for plan in plans:
+        suffix = plan.stem[len("plan_tier"):]
+        tier = suffix.split("_")[0]
+        # Tier 0 writes signals.json, Tier 2 (DFIR packs and IOC sweeps) dfir_findings.json, Tier 1 hits files.
+        done = hunt_dir / {"0": "signals.json", "2": "dfir_findings.json"}.get(tier, f"hits_tier{suffix}.json")
+        if not done.is_file():
+            problems.append(f"{plan.name} was compiled but never run and evaluated (hunt_eval.py ingest, evaluate)")
+    for tier in ("1", "2"):
+        targets = hunt_dir / f"tier{tier}_targets.json"
+        if targets.is_file() and hc.read_json(targets) and not (hunt_dir / f"plan_tier{tier}.json").is_file():
+            problems.append(f"tier{tier}_targets.json selects targets, but no Tier {tier} plan was compiled and run")
+    counts = load(hunt_dir / "cve_priorities.json", {}).get("counts", {})
+    ranked = sum(counts.get(p, 0) for p in ("P1", "P2"))
+    if ranked and not (hunt_dir / "plan_tier1_cve.json").is_file():
+        problems.append(f"cve_priorities.json ranks {ranked} P1 and P2 CVEs, but they were never hunted: run "
+                        "cve_rank.py targets, then compile --tier 1 --name cve, run, ingest, evaluate")
+    return problems
+
+
 def check(root):
     body_path = root / "report" / "src" / "body.md"
     body = body_path.read_text(encoding="utf-8") if body_path.is_file() else ""
-    problems = []
+    problems = progress(root)
     if not body.strip():
         problems.append("report/src/body.md is empty or missing")
     if re.search(r"^TODO:", body, re.MULTILINE):

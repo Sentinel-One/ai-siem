@@ -86,6 +86,18 @@ non-zero and that some findings carry a `cve.epssScore`.
 `cveRiskScore`, `cveEpssScore`, `detectedAt` or `assetName`. Page with `first` (keep it at 100 to 500)
 and `after` = the previous `pageInfo.endCursor` until `hasNextPage` is false.
 
+Paging a whole set does not scale: a large tenant can hold hundreds of millions of open findings and
+hundreds of thousands of KEV findings. To list the distinct CVEs in a set, read it CVE by CVE: sort by
+`cveEpssScore` DESC and, on each following request, add a negated filter holding every CVE already
+seen, `{"fieldId": "cveId", "match": {"values": ["CVE-...", "..."], "operator": "exactMatch"},
+"isNegated": true}`. Each page then brings new CVEs, and an empty page means the set is read. Measured
+on a tenant with about 528,000 KEV findings: 228 CVEs in 37 requests, with over 200 values in the
+negated filter. Then read the affected assets of each CVE you need with a `cveId` exactMatch.
+
+`assetType` takes `stringIn`, negated too. `Container Image` findings can outnumber host findings many
+times over; `{"fieldId": "assetType", "stringIn": {"values": ["Container Image"]}, "isNegated": true}`
+keeps a per-CVE read to hosts and cloud instances.
+
 ### Worked requests
 
 Open KEV findings:

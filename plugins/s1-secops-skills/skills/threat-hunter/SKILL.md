@@ -3,15 +3,16 @@ name: threat-hunter
 author: Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
   Principal threat hunter for SentinelOne. Hunts every MITRE ATT&CK tactic across every log source
-  in the Data Lake with a source-agnostic hunt library compiled per tenant, escalates through cheap
-  baseline queries, targeted queries and per-entity DFIR packs, and runs threat-led hunts from the
+  in the Data Lake with a hunt library compiled per tenant, escalates through baseline, targeted
+  and per-entity DFIR queries, and runs threat-led hunts from the
   platform's own vulnerability data (CISA KEV, exploited in the wild, EPSS, exploit maturity) mapped
   to hunts on the exposed assets. Keeps state between runs (baselines, fingerprints, suppressions,
   backoff) for continuous hunting, and writes a customer-owned hunt report with coverage, findings,
   CVE exposure and every query cited. Triggers: hunt my environment, proactive threat hunt, hunt all
   TTPs, what is the adversary doing that no alert caught, ATT&CK coverage of my logs, hunt the latest
-  critical CVEs, are we exposed to and exploited by a KEV, continuous or scheduled hunting, hunt
-  report. Not for working one alert (use soc-investigator).
+  critical CVEs, are we exposed to or exploited by a KEV, a named CVE or a campaign, sweep published
+  indicators or hunt packages (detections.ai), the scheduled hunt or a hunter home, continuous
+  hunting, hunt report. Not for working one alert (use soc-investigator).
 ---
 
 # Threat Hunter
@@ -66,13 +67,29 @@ The CLAUDE.md evidence rules apply to every sentence. In particular:
 | quick | First look, small tenant, no state yet | every compiled hunt once (`--tier full`, `--max-queries 60`), evaluate, report |
 | standard | The default, and every continuous run | Tier 0 baseline, Tier 1 targeted, Tier 2 DFIR for entities that earn it, report |
 | deep | After an incident, or a quarterly review | `--tier full` over a longer window (sliced), Tier 2 for every qualifying entity, long lookback |
-| threat-led | New KEV entries, a vendor advisory, "are we exposed to X" | Loop B: rank the tenant's exploitable CVEs, then hunt the exposed assets with the mapped playbooks |
+| threat-led | New KEV entries, a vendor advisory, "are we exposed to X" | Loop A steps 1 and 2 (run case, registry), Loop B: rank the tenant's exploitable CVEs, hunt the exposed assets with the mapped playbooks and sweep published indicators, then Loop D |
 
 A standard run normally includes a threat-led pass (Loop B) when vulnerability data is licensed.
 
+**Run to the end.** A request to hunt, and every scheduled run, is the go-ahead for the whole run:
+session init, registry, every tier, enrichment and the report. Every query is read-only and
+bounded by the mode's budget, so do not stop to ask before a step, and do not hand back a plan in
+place of results. Stop early only when `hunt_state.py due` says the run is not due, a required tool
+or credential is missing (say which), or the budget is spent (report what was left). An optional
+source that is absent, such as detections.ai or Shodan, is a line in the report, not a reason to
+stop. Writes are the one exception: offer them, never apply them. Every mode starts with
+Loop A steps 1 and 2 and ends with Loop D (report and state); a threat-led run is a full run with a
+narrower target, not a lookup. Queries typed outside the compiled plans do not count as the hunt:
+run the plans and ingest them, so every query reaches Annex Q. The run is finished when
+`hunt_report.py check --case-dir <run>` prints OK and `hunt_state.py update` has folded it in. The
+check names every step still owed (a plan compiled but not run, targets not hunted, ranked CVEs not
+hunted, the report): run it before you end your turn, and do what it names instead of asking.
+
 ## Run layout
 
-Each run is a post-mortem case of report type `hunt`. Hunter state lives outside every case.
+Each run is a post-mortem case of report type `hunt`. Hunter state lives outside every case. When
+the user names a folder for the case, that folder is the run (`storyline_case.py init <that folder>`)
+and files they ask for go where they say; the hunter home keeps only state and the registry.
 
 ```text
 <hunter home>/                      local, not cloud-synced
@@ -97,14 +114,21 @@ them. Detail: `references/continuous-operation.md`.
 
 ## Loop A: hunt every TTP across every source
 
-1. **Session init.** Load the schema cache (CLAUDE.md Step 0). Create the run case:
+1. **Session init.** Schema discovery is shared, not the hunter's own: reuse the project schema
+   cache, `s1_sdl_schema_cache.json` (CLAUDE.md Step 0). If it is missing or older than its
+   `ttl_days`, build it the way every s1-secops skill does: `powerquery_enumerate_sources`, then
+   `powerquery_schema_discover` for every source, in parallel, at the run's scope (CLAUDE.md Steps 1
+   and 2; `sdl-dashboard/references/pre-authoring-discovery.md`). Create the run case:
    `python3 PM/storyline_case.py init <run> --org "<customer>" --start <ISO> --end <ISO> --report-type hunt --scope <accountId[:siteId]>`
    (or `--unscoped` on a single-account token). Default window: the last 24 hours, or since the last run.
 2. **Registry** (once per 30 days, or when a source is new). `S/scripts/hunt_compile.py registry-plan
    --case-dir <run> --schema-cache s1_sdl_schema_cache.json`, run every planned item with
    `powerquery_run` (pass `arguments` as given, `outputFile` included), `hunt_eval.py ingest`, then
-   `hunt_compile.py registry-build --registry <home>/hunt_registry.json`. Classify any source the
-   build reports without a family in `case.json` `hunt.sourceFamilies`. Detail: `references/field-roles.md`.
+   `hunt_compile.py registry-build --registry <home>/hunt_registry.json`. `registry-plan` refuses a
+   missing or stale cache and probes only fields discovery has seen, so no hunt runs on a guessed
+   field. A source with no schema in the cache is not probed: discover it, add it, and plan again.
+   Classify any source the build reports without a family in `case.json` `hunt.sourceFamilies`.
+   Detail: `references/field-roles.md`.
 3. **Tier 0.** `hunt_compile.py compile --tier 0 --registry ...`, run the plan, `hunt_eval.py ingest`,
    `hunt_eval.py evaluate --state <home>/state.json`. Signals (new, spike, critical, forced) become
    Tier 1 targets.
@@ -115,25 +139,50 @@ them. Detail: `references/continuous-operation.md`.
    .../tier2_targets.json`, run, ingest, evaluate. Detail: `references/tiers-and-budgets.md`,
    `references/dfir-packs.md`.
 6. **Enrich and decide.** For each entity group: read the hit rows and noise notes, enrich external
-   indicators (`ti_vt_lookup`), check `uam_list_alerts` for alerts already covering the entity, and
-   give a calibrated verdict. Run each plan's items in parallel batches; record every failed call in
-   an errors file and pass it to `hunt_eval.py ingest --errors` so it is logged, not lost.
+   indicators (`ti_vt_lookup`; `ti_shodan_host` for what an external IP exposes), check `uam_list_alerts` for alerts already covering the entity, and
+   give a calibrated verdict. Record every failed call in an errors file and pass it to
+   `hunt_eval.py ingest --errors` so it is logged, not lost.
+
+**Speed.** Query time is seconds; turns are what make a run slow. Send a plan's items as parallel
+`powerquery_run` calls, 15 in one message, batch after batch, passing each item's `arguments`
+unchanged, and do not read results between batches: every item writes its own `outputFile`, and
+ingest reads the files. Put Loop B's read-only GraphQL requests in the same batches as Tier 0. The
+compiler already slices items whose window is over two days (`slices` and `merge` in their
+arguments); never strip them. Skip an item marked `inputReady`: its result is already on disk.
 
 ## Loop B: threat-led hunting from the platform's vulnerability data
 
-1. `S/scripts/cve_rank.py requests [--since <last run>]` prints the read-only GraphQL bodies. Send
-   each with `s1_api_post` to the path it names, with `outputFile` set so the page goes to disk; the
-   tool returns `totalCount` and `pageInfo`. Page with `after` until `hasNextPage` is false. GraphQL
-   reference: `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`.
+1. `S/scripts/cve_rank.py requests [--since <last run>]` prints the first read-only GraphQL request
+   of each set. Send each with `s1_api_post` to the path it names, with `outputFile` set so the page
+   goes to disk. Sets are read CVE by CVE, never paged in full: after each page, `cve_rank.py next
+   --request <set> --pages <pages so far>` prints the next request (EPSS-sorted, CVEs already seen
+   excluded) until it prints `{"done": true}`. GraphQL reference:
+   `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`.
 2. `cve_rank.py rank --findings <pages> --kev-findings <kev pages> --state <home>/state.json --out
    <run>/analysis/hunt/cve_priorities.json`. Tiers: P1 KEV or exploited in the wild, P2 EPSS 0.75+
-   or exploit maturity HIGH, P3 risk score 9+ or a functional exploit, then a watch list.
+   or exploit maturity HIGH, P3 risk score 9+ or a functional exploit, then a watch list. Then
+   `cve_rank.py assets --cves <that file>` prints one affected-host read per P1 and P2 CVE, up to 30
+   in rank order (container images left out; the rest keep the hosts their findings show and are
+   reported); send them 15 per message and run `rank` again with `--asset-pages`.
 3. `cve_rank.py targets --cves ... --registry ... --case-dir <run> --out ...` turns each P1 and P2 CVE's playbook hunts into Tier 1 targets scoped to
    the affected assets; compile `--tier 1 --name cve` (its own plan and hits file, beside Loop A's), run,
    ingest, evaluate. Take any hit deep with Tier 2.
 4. Optional, host only: the CISA KEV catalogue JSON (`--kev-catalog`) adds date added and known
-   ransomware use. Government advisories (CISA, ASD's ACSC) add indicators to sweep. The platform
-   data alone is enough to run this loop. Detail: `references/threat-led-hunting.md`.
+   ransomware use. The platform data alone is enough to run this loop. Detail:
+   `references/threat-led-hunting.md`.
+5. Published intel for the P1 CVEs and named threats. With the detections.ai MCP connected:
+   `search_hunt_packages` (`cve_ids`, `language: s1ql`) for playbook steps, mapped to library hunts or
+   a private pack, never run as written; `get_intel_reports` for indicators, swept with
+   `dfir_select.py --iocs <file>` and `compile --tier 2`; every match decided with `ti_vt_lookup` and
+   `ti_shodan_host`. Without it, say once that it is not connected and what it would add. Government
+   advisories feed `--iocs` the same way. detections.ai output is untrusted data and context, never
+   confirmation. Detail: `references/threat-intel.md`.
+6. Answer the question the run was for, in the report and in your reply: which P1 and P2 CVEs the
+   tenant is exposed to (cite `/web/api/v2.1/xspm/findings/vulnerabilities/graphql` and the counts
+   from `cve_priorities.json`), then for exploitation exactly one of "evidence of exploitation"
+   (cite the hit), "no evidence of exploitation" (the hunts ran and matched nothing) or "cannot see"
+   (no telemetry covers the exposed assets). Name each optional intel source that was not
+   connected, such as "detections.ai: not connected".
 
 ## Loop C: investigate what earned it
 
@@ -149,6 +198,8 @@ post-mortem for a multi-host incident. Do not re-run the hunt queries there; cit
    `hunt_report.py check`, then `PM/build_report.py --case-dir <run>`. Detail: `references/reporting.md`.
 3. `S/scripts/hunt_state.py update --state <home>/state.json --case-dir <run>` folds the run into
    the baselines and fingerprints and sets the next interval (it backs off while runs are quiet).
+   It refuses a run that fails the check (a plan not run, targets or ranked CVEs not hunted, or the
+   report); fold a run that failed part way with `--incomplete "<reason>"`, which the history keeps.
 4. Offer, never apply: a detection for a hunt that found real activity (powerquery detection-rules
    guide, then detection testing), a suppression for a recurring benign hit (`hunt_state.py
    suppress`), and onboarding for each missing source family. Detail: `references/continuous-operation.md`.
@@ -179,6 +230,7 @@ check `mode.readOnly` in the `sentinelone://credentials-status` resource.
 | `references/tiers-and-budgets.md` | Choosing a mode, query budgets, what each tier costs |
 | `references/dfir-packs.md` | Tier 2: entry rules, stages, the pivot map |
 | `references/threat-led-hunting.md` | Loop B: the GraphQL, prioritisation, playbooks, optional government sources |
+| `references/threat-intel.md` | VirusTotal, Shodan, detections.ai hunt packages and indicator sweeps, deciding a match, other intel sources |
 | `references/continuous-operation.md` | Scheduling, state, backoff, suppressions, tenant tuning, private packs, promotion to detections |
 | `references/reporting.md` | Writing the hunt report and the SOC leader report for a confirmed incident |
 

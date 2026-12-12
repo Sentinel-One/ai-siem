@@ -55,10 +55,18 @@ Hits are grouped by entity (`hg_` + 16 hex). A group is the unit of verdict and 
 |---|---|---|
 | First run, any size | quick | one query per runnable hunt leg per source, capped at 60 by severity |
 | Continuous, every 15 to 60 minutes | standard | Tier 0 is the bulk; Tier 1 and 2 only on signals |
-| A 7 to 30 day look back | deep | `--tier full` with `powerquery_run` `slices` for windows over 24 hours (`count`, `sum`, `min`, `max` merge across slices; pass `merge` with the group keys) |
+| A 7 to 30 day look back | deep | `--tier full` over the longer window; the compiler slices it (below) |
 
 Cap any plan with `compile --max-queries N`; items beyond the cap are listed as skipped for budget.
-Run independent plan items in parallel batches of about 10, and keep each item's `outputFile` as given.
+Run plan items as parallel calls, 15 per message, and keep each item's `arguments` as given.
+
+**Time slicing.** Any item whose window is over two days is compiled with `slices` (one per day, at
+most 15) and a `merge` spec, so `powerquery_run` runs the days in parallel and merges the rows.
+Only a query with one `| group` of `count`, `sum`, `min` or `max` on plain keys, followed by nothing
+but `| sort` or `| limit`, is sliced; a distinct count, a second group stage, a computed key, `top`,
+`join`, `union` or `compare` runs whole, because merging slices would change its answer. Slicing a
+30-day aggregate measured about 5 seconds against 21 to 40 unsliced, with identical totals. Truncation
+in any slice is recorded (`anySlicePartial`), like a whole query's.
 
 ## Failures
 

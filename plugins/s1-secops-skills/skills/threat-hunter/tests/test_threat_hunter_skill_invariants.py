@@ -119,5 +119,38 @@ class EvalSuite(unittest.TestCase):
             self.assertTrue(case["assertions"], case["name"])
 
 
+class TimeSlicing(unittest.TestCase):
+    """Long windows are sliced only where the merge is exact."""
+
+    def window(self, days):
+        from datetime import datetime, timedelta, timezone
+        end = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        return end - timedelta(days=days), end
+
+    def test_mergeable_group_is_sliced_with_a_merge_spec(self):
+        q = "dataSource.name='X' | group n=count(), first=min(timestamp), last=max(timestamp) by host, user | sort -n | limit 50"
+        slices, merge = hc.slice_plan(q, *self.window(7))
+        self.assertEqual(slices, 7)
+        self.assertEqual(merge, {"keys": ["host", "user"], "sum": ["n"], "min": ["first"], "max": ["last"]})
+        self.assertEqual(hc.slice_plan(q, *self.window(30))[0], hc.MAX_SLICES)
+
+    def test_short_window_runs_whole(self):
+        for days in (1, 2):
+            self.assertEqual(hc.slice_plan("dataSource.name='X' | group n=count() by host", *self.window(days)), (1, None))
+
+    def test_unmergeable_shapes_run_whole(self):
+        for q in ("dataSource.name='X' | group n=estimate_distinct(user) by host",
+                  "dataSource.name='X' | group n=count() by host | group hosts=count()",
+                  "dataSource.name='X' | group n=count() by t=timebucket('1h')",
+                  "dataSource.name='X' | group n=count() by host | filter n > 5",
+                  "dataSource.name='X' | columns host, user | limit 100",
+                  "dataSource.name='X' | group n=count() by host | top 5 n"):
+            self.assertEqual(hc.slice_plan(q, *self.window(7)), (1, None), q)
+
+    def test_pipes_inside_quotes_do_not_split(self):
+        q = "dataSource.name='X' cmd contains 'a | group' | group n=count() by host"
+        self.assertEqual(hc.slice_plan(q, *self.window(3))[0], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

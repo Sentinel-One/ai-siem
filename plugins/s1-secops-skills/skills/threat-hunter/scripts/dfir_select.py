@@ -14,15 +14,25 @@ Per entity the queries are ordered by stage (selection.json `stages`):
 `maxQueries` is shared across entities by need (water fill). Within an entity's share, technique
 queries take up to `techniqueShare`, technique plus core up to `coreShare`, then stages take turns.
 
+With --iocs <file>, indicators from outside the run (an intel report, an advisory, a VirusTotal
+pivot) become `ioc_sweep` targets instead: one query per indicator type and batch of 20, over the case
+window, compiled against every source whose discovered fields carry that type. The file is JSON (a
+list of strings or of {"type", "value"} objects, or {"iocs": [...]}) or plain text, one per line.
+Values are refanged; private, reserved and special-use IPs and domains are dropped and counted.
+
 Writes <case>/analysis/hunt/tier2_targets.json for `hunt_compile.py compile --tier 2`.
 """
 
 import argparse
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+import ipaddress
+import json
 import math
 from pathlib import Path
+import re
 import sys
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hunt_compile as hc  # noqa: E402
@@ -166,6 +176,88 @@ def select(hits, packs, selection, case_window, triggers=()):
     return targets, entities
 
 
+IOC_BATCH = 20
+HASH_LENGTHS = {32, 40, 64}
+SPECIAL_SUFFIXES = (".example", ".invalid", ".localhost", ".local", ".test", ".internal", ".lan", ".arpa")
+# Report IOC lists mix file names in with network indicators: an untyped value ending in one of these is a
+# file name, not a domain. A value typed "domain" by its source is taken as a domain regardless.
+FILE_EXTENSIONS = {"exe", "dll", "sys", "ps1", "psm1", "bat", "cmd", "vbs", "vbe", "js", "jse", "hta", "msi", "scr",
+                   "lnk", "jar", "bin", "dat", "tmp", "txt", "log", "ini", "cfg", "xml", "json", "aspx", "ashx",
+                   "asmx", "asp", "php", "jsp", "elf", "so", "py", "sh", "pl", "rb", "png", "jpg", "gif", "zip",
+                   "rar", "7z", "gz", "tar", "iso", "img", "doc", "docx", "xls", "xlsx", "pdf", "rtf", "one"}
+NON_NETWORK_TYPES = {"file_name", "file_path", "filename", "path", "registry", "registry_key", "mutex", "email",
+                     "email_address", "cve", "user_agent", "process", "command_line", "yara", "sigma"}
+DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9_]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$")
+
+
+def refang(value):
+    value = value.strip().strip("'\"<>")
+    value = re.sub(r"^hxxp", "http", value, flags=re.I)
+    return value.replace("[.]", ".").replace("(.)", ".").replace("[:]", ":").replace("[://]", "://")
+
+
+def classify_ioc(value, kind=None):
+    """Return (entityType, normalised value) or (None, reason) for one indicator; kind is the source's type."""
+    kind = (kind or "").lower()
+    if kind in NON_NETWORK_TYPES:
+        return None, f"type {kind} (not swept)"
+    value = refang(value)
+    if not value:
+        return None, "empty"
+    if re.fullmatch(r"[0-9a-fA-F]+", value) and len(value) in HASH_LENGTHS:
+        return "hash", value.lower()
+    if re.fullmatch(r"[0-9a-fA-F]+", value) and len(value) == 128:
+        return None, "sha512 (no telemetry field carries it)"
+    host = value
+    if "://" in value:
+        host = urlsplit(value).hostname or ""
+    host = host.strip("[]").rstrip(".").lower()
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None:
+        return ("ip", str(address)) if address.is_global else (None, "private, reserved or special-use IP")
+    if DOMAIN_RE.match(host):
+        if host.endswith(SPECIAL_SUFFIXES) or host in ("example.com", "example.net", "example.org", "localhost"):
+            return None, "special-use domain"
+        if kind != "domain" and "://" not in value and host.rsplit(".", 1)[-1] in FILE_EXTENSIONS:
+            return None, "file name, not a domain"
+        return "domain", host
+    return None, "not an IP, domain, URL or file hash"
+
+
+def read_iocs(path):
+    text = Path(path).read_text()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return [(line, None) for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if isinstance(data, dict):
+        data = data.get("iocs", [])
+    return [(item.get("value", ""), item.get("type")) if isinstance(item, dict) else (str(item), None)
+            for item in data]
+
+
+def ioc_targets(values, case_window):
+    """ioc_sweep targets per indicator type, IOC_BATCH values each, plus what was dropped and why."""
+    start, end = case_window
+    kept, dropped = OrderedDict((t, []) for t in ("ip", "domain", "hash")), {}
+    for raw, kind in values:
+        etype, value = classify_ioc(str(raw), kind)
+        if etype is None:
+            dropped[value] = dropped.get(value, 0) + 1
+        elif value not in kept[etype]:
+            kept[etype].append(value)
+    targets = []
+    for etype, vals in kept.items():
+        for i in range(0, len(vals), IOC_BATCH):
+            chunk = vals[i:i + IOC_BATCH]
+            targets.append({"query": "ioc_sweep", "entityType": etype, "entity": f"ioc-{etype}-{i // IOC_BATCH + 1}",
+                            "values": chunk, "start": iso(start), "end": iso(end), "stage": "ioc"})
+    return targets, {t: len(v) for t, v in kept.items()}, dropped
+
+
 def merge_hits(files):
     """Merge hits files (baseline and threat-led Tier 1, full runs): one hit per fingerprint, regrouped."""
     import hunt_eval
@@ -183,9 +275,20 @@ def main(argv=None):
     parser.add_argument("--hits", type=Path, nargs="*",
                         help="hits files (default: every hits_tier1*.json and hits_tierfull.json of the run, merged)")
     parser.add_argument("--trigger", action="append", default=[], help="Entity value to take deep regardless of score")
+    parser.add_argument("--iocs", type=Path, help="Indicators to sweep with ioc_sweep (JSON or one per line); "
+                        "no hits file needed")
     args = parser.parse_args(argv)
     root, case = hc.load_case(args.case_dir)
     hunt_dir = root / "analysis" / "hunt"
+    if args.iocs:
+        sc, _ = hc.postmortem()
+        targets, counts, dropped = ioc_targets(read_iocs(args.iocs), sc.window(case))
+        hc.write_json(hunt_dir / "tier2_targets.json", targets)
+        print(f"IOC sweep: {counts['ip']} IPs, {counts['domain']} domains, {counts['hash']} hashes in "
+              f"{len(targets)} ioc_sweep targets -> {hunt_dir / 'tier2_targets.json'}")
+        for reason, n in sorted(dropped.items()):
+            print(f"  dropped {n}: {reason}")
+        return 0
     paths = args.hits or sorted([*hunt_dir.glob("hits_tier1*.json"), *hunt_dir.glob("hits_tierfull.json")])
     if not paths:
         raise SystemExit("No hits file. Evaluate Tier 1 (or a full run) first.")

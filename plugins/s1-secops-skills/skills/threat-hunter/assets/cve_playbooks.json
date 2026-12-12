@@ -32,7 +32,7 @@
       "id": "public_web_app",
       "title": "Internet-facing web application or server",
       "match": {
-        "any": "microsoft exchange|exchange server|sharepoint|confluence|\\bjira\\b|bitbucket|moveit|goanywhere|weblogic|websphere|tomcat|struts|log4j|spring (framework|boot|cloud|security)|jboss|wildfly|drupal|wordpress|joomla|\\bphp\\b|apache http|\\bhttpd\\b|\\bnginx\\b|\\biis\\b|internet information services|asp\\.net|coldfusion|liferay|teamcity|jenkins|gitlab|crushftp|papercut|zimbra|roundcube|e-business suite|netweaver"
+        "any": "microsoft exchange|exchange server|sharepoint|confluence|\\bjira\\b|bitbucket|moveit|goanywhere|weblogic|websphere|tomcat|struts|log4j|spring (framework|boot|cloud|security)|jboss|wildfly|drupal|wordpress|joomla|\\bphp(\\d+(\\.\\d+)*)?\\b|php-fpm|mod[-_]php|apache http|\\bhttpd\\b|\\bnginx\\b|\\biis\\b|internet information services|asp\\.net|\\.net framework.{0,80}(over a network|remote code execution)|coldfusion|liferay|teamcity|jenkins|gitlab|crushftp|papercut|zimbra|roundcube|e-business suite|netweaver"
       },
       "exploitation": "Remote code execution in a web tier: the web server process spawns a shell, writes a web shell, downloads tooling, then stages or sends out data.",
       "hunts": [

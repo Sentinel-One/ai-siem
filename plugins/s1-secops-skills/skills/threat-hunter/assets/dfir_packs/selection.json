@@ -26,7 +26,7 @@
     "user": ["user", "email", "email_recipient"],
     "ip": ["src_ip", "dst_ip"],
     "domain": ["domain", "url"],
-    "hash": ["file_hash_sha256"]
+    "hash": ["file_hash_sha256", "file_hash_sha1", "file_hash_md5"]
   },
   "budgets": {
     "maxEntities": 8,

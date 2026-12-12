@@ -79,6 +79,24 @@ for the reason it was raised, then investigate it like any other alert. The thre
 the alert name was the file name plus a behavioural indicator, so do not read either as the
 hunter's conclusion.
 
+**Alerts on a Remote Shell session.** From Windows Agent 26.2, Remote Shell runs through a new
+console host. On endpoints without Live Security Update LunarWin263-2.1 (pre-installed from Windows
+Agent 26.3.1), detection logic can flag the session itself, including on domain controllers.
+Before reading such an alert as hands-on-keyboard activity, check:
+
+- the agent version, and whether Live Security Updates are enabled;
+- that a console user opened a Remote Shell session to that agent at that time: in
+  `dataSource.name='ActivityFeed'`, activity `3201` (session created) and `3203` (session ended)
+  for the endpoint, joined on the session ID in `data.channel_id`;
+- what the session ran: activity `3400` points to the session transcript, and the commands are
+  child processes in the session shell's storyline (see mgmt-console-api
+  `references/WORKFLOWS.md`, Remote Shell);
+- that the user and source IP are expected. Only a console user can open a session (a service
+  user is refused), so a session always names a person.
+
+Commands run inside the session are still monitored: judge them on their own. A compromised
+console account with Remote Shell is a real access path, so the initiator check is not optional.
+
 ## IOC enrichment is mandatory and external-only
 
 Every external IP, domain, URL, or file hash is enriched through threat intel (by default the

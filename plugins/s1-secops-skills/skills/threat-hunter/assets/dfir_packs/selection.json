@@ -1,0 +1,53 @@
+{
+  "pivotMap": {
+    "TA0001": ["TA0006", "TA0003", "TA0009", "TA0002"],
+    "TA0002": ["TA0003", "TA0005", "TA0112", "TA0011"],
+    "TA0003": ["TA0004", "TA0006", "TA0001"],
+    "TA0004": ["TA0006", "TA0005", "TA0112"],
+    "TA0005": ["TA0040", "TA0010", "TA0006"],
+    "TA0006": ["TA0008", "TA0007"],
+    "TA0007": ["TA0008", "TA0009"],
+    "TA0008": ["TA0002", "TA0006", "TA0040"],
+    "TA0009": ["TA0010", "TA0005", "TA0112"],
+    "TA0010": ["TA0009", "TA0005", "TA0112", "TA0011"],
+    "TA0011": ["TA0010", "TA0002", "TA0008"],
+    "TA0040": ["TA0005", "TA0112", "TA0008", "TA0003"],
+    "TA0112": ["TA0040", "TA0010", "TA0006"]
+  },
+  "core": {
+    "host": ["lineage_tree", "lineage_cmdlines", "storylines", "net_conn", "net_dns", "proxy_web"],
+    "user": ["id_auth_success", "idp_activity", "proxy_web", "id_auth_fail", "cloud_ops", "id_geo_summary"],
+    "ip": ["id_auth_fail", "id_auth_success", "idp_activity", "proxy_web", "ioc_sweep"],
+    "domain": ["proxy_web", "ioc_sweep"],
+    "hash": ["ioc_sweep"]
+  },
+  "pivotRoles": {
+    "host": ["host"],
+    "user": ["user", "email", "email_recipient"],
+    "ip": ["src_ip", "dst_ip"],
+    "domain": ["domain", "url"],
+    "hash": ["file_hash_sha256"]
+  },
+  "budgets": {
+    "maxEntities": 8,
+    "maxQueries": 120,
+    "rowLimit": 100,
+    "lookbackHours": 6,
+    "longLookbackDays": 7,
+    "techniqueShare": 0.4,
+    "coreShare": 0.7
+  },
+  "stages": ["technique", "core", "tactic", "next", "trigger"],
+  "stageDescriptions": {
+    "technique": "Queries whose techniques match a confirmed technique (exact id first, then the same parent, then the same technique family), taken round robin across the confirmed techniques.",
+    "core": "The entity type's core set, in the order listed under core.",
+    "tactic": "Every other query whose tactic is a confirmed tactic, the broad event-kind queries before the narrow artefact queries (each pack file lists them first).",
+    "next": "Queries of the follow-on tactics in pivotMap, one hop from each confirmed tactic in map order, skipping tactics already confirmed.",
+    "trigger": "For an entity a trigger named: every remaining query that pivots on the entity type, the only stage that picks context timelines."
+  },
+  "allocation": {
+    "presence": "One presence query per entity first (its pivot fields over the candidate sources, grouped by source); the deep queries run only on sources that returned events. It counts against maxQueries.",
+    "waterFill": "What is left of maxQueries is shared among the entities by need: each gets up to an equal share and unused share flows to entities that need more.",
+    "fitShare": "Within an entity's share, a query with all its compiled sources is one unit: technique-stage units up to techniqueShare of the share, then core units up to coreShare together, then one unit from each stage in turn until the share is full."
+  }
+}

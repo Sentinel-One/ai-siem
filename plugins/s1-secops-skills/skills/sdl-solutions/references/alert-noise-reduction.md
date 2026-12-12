@@ -218,3 +218,6 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
   signature either: in the measured case it was the file name followed by a behavioural
   indicator. Those alerts carry `finding_info.analytic.name='Deep Visibility Command'` and no
   `finding_info.analytic.uid` (measured); for Mark as alert, check the console's Initiated by.
+- Do not add an exclusion for alerts on the Remote Shell session itself on Windows Agent 26.2 or
+  later: the fix is enabling Live Security Updates (LunarWin263-2.1 or later). An exclusion on the
+  Remote Shell host process would hide every command run through the session.

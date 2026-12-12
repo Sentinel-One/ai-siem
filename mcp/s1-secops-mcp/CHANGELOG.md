@@ -1,5 +1,83 @@
 # Changelog
 
+## 1.6.7 (image `sentinelone/secops-mcps:1.6.7`, plugin 1.4.11), 2026-12-12
+
+### s1-secops-mcp: added
+
+- `s1_api_post` accepts `outputFile` and `overwrite`. The full JSON response is written to the path (checked against `S1_OUTPUT_DIRS` before the request is sent) and the tool returns `outputFile`, `bytesWritten`, `sha256` and, for a GraphQL connection, the first `data` field's `totalCount`, edge count (`items`) and `pageInfo`, plus the number of GraphQL `errors` returned alongside data. `connectionSummary()` is exported for tests. `tests/regressions-1.6.7.test.mjs` covers it.
+
+### s1-secops-mcp: fixed
+
+- `npm test` runs `tests/regressions-1.6.5.test.mjs` again; the test list named a file that does not exist.
+
+### threat-hunter (new skill)
+
+- `SKILL.md` and `references/`: proactive hunting across every connected source and ATT&CK tactic in three tiers (baseline, targeted, DFIR), threat-led hunting from the tenant's vulnerability findings and named threats, continuous operation, and reporting.
+- `assets/hunts/TA*.json` (130 hunts over 14 tactics, written against field roles), `assets/roles.json` (role to field mappings and source overrides), `assets/dfir_packs/` (83 DFIR queries and their selection rules), `assets/cve_playbooks.json` (11 exposure-class playbooks), `assets/attack/enterprise-attack.json` (ATT&CK 20.1 catalog from `tools/gen_attack_catalog.py`).
+- `scripts/`: `hunt_compile.py` (library validation, per-tenant overrides, private packs from `S1_HUNT_PACKS_DIR`, compiling hunts to PowerQuery per source), `hunt_eval.py` (hit evaluation with fingerprints, baselines and suppressions), `cve_rank.py` (XSPM findings requests, CVE ranking, playbook matching, per-CVE targets), `hunt_state.py`, `dfir_select.py`, `hunt_report.py` (annexes for the post-mortem report engine).
+- Evals (5 cases), invariant tests and hermetic script tests.
+
+### mgmt-console-api
+
+- `references/XSPM_FINDINGS_GRAPHQL.md`: the vulnerability and misconfiguration findings GraphQL (filter types and field ids, score bands, status and maturity values, sorting, paging, worked requests). Linked from `SKILL.md`.
+
+### sdl-solutions
+
+- Incident post-mortem report: report type `hunt` (no hosts required, hunt annexes, `assets/postmortem/body_skeleton_hunt.md`).
+
+### soc-investigator, powerquery, sdl-dashboard
+
+- `soc-investigator/references/ttp-sweep.md` and `SKILL.md`: when to use SWEEP and when to use Threat Hunter. `powerquery/examples/detection-library.md`: promoting a hunt to a detection. `sdl-dashboard/references/data-source-patterns.md`: KEV data through the findings GraphQL.
+
+### tools and CI
+
+- Threat Hunter added to the plugin build, the ai-siem sync rules, the read-only check and the CI eval matrix (nine skills).
+
+## 1.6.6 (image `sentinelone/secops-mcps:1.6.6`, plugin 1.4.11), 2026-12-11
+
+Pier-Luc Charbonneau contributed the incident post-mortem report solution and the SOC Investigator EDR field corrections; his items are marked with his name.
+
+### s1-secops-mcp: added
+
+- Every outbound request (console, SDL, HEC, VirusTotal, Shodan) carries `User-Agent: s1-secops-mcp/<version>`. All server modules fetch through `lib/http.js`, which adds the header unless the caller sets one, and `lib/version.js` is the single release version for `serverInfo` and the header. Purple AI requests carry the same string as their `userAgent` and no longer send a fixed console version or build date. `tests/user-agent.test.mjs` covers every header shape and checks that no module calls the global `fetch` directly.
+
+### s1-secops-mcp: fixed
+
+- Launcher (`docker/s1-secops-mcp-launch.sh`): exits with docker's status as soon as the container exits, including when a Docker engine restart kills it, so the MCP client sees the server disconnect and can reconnect it. Docker and the stdin relay run as separate jobs joined by a FIFO in a private 0700 directory (FIFO mode 0600, removed on exit). A clean client close and SIGTERM behave as before, and a signal that arrives while the launcher is still starting stops the relay and exits without leaving a container behind.
+- Image: base re-pinned to the current `gcr.io/distroless/nodejs24-debian13` build (Node v24.24.0, a security release for TLS, HTTP/2 and crypto; glibc 2.41-12+deb13u6). The Docker build default `BASE_IMAGE` in the Dockerfile matches the pin in `build.sh` and the publish workflow.
+
+### sdl-solutions
+
+- Solution 16, incident post-mortem report: `references/incident-postmortem.md` (playbook), `scripts/postmortem/` (case planner and ingester with secret redaction, verified EDR field schema and read-only PowerQuery guard, query annex generator, standard-library HTML and Markdown report builder with vendor-impersonation and brand guards), `assets/postmortem/` (report skeletons, read-only hunts, the neutral report template), `docs/solutions/incident-postmortem.md` (user guide). Report types `intrusion`, `single-alert` and `non-endpoint`; Data Lake collection with `plan-queries --mode sources` and `--mode datalake`. `init` needs `--scope` or an explicit `--unscoped`; every planned query sets `previewRows: 0`. Evals and invariants cover discoverability, customer ownership, evidence labels, read-only collection and standard-library-only imports. (Pier-Luc Charbonneau)
+- `references/alert-noise-reduction.md`: no exclusion for alerts on the Remote Shell session itself (Windows Agent 26.2 and later); enable Live Security Updates instead.
+- `scripts/lrq_sliced.py` and `assets/rba_console/server.py`: send `User-Agent: s1-secops-skills/<plugin version>`.
+
+### mgmt-console-api
+
+- `references/WORKFLOWS.md`: Remote Shell. Only a console user can open a session; who turned the setting on (activity 87, account state in 5041); the four session activities joined on `data.channel_id`; downloading the session transcript with `s1_api_download`; how the session appears in EDR telemetry.
+- `scripts/` (`S1Client`, `pq.py`, `purple_ai.py`, `inspect_source.py`, the UAM Alert Interface client): send `User-Agent: s1-secops-skills/<plugin version>`.
+
+### sdl-api
+
+- `scripts/sdl_client.py`: sends `User-Agent: s1-secops-skills/<plugin version>`.
+
+### soc-investigator
+
+- `references/investigation-modes.md`: queries use the verified EDR field and event names and run through `powerquery_run` with `edrStrict: true` and explicit `startTime` and `endTime`. (Pier-Luc Charbonneau)
+- `SKILL.md`, `references/investigation-modes.md` and `references/output-structure.md`: a customer-owned HTML post-mortem, or an HTML edition of a report from this skill, comes from the sdl-solutions incident post-mortem report. (Pier-Luc Charbonneau)
+- `references/evidence-and-verdict-discipline.md`: checks before reading an alert on a Remote Shell session as hands-on-keyboard activity: the agent version and Live Security Updates, the session activities, what the session ran, and the user who opened it.
+
+### tools and CI
+
+- `tools/check_user_agent.py` (CI): fails when the User-Agent labels drift from `package.json` or `plugin.json` (`--fix` realigns them) or when a Python client sends an `Authorization` header without the label.
+
+### docs
+
+- `docs/architecture.md`: the User-Agent labels and how to filter on them.
+- `docs/upgrading.md`: the 1.6.5 to 1.6.6 section and a rollback to 1.6.5; current-version references across the docs, launchers and build files move to 1.6.6.
+- The solution lists in `README.md`, `CLAUDE.md`, `docs/zero-to-hero.md`, the plugin README and `sdl-solutions/README.md` say sixteen. (Pier-Luc Charbonneau)
+- `README.md`: the documentation table links every solution guide under `docs/solutions/` (16). `sdl-solutions/README.md`: the outcomes table and example prompts cover PQC readiness and RemoteOps results to SDL.
+
 ## 1.6.5 (image `sentinelone/secops-mcps:1.6.5`, plugin 1.4.10), 2026-12-10
 
 The skills document the new `powerquery_run` fields and parameters as "1.6.5 or later" in `powerquery/SKILL.md` and `docs/mcp-tools.md`.

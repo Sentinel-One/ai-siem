@@ -71,6 +71,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
+# Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
+# tools/check_user_agent.py keeps the version equal to the plugin version.
+USER_AGENT = "s1-secops-skills/1.4.11"
+
 try:
     import requests
     from requests.adapters import HTTPAdapter
@@ -267,7 +271,7 @@ class S1Client:
             "Authorization": f"ApiToken {self.api_token}",
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "s1-mgmt-api-skill/1.1 (+claude)",
+            "User-Agent": USER_AGENT,
         })
 
         # response cache: (path, sorted-params-tuple) -> (expires_ts, body)

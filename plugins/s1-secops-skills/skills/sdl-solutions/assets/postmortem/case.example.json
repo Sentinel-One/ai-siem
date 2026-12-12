@@ -1,0 +1,43 @@
+{
+  "case_id": "acme-web-2026-12",
+  "report_type": "intrusion",
+  "organization": "Acme Corp",
+  "team": "Acme Security Operations",
+  "console": null,
+  "scope": "100000000000000001:200000000000000002",
+  "incident": "Unexpected child processes on application servers",
+  "host_names": ["web01", "web02"],
+  "hosts": {
+    "web01": "0123456789abcdef0123456789abcdef",
+    "web02": "fedcba9876543210fedcba9876543210"
+  },
+  "window": {"start": "2026-12-09T12:00:00Z", "end": "2026-12-10T15:00:00Z"},
+  "host_windows": {"web02": {"start": "2026-12-09T20:00:00Z", "end": "2026-12-10T15:00:00Z"}},
+  "app_processes": ["w3wp.exe"],
+  "scope_days": 14,
+  "collection": {"slice_hours": 24, "slices": 1, "row_limit": 10000, "edr_strict": true},
+  "report": {
+    "title": "Application server incident at Acme Corp",
+    "subtitle": "Sequence of events and post-mortem",
+    "prepared_for": "Acme Corp incident response leadership",
+    "organization": "Acme Corp",
+    "team": "Acme Security Operations",
+    "author": "Acme Security Operations",
+    "author_title": "Incident Response",
+    "accent_color": "#1D4ED8",
+    "non_endorsement": "The findings and conclusions are those of Acme Security Operations. Product references identify evidence sources.",
+    "version": "0.1",
+    "release": false,
+    "date_iso": "2026-12-10",
+    "scope_line": "web01 and web02, 2026-12-09 12:00 to 2026-12-10 15:00 UTC",
+    "classification": "Confidential",
+    "keywords": ["incident report", "post-mortem", "DFIR"],
+    "annex_a_hosts": ["web01", "web02"],
+    "annexes": [{"title": "Annex Q. PowerQueries run", "file": "annex_queries.md"}],
+    "hunt_purposes": {
+      "web_worker_children": "Compare application-worker children with the deployment and compilation baseline.",
+      "cryptominer": "Check process, command-line, DNS and indicator evidence for cryptocurrency mining.",
+      "ip_contacts": "Identify endpoints contacting the incident addresses and verify direction and connection status."
+    }
+  }
+}

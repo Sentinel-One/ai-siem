@@ -1,0 +1,67 @@
+# Tiers and budgets
+
+The hunter spends queries where evidence is. Each tier is a plan of bounded `powerquery_run` calls
+in `<run>/analysis/hunt/plan_tier<N>.json`. Every item carries the exact `arguments` to pass and a
+`label`; `hunt_eval.py ingest` records each result through the post-mortem recorder.
+
+| Tier | Compiles | Scope | Rows per query | Typical count |
+|---|---|---|---|---|
+| registry | field population per source | each source | 300 | about 5 per source, once per 30 days |
+| 0 | every hunt leg, grouped on at most two keys, no time buckets | whole window | 200 | one per hunt leg per eligible source |
+| 1 | the full hunt (all keys, optional keys, buckets, sums) | 20 signal entities per query | 200 | up to 80 |
+| 2 | DFIR pack queries | one entity, `lookbackHours` before its first hit, or `longLookbackDays` for long queries | 100 | up to 120 |
+| full | the full hunt, unscoped | whole window | 200 | one per hunt leg per eligible source |
+
+Every compiled query starts with `dataSource.name = '<source>' and tag != 'logVolume'`, so ingest
+metering rows never count, and ends with `| group n=count(), first=min(timestamp), last=max(timestamp) ... | sort -n | limit N`.
+A result at its row limit is recorded as TRUNCATED: it is the top N, and the coverage annex says so.
+`first_seen` hunts reach back `baselineDays` before the window and sort newest `first` first, so the row limit keeps the entities that appeared most recently.
+
+## Tier 0 signals
+
+`hunt_eval.py evaluate` on a Tier 0 plan compares each primary entity's count with the rolling
+baseline in `state.json` (per hunt, leg and source):
+
+| Signal | When |
+|---|---|
+| `critical` | the hunt's severity is critical: every entity is a signal |
+| `new` | the baseline is warm (three runs or more) and the entity was never seen |
+| `spike` | the entity's count is at least three times its rolling mean |
+| `cold-high` | the baseline is cold and the hunt is high severity (not an anomaly hunt) |
+| `forced` | the hunt id is in `case.json` `hunt.force` |
+
+At most 300 signals, highest severity first. They are grouped into Tier 1 targets of 20 entities
+per query, at most 80 queries; the rest are reported as over budget, never silently dropped.
+
+## Tier 1 hits
+
+Rows are tested against the hunt's shape (`references/hunt-library.md`). Each hit gets:
+
+- `fingerprint` `hf_` + 16 hex: hunt, source and key values, no time. The same activity on the next
+  run has the same fingerprint, so state can mark it `repeat`.
+- `score`: severity (low 10, medium 25, high 45, critical 65), plus 10 if the entity is in
+  `case.json` `hunt.criticalEntities`, plus 10 per other hunt hitting the entity (up to 30), plus 10
+  per other source family (up to 20), plus intel points for a threat-led hit (15 when the target CVE
+  is KEV-listed, 10 for another prioritised CVE, once per entity), minus a prevalence penalty for
+  hunts that fired on many entities in the run (3 to 5 entities: 10; 6 to 20: 20; more: 30). A
+  pattern across the fleet is usually software, not an intrusion. Every part is kept in `scoreParts`.
+- `status`: `new`, `repeat` (fingerprint in state), or `suppressed`.
+
+Hits are grouped by entity (`hg_` + 16 hex). A group is the unit of verdict and of Tier 2 entry.
+
+## Choosing a mode
+
+| Tenant and goal | Mode | Expect |
+|---|---|---|
+| First run, any size | quick | one query per runnable hunt leg per source, capped at 60 by severity |
+| Continuous, every 15 to 60 minutes | standard | Tier 0 is the bulk; Tier 1 and 2 only on signals |
+| A 7 to 30 day look back | deep | `--tier full` with `powerquery_run` `slices` for windows over 24 hours (`count`, `sum`, `min`, `max` merge across slices; pass `merge` with the group keys) |
+
+Cap any plan with `compile --max-queries N`; items beyond the cap are listed as skipped for budget.
+Run independent plan items in parallel batches of about 10, and keep each item's `outputFile` as given.
+
+## Failures
+
+Record every failed call: write `{"<label>": "<error text>"}` to a file and pass it to
+`hunt_eval.py ingest --errors`. A 400 is a library or registry problem (fix it, recompile); a 429 or
+5xx is retried once, then recorded. An unrecorded failure would read as "no evidence of".

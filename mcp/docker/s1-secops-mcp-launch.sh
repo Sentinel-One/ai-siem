@@ -40,7 +40,7 @@
 #   "s1-secops-mcp": { "command": "/abs/path/s1-secops-mcp-launch.sh", "args": ["s1-secops-mcp"] }
 #
 # Environment
-#   S1_MCP_IMAGE   image (default sentinelone/secops-mcps:1.6.5)
+#   S1_MCP_IMAGE   image (default sentinelone/secops-mcps:1.6.7)
 #   S1_PROFILE     keychain profile (default "default")
 #   S1_OUTPUT_DIR  host directory mounted at the same path so outputFile works
 #   S1_CLAUDE_MD_PATH  host CLAUDE.md, mounted read-only into the container
@@ -54,7 +54,7 @@
 set -eu
 
 SERVICE=sentinelone-mcp
-IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.6.5}
+IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.6.7}
 PROFILE=${S1_PROFILE:-default}
 
 die() { trace "die: $*"; echo "s1-secops-mcp-launch: $*" >&2; exit 2; }
@@ -656,24 +656,44 @@ fi
 set -- run -i --rm --name "$CNAME" -e S1_SECRETS_STDIN=1 "$@"
 trace "docker run begin image=$IMAGE server=$CMD missing=${missing:-none}"
 
-# Relay: secrets first, then the client's stdin. Run in the background and wait,
-# so a TERM from the MCP client is handled (a foreground pipeline would defer
-# the trap) and the container is removed rather than orphaned.
+# Relay: secrets first, then the client's stdin. Docker and the relay run as two
+# background jobs joined by a FIFO, and the launcher waits on docker, so:
+#   - a TERM from the MCP client is handled (a foreground pipeline would defer
+#     the trap) and the container is removed rather than orphaned;
+#   - when the container exits on its own (a crash, or a Docker engine restart
+#     that kills every container), the relay is stopped and the launcher exits
+#     with docker's status. Joined by a pipe, the relay stays blocked reading
+#     the client's stdin until the client next writes, so the launcher and its
+#     stdout outlive the container and the client sees a server that is still
+#     connected but answers nothing.
+# The FIFO sits in a private (0700) directory, mode 0600, and holds no data at
+# rest: the secrets pass through it as they did through the pipe.
 exec 3<&0
 # dd, not cat, forwards the client's stdin: Claude Code connects stdio servers
 # over a Unix socket, and the uutils (Rust) cat that recent Ubuntu ships never
 # forwards data arriving on a socket, so the server never saw initialize.
 # dd copies each read as it arrives on pipes and sockets alike; its transfer
 # summary on exit goes to /dev/null (macOS dd has no status=none).
+RELAY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/s1mcp.XXXXXX") || die "could not create a private directory for the stdin relay"
+trap 'rm -rf "$RELAY_DIR"' EXIT
+# Installed before either job starts. A signal that lands before docker is
+# running stops the relay and exits; after that, the container is killed and
+# the wait below sees docker exit.
+PID=; RELAY=
+trap 'docker kill "$CNAME" >/dev/null 2>&1 || true
+  if [ -z "$PID" ]; then [ -z "$RELAY" ] || kill "$RELAY" 2>/dev/null || true; exit 143; fi
+  kill "$PID" $RELAY 2>/dev/null || true' INT TERM HUP
+mkfifo -m 600 "$RELAY_DIR/in" || die "could not create the stdin relay FIFO in $RELAY_DIR"
 trace "relay begin"
-(
-  { printf '%s\n' "$PAYLOAD"; exec dd bs=65536 2>/dev/null <&3; } | docker "$@"
-) &
+{ printf '%s\n' "$PAYLOAD"; exec dd bs=65536 2>/dev/null <&3; } >"$RELAY_DIR/in" &
+RELAY=$!
+docker "$@" <"$RELAY_DIR/in" &
 PID=$!
-trap 'docker kill "$CNAME" >/dev/null 2>&1 || true; kill "$PID" 2>/dev/null || true' INT TERM HUP
 set +e
 wait "$PID"; RC=$?
-# A trapped signal interrupts wait with >128; wait again for the pipeline to finish.
+# A trapped signal interrupts wait with >128; wait again for docker to finish.
 while kill -0 "$PID" 2>/dev/null; do wait "$PID"; RC=$?; done
+# Docker has exited: stop the relay so nothing holds the client's stdout open.
+kill "$RELAY" 2>/dev/null || true
 trace "exit rc=$RC"
 exit $RC

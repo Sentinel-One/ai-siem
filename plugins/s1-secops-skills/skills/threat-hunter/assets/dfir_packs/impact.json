@@ -1,0 +1,111 @@
+{
+  "family": "impact",
+  "queries": [
+    {
+      "id": "impact_renames",
+      "family": "impact",
+      "title": "File renames on the host, by process and new extension",
+      "tactic": "TA0040",
+      "techniques": ["T1486"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {"name": "renames", "kinds": ["file_rename"], "keys": ["process"], "optionalKeys": ["file_ext"]}
+    },
+    {
+      "id": "impact_notes",
+      "family": "impact",
+      "title": "Ransom notes and decryptor files written on the host",
+      "tactic": "TA0040",
+      "techniques": ["T1486"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "notes",
+        "kinds": ["file_create", "file_rename"],
+        "where": [
+          {
+            "role": "file_name",
+            "op": "contains_any",
+            "values": [
+              "restore-my-files",
+              "how_to_decrypt",
+              "decrypt-files",
+              "krab-decrypt",
+              "recovery_instructions",
+              "readme_for_decrypt",
+              "-decrypt.txt",
+              "-decrypt.html",
+              ".hta"
+            ]
+          }
+        ],
+        "keys": ["file_name"],
+        "optionalKeys": ["process"]
+      }
+    },
+    {
+      "id": "impact_antiforensics",
+      "family": "impact",
+      "title": "Recovery inhibition and anti-forensics commands on the host",
+      "tactic": "TA0040",
+      "techniques": ["T1490", "T1070.004"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "cmdline",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "cmdline",
+            "op": "contains_any",
+            "values": [
+              "fsutil file setzerodata",
+              "fsutil usn deletejournal",
+              "vssadmin delete",
+              "wbadmin delete",
+              "cipher /w",
+              "del /f /q",
+              "wmic shadowcopy",
+              "win32_shadowcopy",
+              "bcdedit /set",
+              "mshta"
+            ]
+          }
+        ],
+        "keys": ["cmdline"]
+      }
+    },
+    {
+      "id": "imp_account_delete",
+      "family": "impact",
+      "title": "Local or domain accounts deleted (4726, 4743)",
+      "tactic": "TA0040",
+      "techniques": ["T1531"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "acctdel",
+        "kinds": ["account_delete"],
+        "keys": ["event_type"],
+        "optionalKeys": ["user"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "imp_shutdown",
+      "family": "impact",
+      "title": "Shutdowns and unexpected reboots (41, 1074)",
+      "tactic": "TA0040",
+      "techniques": ["T1529"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "shutdown",
+        "kinds": ["shutdown"],
+        "keys": ["event_type"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

@@ -37,7 +37,7 @@ ai-siem/                # AI SIEM core structure (400+ components)
   │   └── sentinelone/ # 18 official marketplace parsers (*.conf + metadata)
   ├── workflows/       # Automated playbooks and responses (25+ workflows with metadata)
   ├── plugins/         # Claude plugins (skills bundled for Cowork / Claude Code)
-  │   └── s1-secops-skills/  # 8 SentinelOne SecOps skills + built .plugin/.skill bundles
+  │   └── s1-secops-skills/  # 9 SentinelOne SecOps skills + built .plugin/.skill bundles
   └── mcp/             # SentinelOne MCP server (Node.js) + container build
 ```
 
@@ -187,14 +187,14 @@ See [`workflows/community/README.md`](workflows/community/README.md) for the ful
 
 ## SentinelOne SecOps skills
 
-Eight Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills/` for Cowork and Claude Code:
+Nine Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills/` for Cowork and Claude Code:
 
 - **powerquery**: author, debug, and run PowerQuery (Deep Visibility / SDL hunts, STAR rule bodies).
 - **mgmt-console-api**: query and act on the S1 Management Console API (threats, alerts, cases, agents, IOCs, RemoteOps, UAM).
 - **sdl-api**: read data and manage SDL configuration files (parsers, dashboards, lookups) via the SDL API.
 - **sdl-dashboard**: create, edit, and deploy SDL dashboard JSON.
 - **sdl-log-parser**: author and validate SDL log parsers.
-- **sdl-solutions**: deploy packaged SDL solutions from one prompt. Fifteen solutions, each with a guide in [`docs/solutions/`](plugins/s1-secops-skills/docs/solutions/):
+- **sdl-solutions**: deploy packaged SDL solutions from one prompt. Sixteen solutions, each with a guide in [`docs/solutions/`](plugins/s1-secops-skills/docs/solutions/):
   - [Data source onboarding](plugins/s1-secops-skills/docs/solutions/data-source-onboarding.md): raw stream to OCSF, enrichment, dashboard, MITRE detections, threat response.
   - [Asset enrichment](plugins/s1-secops-skills/docs/solutions/asset-enrichment.md): device and user context from the Asset Inventory.
   - [UEBA anomaly detection](plugins/s1-secops-skills/docs/solutions/ueba-anomaly-detection.md): behavioural baselines with SPIKE, DROP, SILENT and NEW-BEHAVIOR detections.
@@ -210,10 +210,12 @@ Eight Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills
   - [Detection testing](plugins/s1-secops-skills/docs/solutions/detection-testing.md): prove a detection before it goes live: platform coverage, real-data validation, synthetic and real-telemetry proof, alert proof and A/B against the current rule.
   - [PQC readiness](plugins/s1-secops-skills/docs/solutions/pqc-readiness.md): where quantum-vulnerable cryptography sits, from native EDR runtime signals and a RemoteOps crypto inventory in the Data Lake, with migration guidance.
   - [RemoteOps results to SDL](plugins/s1-secops-skills/docs/solutions/remoteops-to-sdl.md): run a Data Collection script on explicit endpoints and land its results in the Data Lake as structured events, with no parser.
+  - [Incident post-mortem report](plugins/s1-secops-skills/docs/solutions/incident-postmortem.md): a customer-owned offline HTML report of an incident, built read-only from the console and the Data Lake.
 - **hyperautomation**: build and export Hyperautomation (SOAR) workflow JSON, using the packaged action library (3,690 actions across 226 integrations) and the 156 marketplace templates, searched locally.
 - **soc-investigator**: autonomous DFIR investigation over S1 alerts, cases and third-party sources.
+- **threat-hunter**: proactive, alert-free hunting across every connected source and ATT&CK tactic, plus threat-led hunting from the tenant's own exploitable CVEs, reported as an offline HTML report.
 
-**Current release:** plugin **1.4.10** (PowerQuery cost and slicing guidance, Summary Service rules, a query linter, detection testing for every rule type, custom correlation grouping across data sources, and raising alerts from hunt findings; [what changed](plugins/s1-secops-skills/docs/upgrading.md#164-to-165-plugin-1410)), Docker image **`sentinelone/secops-mcps:1.6.5`** (runs `s1-secops-mcp` 1.6.5: PowerQuery timing, completeness flags, export controls and clearer failures, plus 15 Case Management tools next to the UAM, Detection as Code, Asset Inventory and built-in Purple AI, VirusTotal and Shodan tools). Credentials live in the OS keychain; coming from 1.5.x, re-run `install` and follow the [1.5.7 to 1.6.0 upgrade guide](plugins/s1-secops-skills/docs/upgrading.md#157-to-160). What changed: [release notes 1.6.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.5.md). Install and upgrade: [plugin README](plugins/s1-secops-skills/README.md), [docs/installation.md](plugins/s1-secops-skills/docs/installation.md), [docs/upgrading.md](plugins/s1-secops-skills/docs/upgrading.md).
+**Current release:** plugin **1.4.11** (a Threat Hunter skill for proactive and CVE-led hunting, an incident post-mortem report solution, Remote Shell guidance, SOC Investigator EDR field corrections and a named User-Agent on every Python helper; [what changed](plugins/s1-secops-skills/docs/upgrading.md#166-to-167-plugin-1411)), Docker image **`sentinelone/secops-mcps:1.6.7`** (runs `s1-secops-mcp` 1.6.7: `s1_api_post` can write large responses to a file, a named User-Agent on every request and a launcher that exits with its container, next to the PowerQuery, UAM, Case Management, Detection as Code, Asset Inventory and built-in Purple AI, VirusTotal and Shodan tools). Credentials live in the OS keychain; coming from 1.5.x, re-run `install` and follow the [1.5.7 to 1.6.0 upgrade guide](plugins/s1-secops-skills/docs/upgrading.md#157-to-160). What changed: [release notes 1.6.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.7.md). Install and upgrade: [plugin README](plugins/s1-secops-skills/README.md), [docs/installation.md](plugins/s1-secops-skills/docs/installation.md), [docs/upgrading.md](plugins/s1-secops-skills/docs/upgrading.md).
 
 See [`plugins/s1-secops-skills/docs/skills.md`](plugins/s1-secops-skills/docs/skills.md) for details.
 

@@ -1,0 +1,210 @@
+{
+  "tactic": "TA0007",
+  "hunts": [
+    {
+      "id": "disc_recon_burst",
+      "title": "Burst of different recon commands on one host",
+      "tactic": "TA0007",
+      "technique": "T1082",
+      "techniqueName": "System Information Discovery",
+      "description": "At least 4 different built-in recon binaries (whoami, net, nltest, systeminfo, hostname, ipconfig, tasklist, quser, arp, route, netstat, qwinsta, nslookup) start on one host within 30 minutes.",
+      "severity": "medium",
+      "noise": "Help-desk troubleshooting and login scripts run several of these; a burst under a non-IT account, or right after an alert on the host, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["whoami", "net.exe", "net1.exe", "nltest", "systeminfo", "hostname.exe", "ipconfig", "tasklist", "quser", "arp.exe", "route.exe", "netstat", "qwinsta", "nslookup"]}],
+          "keys": ["host", "spawn_child"],
+          "bucketMinutes": 30
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "spawn_child", "min": 4, "perBucket": true},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "disc_domain_trust_enum",
+      "title": "Domain trust enumeration",
+      "tactic": "TA0007",
+      "technique": "T1482",
+      "techniqueName": "Domain Trust Discovery",
+      "description": "nltest /domain_trusts or /trusted_domains, Get-ADTrust, PowerView trust functions, the .NET GetAllTrustRelationships call, or an LDAP filter for trustedDomain objects.",
+      "severity": "high",
+      "noise": "Rare outside AD administration and migration projects.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/domain_trusts", "/trusted_domains", "get-adtrust", "get-domaintrust", "get-foresttrust", "getalltrustrelationships", "objectclass=trusteddomain", "trustdmp"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_domain_group_enum",
+      "title": "Domain or privileged group enumeration",
+      "tactic": "TA0007",
+      "technique": "T1069.002",
+      "techniqueName": "Domain Groups",
+      "description": "net group /domain, a lookup of Domain Admins or Enterprise Admins, net localgroup administrators /domain, Get-ADGroupMember, or PowerView group functions.",
+      "severity": "medium",
+      "noise": "Admins and audit scripts read group membership; a workstation user account running it is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["group /domain", "group \"domain admins\"", "group \"enterprise admins\"", "localgroup administrators /domain", "get-adgroupmember", "get-netgroup", "get-domaingroup"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_domain_account_enum",
+      "title": "Domain account enumeration",
+      "tactic": "TA0007",
+      "technique": "T1087.002",
+      "techniqueName": "Domain Account",
+      "description": "net user /domain, Get-ADUser, PowerView user functions, dsquery user or wmic useraccount.",
+      "severity": "medium",
+      "noise": "Get-ADUser runs in many admin and HR scripts; net user /domain from a regular workstation account is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["user /domain", "get-aduser", "get-netuser", "get-domainuser", "dsquery user", "wmic useraccount"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_ad_recon_tools",
+      "title": "Active Directory recon tool",
+      "tactic": "TA0007",
+      "technique": "T1087.002",
+      "techniqueName": "Domain Account",
+      "description": "AdFind, SharpHound or BloodHound collection, PingCastle, ADRecon, PowerView, ldapdomaindump or AD Explorer, by command line or process name.",
+      "severity": "high",
+      "noise": "Identity teams run PingCastle and BloodHound audits; anything outside a scheduled assessment is the signal. AdFind is common in ransomware pre-deployment.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["adfind", "sharphound", "invoke-bloodhound", "-collectionmethod", "pingcastle", "adrecon", "powerview", "ldapdomaindump", "adexplorer"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["adfind", "sharphound", "pingcastle", "adexplorer", "ldapdomaindump"]}],
+          "keys": ["host", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_user_session_enum",
+      "title": "Current user privilege or session enumeration",
+      "tactic": "TA0007",
+      "technique": "T1033",
+      "techniqueName": "System Owner/User Discovery",
+      "description": "whoami /all, /priv or /groups, quser, qwinsta, query user or query session.",
+      "severity": "low",
+      "noise": "Support staff and login scripts run these; useful mainly for overlap with other hits on the same host.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["whoami /all", "whoami /priv", "whoami /groups", "whoami.exe /all", "whoami.exe /priv", "whoami.exe /groups", "quser", "qwinsta", "query user", "query session"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_share_enum",
+      "title": "Network share enumeration",
+      "tactic": "TA0007",
+      "technique": "T1135",
+      "techniqueName": "Network Share Discovery",
+      "description": "net share, net view against a host or domain, Get-SmbShare, Win32_Share, or PowerView share finders.",
+      "severity": "medium",
+      "noise": "Drive-mapping scripts and admins list shares; Invoke-ShareFinder or net view across many hosts is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["net share", "net view \\\\", "net view /all", "net view /domain", "net1 view", "get-smbshare", "win32_share", "invoke-sharefinder", "find-domainshare"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_security_software_enum",
+      "title": "Security product enumeration",
+      "tactic": "TA0007",
+      "technique": "T1518.001",
+      "techniqueName": "Security Software Discovery",
+      "description": "A query of the SecurityCenter2 AntiVirusProduct class, Get-MpComputerStatus, tasklist /svc, sc query windefend or fltmc filters.",
+      "severity": "low",
+      "noise": "Monitoring and compliance scripts check Defender status on a schedule; an interactive user or a script host spawned from Office is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["securitycenter2", "antivirusproduct", "get-mpcomputerstatus", "tasklist /svc", "sc query windefend", "fltmc filters", "fltmc.exe filters"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_cloud_iam_enum",
+      "title": "Burst of cloud IAM enumeration calls",
+      "tactic": "TA0007",
+      "technique": "T1087.004",
+      "techniqueName": "Cloud Account",
+      "description": "One principal calls at least 6 different IAM listing operations (ListUsers, ListRoles, ListPolicies, ListAccessKeys, GetAccountAuthorizationDetails ...) within an hour.",
+      "severity": "medium",
+      "noise": "Cloud security posture tools and the console's IAM pages make these calls; a principal that does not normally read IAM, or a new source IP, is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_iam_enum"], "keys": [["user", "email"], "cloud_operation"], "optionalKeys": ["src_ip"], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "distinct", "by": "user", "distinctOf": "cloud_operation", "min": 6, "perBucket": true}
+    },
+    {
+      "id": "disc_internal_host_sweep",
+      "title": "One source connects to many hosts on admin ports",
+      "tactic": "TA0007",
+      "technique": "T1046",
+      "techniqueName": "Network Service Discovery",
+      "description": "One source IP reaches at least 30 different destination IPs on SMB, RDP, SSH, RPC, NetBIOS, WinRM, SQL, VNC or LDAP ports within 10 minutes.",
+      "severity": "high",
+      "noise": "Vulnerability scanners, asset discovery, backup and software deployment servers sweep by design; keep their addresses in the exclusion list.",
+      "families": ["network", "endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "dst_port", "op": "equals_any", "values": ["445", "3389", "22", "135", "139", "5985", "5986", "1433", "3306", "5900", "389"]}],
+          "keys": ["src_ip", "dst_port", "dst_ip"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "dst_ip", "min": 30, "perBucket": true},
+      "sourceRef": "CLAUDE.md section 8"
+    }
+  ]
+}

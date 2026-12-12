@@ -1,0 +1,258 @@
+{
+  "description": "CVE class to hunt mapping for threat-led hunting. A CVE matches a playbook when every match regex (case-insensitive) is found in its field: software (affected software names), software_vendor, title (the finding titles, such as 'Windows Kernel Elevation of Privilege Vulnerability') or any (all three joined), or when its id is listed in cves. A finding's own vendor and product name the scanner, not the software, so they are not matched. A CVE that matches nothing gets generic_exploitation. Hunts and DFIR queries are library ids; hunt_compile.py validate checks them.",
+  "playbooks": [
+    {
+      "id": "edge_appliance",
+      "title": "VPN, firewall and edge appliance",
+      "match": {
+        "any": "fortinet|fortios|fortigate|fortiweb|fortimanager|ivanti|pulse ?secure|connect secure|citrix|netscaler|pan-?os|globalprotect|cisco (asa|ios xe|firepower|ftd|secure firewall)|adaptive security appliance|sonicwall|check ?point|\\bf5\\b|big-?ip|junos|zyxel|sophos (firewall|xg)|watchguard"
+      },
+      "exploitation": "Pre-auth exploitation of an internet-facing appliance, followed by VPN sessions from new places, new admin accounts on the appliance, and lateral movement from the VPN pool.",
+      "hunts": [
+        "id_new_source_ip_for_user",
+        "id_impossible_travel",
+        "id_dormant_account_use",
+        "recon_inbound_port_scan",
+        "recon_ips_scan_signature",
+        "per_account_created",
+        "lat_rdp_new_pair",
+        "disc_internal_host_sweep",
+        "c2_tunnel_tools",
+        "net_rare_external_destination"
+      ],
+      "dfir": [
+        "id_geo_summary",
+        "id_proxy_logins",
+        "id_auth_success",
+        "lateral_ports",
+        "net_conn"
+      ]
+    },
+    {
+      "id": "public_web_app",
+      "title": "Internet-facing web application or server",
+      "match": {
+        "any": "microsoft exchange|exchange server|sharepoint|confluence|\\bjira\\b|bitbucket|moveit|goanywhere|weblogic|websphere|tomcat|struts|log4j|spring (framework|boot|cloud|security)|jboss|wildfly|drupal|wordpress|joomla|\\bphp\\b|apache http|\\bhttpd\\b|\\bnginx\\b|\\biis\\b|internet information services|asp\\.net|coldfusion|liferay|teamcity|jenkins|gitlab|crushftp|papercut|zimbra|roundcube|e-business suite|netweaver"
+      },
+      "exploitation": "Remote code execution in a web tier: the web server process spawns a shell, writes a web shell, downloads tooling, then stages or sends out data.",
+      "hunts": [
+        "ia_public_app_child_shell",
+        "per_webshell_spawn",
+        "ep_ingress_tool_transfer",
+        "ep_encoded_powershell",
+        "exec_linux_reverse_shell",
+        "ep_rare_parent_child",
+        "net_nonstandard_port_outbound",
+        "col_archive_staging_large",
+        "exf_cmdline_upload"
+      ],
+      "dfir": [
+        "lineage_tree",
+        "lineage_cmdlines",
+        "persist_services",
+        "net_conn",
+        "col_archive_tools"
+      ]
+    },
+    {
+      "id": "managed_file_transfer",
+      "title": "Managed file transfer",
+      "match": {
+        "any": "moveit|goanywhere|\\bcleo\\b|crushftp|accellion|kiteworks|wing ?ftp|serv-u|filezilla server"
+      },
+      "exploitation": "Mass data theft through a file-transfer service: web shell on the transfer host, then large outbound transfers.",
+      "hunts": [
+        "per_webshell_spawn",
+        "ia_public_app_child_shell",
+        "net_high_volume_outbound",
+        "exf_file_share_upload_volume",
+        "exf_ftp_outbound",
+        "col_archive_staging_large"
+      ],
+      "dfir": [
+        "lineage_tree",
+        "exf_large_uploads",
+        "exf_transfer_tools",
+        "net_conn"
+      ]
+    },
+    {
+      "id": "browser",
+      "title": "Web browser",
+      "match": {
+        "any": "microsoft edge|google chrome|\\bchrome\\b|chromium|firefox|safari|webkit|\\bv8\\b|opera browser|brave browser"
+      },
+      "exploitation": "Drive-by exploitation: the browser spawns an unusual child or drops a new executable, which then reaches out to new infrastructure.",
+      "hunts": [
+        "ep_rare_parent_child",
+        "ep_first_seen_process",
+        "ep_ingress_tool_transfer",
+        "net_rare_external_destination",
+        "cred_browser_store_access"
+      ],
+      "dfir": [
+        "lineage_tree",
+        "exe_user_dirs",
+        "net_dns",
+        "proxy_web"
+      ]
+    },
+    {
+      "id": "office_document",
+      "title": "Office, PDF and archive handlers",
+      "match": {
+        "any": "microsoft (office|word|excel|outlook|powerpoint|365 apps|onenote)|\\boffice\\b|acrobat|adobe reader|foxit|winrar|7-?zip|libreoffice"
+      },
+      "exploitation": "A crafted document or archive delivered by mail: the handler spawns a script host or LOLBin that downloads a payload.",
+      "hunts": [
+        "ep_office_spawns_shell",
+        "email_malicious_delivery",
+        "email_link_clicked",
+        "ep_lolbin_network",
+        "st_mshta_remote",
+        "st_regsvr32_scriptlet",
+        "ep_encoded_powershell"
+      ],
+      "dfir": [
+        "lineage_tree",
+        "exe_user_dirs",
+        "net_dns"
+      ]
+    },
+    {
+      "id": "windows_privilege_escalation",
+      "title": "Windows local privilege escalation",
+      "match": {
+        "software": "\\bwindows\\b",
+        "title": "elevation of privilege|privilege escalation|escalate privileges"
+      },
+      "exploitation": "A foothold escalates to SYSTEM, then dumps credentials, tampers with security tools or installs a service.",
+      "hunts": [
+        "pe_token_impersonation_tools",
+        "pe_uac_bypass_registry",
+        "pe_uac_autoelevate_child",
+        "pe_service_binpath_change",
+        "ep_lsass_access",
+        "cred_dumping_tools",
+        "ep_security_tool_tamper",
+        "ep_service_install"
+      ],
+      "dfir": [
+        "cred_lsass",
+        "lineage_tree",
+        "persist_services",
+        "evasion_events"
+      ]
+    },
+    {
+      "id": "linux_privilege_escalation",
+      "title": "Linux and Unix privilege escalation or remote access",
+      "match": {
+        "any": "\\blinux\\b|glibc|libc6|libc-bin|\\bsudo\\b|polkit|pkexec|openssh|\\bxz\\b|\\bcups\\b|\\bbash\\b|systemd"
+      },
+      "exploitation": "Root on a Linux host: reverse shells, cron persistence, audit or history tampering.",
+      "hunts": [
+        "exec_linux_reverse_shell",
+        "per_linux_cron_write",
+        "di_linux_audit_disabled",
+        "di_disable_history_logging",
+        "per_account_created",
+        "imp_cryptominer"
+      ],
+      "dfir": [
+        "lineage_cmdlines",
+        "eva_history_cmd",
+        "eva_history_files",
+        "persist_cmdline"
+      ]
+    },
+    {
+      "id": "remote_management",
+      "title": "Remote monitoring, management and support tools",
+      "match": {
+        "any": "screenconnect|connectwise|anydesk|teamviewer|simplehelp|kaseya|n-able|solarwinds|atera|splashtop|beyondtrust|bomgar|manageengine|ninja ?one|datto"
+      },
+      "exploitation": "Abuse of a remote-management platform to push tooling or ransomware to many hosts at once.",
+      "hunts": [
+        "c2_remote_access_tool_new",
+        "ep_new_package_mass_deploy",
+        "ep_psexec_style",
+        "lat_admin_share_fanout",
+        "ep_rare_parent_child",
+        "imp_service_stop_mass"
+      ],
+      "dfir": [
+        "c2_remote_tools",
+        "lineage_tree",
+        "lateral_shares"
+      ]
+    },
+    {
+      "id": "identity_infrastructure",
+      "title": "Directory, authentication and identity services",
+      "match": {
+        "any": "active directory|domain controller|netlogon|\\bntlm\\b|kerberos|certificate services|\\bad cs\\b|\\badfs\\b|federation services|\\bokta\\b|\\bentra\\b|azure ad|pingfederate|ping identity|keycloak"
+      },
+      "exploitation": "Domain or tenant takeover: privilege grants, DCSync, roasting, pass-the-hash and sign-ins from new places.",
+      "hunts": [
+        "id_privilege_grant",
+        "pe_privileged_group_add",
+        "cred_dcsync",
+        "cred_kerberoast_rc4",
+        "cred_asrep_roast",
+        "lat_pass_the_hash",
+        "id_password_spray",
+        "id_new_source_ip_for_user"
+      ],
+      "dfir": [
+        "id_kerberos",
+        "id_auth_success",
+        "id_lifecycle",
+        "id_mfa_priv"
+      ]
+    },
+    {
+      "id": "backup_and_virtualization",
+      "title": "Backup and virtualization platforms",
+      "match": {
+        "any": "veeam|esxi|vcenter|vsphere|hyper-v|nutanix|commvault|veritas|netbackup|rubrik|acronis"
+      },
+      "exploitation": "Pre-ransomware: backups deleted or disabled, services stopped, then mass encryption.",
+      "hunts": [
+        "imp_backup_tool_delete",
+        "ep_shadow_copy_delete",
+        "cloud_backup_tamper",
+        "imp_service_stop_mass",
+        "imp_ransom_extension",
+        "ep_mass_rename",
+        "lat_rdp_fanout"
+      ],
+      "dfir": [
+        "impact_renames",
+        "impact_notes",
+        "impact_antiforensics",
+        "lateral_ports"
+      ]
+    },
+    {
+      "id": "generic_exploitation",
+      "title": "Any exploited CVE (fallback)",
+      "exploitation": "Post-exploitation common to most classes: unusual child processes, first-seen binaries, tool downloads, persistence and new external destinations.",
+      "hunts": [
+        "ep_rare_parent_child",
+        "ep_first_seen_process",
+        "ep_ingress_tool_transfer",
+        "ep_encoded_powershell",
+        "ep_new_scheduled_task",
+        "ep_lolbin_network",
+        "net_rare_external_destination"
+      ],
+      "dfir": [
+        "lineage_tree",
+        "lineage_cmdlines",
+        "persist_tasks",
+        "net_conn"
+      ]
+    }
+  ]
+}

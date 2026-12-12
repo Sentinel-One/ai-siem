@@ -59,7 +59,7 @@ import requests
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from s1_client import S1Client  # noqa: E402
+from s1_client import USER_AGENT, S1Client  # noqa: E402
 from pq import list_data_sources, PQError  # noqa: E402
 
 
@@ -183,7 +183,8 @@ def _run_sdl_query(client: Any, log_filter: str, *,
     }
     r = requests.post(f"{base}/sdl/api/query",
                       headers={"Authorization": f"Bearer {jwt}",
-                               "Content-Type": "application/json"},
+                               "Content-Type": "application/json",
+                               "User-Agent": USER_AGENT},
                       json=body, timeout=timeout_s)
     if r.status_code != 200:
         raise PQError(
@@ -235,7 +236,8 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
     end = datetime.now(timezone.utc).replace(microsecond=0)
     start = end - timedelta(hours=hours)
     headers = {"Authorization": f"Bearer {jwt}",
-               "Content-Type": "application/json"}
+               "Content-Type": "application/json",
+               "User-Agent": USER_AGENT}
 
     # Server-side cap. `log.limit` is the accepted field name; the
     # more obvious `maxCount`/`limit` on the outer body don't exist.

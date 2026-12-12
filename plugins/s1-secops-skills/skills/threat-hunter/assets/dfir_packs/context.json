@@ -1,0 +1,44 @@
+{
+  "family": "context",
+  "queries": [
+    {
+      "id": "ctx_telemetry_days",
+      "family": "context",
+      "title": "Telemetry volume per day for the host (long lookback: gaps show when logs stop leaving it)",
+      "tactic": "context",
+      "techniques": [],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "long": true,
+      "leg": {"name": "telemetry", "kinds": ["any"], "keys": ["event_type"], "bucketMinutes": 1440}
+    },
+    {
+      "id": "ctx_user_days",
+      "family": "context",
+      "title": "Activity volume per day for the user (long lookback, the UBA baseline input)",
+      "tactic": "context",
+      "techniques": [],
+      "pivots": ["user"],
+      "families": ["endpoint"],
+      "long": true,
+      "leg": {"name": "activity", "kinds": ["any"], "keys": ["host"], "bucketMinutes": 1440}
+    },
+    {
+      "id": "ctx_indicator_days",
+      "family": "context",
+      "title": "EDR behavioural indicators per day (long lookback)",
+      "tactic": "context",
+      "techniques": [],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "edr": true,
+      "long": true,
+      "leg": {
+        "name": "indicators",
+        "kinds": ["behavior_indicator"],
+        "keys": ["indicator_name"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

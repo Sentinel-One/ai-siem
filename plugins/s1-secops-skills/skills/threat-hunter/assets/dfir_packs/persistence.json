@@ -1,0 +1,118 @@
+{
+  "family": "persistence",
+  "queries": [
+    {
+      "id": "persist_tasks",
+      "family": "persistence",
+      "title": "Scheduled tasks registered on the host",
+      "tactic": "TA0003",
+      "techniques": ["T1053.005"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {"name": "tasks", "kinds": ["task_create"], "keys": ["task_name"], "optionalKeys": ["process"]}
+    },
+    {
+      "id": "persist_services",
+      "family": "persistence",
+      "title": "Services installed on the host",
+      "tactic": "TA0003",
+      "techniques": ["T1543.003"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "services",
+        "kinds": ["service_install"],
+        "keys": ["service_name"],
+        "optionalKeys": ["service_path"]
+      }
+    },
+    {
+      "id": "persist_runkeys",
+      "family": "persistence",
+      "title": "Autostart registry keys written on the host",
+      "tactic": "TA0003",
+      "techniques": ["T1547.001"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "runkeys",
+        "kinds": ["registry_write"],
+        "where": [
+          {
+            "role": "registry_path",
+            "op": "contains_any",
+            "values": ["\\currentversion\\run", "\\winlogon\\", "\\policies\\explorer\\run", "\\services\\"]
+          }
+        ],
+        "keys": ["registry_path"],
+        "optionalKeys": ["process"]
+      }
+    },
+    {
+      "id": "persist_cmdline",
+      "family": "persistence",
+      "title": "Persistence set up from a command line on the host",
+      "tactic": "TA0003",
+      "techniques": ["T1053.005", "T1543.003", "T1547.001"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "cmdline",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "cmdline",
+            "op": "contains_any",
+            "values": [
+              "schtasks /create",
+              "schtasks.exe /create",
+              "register-scheduledtask",
+              "sc create",
+              "sc.exe create",
+              "new-service",
+              "reg add",
+              "\\currentversion\\run"
+            ]
+          }
+        ],
+        "keys": ["cmdline"]
+      }
+    },
+    {
+      "id": "per_rdp_group",
+      "family": "persistence",
+      "title": "Account added to a local group such as Remote Desktop Users (4732)",
+      "tactic": "TA0003",
+      "techniques": ["T1098"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "group",
+        "kinds": ["privilege_grant"],
+        "keys": ["event_type"],
+        "optionalKeys": ["user"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "per_browser_ext",
+      "family": "persistence",
+      "title": "New Chrome extension directories created",
+      "tactic": "TA0003",
+      "techniques": ["T1176"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "ext",
+        "kinds": ["file_create"],
+        "where": [
+          {"role": "file_path", "op": "contains_any", "values": ["Google\\Chrome\\User Data"]},
+          {"role": "file_path", "op": "contains_any", "values": ["\\Extensions\\"]}
+        ],
+        "keys": ["process"],
+        "optionalKeys": ["file_path"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

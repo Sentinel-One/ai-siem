@@ -83,7 +83,7 @@ query PurpleQuery($input: String!) {
     isAsync: false
     contentType: NATURAL_LANGUAGE
     tenantDetails: {
-      userDetails: { sessionId: null emailAddress: null userAgent: "s1-secops-mcp" buildDate: null buildHash: null }
+      userDetails: { sessionId: null emailAddress: null userAgent: "s1-secops-mcp/<version>" buildDate: null buildHash: null }
       consoleDetails: { consoleId: null tenantId: null accountId: null siteId: null baseUrl: "https://<region>.sentinelone.net" version: null }
     }
     conversation: { id: "<unique id>", messages: [], entitlements: null }

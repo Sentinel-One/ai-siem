@@ -12,15 +12,15 @@ Each user runs their own instance on their own machine, with their own credentia
 | Group | Tool | Skill |
 |-------|------|-------|
 | PowerQuery | `powerquery_enumerate_sources` | powerquery |
-| PowerQuery | `powerquery_run` | powerquery |
-| PowerQuery | `powerquery_schema_discover` | powerquery |
+| PowerQuery | `powerquery_run` | powerquery / threat-hunter |
+| PowerQuery | `powerquery_schema_discover` | powerquery / threat-hunter |
 | Mgmt Console | `purple_ai_alert_summary` | mgmt-console-api |
 | Mgmt Console | `purple_ai_query` | mgmt-console-api / powerquery / soc-investigator |
 | Mgmt Console | `s1_api_delete` | mgmt-console-api |
 | Mgmt Console | `s1_api_download` | mgmt-console-api |
 | Mgmt Console | `s1_api_get` | mgmt-console-api |
 | Mgmt Console | `s1_api_patch` | mgmt-console-api |
-| Mgmt Console | `s1_api_post` | mgmt-console-api |
+| Mgmt Console | `s1_api_post` | mgmt-console-api / threat-hunter |
 | Mgmt Console | `s1_api_put` | mgmt-console-api |
 | Mgmt Console | `uam_add_note` | mgmt-console-api |
 | Mgmt Console | `uam_assign_alert` | mgmt-console-api |
@@ -71,8 +71,8 @@ Each user runs their own instance on their own machine, with their own credentia
 | Case Management | `case_update` | mgmt-console-api |
 | Threat Intel | `ti_shodan_dns` | soc-investigator (SHODAN_API_KEY) |
 | Threat Intel | `ti_shodan_host` | soc-investigator (SHODAN_API_KEY) |
-| Threat Intel | `ti_vt_lookup` | soc-investigator (VIRUSTOTAL_API_KEY) |
-| Threat Intel | `ti_vt_relationship` | soc-investigator (VIRUSTOTAL_API_KEY) |
+| Threat Intel | `ti_vt_lookup` | soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY) |
+| Threat Intel | `ti_vt_relationship` | soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY) |
 <!-- END AUTO-GENERATED TOOLS TABLE -->
 
 **Read-only by default (1.5.5 and later).** Every call that would change the tenant is refused before any network request: the 29 write tools (`s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `ha_import_workflow`, `ha_delete_workflow`, `dac_apply`, and the ten case writes `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply`, `case_rules_scope`), `s1_api_post` outside its query allowlist, and `powerquery_run` with `| savelookup`. The other 26 tools, including `purple_ai_query`, `dac_export`, `dac_diff`, the four `asset_inventory_*` tools and the four threat-intelligence tools, always run. Tools stay listed; while read-only, write tool descriptions start with `[Disabled: read-only mode, S1_READ_ONLY]`, and every tool carries `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Set `S1_READ_ONLY=false` to enable write (Docker launcher: `install --read-write`; `.mcpb`: turn off **Read-only mode (recommended)**; Node: `"S1_READ_ONLY": "false"` in the entry's `env` block). The classification lives in `lib/access.js`. Full reference: **[docs/read-only.md](../../plugins/s1-secops-skills/docs/read-only.md)**; per-tool access: [docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md#read-only-mode-155-and-later).
@@ -114,7 +114,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/Sentinel-O
   "mcpServers": {
     "s1-secops-mcp": {
       "command": "<home>/.local/bin/s1-secops-mcp-launch.sh",
-      "args": ["--image", "sentinelone/secops-mcps:1.6.5", "s1-secops-mcp"]
+      "args": ["--image", "sentinelone/secops-mcps:1.6.7", "s1-secops-mcp"]
     }
   }
 }
@@ -182,7 +182,7 @@ IOC writes (`/threat-intelligence/iocs`) refuse a token whose user spans several
 ### Redaction and output files
 
 - Token values are masked in every tool response and every log line.
-- `outputFile` (on `powerquery_run`, `s1_api_get`, `s1_api_download`, `ha_export_workflow`) writes only inside `S1_OUTPUT_DIRS` (path-list; default: home and temp directories), refuses symlinks and dot or autostart paths below the root, never replaces an existing file unless `overwrite: true`, and creates files mode 0600. In the Docker image (`S1_IN_CONTAINER=1`) there is no default root: only the folder shared with `install --output-dir` is allowed, and without one every `outputFile` is refused with that advice, because the container's home and temp folders are lost when it exits.
+- `outputFile` (on `powerquery_run`, `s1_api_get`, `s1_api_post`, `s1_api_download`, `ha_export_workflow`) writes only inside `S1_OUTPUT_DIRS` (path-list; default: home and temp directories), refuses symlinks and dot or autostart paths below the root, never replaces an existing file unless `overwrite: true`, and creates files mode 0600. In the Docker image (`S1_IN_CONTAINER=1`) there is no default root: only the folder shared with `install --output-dir` is allowed, and without one every `outputFile` is refused with that advice, because the container's home and temp folders are lost when it exits.
 
 ### Security limit
 
@@ -243,6 +243,8 @@ s1-secops-mcp/
   lib/
     cli.js                    setup / status / forget / exec subcommands
     server-core.js            Tool registry, JSON-RPC dispatch
+    version.js                Release version (serverInfo and User-Agent)
+    http.js                   fetch for every outbound request; adds User-Agent: s1-secops-mcp/<version>
     stdio-transport.js        stdin/stdout JSON-RPC loop
     keystore.js               OS keychain backends (macOS security, Linux secret-tool, @napi-rs/keyring)
     credentials.js            Per-value resolution: env, then keychain

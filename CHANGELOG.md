@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.6.7 and s1-secops-skills plugin 1.4.11: Threat Hunter skill
+
+- threat-hunter (new skill): alert-free hunting across every connected source and ATT&CK tactic. 130 role-based hunts compiled against each source's real fields, a baseline pass, targeted hunts and 83 DFIR queries, run state with baselines and suppressions, per-tenant tuning and private hunt packs. Scoring lowers hits from hunts that fire on many entities and raises hosts with a KEV or critical CVE. Threat-led hunting ranks the tenant's open vulnerability findings (KEV, exploited in the wild, EPSS, exploit maturity, risk score) and hunts the affected assets. Reports through the incident post-mortem engine as report type `hunt`. Guide: [skills](plugins/s1-secops-skills/docs/skills.md#threat-hunter).
+- s1-secops-mcp: `s1_api_post` accepts `outputFile` and `overwrite`; the response goes to disk and the tool returns a summary (total count, paging cursor, rows on the page, bytes, SHA-256).
+- mgmt-console-api: a reference for the vulnerability and misconfiguration findings GraphQL.
+- sdl-solutions: report type `hunt` in the incident post-mortem report.
+- soc-investigator, powerquery, sdl-dashboard: pointers to Threat Hunter and the findings GraphQL.
+- Image: base unchanged (the current distroless Node 24 build); no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.6.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.7.md).
+
+### Added - s1-secops-mcp 1.6.6 and s1-secops-skills plugin 1.4.11: incident post-mortem report, named User-Agent, launcher exit
+
+- sdl-solutions: the incident post-mortem report (solution 16). A customer-owned, offline HTML report (plus Markdown) built read-only from the console and the Data Lake, in three shapes (intrusion, single alert, non-endpoint), with secrets masked at ingest and every executed query in an annex. Guide: [incident post-mortem report](plugins/s1-secops-skills/docs/solutions/incident-postmortem.md).
+- s1-secops-mcp: every request (console, SDL, HEC, VirusTotal, Shodan) carries `User-Agent: s1-secops-mcp/1.6.6`, and Purple AI requests carry the same string. The skills' Python clients send `User-Agent: s1-secops-skills/1.4.11`.
+- Launcher (macOS, Linux): exits as soon as the container exits, so the client sees the server disconnect and can reconnect it; a signal during startup leaves no container behind.
+- mgmt-console-api, soc-investigator and sdl-solutions: Remote Shell. Who can open a session and who turned it on, the session activities and transcript, the session in EDR telemetry, checks before reading an alert on a session as hands-on-keyboard activity, and no exclusion for the session itself.
+- soc-investigator: investigation queries use verified EDR field names and run with strict EDR field checking.
+- Docs: every solution guide is linked from the plugin README.
+- Image: base updated to the current distroless Node 24 build (Node v24.24.0, glibc 2.41-12+deb13u6).
+- Plugin bundle rebuilt at 1.4.11.
+- Contributors: Pier-Luc Charbonneau (the incident post-mortem report solution and the SOC Investigator EDR field corrections).
+- Release notes: [s1-secops-skills 1.6.6](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.6.md).
+
 ### Added - s1-secops-mcp 1.6.5 and s1-secops-skills plugin 1.4.10: PowerQuery timing, exports and diagnostics
 
 - s1-secops-mcp: `powerquery_run` reports `elapsedMs` and SDL's completeness flags (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`) per result and per slice.

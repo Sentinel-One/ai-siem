@@ -40,12 +40,15 @@ CLAUDE.md                       Main instruction layer: SOC Analyst persona, ses
                                 Decides what to do and invokes skills as needed.
        │  invokes skills
        ▼
-sdl-solutions                   Umbrella orchestrator for 15 packaged solutions. On a "deploy /
+sdl-solutions                   Umbrella orchestrator for 16 packaged solutions. On a "deploy /
                                 onboard / monitor a whole solution" request it runs first, collects
                                 parameters, previews, then drives the primitive skills below in
                                 dependency order.
 soc-investigator                Investigation orchestrator: staged DFIR triage of an alert, or an
                                 alert-agnostic SWEEP for MITRE-mapped TTPs, with verdict gates.
+threat-hunter                   Hunt orchestrator: a principal SOC analyst's and IR hunter's method.
+                                Hunts every ATT&CK tactic across every source with no alert, plus
+                                CVE-led hunts from the tenant's own exposure, and reports.
        │  orchestrates
        ▼
 Primitive skills (SKILL.md)     Procedural knowledge: confirmed API schemas, field requirements, patterns
@@ -65,7 +68,7 @@ MCP Server                      Live API access, outside the Cowork sandbox prox
                                 (VirusTotal hosted MCP, SentinelOne purple-mcp, another TI provider)
 ```
 
-**CLAUDE.md** is the brain: it sets the operating persona and invokes skills as the task demands. **sdl-solutions** is the umbrella skill: for whole-solution work it runs first and orchestrates the primitive skills (PowerQuery, dashboard, parser, Hyperautomation, SDL API, Mgmt Console) in order, previewing before it deploys. **Skills** encode confirmed API behaviour, including field schemas validated against live tenants, so Claude doesn't guess field names, and they reach `*.sentinelone.net` through the **MCP servers**, which run on your machine, outside the Cowork sandbox proxy, and read credentials from the OS keychain. For a single query, dashboard, parser, or workflow, Claude calls the matching primitive skill directly without the umbrella.
+**CLAUDE.md** is the brain: it sets the operating persona and invokes skills as the task demands. **sdl-solutions** is the umbrella skill: for whole-solution work it runs first and orchestrates the primitive skills (PowerQuery, dashboard, parser, Hyperautomation, SDL API, Mgmt Console) in order, previewing before it deploys. **Skills** encode confirmed API behaviour, including field schemas validated against live tenants, so Claude doesn't guess field names, and they reach `*.sentinelone.net` through the **MCP servers**, which run on your machine, outside the Cowork sandbox proxy, and read credentials from the OS keychain. **soc-investigator** works one alert or case to a verdict; **threat-hunter** hunts with no alert at all and hands what it confirms to soc-investigator. For a single query, dashboard, parser, or workflow, Claude calls the matching primitive skill directly without the umbrella.
 
 Full architecture details: [docs/architecture.md](./docs/architecture.md)
 
@@ -83,8 +86,9 @@ The plugin bundles every skill; installing it is sufficient. No individual skill
 | sdl-dashboard | Design, author, and deploy SDL dashboards: panels, tabs, parameters, and full dashboard JSON. See [docs/sdl-dashboard.md](./docs/sdl-dashboard.md) for all supported panel types |
 | sdl-log-parser | Author and validate SDL log parsers for any log format, with OCSF field mapping by default |
 | hyperautomation | Design and generate Hyperautomation workflow JSON, with optional live console import. Includes interaction forms: pause a run to collect structured input from a person, then branch on their answers |
-| sdl-solutions | Deploy packaged, repeatable SDL solutions into a customer site from one short prompt: data source onboarding (raw stream to OCSF + enrichment + dashboard + MITRE detections + threat-response flow) , asset enrichment of raw logs (device/user context from the Asset Inventory), UEBA behavioural anomaly detection (z-score baselining of any signal), per-device ingest health monitoring (anomaly detection on a 7-day hour-of-day baseline: volume spike/drop, ingest lag, ingest loss, and parser drift, with a dashboard and email notifications), detection exclusions, Risk-Based Alerting, Detection as Code (manage Custom Detection rules from Git with the console's native Detection as Code engine: YAML rules, a console-computed diff on pull request, apply on merge), alert noise reduction (find and quiet the sources flooding the alert queue: an ingestion-filter recommendation, an auto-resolve flow, and a noise-vs-signal dashboard), custom detections with MITRE mapping (a watchdog flow that posts the alert with ATT&CK attached, since STAR rules cannot carry it), query slicing (long-window PowerQuery as parallel time slices, merged), and an unprotected endpoints report (Network Discovery devices with no SentinelOne agent, read-only), Case Management onboarding (starter case creation rules, tested end to end), detection testing (prove a detection before go-live: platform coverage, real-data validation, synthetic and real-telemetry proof, alert proof, A/B), PQC readiness (crypto exposure from EDR runtime signals and a RemoteOps inventory), and RemoteOps results to SDL. Fifteen solutions in all. Orchestrates the skills above |
+| sdl-solutions | Deploy packaged, repeatable SDL solutions into a customer site from one short prompt: data source onboarding (raw stream to OCSF + enrichment + dashboard + MITRE detections + threat-response flow) , asset enrichment of raw logs (device/user context from the Asset Inventory), UEBA behavioural anomaly detection (z-score baselining of any signal), per-device ingest health monitoring (anomaly detection on a 7-day hour-of-day baseline: volume spike/drop, ingest lag, ingest loss, and parser drift, with a dashboard and email notifications), detection exclusions, Risk-Based Alerting, Detection as Code (manage Custom Detection rules from Git with the console's native Detection as Code engine: YAML rules, a console-computed diff on pull request, apply on merge), alert noise reduction (find and quiet the sources flooding the alert queue: an ingestion-filter recommendation, an auto-resolve flow, and a noise-vs-signal dashboard), custom detections with MITRE mapping (a watchdog flow that posts the alert with ATT&CK attached, since STAR rules cannot carry it), query slicing (long-window PowerQuery as parallel time slices, merged), and an unprotected endpoints report (Network Discovery devices with no SentinelOne agent, read-only), Case Management onboarding (starter case creation rules, tested end to end), detection testing (prove a detection before go-live: platform coverage, real-data validation, synthetic and real-telemetry proof, alert proof, A/B), PQC readiness (crypto exposure from EDR runtime signals and a RemoteOps inventory), RemoteOps results to SDL, and an incident post-mortem report (a customer-owned offline HTML report built read-only from the console and the Data Lake). Sixteen solutions in all. Orchestrates the skills above |
 | soc-investigator | Autonomous, staged DFIR investigation of SentinelOne alerts (SHORT / MEDIUM / LONG modes), plus SWEEP, an alert-agnostic hunt of a time window for MITRE-mapped TTPs, with tool discovery, interactive intake, a previewed plan, IOC enrichment, per-endpoint PowerQuery forensics, and optional third-party correlation and anomaly detection. Carries the evidence-discipline and verdict gates from the SOC Analyst standard and the SDL hunt-and-correlation method. Authored by Joel Mora |
+| threat-hunter | How a principal SOC analyst and incident-response hunter works, passed on as a skill: assume breach, hunt every ATT&CK tactic across every connected source with no alert to start from, go deep only where the evidence earns it, and hand over a report a SOC leader can act on. 130 role-based hunts compiled against each source's real fields, a baseline pass, targeted hunts and 83 DFIR queries, run state with baselines and suppressions for continuous hunting, and threat-led hunts from the tenant's own exploitable CVEs (KEV, exploited in the wild, EPSS, exploit maturity). Reports through the sdl-solutions post-mortem engine; confirmed findings go to soc-investigator |
 
 ---
 
@@ -203,6 +207,8 @@ These skills turn Claude into a hands-on SentinelOne analyst and engineer. Once 
 
 **Threat hunting and investigation**: ask Claude to hunt for specific TTPs, IOCs, or behaviours across your SDL telemetry. It writes and runs PowerQuery automatically, pages through results, and summarises findings. You can go from a vague question ("any PowerShell reaching out to the internet?") to a ranked table of suspicious endpoints in one message.
 
+**Proactive and CVE-led hunting**: give Claude the job of a principal threat hunter. With no alert to start from, it hunts every ATT&CK tactic across every connected source, ranks what it finds, digs into the hosts, users and IPs that earn a deeper look, and hunts for exploitation of the tenant's own KEV-listed and exploited CVEs. Run it daily and it reports only what is new.
+
 **Alert and threat management**: list open threats, triage UAM alerts, add analyst notes, change status, or isolate an endpoint, all by describing what you want. Claude maps your intent to the right Management Console API calls and confirms what it did.
 
 **Dashboard authoring**: describe the panels you want ("a SOC overview with threat timeline, top noisy endpoints, and outbound connection breakdown") and Claude produces deployment-ready SDL dashboard JSON, with queries validated against your tenant before it deploys.
@@ -246,6 +252,14 @@ These are real questions you can ask. Claude will pick the right skill automatic
 - *"Show me the top 20 destination IPs for outbound connections from Windows servers this week"*
 - *"Write a STAR detection rule that fires when a script interpreter spawns a network tool"*
 - *"Impossible travel for the last 24 hours"* (geo-velocity in km/h, computed without the `| join` that silently reports an arbitrary pair)
+
+### Proactive threat hunting (threat-hunter)
+
+- *"Hunt across all our logs for the last 7 days, every ATT&CK tactic, and tell me what no alert caught"*
+- *"Which of our open CVEs are KEV-listed, and is there any sign of exploitation on the affected hosts?"*
+- *"Show me our ATT&CK coverage: which techniques our logs can see, and where the blind spots are"*
+- *"Hunt for signs of ransomware staging across every source this week"*
+- *"Run the hunter every morning and report only new findings"*
 
 ### Behavioural baselining and anomaly detection
 
@@ -438,6 +452,12 @@ User/AD, Vulnerabilities, Misconfigurations, Open alerts, or Cloud context. Exam
 - *"Run this script on these endpoints and send the results to the Data Lake"*
 - *"Why are my RemoteOps results not showing in Event Search?"*
 
+**Incident post-mortem report** (turn an incident on one or more hosts into a customer-owned, self-contained HTML report you can print to PDF, plus guarded Markdown, built read-only from the console and the Data Lake with nothing to install beyond Python; no vendor branding). Full guide: [docs/solutions/incident-postmortem.md](./docs/solutions/incident-postmortem.md).
+
+- *"Build an incident post-mortem for the compromise on web-a and web-b over the last 14 days, as an HTML report for the customer"*
+- *"Why did rule X fire late on this host? Replay it on the collected events and write it up"*
+- *"Turn this investigation report into a customer-owned HTML report"*
+
 For the full per-solution breakdown, outcomes, and more example prompts, see the solution skill's own README: [sdl-solutions/README.md](./skills/sdl-solutions/README.md).
 
 ---
@@ -487,7 +507,7 @@ Already cloned this repo? Run `sh mcp/docker/s1-secops-mcp-launch.sh install` fr
 
 - copies the launcher to `~/.local/bin/` (Windows: `%USERPROFILE%\bin\`), outside `~/Documents`, `~/Desktop` and `~/Downloads`, where macOS stops Claude Desktop from running scripts;
 - adds the `s1-secops-mcp` entry to your Claude Desktop config with your real home path filled in, keeps every other server and setting, and saves a backup of the old file next to it. It removes older `purple-mcp`, `virustotal` and `shodan` entries that ran this launcher; servers you added yourself with other commands are kept;
-- pulls `sentinelone/secops-mcps:1.6.5`;
+- pulls `sentinelone/secops-mcps:1.6.7`;
 - asks for your credentials if none are stored yet, and stores them in the macOS login keychain, the Linux Secret Service or Windows Credential Manager (service `sentinelone-mcp`). Nothing is typed into a file;
 - ends with a line such as `Built-in tools: Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`, so you can see which threat-intel tools will be listed.
 
@@ -548,9 +568,9 @@ In a hand-written entry, launcher options (`--image`, `--profile`) go **before**
 
 > **Do not put tokens in the MCP config, and do not use `docker run -e`.** MCP client configs are plaintext, and `-e` values show in `docker inspect`. The same applies to `~/.claude.json`, `.mcp.json`, Cursor, Windsurf and Zed. See [docs/credentials.md](./docs/credentials.md#mcp-client-configs-are-not-a-secret-store).
 
-**Step 4: Install the plugin (all eight skills)**
+**Step 4: Install the plugin (all nine skills)**
 
-Download the latest `s1-secops-skills-v*.plugin` from [ai-siem `plugins/s1-secops-skills/dist/`](./dist/). In Claude Desktop: **Cowork → Customize → Browse plugins**, then upload the `.plugin` file. All eight skills install in one step.
+Download the latest `s1-secops-skills-v*.plugin` from [ai-siem `plugins/s1-secops-skills/dist/`](./dist/). In Claude Desktop: **Cowork → Customize → Browse plugins**, then upload the `.plugin` file. All nine skills install in one step.
 
 Then create a Cowork project named `PrincipalSOCAnalyst` and select a folder for it. The Docker image ships a default CLAUDE.md, so dropping your own [`CLAUDE.md`](./CLAUDE.md) into the folder is only needed if you want to customise the persona.
 
@@ -565,12 +585,12 @@ smoke test s1 secops skills
 Claude checks each installed MCP, confirms each skill is loaded, and reports any missing credential or unreachable endpoint. You can also test the image straight from a terminal, no Claude Desktop required:
 
 ```bash
-docker run -i --rm sentinelone/secops-mcps:1.6.5 help    # usage: the s1-secops-mcp server and the other commands
+docker run -i --rm sentinelone/secops-mcps:1.6.7 help    # usage: the s1-secops-mcp server and the other commands
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0.1"}}}' \
   | ~/.local/bin/s1-secops-mcp-launch.sh s1-secops-mcp
 ```
 
-The second command returns one JSON line with `serverInfo.name = "s1-secops-mcp-server"` and `version = "1.6.5"`. Stderr shows a `Threat intel:` line (for example `Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`), a `Tools:` line with the listed and registered counts (62 registered; 58 listed with no threat-intel keys, 60 with VirusTotal only, 62 with both), a `Mode:` line (`READ-ONLY` unless you installed with `--read-write`), plus `configured` for each surface whose values are in the keychain.
+The second command returns one JSON line with `serverInfo.name = "s1-secops-mcp-server"` and `version = "1.6.7"`. Stderr shows a `Threat intel:` line (for example `Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`), a `Tools:` line with the listed and registered counts (62 registered; 58 listed with no threat-intel keys, 60 with VirusTotal only, 62 with both), a `Mode:` line (`READ-ONLY` unless you installed with `--read-write`), plus `configured` for each surface whose values are in the keychain.
 
 **Troubleshooting**
 
@@ -582,7 +602,7 @@ The second command returns one JSON line with `serverInfo.name = "s1-secops-mcp-
 | `/bin/sh: .../s1-secops-mcp-launch.sh: Operation not permitted` in the MCP log (macOS) | The config points at a launcher under `~/Documents`, `~/Desktop` or `~/Downloads`, where macOS blocks Claude Desktop's shell from running it. Run the Step 2 command again: `install` copies the launcher to `~/.local/bin/` and rewrites the config. |
 | `ENOENT`, `No such file or directory` or `spawn ... s1-secops-mcp-launch` in the MCP log | The `command` path in the config does not exist, usually a hand-typed `/Users/you/...`. Run the Step 2 command again: `install` writes your real path. |
 | Windows: Settings → Developer shows "No servers added" after the config was edited | Claude Desktop from the claude.ai installer is an MSIX package that reads `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\`, not the `%APPDATA%\Claude\` file that **Edit config** opens. Some builds keep user data in `%LOCALAPPDATA%\Claude-Data\<package id>\` instead. Run the Step 2 command again: `install` writes all three locations. If the servers still do not appear, open **Edit config**, note the path of the file it opens, and run `install -ConfigPath "<that path>"`. Or uninstall that build and install with the classic `Claude Setup.exe`, which reads `%APPDATA%\Claude\` like the rest of these docs describe (tested on Windows 11). |
-| `denied` or `manifest unknown` from docker.io | Normally a typo in the image name or tag, or a proxy intercepting Docker Hub. The reference must be exactly `sentinelone/secops-mcps:1.6.5`. |
+| `denied` or `manifest unknown` from docker.io | Normally a typo in the image name or tag, or a proxy intercepting Docker Hub. The reference must be exactly `sentinelone/secops-mcps:1.6.7`. |
 | A tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)` | Expected default from 1.5.5. To allow tools that change the tenant, run `~/.local/bin/s1-secops-mcp-launch.sh install --read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. See [docs/read-only.md](./docs/read-only.md). |
 | `purple-mcp`, `virustotal` or `shodan` shows red or failed after upgrading, or its log says `removed in 1.6.0` | The entry is from before 1.6.0. Run the Step 2 `install` command again: it removes the old entries and writes the `s1-secops-mcp` entry. Then restart Claude Desktop. |
 | No `ti_vt_*` or `ti_shodan_*` tools are listed | The key is not stored, or the launcher could not read it. The server log shows `Threat intel: ... VirusTotal off (no VIRUSTOTAL_API_KEY)`. Run `~/.local/bin/s1-secops-mcp-launch.sh setup`, store the key, and restart Claude Desktop; on Linux confirm the Secret Service is unlocked. |
@@ -594,7 +614,7 @@ Per-MCP logs are at `~/Library/Logs/Claude/mcp-server-<name>.log` on macOS, and 
 
 Full troubleshooting flowchart, hand-testing, and rollback: **[docs/docker.md](./docs/docker.md)**.
 
-**Third-party notices:** bundled components, their licenses and the terms of the VirusTotal and Shodan services are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). The image prints them with `docker run --rm sentinelone/secops-mcps:1.6.5 notices`.
+**Third-party notices:** bundled components, their licenses and the terms of the VirusTotal and Shodan services are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). The image prints them with `docker run --rm sentinelone/secops-mcps:1.6.7 notices`.
 
 ---
 
@@ -604,7 +624,7 @@ Want other MCP servers next to `s1-secops-mcp`, such as the official VirusTotal 
 
 Prefer Node to Docker for `s1-secops-mcp`? Install it, store values with `s1-secops-mcp setup`, and use `{"command": "s1-secops-mcp"}` with no `env` block; it reads the keychain itself. It is read-only by default; to enable write, add `"env": {"S1_READ_ONLY": "false"}` ([docs/read-only.md](./docs/read-only.md)). Claude Desktop users who want the OS store without a terminal can install the optional `.mcpb` extension from `s1-secops-mcp/mcpb/`, whose token fields are marked sensitive and whose **Read-only mode (recommended)** setting is on by default. Details: [s1-secops-mcp/README.md](../../mcp/s1-secops-mcp/README.md).
 
-Only want one skill instead of the whole plugin? Each skill ships as a standalone `.skill` file in [the ai-siem `dist/` folder](./dist/); upload the individual file via Cowork → Customize → Browse plugins. The eight files are listed in [docs/installation.md](./docs/installation.md#step-3-install-the-plugin).
+Only want one skill instead of the whole plugin? Each skill ships as a standalone `.skill` file in [the ai-siem `dist/` folder](./dist/); upload the individual file via Cowork → Customize → Browse plugins. The nine files are listed in [docs/installation.md](./docs/installation.md#step-3-install-the-plugin).
 
 Full walkthrough (keychain setup, config block, prerequisites, project setup, upgrading): **[docs/installation.md](./docs/installation.md)**.
 
@@ -637,7 +657,7 @@ This repo includes Windsurf workflow files in `.windsurf/workflows/`. Each workf
 | [docs/zero-to-hero.md](./docs/zero-to-hero.md) | Onboarding guide for customers and partners new to Claude Skills: concepts, install, first session, common workflows, troubleshooting |
 | [docs/docker.md](./docs/docker.md) | Full Docker reference: the keychain launcher, troubleshooting flowchart, hand-testing, CLAUDE.md override, upgrades, and build-from-source. The Docker quick start lives in [Installation](#installation) |
 | [docs/installation.md](./docs/installation.md) | Canonical install: keychain setup, launcher config, plugin, project creation, verification, and upgrade paths |
-| [docs/upgrading.md](./docs/upgrading.md) | Version-to-version upgrade steps, including 1.6.4 to 1.6.5 (PowerQuery runner diagnostics and export controls), 1.6.3 to 1.6.4 (Case Management tools), 1.6.0 to 1.6.1 (Detection as Code and Asset Inventory tools), 1.5.7 to 1.6.0 (one server, built-in threat intel, tool name changes), the 1.4.x to 1.5.0 breaking changes and the 1.5.5 read-only default |
+| [docs/upgrading.md](./docs/upgrading.md) | Version-to-version upgrade steps, including 1.6.6 to 1.6.7 (Threat Hunter skill), 1.6.5 to 1.6.6 (incident post-mortem report solution and User-Agent labels), 1.6.4 to 1.6.5 (PowerQuery runner diagnostics and export controls), 1.6.3 to 1.6.4 (Case Management tools), 1.6.0 to 1.6.1 (Detection as Code and Asset Inventory tools), 1.5.7 to 1.6.0 (one server, built-in threat intel, tool name changes), the 1.4.x to 1.5.0 breaking changes and the 1.5.5 read-only default |
 | [docs/connect-optional-tools.md](./docs/connect-optional-tools.md) | Add other MCP servers from their official sources (VirusTotal hosted MCP, SentinelOne purple-mcp, other threat-intel providers) in Claude Desktop, Claude Code and Cowork |
 | [docs/read-only.md](./docs/read-only.md) | Read-only mode (the default from 1.5.5): what is refused, how to enable write per install method, and the controls when write is on |
 | [docs/architecture.md](./docs/architecture.md) | How the three layers fit together, data flow, auth patterns, sandbox proxy explanation |
@@ -655,6 +675,13 @@ This repo includes Windsurf workflow files in `.windsurf/workflows/`. Each workf
 | [docs/solutions/detection-as-code.md](./docs/solutions/detection-as-code.md) | SDL Solutions: Detection as Code. Manage Custom Detection rules from Git with the console's native Detection as Code engine: YAML rules plus a manifest per console, adopt existing rules with `dac_export`, review with `dac_diff` on pull request, apply on merge through the official SentinelOne `detection-as-code` reference workflow (GitHub Actions; CLI mode for GitLab and Azure) |
 | [docs/solutions/alert-noise-reduction.md](./docs/solutions/alert-noise-reduction.md) | SDL Solutions: reduce alert-queue noise, find the sources and signatures flooding the queue, separate ingested and already-actioned noise from real detections, recommend an ingestion-severity filter, auto-resolve already-mitigated alerts with a note, and ship a noise-vs-signal dashboard; all product/source/signature/action values discovered live |
 | [docs/solutions/unprotected-endpoints.md](./docs/solutions/unprotected-endpoints.md) | SDL Solutions: unprotected endpoints report. Network Discovery devices with no SentinelOne agent, split into deploy-ready, agent support unknown and cannot take an agent, with Sentinel Deploy remediation; read-only, with an optional dashboard |
+| [docs/solutions/custom-detection-mitre-mapping.md](./docs/solutions/custom-detection-mitre-mapping.md) | SDL Solutions: custom detections that carry MITRE ATT&CK mapping, through a watchdog alert, where a rule cannot carry it natively |
+| [docs/solutions/query-slicing.md](./docs/solutions/query-slicing.md) | SDL Solutions: run a long-window PowerQuery as parallel time slices and merge the results |
+| [docs/solutions/case-management-onboarding.md](./docs/solutions/case-management-onboarding.md) | SDL Solutions: turn on automatic case creation for an account or site with starter rules, tested end to end |
+| [docs/solutions/detection-testing.md](./docs/solutions/detection-testing.md) | SDL Solutions: prove a detection on real data, synthetic events and an alert before it goes live |
+| [docs/solutions/pqc-readiness.md](./docs/solutions/pqc-readiness.md) | SDL Solutions: PQC readiness, where quantum-vulnerable cryptography sits, from EDR runtime signals and a RemoteOps inventory |
+| [docs/solutions/remoteops-to-sdl.md](./docs/solutions/remoteops-to-sdl.md) | SDL Solutions: land RemoteOps Data Collection script output in the Data Lake as structured events |
+| [docs/solutions/incident-postmortem.md](./docs/solutions/incident-postmortem.md) | SDL Solutions: a customer-owned, offline HTML incident post-mortem built read-only from the console and the Data Lake |
 | [docs/detection-rule-types.md](./docs/detection-rule-types.md) | The four STAR / Custom Detection rule types (single-event, multi-event correlation, scheduled PowerQuery, First Seen): API shapes, when to use each, S1QL backslash escaping, and why asset enrichment is the prerequisite for asset-mapped alerts |
 | [docs/detection-asset-binding.md](./docs/detection-asset-binding.md) | Which event attributes make STAR detection alerts auto-populate the Target Asset (device, identity, cloud), the tested per-type binding matrix, and how the asset enrichment solution supplies them |
 | [mgmt-console-api/SKILL.md](./skills/mgmt-console-api/SKILL.md) | Deep reference: confirmed field schemas and required API parameters per endpoint |

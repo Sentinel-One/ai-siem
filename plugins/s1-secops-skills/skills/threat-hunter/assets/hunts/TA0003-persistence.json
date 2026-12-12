@@ -1,0 +1,270 @@
+{
+  "tactic": "TA0003",
+  "hunts": [
+    {
+      "id": "ep_new_scheduled_task",
+      "title": "Scheduled task first seen",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "A scheduled task name, or a schtasks /create command line, seen for the first time against a 7-day baseline in the same query.",
+      "severity": "medium",
+      "noise": "Software updaters register tasks with versioned names; review the binary the task runs.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "task", "kinds": ["task_create"], "keys": ["task_name", "host"]},
+        {
+          "name": "schtasks",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["schtasks /create", "schtasks.exe /create", "register-scheduledtask", "new-scheduledtask"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1}
+    },
+    {
+      "id": "ep_service_install",
+      "title": "Service installed",
+      "tactic": "TA0003",
+      "technique": "T1543.003",
+      "techniqueName": "Windows Service",
+      "description": "A new Windows service (event 7045 or 4697), or sc create or New-Service on a command line.",
+      "severity": "high",
+      "noise": "Driver and agent installs create services; a service whose binary is a script host or sits in a user folder is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "event", "kinds": ["service_install"], "keys": ["host", "service_name"], "optionalKeys": ["service_path"]},
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["sc create", "sc.exe create", "new-service "]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_run_key",
+      "title": "Autostart registry key written",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "A write under a Run, RunOnce or Winlogon autostart key.",
+      "severity": "medium",
+      "noise": "Installers and updaters write Run keys; unsigned or user-folder binaries are the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\currentversion\\run", "\\winlogon\\shell", "\\winlogon\\userinit", "\\policies\\explorer\\run"]}],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "cloud_new_access_key",
+      "title": "New cloud access key or login profile",
+      "tactic": "TA0003",
+      "technique": "T1098.001",
+      "techniqueName": "Additional Cloud Credentials",
+      "description": "An access key, login profile or user created.",
+      "severity": "high",
+      "noise": "Automation and key rotation; a key for another principal than the caller is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_new_key"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "id_mfa_reset",
+      "title": "MFA factors reset or removed",
+      "tactic": "TA0003",
+      "technique": "T1556.006",
+      "techniqueName": "Multi-Factor Authentication",
+      "description": "All MFA factors reset, or a factor deactivated, for an account.",
+      "severity": "medium",
+      "noise": "Help-desk resets for new phones; a reset followed by a sign-in from a new IP is the signal.",
+      "families": ["identity"],
+      "legs": [
+        {"name": "main", "kinds": ["mfa_reset"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_account_created",
+      "title": "Local or domain account created",
+      "tactic": "TA0003",
+      "technique": "T1136",
+      "techniqueName": "Create Account",
+      "description": "A user account created (Windows 4720), or net user /add, New-LocalUser, New-ADUser, useradd or adduser on a command line.",
+      "severity": "medium",
+      "noise": "Joiner processes and identity-management connectors create domain accounts every day; an account created on a workstation or member server, or by an interactive admin outside the joiner process, is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {"name": "event", "kinds": ["account_create"], "keys": ["host", "user"]},
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["net user ", "net1 user ", "new-localuser", "new-aduser", "useradd ", "adduser "]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/add", "new-localuser", "new-aduser", "useradd ", "adduser "]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_cloud_account_created",
+      "title": "Identity provider account created",
+      "tactic": "TA0003",
+      "technique": "T1136.003",
+      "techniqueName": "Cloud Account",
+      "description": "The identity provider records a new user (Entra 'Add user.', Okta user.lifecycle.create).",
+      "severity": "low",
+      "noise": "HR-driven provisioning creates users daily; an account created by a person rather than the provisioning service, or a guest added outside the access process, is the signal.",
+      "families": ["identity", "saas"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_account_create"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_wmi_event_subscription",
+      "title": "WMI event subscription created",
+      "tactic": "TA0003",
+      "technique": "T1546.003",
+      "techniqueName": "Windows Management Instrumentation Event Subscription",
+      "description": "A command line that creates a WMI event filter, a command-line or script consumer, or the binding between them.",
+      "severity": "high",
+      "noise": "A few monitoring products register permanent WMI consumers at install; anything else is rare.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["__eventfilter", "commandlineeventconsumer", "activescripteventconsumer", "__filtertoconsumerbinding", "filtertoconsumerbinding"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "per_startup_folder_write",
+      "title": "File written to a Startup folder",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "A file created or renamed into a user or all-users Startup folder, so it runs at the next logon.",
+      "severity": "medium",
+      "noise": "Installers drop shortcuts there (meeting clients, note-taking tools); an executable, script or HTA rather than a .lnk, or a write by a script host, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["\\start menu\\programs\\startup\\"]}],
+          "keys": ["host", "process", "file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "per_webshell_spawn",
+      "title": "Web server process starts a shell or recon command",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "IIS (w3wp), Apache, nginx, PHP or the Exchange unified messaging worker creates a shell, PowerShell, a download tool or a recon command.",
+      "severity": "high",
+      "noise": "Some web applications shell out for legitimate jobs (image conversion, report generation); recon commands such as whoami, net or nltest are the strong signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["w3wp", "httpd", "nginx", "php-cgi", "php-fpm", "umworkerprocess", "apache"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "whoami", "net.exe", "net1.exe", "nltest", "certutil", "systeminfo", "ipconfig", "bash", "dash", "curl", "wget"]}
+          ],
+          "keys": ["host", "spawn_parent", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_suspicious_schtasks",
+      "title": "Scheduled task created with a script host or user-folder payload",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "schtasks /create or Register-ScheduledTask whose command line also names PowerShell, a script or proxy binary, a URL, Base64, or a binary in AppData, Temp, ProgramData or Users\\Public.",
+      "severity": "high",
+      "noise": "Per-user updaters (browsers, meeting clients) register tasks pointing into AppData; a task running PowerShell, mshta or rundll32, or a URL, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["schtasks /create", "schtasks.exe /create", "register-scheduledtask", "new-scheduledtaskaction"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["powershell", "mshta", "rundll32", "regsvr32", "wscript", "cscript", "\\appdata\\", "\\temp\\", "\\users\\public\\", "\\programdata\\", "http://", "https://", "frombase64string"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "per_linux_cron_write",
+      "title": "Cron table written outside package management",
+      "tactic": "TA0003",
+      "technique": "T1053.003",
+      "techniqueName": "Cron",
+      "description": "A file under /etc/cron*, /var/spool/cron or /etc/anacrontab created or changed by a process other than a package or configuration manager, or a crontab installed from a pipe.",
+      "severity": "medium",
+      "noise": "Configuration management (Ansible runs as python, Puppet, Chef) and admins editing crontabs; a job that downloads or runs from /tmp or /dev/shm is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["/etc/cron", "/var/spool/cron", "/etc/anacrontab"]},
+            {"role": "process", "op": "not_contains_any", "values": ["dpkg", "rpm", "yum", "dnf", "apt", "unattended-upgr", "puppet", "chef-client"]}
+          ],
+          "keys": ["host", "process", "file_path"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["| crontab -", "|crontab -"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_mailbox_delegate",
+      "title": "Mailbox or folder permission granted",
+      "tactic": "TA0003",
+      "technique": "T1098.002",
+      "techniqueName": "Additional Email Delegate Permissions",
+      "description": "Full access, send-as or folder permission added to a mailbox (Add-MailboxPermission, Add-RecipientPermission, Add-MailboxFolderPermission).",
+      "severity": "medium",
+      "noise": "Help-desk delegation for shared and executive-assistant mailboxes; a grant to a recently changed or external account, or by a user who is not an Exchange admin, is the signal.",
+      "families": ["saas"],
+      "legs": [
+        {"name": "main", "kinds": ["mailbox_delegate"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    }
+  ]
+}

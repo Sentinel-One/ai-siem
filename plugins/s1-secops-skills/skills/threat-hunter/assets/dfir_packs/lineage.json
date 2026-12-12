@@ -1,0 +1,93 @@
+{
+  "family": "lineage",
+  "queries": [
+    {
+      "id": "lineage_tree",
+      "family": "lineage",
+      "title": "Process tree on the host: creator and created process, with the account and integrity",
+      "tactic": "TA0002",
+      "techniques": ["T1059"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "tree",
+        "kinds": ["process_start"],
+        "keys": ["spawn_parent", "spawn_child"],
+        "optionalKeys": ["process_user", "integrity_level"]
+      }
+    },
+    {
+      "id": "lineage_cmdlines",
+      "family": "lineage",
+      "title": "Command lines started on the host",
+      "tactic": "TA0002",
+      "techniques": ["T1059"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {"name": "cmdlines", "kinds": ["process_start"], "keys": ["spawn_child", "cmdline"]}
+    },
+    {
+      "id": "exe_powershell",
+      "family": "lineage",
+      "title": "PowerShell command lines per day",
+      "tactic": "TA0002",
+      "techniques": ["T1059.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "ps",
+        "kinds": ["any"],
+        "where": [{"role": "process", "op": "contains_any", "values": ["powershell"]}],
+        "keys": ["cmdline"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "exe_user_dirs",
+      "family": "lineage",
+      "title": "Processes started from Downloads or Temp",
+      "tactic": "TA0002",
+      "techniques": ["T1204.002"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "userdirs",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "child_image_path",
+                "op": "contains_any",
+                "values": [
+                  "\\Downloads\\",
+                  "\\Temp\\",
+                  "\\AppData\\Local\\Temp\\",
+                  "/Downloads/",
+                  "/tmp/",
+                  "/private/tmp/"
+                ]
+              },
+              {
+                "role": "process_path",
+                "op": "contains_any",
+                "values": [
+                  "\\Downloads\\",
+                  "\\Temp\\",
+                  "\\AppData\\Local\\Temp\\",
+                  "/Downloads/",
+                  "/tmp/",
+                  "/private/tmp/"
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"]],
+        "optionalKeys": ["cmdline"]
+      }
+    }
+  ]
+}

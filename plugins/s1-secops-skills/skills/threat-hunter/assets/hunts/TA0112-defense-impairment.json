@@ -1,0 +1,327 @@
+{
+  "tactic": "TA0112",
+  "hunts": [
+    {
+      "id": "cloud_logging_disabled",
+      "title": "Cloud audit logging stopped or changed",
+      "tactic": "TA0112",
+      "technique": "T1685.002",
+      "techniqueName": "Disable or Modify Cloud Log",
+      "description": "A trail stopped, deleted or updated, event selectors changed, or log groups or flow logs deleted.",
+      "severity": "critical",
+      "noise": "Infrastructure-as-code redeploys update trails; check the principal and the change ticket.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_logging_off"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "saas_mail_protection_disabled",
+      "title": "Mail protection rule disabled or removed",
+      "tactic": "TA0112",
+      "technique": "T1685",
+      "techniqueName": "Disable or Modify Tools",
+      "description": "An anti-phishing, safe-links, safe-attachments or malware filter rule disabled or removed.",
+      "severity": "high",
+      "noise": "Rare; policy migrations replace rules.",
+      "families": ["saas"],
+      "legs": [
+        {"name": "main", "kinds": ["mail_policy_off"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_security_tool_tamper",
+      "title": "Antivirus or AMSI tampering",
+      "tactic": "TA0112",
+      "technique": "T1685",
+      "techniqueName": "Disable or Modify Tools",
+      "description": "Defender preferences changed, AMSI disabled, or the security service stopped, by command line or registry.",
+      "severity": "high",
+      "noise": "Admins add Defender exclusions for line-of-business software; AMSI changes are rare.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["set-mppreference", "disablerealtimemonitoring", "add-mppreference -exclusion", "amsienable", "amsiutils", "amsiinitfailed", "disableantispyware", "sc stop windefend", "sc config windefend"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "registry",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\windows defender\\", "\\amsi", "amsienable", "\\windows script\\settings"]}],
+          "keys": ["host"],
+          "optionalKeys": ["process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_edr_traffic_blocked",
+      "title": "Security agent traffic blocked by the host firewall",
+      "tactic": "TA0112",
+      "technique": "T1686",
+      "techniqueName": "Disable or Modify System Firewall",
+      "description": "Windows Filtering Platform blocks a connection whose application is an EDR or antivirus binary.",
+      "severity": "high",
+      "noise": "Misconfigured firewall policies; a block right after other tampering is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["wfp_block"],
+          "where": [{"role": "process_path", "op": "contains_any", "values": ["sentinel", "msmpeng", "mssense", "senseir", "csfalcon", "cbdefense", "elastic-agent", "cylance", "sophos"]}],
+          "keys": ["host", "process_path"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_log_clear",
+      "title": "Event log cleared",
+      "tactic": "TA0112",
+      "technique": "T1685.005",
+      "techniqueName": "Clear Windows Event Logs",
+      "description": "Security or System log cleared (1102, 104) or wevtutil cl and Clear-EventLog on a command line.",
+      "severity": "high",
+      "noise": "Rare outside lab rebuilds; a clear right after other activity on the host is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "event", "kinds": ["log_clear"], "keys": ["host"], "optionalKeys": ["user"]},
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["wevtutil cl", "wevtutil.exe cl", "clear-eventlog", "wevtutil clear-log", "remove-eventlog"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_audit_policy_change",
+      "title": "Audit policy cleared or auditing turned off",
+      "tactic": "TA0112",
+      "technique": "T1685.001",
+      "techniqueName": "Disable or Modify Windows Event Log",
+      "description": "System audit policy changed (4719), or auditpol with /clear, /remove or a success or failure :disable switch on a command line.",
+      "severity": "high",
+      "noise": "Group Policy refreshes log 4719 under the computer account when a GPO changes audit settings; an auditpol command by a user, or a change that turns auditing off, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "event", "kinds": ["audit_policy_change"], "keys": ["host"], "optionalKeys": ["process_user"]},
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["auditpol"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/clear", "/remove", "success:disable", "failure:disable"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_eventlog_service_tamper",
+      "title": "Event log service or channel disabled",
+      "tactic": "TA0112",
+      "technique": "T1685.001",
+      "techniqueName": "Disable or Modify Windows Event Log",
+      "description": "The EventLog service stopped or reconfigured, a log channel disabled with wevtutil sl /e:false, an EventLog ETW session stopped with logman, or the EventLog service start value or an EventLog autologger setting written in the registry.",
+      "severity": "high",
+      "noise": "Very rare; troubleshooting of a full or corrupt log is the usual benign cause.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "any", "of": [
+              {"role": "cmdline", "op": "contains_any", "values": ["sc stop eventlog", "sc config eventlog", "stop-service eventlog", "net stop eventlog", "logman stop eventlog-", "logman update trace eventlog-"]},
+              {"role": "cmdline", "op": "all", "of": [
+                {"role": "cmdline", "op": "contains_any", "values": ["wevtutil sl", "wevtutil.exe sl", "wevtutil set-log"]},
+                {"role": "cmdline", "op": "contains_any", "values": ["/e:false", "/enabled:false"]}
+              ]}
+            ]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "registry",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\services\\eventlog\\start", "\\wmi\\autologger\\eventlog-"]}],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_firewall_disable_cmd",
+      "title": "Host firewall turned off from a command line",
+      "tactic": "TA0112",
+      "technique": "T1686.003",
+      "techniqueName": "Windows Host Firewall",
+      "description": "netsh advfirewall set ... state off, netsh firewall set opmode disable, or Set-NetFirewallProfile -Enabled False.",
+      "severity": "high",
+      "noise": "Lab and build scripts turn the firewall off; on a production host it is rare.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "any", "of": [
+              {"role": "cmdline", "op": "contains_any", "values": ["firewall set opmode disable", "firewall set opmode mode=disable"]},
+              {"role": "cmdline", "op": "all", "of": [
+                {"role": "cmdline", "op": "contains_any", "values": ["advfirewall set"]},
+                {"role": "cmdline", "op": "contains_any", "values": ["state off"]}
+              ]},
+              {"role": "cmdline", "op": "all", "of": [
+                {"role": "cmdline", "op": "contains_any", "values": ["set-netfirewallprofile"]},
+                {"role": "cmdline", "op": "contains_any", "values": ["-enabled false", "-enabled 0", "-enabled:$false"]}
+              ]}
+            ]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_security_service_kill",
+      "title": "Security agent, Sysmon or minifilter unloaded or stopped",
+      "tactic": "TA0112",
+      "technique": "T1685",
+      "techniqueName": "Disable or Modify Tools",
+      "description": "fltmc unload of a minifilter, Sysmon uninstall, sentinelctl unload or unprotect, taskkill of the Defender engine, or the Defender for Endpoint or Sysmon service stopped or disabled.",
+      "severity": "critical",
+      "noise": "Agent upgrades and troubleshooting by the security team; anything outside a ticketed change is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["fltmc unload", "fltmc.exe unload", "sysmon -u", "sysmon64 -u", "sysmon.exe -u", "sysmon64.exe -u", "sentinelctl unload", "sentinelctl unprotect", "taskkill /f /im msmpeng", "taskkill /im msmpeng", "sc stop sense", "sc stop sysmon", "sc config sense start= disabled", "net stop sense", "stop-service sense", "stop-service windefend"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_safe_mode_boot",
+      "title": "Next boot forced into safe mode",
+      "tactic": "TA0112",
+      "technique": "T1688",
+      "techniqueName": "Safe Mode Boot",
+      "description": "bcdedit setting safeboot minimal or network or an alternate shell, or a service registered under the SafeBoot Minimal or Network keys by a process other than an installer, so it runs while security agents are off.",
+      "severity": "critical",
+      "noise": "Desktop support uses safe mode for repairs, and security products register their services for safe mode at install; a safeboot set remotely or followed by a reboot command is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["safeboot minimal", "safeboot network", "/set {default} safeboot", "/set {current} safeboot", "safebootalternateshell"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "registry",
+          "kinds": ["registry_write"],
+          "where": [
+            {"role": "registry_path", "op": "contains_any", "values": ["\\control\\safeboot\\minimal\\", "\\control\\safeboot\\network\\"]},
+            {"role": "process", "op": "not_contains_any", "values": ["trustedinstaller", "tiworker", "msiexec"]}
+          ],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_cloud_security_service_off",
+      "title": "Cloud threat detection or config recording turned off",
+      "tactic": "TA0112",
+      "technique": "T1685",
+      "techniqueName": "Disable or Modify Tools",
+      "description": "A threat detection detector deleted or updated, member accounts disassociated or no longer monitored, a security findings hub disabled, or configuration recording stopped or its delivery channel deleted.",
+      "severity": "high",
+      "noise": "UpdateDetector also changes the findings publishing frequency, and account moves disassociate members; a delete or disable by a human principal is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_security_off"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_conditional_access_change",
+      "title": "Conditional access or sign-on policy weakened",
+      "tactic": "TA0112",
+      "technique": "T1556.009",
+      "techniqueName": "Conditional Access Policies",
+      "description": "An Entra conditional access policy updated or deleted, or an Okta policy or policy rule deactivated or deleted.",
+      "severity": "high",
+      "noise": "Identity teams tune policies during rollouts; a change by an account outside the identity admin group, or a delete of an MFA policy, is the signal.",
+      "families": ["identity"],
+      "legs": [
+        {"name": "main", "kinds": ["ca_policy_change"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_saas_audit_change",
+      "title": "Mail tenant audit configuration changed",
+      "tactic": "TA0112",
+      "technique": "T1685.002",
+      "techniqueName": "Disable or Modify Cloud Log",
+      "description": "Set-AdminAuditLogConfig (which can turn unified audit log ingestion off) or Set-MailboxAuditBypassAssociation (which exempts an account from mailbox auditing).",
+      "severity": "high",
+      "noise": "Set-AdminAuditLogConfig also adjusts retention and log levels; a change that disables ingestion or adds an audit bypass is the signal.",
+      "families": ["saas"],
+      "legs": [
+        {"name": "main", "kinds": ["saas_audit_change"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_linux_audit_disabled",
+      "title": "Linux audit daemon stopped or rules removed",
+      "tactic": "TA0112",
+      "technique": "T1685.004",
+      "techniqueName": "Disable or Modify Linux Audit System Log",
+      "description": "auditctl -e 0 or rule deletion, or auditd stopped, disabled or masked through systemctl, service or chkconfig.",
+      "severity": "high",
+      "noise": "Rule reloads during configuration management runs delete and re-add rules; auditd stopped and left stopped is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["auditctl -e 0", "auditctl -d", "systemctl stop auditd", "systemctl disable auditd", "systemctl mask auditd", "service auditd stop", "chkconfig auditd off"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "di_disable_history_logging",
+      "title": "Shell command history logging disabled",
+      "tactic": "TA0112",
+      "technique": "T1690",
+      "techniqueName": "Prevent Command History Logging",
+      "description": "unset HISTFILE, HISTFILE=/dev/null, HISTSIZE or HISTFILESIZE set to 0, set +o history, or PSReadLine HistorySaveStyle SaveNothing.",
+      "severity": "medium",
+      "noise": "Some hardened container images and shared service shells disable history by design; an interactive session that turns it off mid-session is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["unset histfile", "histfile=/dev/null", "histsize=0", "histfilesize=0", "set +o history", "historysavestyle savenothing"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    }
+  ]
+}

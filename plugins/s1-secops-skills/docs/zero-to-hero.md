@@ -66,8 +66,9 @@ You can also be explicit. "Use the SDL log parser skill to..." or "switch to Pow
 | sdl-dashboard | Design, author, and deploy SDL dashboards: panels, tabs, parameters, and full dashboard JSON. |
 | sdl-log-parser | Author and validate SDL log parsers for any log format, with OCSF field mapping by default. |
 | hyperautomation | Design and generate Hyperautomation workflow JSON, with optional live console import. |
-| sdl-solutions | Deploy packaged, repeatable SDL solutions from one short prompt. Fifteen solutions: data source onboarding (raw stream to OCSF, enrichment, dashboard, MITRE detections, threat-response flow), asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping, query slicing, and an unprotected endpoints report, Case Management onboarding, detection testing, PQC readiness, RemoteOps results to SDL. Orchestrates the primitive skills above. |
+| sdl-solutions | Deploy packaged, repeatable SDL solutions from one short prompt. Sixteen solutions: data source onboarding (raw stream to OCSF, enrichment, dashboard, MITRE detections, threat-response flow), asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping, query slicing, and an unprotected endpoints report, Case Management onboarding, detection testing, PQC readiness, RemoteOps results to SDL, incident post-mortem report. Orchestrates the primitive skills above. |
 | soc-investigator | Autonomous DFIR investigation of SentinelOne alerts (SHORT, MEDIUM, LONG) and alert-agnostic SWEEP hunts for MITRE-mapped TTPs, with IOC enrichment, strict verdict gates and a report with a query appendix. |
+| threat-hunter | How a principal SOC analyst and IR hunter works, passed on as a skill: alert-free hunting of every ATT&CK tactic across every source, CVE-led hunts from the tenant's own exposure, continuous runs that report what is new, and a hunt report. |
 
 Plus `CLAUDE.md` at the repo root, which transforms Claude into a **Principal SOC Analyst**: a structured investigator that runs the same enrichment, correlation, and reasoning process a senior analyst would, on every alert, every time.
 
@@ -309,7 +310,7 @@ Expected: the server is read-only by default. If you intend to change the tenant
 
 ### Plugin upload failed
 
-Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/). Double-click each `.skill` file to install, or upload one at a time via Browse plugins. The eight files are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`.
+Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/). Double-click each `.skill` file to install, or upload one at a time via Browse plugins. The nine files are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`.
 
 ### "I imported a workflow but I can't see it in the console UI"
 

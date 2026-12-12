@@ -6,6 +6,7 @@ SWEEP is a peer, not a fourth cumulative step, and its run instructions are not 
 takes no alert ID and runs none of the phases below; it sweeps a time window for MITRE-mapped TTPs
 across every ingesting source. See `references/ttp-sweep.md`. The cumulative rule above applies only
 to SHORT, MEDIUM and LONG.
+For a multi-host post-mortem with a customer-owned HTML report, use the `sdl-solutions` skill's incident post-mortem report (`sdl-solutions/references/incident-postmortem.md`).
 
 ## Workflow: SHORT Mode (5 min)
 
@@ -16,8 +17,9 @@ to SHORT, MEDIUM and LONG.
 #### 1.1 Fetch alerts
 
 ```text
-Use: mgmt-console-api
-Query: GET /threats (filtered by user input)
+Use: s1-secops-mcp uam_list_alerts for the requested account/site and UTC window,
+     then uam_get_alert for each in-scope ID. Read notes and history first.
+     For a threat ID, use s1_api_get on /web/api/v2.1/threats with its ID filter.
 Output: alerts.jsonl
 ```
 
@@ -105,6 +107,8 @@ Includes SHORT, plus:
 
 #### 2.1 Batch IOC lookups
 
+Use the external lookup only when the operator opted in. Apply the SKILL.md verdict gate when enrichment is unavailable or declined. Mark internal or RFC1918-only evidence enrichment-N/A.
+
 ```text
 Use: s1-secops-mcp ti_vt_lookup (VirusTotal) + mgmt-console-api (S1 IOC API)
 
@@ -113,8 +117,8 @@ For each external IOC in entities.json:
     Extract: lastAnalysisStats (detection ratio), detections, threatLabel,
     reputation, lastAnalysisDate; found:false = no record (not benign)
     Free key: 4 lookups/min, 500/day, so enrich the verdict-deciding IOCs first
-  - S1 IOC API: GET /iocs (match by hash/domain/ip)
-    Extract: verdict, threat_type, confidence
+  - S1 IOC API: GET /web/api/v2.1/threat-intelligence/iocs
+    Record the matching value, source and any classification actually returned.
 ```
 
 #### 2.2 Sample if >20 IOCs
@@ -132,30 +136,31 @@ If IOC count > 20:
 
 #### 3.1 One PowerQuery per unique endpoint
 
-```text
-Use: powerquery skill
+Run A and B once each per endpoint with `powerquery_run`. Set `scope` to the verified account or account:site, `startTime` to four hours before the alert, `endTime` to the agreed investigation cutoff, and `edrStrict: true`. Pass ISO-8601 UTC bounds as tool arguments. Substitute the endpoint's EDR `agent.uuid`. To identify the alert user's rows in the private results, check `src.process.user` and `tgt.process.user` on process creation and `src.process.user` on network events. A known process UID or Storyline ID can narrow a busy host's query without placing a person's name in the verbatim appendix.
 
-Query A: Process tree for user during alert window
-  src.process.user = '<user_from_alert>'
-  AND event.timestamp >= '<alert_time - 4h>'
-  | columns ts=event.timestamp, pid=src.process.pid,
-    cmd=src.process.commandline, user=src.process.user,
-    parent=src.process.parent.commandline
-  | sort -ts
-  | limit 100
+**Query A. Process creation around the alert.** The source is the creating process and the target is its child; `src.process.parent.*` adds the generation above the source. Use process UIDs to connect generations across events.
 
-Query B: Network behavior for same user
-  src.process.user = '<user_from_alert>'
-  AND event.type in ('dns_request', 'network_connect')
-  AND event.timestamp >= '<alert_time - 4h>'
-  | columns ts=event.timestamp, action=event.type,
-    process=src.process.commandline, domain=network.dns.domain,
-    dstIp=tgt.ip.address, dstPort=tgt.port
-  | sort -ts
-  | limit 100
+```powerquery
+agent.uuid = '<agent_uuid>' AND event.type = 'Process Creation'
+| columns event.time, event.id, agent.uuid, src.process.parent.name, src.process.parent.cmdline,
+          src.process.uid, src.process.pid, src.process.cmdline,
+          src.process.user, tgt.process.uid, tgt.process.pid, tgt.process.cmdline, tgt.process.user,
+          src.process.storyline.id, tgt.process.storyline.id
+| sort -event.time
+| limit 100
 ```
 
-**Store results**: `powerquery_results.jsonl` (one result per query)
+**Query B. Network and DNS activity.** Match the initiating process to A by host, process UID and user. DNS and IP events populate different columns.
+
+```powerquery
+agent.uuid = '<agent_uuid>' AND event.type in ('IP Connect', 'DNS Resolved', 'DNS Unresolved')
+| columns event.time, event.id, agent.uuid, event.type, src.process.uid, src.process.cmdline,
+          src.process.user, src.process.storyline.id, event.dns.request, dst.ip.address, dst.port.number
+| sort -event.time
+| limit 100
+```
+
+**Store results** in `powerquery_results.jsonl` with the query, source, tenant, UTC bounds, count, status and a redacted evidence excerpt. A result at the query limit is a sample. Narrow the time slice or pivot on the identified process/Storyline and rerun before drawing an absence or timing conclusion.
 
 ### Phase 4: Enriched Analysis (3 min)
 
@@ -199,59 +204,73 @@ Includes MEDIUM, plus:
 
 #### 5.1 For each endpoint in alerts, run 4 deep PowerQueries
 
-```text
-Per endpoint:
+For each template call `powerquery_run` with `edrStrict: true`, the verified `scope`, `startTime` 24 hours before the alert and `endTime` at the agreed UTC cutoff. Use a distinct `outputFile` per host, family and time slice. Resolve `agent.uuid` from the agent record. The numeric console agent ID belongs in REST requests.
 
-Query A: Full process execution tree (parent, siblings, children)
-  agent.uuid = '<agentId>'
-  AND event.timestamp >= '<alert_time - 24h>'
-  | columns ts, pid, ppid, cmd, user, cmdline_hash
-  | limit 500
+**Query A. Process tree.** Join each child's UID to subsequent source UIDs on the same host.
 
-Query B: File operations (writes, moves, deletes, renames)
-  agent.uuid = '<agentId>'
-  AND event.type in ('file_write', 'file_move', 'file_delete', 'file_rename')
-  AND event.timestamp >= '<alert_time - 24h>'
-  | columns ts, action, path, sha256, size
-  | limit 500
-
-Query C: Registry operations (if Windows)
-  agent.uuid = '<agentId>'
-  AND event.type = 'registry_operation'
-  AND event.timestamp >= '<alert_time - 24h>'
-  | columns ts, operation, registry_path, registry_value
-  | limit 500
-
-Query D: Full network behavior
-  agent.uuid = '<agentId>'
-  AND event.type in ('dns_request', 'network_connect', 'http_request', 'tls_handshake')
-  AND event.timestamp >= '<alert_time - 24h>'
-  | columns ts, event_type, process, src_ip, dst_ip, dst_port, domain, url
-  | limit 500
+```powerquery
+agent.uuid = '<agent_uuid>' AND event.type = 'Process Creation'
+| columns event.time, event.id, agent.uuid, src.process.uid, src.process.pid, src.process.cmdline,
+          src.process.user, tgt.process.uid, tgt.process.pid, tgt.process.cmdline, tgt.process.user,
+          src.process.storyline.id, tgt.process.storyline.id
+| sort -event.time
+| limit 500
 ```
 
-**Run in parallel** across all endpoints. Store results: `powerquery_results.jsonl`
+**Query B. File operations.** Preserve the old path on a rename and any hash actually captured.
+
+```powerquery
+agent.uuid = '<agent_uuid>' AND event.type in ('File Creation', 'File Modification', 'File Rename', 'File Deletion')
+| columns event.time, event.id, agent.uuid, event.type, src.process.uid, src.process.cmdline,
+          tgt.file.oldPath, tgt.file.path, tgt.file.sha256, tgt.file.size
+| sort -event.time
+| limit 500
+```
+
+**Query C. Windows registry operations.** Look for value creation as well as modification when checking persistence.
+
+```powerquery
+agent.uuid = '<agent_uuid>' AND event.type in ('Registry Key Create', 'Registry Key Delete',
+    'Registry Value Create', 'Registry Value Modified', 'Registry Value Delete')
+| columns event.time, event.id, agent.uuid, event.type, src.process.uid, src.process.cmdline,
+          registry.keyPath, registry.value
+| sort -event.time
+| limit 500
+```
+
+**Query D. Network behavior.** IP events document connection or listen activity. DNS and URL records can clarify the destination. A connection alone cannot establish payload transfer.
+
+```powerquery
+agent.uuid = '<agent_uuid>' AND (event.type in ('IP Connect', 'IP Listen', 'DNS Resolved', 'DNS Unresolved')
+    OR event.category = 'url')
+| columns event.time, event.id, agent.uuid, event.type, src.process.uid, src.process.cmdline,
+          event.network.direction, event.network.connectionStatus, src.ip.address,
+          dst.ip.address, dst.port.number, event.dns.request, event.dns.response, url.address
+| sort -event.time
+| limit 500
+```
+
+Collect independent host slices in parallel within the runner's limits. Record each receipt in `powerquery_results.jsonl`, including timeouts and zero rows. Subdivide capped or partial slices. Describe any uncovered intervals in the report.
 
 ### Phase 6: Threat Intelligence Deep-Dive (10 min, PARALLEL)
 
 #### 6.1 SDL threat intelligence correlation
 
-```text
-Use: powerquery skill
+For each IOC, search the authorized fleet scope with `powerquery_run`, `edrStrict: true`, `startTime` seven days before the alert and `endTime` at the agreed UTC cutoff. These EDR events record an IOC-store or feed match, including retrospective matches.
 
-For each IOC in entities.json:
-  indicator.hash = '<hash>' OR indicator.domain = '<domain>' OR indicator.ip = '<ip>'
-  AND event.timestamp >= '<alert_time - 7d>'
-  | group threat_count=count() by agent.uuid, indicator.threat_type, indicator.source
-  | sort -threat_count
-  | limit 100
+```powerquery
+event.type = 'Threat Intelligence Indicators' AND tiIndicator.value in:anycase ('<observed_ioc>')
+| columns event.time, event.id, agent.uuid, endpoint.name, src.process.storyline.id,
+          tiIndicator.value, tiIndicator.type, tiIndicator.source, tiindicator.originalEvent.id
+| sort -event.time
+| limit 100
 ```
 
-**Goal**: Find other endpoints/users that encountered same IOCs (lateral spread, supply chain).
+`in:anycase` matters: `=` is case-sensitive, so a hash copied in upper case from a report misses the stored value. Pivot on `tiindicator.originalEvent.id` (lowercase prefix) to find the original `event.id` and encounter time. Multiple feed hits on a single original event count as one encounter. `indicator.name` and `indicator.category` describe separate behavioral indicators. An IOC match on a second endpoint is a lead for cross-host analysis.
 
 #### 6.2 Expand IOC lookups (all IOCs, not sampled)
 
-VirusTotal: `ti_vt_lookup` for all external hashes, domains, IPs and URLs, plus `ti_vt_relationship` pivots on the malicious ones (one relationship per call) + S1 IOC API: All IOCs. Optional exposure context: `ti_shodan_host` for external IPs.
+With external enrichment enabled, use `ti_vt_lookup` for external hashes, domains, IPs and URLs and `ti_vt_relationship` for justified pivots. Optional `ti_shodan_host` provides exposure context for external IPs. Record internal console IOC matches separately and retain the same verdict gates as MEDIUM.
 
 **Store results**: `threat_intel_complete.json`
 
@@ -274,7 +293,7 @@ VirusTotal: `ti_vt_lookup` for all external hashes, domains, IPs and URLs, plus 
   - 42 alerts processed
   - 12 endpoints deep-queried (4 queries each = 48 queries)
   - 8 IOCs fully enriched (VirusTotal + SDL correlation)
-  - Cross-tenant IOC correlation identified (7 other incidents)
+  - Additional IOC matches reviewed within the authorized scope
   - Full forensic timeline with visualizations ready
 
 Next steps:

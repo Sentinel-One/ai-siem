@@ -1,0 +1,261 @@
+{
+  "tactic": "TA0011",
+  "hunts": [
+    {
+      "id": "ep_ingress_tool_transfer",
+      "title": "Download through a command line",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "certutil -urlcache, BITS, Invoke-WebRequest, DownloadFile or curl and wget fetching a URL from a command line.",
+      "severity": "medium",
+      "noise": "Build and provisioning scripts download with curl and Invoke-WebRequest; check the destination.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["-urlcache", "invoke-webrequest", "iwr http", "downloadfile(", "downloadstring(", "start-bitstransfer", "bitsadmin /transfer", "curl http", "wget http", "curl.exe http"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "net_beaconing",
+      "title": "Regular beaconing to one destination",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "One source reaches one destination in at least 8 separate hours with a steady hourly count (coefficient of variation at most 0.6).",
+      "severity": "high",
+      "noise": "Update checks, telemetry and monitoring agents beacon by design; check destination reputation and age.",
+      "families": ["network", "proxy", "endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["network_conn", "web_request"], "keys": [["host", "src_ip"], ["domain", "dst_ip"]], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "beacon", "minBuckets": 8, "maxCv": 0.6, "minTotal": 12}
+    },
+    {
+      "id": "net_rare_external_destination",
+      "title": "External destination first seen",
+      "tactic": "TA0011",
+      "technique": "T1071",
+      "techniqueName": "Application Layer Protocol",
+      "description": "A destination name or public IP first contacted in the hunt window against a 7-day baseline in the same query, at most 50 times.",
+      "severity": "medium",
+      "noise": "Every new SaaS or CDN host; strongest with other hits on the same host.",
+      "families": ["network", "proxy"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["network_conn", "web_request"], "keys": [["domain", "dst_ip"], ["host", "src_ip"]]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "maxCount": 50, "external": "dst_ip"}
+    },
+    {
+      "id": "net_nonstandard_port_outbound",
+      "title": "Outbound connection on a non-standard port",
+      "tactic": "TA0011",
+      "technique": "T1571",
+      "techniqueName": "Non-Standard Port",
+      "description": "A connection to a public IP on a port outside the common web, mail, DNS, time and remote-access set.",
+      "severity": "medium",
+      "noise": "Games, video conferencing (UDP high ports) and vendor agents.",
+      "families": ["network", "endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["network_conn"], "keys": [["host", "src_ip"], "dst_ip", "dst_port"]}
+      ],
+      "shape": {"kind": "filter", "role": "dst_port", "test": "nonstandard_port"}
+    },
+    {
+      "id": "net_dns_new_domain",
+      "title": "DNS name first resolved",
+      "tactic": "TA0011",
+      "technique": "T1568",
+      "techniqueName": "Dynamic Resolution",
+      "description": "A domain resolved for the first time in the hunt window against a 7-day baseline in the same query, at most 20 times.",
+      "severity": "low",
+      "noise": "Every new site; useful for overlap with endpoint hunts on the same host.",
+      "families": ["endpoint", "network"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["dns_query"], "keys": ["domain", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "maxCount": 20}
+    },
+    {
+      "id": "net_malware_verdict_on_traffic",
+      "title": "Malware or threat verdict on traffic",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "A firewall or proxy names malware or a threat on a download or connection (antivirus log, malware name on a request).",
+      "severity": "high",
+      "noise": "Generic and adware signatures; the threat name tells.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {"name": "av", "kinds": ["av_detect"], "keys": [["host", "src_ip"]], "optionalKeys": ["domain", "threat_name"]},
+        {
+          "name": "web",
+          "kinds": ["web_request", "network_conn"],
+          "where": [{"role": "threat_name", "op": "present"}],
+          "keys": [["host", "src_ip"], "threat_name"],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "c2_remote_access_tool_new",
+      "title": "Remote access tool first seen on a host",
+      "tactic": "TA0011",
+      "technique": "T1219",
+      "techniqueName": "Remote Access Tools",
+      "description": "A remote access or RMM tool process (AnyDesk, TeamViewer, ScreenConnect, Splashtop, RustDesk, Atera, NetSupport, Remote Utilities, MeshAgent, Tactical RMM, AeroAdmin, Supremo, Zoho Assist, LogMeIn, DWService) or a lookup of its service domain, first seen for that host against a 14-day baseline in the same query.",
+      "severity": "high",
+      "noise": "The sanctioned support tool appears on new hosts as they are built; a tool the organisation does not license, or a second RMM product on a server, is the signal.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["anydesk", "teamviewer", "screenconnect", "connectwisecontrol", "splashtop", "rustdesk", "atera", "client32.exe", "rutserv", "rfusclient", "meshagent", "tacticalrmm", "aeroadmin", "supremo", "zohoassist", "logmein", "dwagent"]}],
+          "keys": ["spawn_child", "host"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["anydesk.com", "teamviewer.com", "screenconnect.com", "splashtop.com", "rustdesk.com", "netsupportsoftware.com", "atera.com", "remoteutilities.com", "meshcentral.com", "zohoassist.com", "logmein.com", "dwservice.net"]}],
+          "keys": ["domain", "host"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 2}
+    },
+    {
+      "id": "c2_tunnel_tools",
+      "title": "Tunnelling or reverse proxy tool",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "ngrok, cloudflared tunnel, chisel, frp, plink or ssh with remote or dynamic forwarding, ligolo or revsocks on a command line, or a lookup of a public tunnel service domain (ngrok, trycloudflare, serveo, localhost.run, loca.lt, pinggy, bore).",
+      "severity": "high",
+      "noise": "Developers expose local services with ngrok and cloudflared, and admins use ssh -D; a tunnel on a server or a domain controller is the signal.",
+      "families": ["endpoint", "network"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["ngrok", "cloudflared tunnel", "cloudflared.exe tunnel", "chisel client", "chisel server", "chisel.exe client", "frpc -c", "frpc.exe", "plink -r ", "plink.exe -r ", "ssh -r ", "ssh -d ", "ligolo", "revsocks"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "serveo.net", "localhost.run", "loca.lt", "pinggy.io", "bore.pub"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "c2_tor_activity",
+      "title": "Tor or anonymiser use",
+      "tactic": "TA0011",
+      "technique": "T1090.003",
+      "techniqueName": "Multi-hop Proxy",
+      "description": "A .onion or torproject.org lookup, a process running from a Tor Browser or Tor folder, a connection on the Tor relay, directory or SOCKS ports (9001, 9030, 9050, 9051, 9150), or a proxy request the gateway categorises as an anonymiser.",
+      "severity": "high",
+      "noise": "Researchers and privacy-conscious staff run Tor Browser; port 9001 is also used by some unrelated services, so read the port leg together with the others.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": [".onion", "torproject.org"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        },
+        {
+          "name": "process",
+          "kinds": ["any"],
+          "where": [{"role": "process_path", "op": "contains_any", "values": ["\\tor browser\\", "\\tor\\tor.exe"]}],
+          "keys": ["host", "process_path"]
+        },
+        {
+          "name": "port",
+          "kinds": ["network_conn"],
+          "where": [{"role": "dst_port", "op": "equals_any", "values": ["9001", "9030", "9050", "9051", "9150"]}],
+          "keys": [["host", "src_ip"], "dst_ip", "dst_port"]
+        },
+        {
+          "name": "category",
+          "kinds": ["web_request", "network_conn"],
+          "where": [{"role": "web_category", "op": "contains_any", "values": ["anonymizer", "proxy avoidance"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "c2_dns_name_burst",
+      "title": "Burst of distinct DNS names from one host",
+      "tactic": "TA0011",
+      "technique": "T1071.004",
+      "techniqueName": "DNS",
+      "description": "One host resolves at least 300 distinct names within an hour, the shape of DNS tunnelling (many unique subdomains) and domain generation algorithms.",
+      "severity": "medium",
+      "noise": "DNS resolvers, proxies and mail gateways resolve for many clients, and browsers with many tabs resolve hundreds of CDN names; many long random labels under one parent domain is the signal.",
+      "families": ["endpoint", "network"],
+      "legs": [
+        {"name": "main", "kinds": ["dns_query"], "keys": [["host", "src_ip"], "domain"], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "domain", "min": 300, "perBucket": true},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "c2_dynamic_dns",
+      "title": "Dynamic DNS domain contacted",
+      "tactic": "TA0011",
+      "technique": "T1568",
+      "techniqueName": "Dynamic Resolution",
+      "description": "A lookup or request to a free dynamic DNS provider domain (DuckDNS, No-IP, ddns.net, Dynu, hopto, zapto, sytes, myftp, serveftp, servebeer, servehttp, FreeDNS, ChangeIP, 3utilities, ddnsking).",
+      "severity": "medium",
+      "noise": "Home NAS boxes, cameras and staff remote-access setups use dynamic DNS; a script host or a newly seen process resolving it is the signal.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["duckdns.org", "no-ip.com", "no-ip.org", "noip.com", "ddns.net", "dynu.com", "dynu.net", "hopto.org", "zapto.org", "sytes.net", "myftp.biz", "myftp.org", "serveftp.com", "servebeer.com", "servehttp.com", "freedns.afraid.org", "changeip.com", "3utilities.com", "ddnsking.com"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "c2_blocked_retries",
+      "title": "Repeated blocked connections between one pair",
+      "tactic": "TA0011",
+      "technique": "T1071",
+      "techniqueName": "Application Layer Protocol",
+      "description": "The same source and destination pair blocked, denied or dropped at least 10 times within 10 minutes, the shape of C2 beaconing stopped at the perimeter.",
+      "severity": "medium",
+      "noise": "Misconfigured clients, broadcast and NTP retries, and scanners hit block rules repeatedly; a public destination with a bad reputation is the signal.",
+      "families": ["network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "action", "op": "contains_any", "values": ["deny", "drop", "block", "reject"]}],
+          "keys": [["host", "src_ip"], "dst_ip"],
+          "optionalKeys": ["dst_port"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "CLAUDE.md section 8"
+    }
+  ]
+}

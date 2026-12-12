@@ -24,6 +24,7 @@ import { base, jwt, apiGetBinary } from '../lib/s1.js';
 import { allowedRoots, inContainer, resolveOutputPath, writeOutput } from '../lib/output.js';
 import { parseJsonExact } from '../lib/json.js';
 import { writeZip, readZip, checkEntryName } from '../lib/zip.js';
+import { fetch } from '../lib/http.js';
 
 const EXPORT_PATH = '/web/api/v2.1/cloud-detection/rules/export-vcs';
 const PARSE_PATH = '/web/api/v2.1/cloud-detection/rules/parse-vcs';

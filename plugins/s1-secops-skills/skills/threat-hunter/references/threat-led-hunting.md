@@ -80,7 +80,10 @@ a web shell, a privilege-escalation driver load). A CVE no playbook matches gets
 (`references/continuous-operation.md`). `cve_rank.py targets` scopes each P1 and P2 CVE's hunts to its affected
 hosts (asset name, plus the short name of a DNS name; images, repositories, registries and
 functions are left out) on every source that can answer, merged per
-hunt and source, at most 80 queries. Compile them as Tier 1 with `--name cve`, so the plan and hits sit beside the baseline-driven Tier 1 instead of replacing it. A hit on a targeted host earns intel points in its score: 15 when the CVE is KEV-listed, 10 for another prioritised CVE.
+hunt and source, at most 80 queries (`--max-queries`). The targets take turns, one query of 20 hosts
+each, each target's KEV hosts first, so a CVE on hundreds of hosts cannot use the budget the other CVEs need; the
+hosts left over are reported. A CVE with no host names to scope to is reported with the reason (no
+asset read for it, only non-host assets, or names unusable as hunt values). Compile them as Tier 1 with `--name cve`, so the plan and hits sit beside the baseline-driven Tier 1 instead of replacing it. A hit on a targeted host earns intel points in its score: 15 when the CVE is KEV-listed, 10 for another prioritised CVE.
 
 Report three different outcomes per CVE and never merge them:
 

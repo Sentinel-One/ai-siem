@@ -23,6 +23,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hunt_compile as hc  # noqa: E402
+from hunt_eval import SIGNAL_CAP  # noqa: E402
 
 UTC = timezone.utc
 CVE = re.compile(r"\bCVE-\d{4}-\d{4,}\b")
@@ -189,8 +190,10 @@ def progress(root):
     for plan in plans:
         suffix = plan.stem[len("plan_tier"):]
         tier = suffix.split("_")[0]
-        # Tier 0 writes signals.json, Tier 2 (DFIR packs and IOC sweeps) dfir_findings.json, Tier 1 hits files.
-        done = hunt_dir / {"0": "signals.json", "2": "dfir_findings.json"}.get(tier, f"hits_tier{suffix}.json")
+        # Tier 0 writes signals.json, Tier 2 dfir_findings[_<name>].json (DFIR packs; the IOC sweep is named ioc),
+        # Tier 1 and full runs hits files.
+        name = suffix[len(tier):]
+        done = hunt_dir / {"0": "signals.json", "2": f"dfir_findings{name}.json"}.get(tier, f"hits_tier{suffix}.json")
         if not done.is_file():
             problems.append(f"{plan.name} was compiled but never run and evaluated (hunt_eval.py ingest, evaluate)")
         heal = hc.healable(root, hc.read_json(plan))
@@ -198,10 +201,15 @@ def progress(root):
             problems.append(f"{plan.name}: {len(heal)} failed queries can still be split: "
                             f"run hunt_compile.py resplit --case-dir <run> --plan {plan.relative_to(root)}, run the new "
                             "parts, then ingest and evaluate again")
-    for tier in ("1", "2"):
-        targets = hunt_dir / f"tier{tier}_targets.json"
-        if targets.is_file() and hc.read_json(targets) and not (hunt_dir / f"plan_tier{tier}.json").is_file():
-            problems.append(f"tier{tier}_targets.json selects targets, but no Tier {tier} plan was compiled and run")
+    # An IOC sweep may be compiled under any --name; any named Tier 2 plan counts for it.
+    named_tier2 = [p.name for p in hunt_dir.glob("plan_tier2_*.json")]
+    for targets_name, plan_names in (("tier1_targets.json", ["plan_tier1.json"]),
+                                     ("tier2_targets.json", ["plan_tier2.json"]),
+                                     ("tier2_targets_ioc.json", named_tier2)):
+        targets = hunt_dir / targets_name
+        if targets.is_file() and hc.read_json(targets) and not any((hunt_dir / n).is_file() for n in plan_names):
+            want = plan_names[0] if plan_names else "plan_tier2_<name>.json"
+            problems.append(f"{targets_name} selects targets, but {want} was never compiled and run")
     counts = load(hunt_dir / "cve_priorities.json", {}).get("counts", {})
     ranked = sum(counts.get(p, 0) for p in ("P1", "P2"))
     if ranked and not (hunt_dir / "plan_tier1_cve.json").is_file():
@@ -231,6 +239,44 @@ def check(root):
         problems.append(f"body.md cites {fp}, which no hits file of this run holds")
     if not (root / "report" / "src" / "annex_queries.md").is_file():
         problems.append("Annex Q is missing: run gen_query_annex.py")
+    problems += disclosure(hunt_dir, body)
+    return problems
+
+
+def dfir_findings(hunt_dir):
+    """Every Tier 2 result of the run (DFIR packs, the IOC sweep), as one entity list."""
+    paths = sorted(hunt_dir.glob("dfir_findings*.json"))
+    if not paths:
+        return None
+    return {"entities": [e for p in paths for e in hc.read_json(p).get("entities", [])]}
+
+
+def coverage_counts(hunt_dir):
+    """(ran, truncated, partial, signals dropped over the cap) across this run's evaluated results."""
+    ran, truncated, partial, dropped = set(), set(), set(), 0
+    for path in [hunt_dir / "signals.json", *hunt_dir.glob("dfir_findings*.json"), *hunt_dir.glob("hits_tier*.json")]:
+        data = load(path, {})
+        coverage = data.get("coverage") or {}
+        ran |= set(coverage.get("ran", [])) | set(coverage.get("errors", []))
+        truncated |= set(coverage.get("truncated", []))
+        partial |= set(coverage.get("partial", []))
+        dropped += int(data.get("droppedOverCap") or 0)
+    return len(ran), len(truncated), len(partial), dropped
+
+
+def disclosure(hunt_dir, body):
+    """A cut-off result undercounts. The body has to say so, or the report reads as complete."""
+    ran, truncated, partial, dropped = coverage_counts(hunt_dir)
+    problems = []
+    if truncated and not re.search(r"truncat|row limit", body, re.I):
+        problems.append(f"{truncated} of {ran} queries returned their full row limit (truncated), but body.md "
+                        "does not say so: state it in the coverage limits, or narrow and rerun them")
+    if partial and not re.search(r"partial", body, re.I):
+        problems.append(f"{partial} of {ran} queries came back PARTIAL (the engine omitted events, e.g. a group "
+                        "limit), but body.md does not say so: state it, or narrow the window or the group keys")
+    if dropped and not re.search(r"signal cap|over the cap|\bcap\b", body, re.I):
+        problems.append(f"Tier 0 dropped {dropped} signals over its cap of {SIGNAL_CAP}, but body.md does not "
+                        "say so: state it (a first run with no baseline drops the most)")
     return problems
 
 
@@ -252,14 +298,14 @@ def main(argv=None):
         return 1 if problems else 0
     hunt_dir = root / "analysis" / "hunt"
     lib = hc.tenant_library(case)
-    registry = hc.read_json(args.registry)
+    registry = hc.apply_source_families(hc.read_json(args.registry), case)
     plans = [hc.read_json(p) for p in sorted(hunt_dir.glob("plan_tier*.json"))]
     hits_files = [hc.read_json(p) for p in sorted(hunt_dir.glob("hits_tier*.json"))]
     src = root / "report" / "src"
     src.mkdir(parents=True, exist_ok=True)
     outputs = {
         "annex_hunt_coverage.md": coverage_annex(lib, registry, plans),
-        "annex_hunt_findings.md": findings_annex(hits_files, load(hunt_dir / "dfir_findings.json", None)),
+        "annex_hunt_findings.md": findings_annex(hits_files, dfir_findings(hunt_dir)),
         "annex_hunt_cves.md": cve_annex(load(hunt_dir / "cve_priorities.json", None)),
     }
     for name, text in outputs.items():

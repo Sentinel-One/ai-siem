@@ -602,18 +602,31 @@ def cached_fields(schema_cache, source):
 
 
 def plausible(path, fields):
-    """Keep a candidate path the schema cache shows, or any wildcard path whose prefix it shows."""
+    """Keep a candidate path the schema cache shows, a sibling of one (same parent object), or any wildcard
+    path whose prefix it shows. A cache built from a few sample events misses sparse fields, so an exact
+    match alone would leave populated roles unprobed; counting an absent field costs nothing extra."""
     if fields is None:
         return True
     if "[*]" in path:
         prefix = path.split("[*]")[0]
         return any(f == prefix or f.startswith(prefix + ".") or f.startswith(prefix + "[") for f in fields)
-    return path in fields
+    if path in fields:
+        return True
+    parent = path.rsplit(".", 1)[0] if "." in path else None
+    return bool(parent) and any(f.startswith(parent + ".") for f in fields)
 
 
-def registry_plan(case_root, case, roles, sources, schema_cache, discriminators):
+REGISTRY_HOURS = 24  # field population needs a representative day, not the whole case window
+VALUES_CAP = 50  # values kept per discriminator per event type; past it, a kind resolves on the field
+
+
+def registry_plan(case_root, case, roles, sources, schema_cache, discriminators, hours=REGISTRY_HOURS,
+                  mcp_dir=None):
+    """Probe queries over the last `hours` of the case window (0: the whole window)."""
     sc, edr = postmortem()
     start, end = sc.window(case)
+    if hours:
+        start = max(start, end - timedelta(hours=hours))
     scope = sc.data_lake_scope(case.get("scope"))
     items = []
     for source in sources:
@@ -634,7 +647,7 @@ def registry_plan(case_root, case, roles, sources, schema_cache, discriminators)
             items.extend(plan_items(sc, case_root, case, scope, name, query, start, end,
                                    f"Measure field population per event type in {source}", 300,
                                    extra={"registry": {"source": source, "paths": chunk,
-                                                       "discriminators": discriminators}}))
+                                                       "discriminators": discriminators}}, mcp_dir=mcp_dir))
     return items
 
 
@@ -653,12 +666,26 @@ def latest_evidence(case_root):
             if line.strip():
                 record = json.loads(line)
                 latest[(record["label"], record["start"], record["end"], record.get("query"))] = record
+                if record.get("query_redacted"):
+                    latest[(REDACTED, record["label"], record["start"], record["end"])] = record
     return latest
 
 
-def evidence_rows(case_root, item, latest):
+REDACTED = "<query redacted>"
+
+
+def find_record(latest, item):
+    """The newest ingested record for a plan item. A record whose query was redacted at ingest is
+    matched on its label and window, because its stored query no longer equals the plan's."""
     args = item["arguments"]
     record = latest.get((item["label"], args["startTime"], args["endTime"], args["query"]))
+    if record is None:
+        record = latest.get((REDACTED, item["label"], args["startTime"], args["endTime"]))
+    return record
+
+
+def evidence_rows(case_root, item, latest):
+    record = find_record(latest, item)
     if record is None:
         return None, None
     path = Path(case_root) / record["evidence_file"]
@@ -762,7 +789,15 @@ def logical_results(case_root, items, latest):
     return out
 
 
-def registry_build(case_root, roles, plan, previous=None):
+def apply_source_families(registry, case):
+    """The case's hunt.sourceFamilies override the family a source's name, vendor and category suggest."""
+    for source, family in (case or {}).get("hunt", {}).get("sourceFamilies", {}).items():
+        if source in registry.get("sources", {}):
+            registry["sources"][source]["family"] = family
+    return registry
+
+
+def registry_build(case_root, roles, plan, previous=None, case=None):
     latest = latest_evidence(case_root)
     sources = {}
     missing = []
@@ -795,12 +830,27 @@ def registry_build(case_root, roles, plan, previous=None):
             slot = types.setdefault(value, {"n": 0, "fields": {}, "_seen": set()})
             # The same event-type group appears once per probe chunk; count its events once.
             key = json.dumps(disc, sort_keys=True, default=str)
-            if key not in slot["_seen"]:
+            first = key not in slot["_seen"]
+            if first:
                 slot["_seen"].add(key)
                 slot["n"] += n
             for path, count in fields.items():
                 if count:
                     slot["fields"][path] = slot["fields"].get(path, 0) + count
+            # The other discriminators: which of their values each event type carries, and how often, so a
+            # hunt kind keyed on class_uid or activity_name resolves on a source typed by event.type.
+            for d, v in disc.items():
+                if first and d != chosen and v not in (None, ""):
+                    slot["fields"][d] = slot["fields"].get(d, 0) + n
+                    values = slot.setdefault("values", {}).setdefault(d, [])
+                    if str(v) in values:
+                        continue
+                    if len(values) < VALUES_CAP:
+                        values.append(str(v))
+                    else:
+                        truncated = slot.setdefault("valuesTruncated", [])
+                        if d not in truncated:
+                            truncated.append(d)
         for slot in types.values():
             slot.pop("_seen")
         text = " ".join(str(x) for x in (source, entry["vendor"], entry["category"]) if x)
@@ -812,7 +862,7 @@ def registry_build(case_root, roles, plan, previous=None):
     if previous:
         for source, data in previous.get("sources", {}).items():
             registry["sources"].setdefault(source, data)
-    return registry
+    return apply_source_families(registry, case)
 
 
 def number(value):
@@ -900,10 +950,23 @@ def resolve_kinds(view, leg):
                     continue
                 matched = {str(v) for v in present}
             else:
-                matched = {t for t, slot in view.types.items() if slot.get("fields", {}).get(field)}
+                wanted = {str(v) for v in values}
+                matched, present = set(), set()
+                for t, slot in view.types.items():
+                    if not slot.get("fields", {}).get(field):
+                        continue
+                    seen = slot.get("values", {}).get(field)
+                    if field in slot.get("valuesTruncated", []):  # more values than the registry keeps
+                        seen = None
+                    if seen is None:  # a role field, a capped list, or a registry built before values were kept
+                        matched.add(t)
+                        present |= wanted
+                    elif wanted & set(seen):
+                        matched.add(t)
+                        present |= wanted & set(seen)
                 if not matched:
                     continue
-                present = values
+                present = [v for v in values if str(v) in present]
             term = in_list(field, present)
             extra = entry.get("where")
             if extra:
@@ -1036,6 +1099,11 @@ SLICE_MIN_HOURS = 48  # measured: two slices of a 1.2-day window were no faster 
 MAX_SLICES = 15
 MIN_SLICE_HOURS = 1  # resplit never goes below one-hour slices
 PART_ROW_CAP = 5000  # rows a window part may return once its trailing | limit moves after the merge
+INLINE_PART_ROW_CAP = 1000  # the same, when results come back in the tool response (--inline)
+# --inline: no outputFile; the MCP returns the rows in its response and the agent saves that response to the
+# item's inputFile. For an MCP that cannot write to a folder this machine reads (a container with no shared
+# output folder). Every row passes through the model's context, so it costs more.
+INLINE = "<inline>"
 RESPLIT_FACTOR = 4
 _RETRYABLE = re.compile(r"time\s?d?\s?out|deadline|\b(429|5\d\d)\b|rate.?limit|too many|cancel|exceeded|"
                         r"unavailable|overloaded|reset|hang up|did not complete", re.I)
@@ -1083,30 +1151,39 @@ def slice_plan(query, start, end):
     unsliced.
     """
     hours = (end - start).total_seconds() / 3600
-    if hours <= SLICE_MIN_HOURS or _NON_MERGEABLE.search(query):
+    spec = merge_spec(query) if hours > SLICE_MIN_HOURS else None
+    if not spec:
         return 1, None
+    return min(MAX_SLICES, -(-int(hours) // SLICE_HOURS)), spec
+
+
+def merge_spec(query):
+    """How the rows of time slices or window parts of this query recombine exactly, whatever the window:
+    {"keys", "sum", "min", "max"} for a single `| group` of count, sum, min or max with plain keys followed
+    by nothing but `| sort` / `| limit`, else None."""
+    if _NON_MERGEABLE.search(query):
+        return None
     parts = _split_top(query, "|")
     groups = [i for i, part in enumerate(parts) if i > 0 and re.match(r"group\b", part, re.I)]
     if len(groups) != 1:
-        return 1, None
+        return None
     last = groups[0]
     if any(not re.fullmatch(r"(sort\s+\S.*|limit\s+\d+)", part, re.I | re.S) for part in parts[last + 1:]):
-        return 1, None
+        return None
     match = re.fullmatch(r"group\s+(.+?)(?:\s+by\s+(.+))?", parts[last], re.I | re.S)
     if not match:
-        return 1, None
+        return None
     keys = _split_top(match.group(2), ",") if match.group(2) else []
     if any(not _KEY.fullmatch(key) for key in keys):
-        return 1, None
+        return None
     spec = {"keys": keys, "sum": [], "min": [], "max": []}
     for agg in _split_top(match.group(1), ","):
         found = _MERGEABLE_AGG.match(agg)
         if not found:
-            return 1, None
+            return None
         fn = found.group(2).lower()
         spec["sum" if fn in ("count", "sum") else fn].append(found.group(1))
-    slices = min(MAX_SLICES, -(-int(hours) // SLICE_HOURS))
-    return slices, {k: v for k, v in spec.items() if v or k == "keys"}
+    return {k: v for k, v in spec.items() if v or k == "keys"}
 
 
 def error_class(error):
@@ -1161,7 +1238,9 @@ def _part_item(sc, case_root, scope, name, query, start, end, purpose, limit, ex
     qid = sc.signature(query, scope)
     _, stage = sc.evidence_paths(case_root, "datalake", name, None, start, end, qid, query)
     arguments = {"query": query, "startTime": sc.iso(start), "endTime": sc.iso(end), "slices": slices,
-                 "maxRows": limit, "previewRows": 0, "outputFile": sc.server_path(case_root, stage, mcp_dir)}
+                 "maxRows": limit}
+    if mcp_dir != INLINE:
+        arguments.update(previewRows=0, outputFile=sc.server_path(case_root, stage, mcp_dir))
     if merge and slices > 1:
         arguments["merge"] = merge
     if scope:
@@ -1169,6 +1248,8 @@ def _part_item(sc, case_root, scope, name, query, start, end, purpose, limit, ex
     item = {"label": label, "purpose": purpose, "tool": "powerquery_run", "arguments": arguments,
             "inputFile": str(stage)}
     item.update(extra or {})
+    if mcp_dir == INLINE:
+        item["inline"] = True
     if part_of:
         item.update({"partOf": part_of, "part": index, "parts": total, "combine": combine, "post": post,
                      **({"merge": merge} if merge else {})})
@@ -1196,24 +1277,35 @@ def plan_items(sc, case_root, case, scope, name, query, start, end, purpose, lim
     part_query = f"{body} | {sort}" if sort else body
     spans = window_parts(start, end, MAX_SLICES * SLICE_HOURS)
     post = {"sort": sort, "limit": post_limit}
-    return [_part_item(sc, case_root, scope, name, part_query, a, b, purpose, max(limit, PART_ROW_CAP), extra,
+    return [_part_item(sc, case_root, scope, name, part_query, a, b, purpose, max(limit, part_row_cap(mcp_dir)), extra,
                        mcp_dir, min(MAX_SLICES, -(-int((b - a).total_seconds() // 3600) // SLICE_HOURS)) or 1,
                        merge, f"{base}~{n + 1}", base, n + 1, len(spans), "merge", post)
             for n, (a, b) in enumerate(spans)]
 
 
-def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
+def part_row_cap(mcp_dir):
+    return INLINE_PART_ROW_CAP if mcp_dir == INLINE else PART_ROW_CAP
+
+
+def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None, max_slices=MAX_SLICES):
     """Replace each item that failed with a retryable error by `factor` smaller window parts.
 
     Returns (plan, replaced, stuck): stuck lists items that cannot be split further (a query whose
-    answer changes when split, or slices already at MIN_SLICE_HOURS) with the reason.
+    answer changes when split, or slices already at MIN_SLICE_HOURS) with the reason. Items kept as they
+    are and already recorded without an error are marked inputReady, so a rerun skips them. max_slices
+    caps the parallel slices inside one part (1 runs each part as a single query).
     """
     sc, _ = postmortem()
+    if plan.get("inline"):
+        mcp_dir = INLINE
+    latest = latest_evidence(case_root)
     items, replaced, stuck = [], [], []
     for item in plan["items"]:
         error = errors.get(item["label"])
         kind = error_class(error) if error is not None else None
         if kind is None or kind == "never":
+            if kind is None and recorded(latest, item):
+                item = dict(item, inputReady=True)
             items.append(item)
             continue
         if kind == "once" and item.get("retriedUnknown"):
@@ -1223,7 +1315,8 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
             continue
         args = item["arguments"]
         query = args["query"]
-        merge = item.get("merge") or args.get("merge")
+        # A window of two days or less was planned without slices, so it carries no merge spec: derive it.
+        merge = item.get("merge") or args.get("merge") or merge_spec(query)
         mode = item.get("combine") or combine_mode(query, merge)
         start, end = parse_iso(args["startTime"]), parse_iso(args["endTime"])
         hours = (end - start).total_seconds() / 3600
@@ -1233,7 +1326,7 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
             items.append(item)
             continue
         part_hours = hours / factor
-        slices = max(1, min(MAX_SLICES, int(part_hours // MIN_SLICE_HOURS))) if mode == "merge" else 1
+        slices = max(1, min(max_slices, MAX_SLICES, int(part_hours // MIN_SLICE_HOURS))) if mode == "merge" else 1
         if part_hours < MIN_SLICE_HOURS or (mode == "merge" and part_hours / slices < MIN_SLICE_HOURS / 2):
             stuck.append((item["label"], f"already split to about {hours:.1f} h; a smaller window would go "
                                          f"below {MIN_SLICE_HOURS} h slices"))
@@ -1253,7 +1346,7 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
                                                             "post", "merge")}
         if kind == "once":
             extra["retriedUnknown"] = True  # its parts get one more chance, not an endless loop
-        limit = max(args.get("maxRows", 200), PART_ROW_CAP) if mode == "merge" else args.get("maxRows", 200)
+        limit = max(args.get("maxRows", 200), part_row_cap(mcp_dir)) if mode == "merge" else args.get("maxRows", 200)
         spans = window_parts(start, end, part_hours)
         for n, (a, b) in enumerate(spans):
             items.append(_part_item(sc, case_root, args.get("scope"), name, part_query, a, b, item.get("purpose", ""),
@@ -1266,13 +1359,18 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None):
     return plan, replaced, stuck
 
 
+def recorded(latest, item):
+    """True when this item's newest ingested record ran (any status but ERROR)."""
+    record = find_record(latest, item)
+    return bool(record) and record.get("status") != "ERROR"
+
+
 def logged_errors(case_root, plan):
     """Plan label -> error text for every item whose newest ingested record is an ERROR."""
     latest = latest_evidence(case_root)
     out = {}
     for item in plan["items"]:
-        args = item["arguments"]
-        record = latest.get((item["label"], args["startTime"], args["endTime"], args["query"]))
+        record = find_record(latest, item)
         if record and record.get("status") == "ERROR":
             out[item["label"]] = record.get("error") or "ERROR"
     return out
@@ -1313,6 +1411,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
     scope = sc.data_lake_scope(case.get("scope"))
     roles, selection = lib["roles"], lib["selection"]
     items, skipped = [], []
+    groups = []  # Tier 1 and 2: where each target's items start, for a fair share of the query budget
     severity_order = lambda hunt: -SEVERITIES.get(hunt.get("severity"), 0)  # noqa: E731
 
     if tier in ("0", "full"):
@@ -1353,6 +1452,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
     elif tier == "1":
         by_id = {h["id"]: h for h in lib["hunts"]}
         for target in targets or []:
+            groups.append(len(items))
             hunt = by_id.get(target["hunt"])
             data = registry.get("sources", {}).get(target["source"])
             if not hunt or not data:
@@ -1396,6 +1496,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
         budgets = selection.get("budgets", {})
         row_limit = int(budgets.get("rowLimit", 100))
         for target in targets or []:
+            groups.append(len(items))
             query_def = packs.get(target["query"])
             if not query_def:
                 skipped.append({**target, "reason": "unknown DFIR query"})
@@ -1434,7 +1535,8 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
                     extra={"dfir": query_def["id"], "family": query_def["family"], "source": source, "tier": "2",
                            "keys": keys, "sums": sums, "bucket": bucket, "entity": target["entity"],
                            "entityType": target["entityType"], "tactic": query_def["tactic"],
-                           "techniques": query_def.get("techniques", []), "stage": target.get("stage")}))
+                           "techniques": query_def.get("techniques", []), "stage": target.get("stage"),
+                           **({"control": True} if target.get("control") else {})}))
             if not produced:
                 skipped.append({"query": query_def["id"], "entity": target["entity"],
                                 "reason": "no source can answer this query for the entity",
@@ -1444,11 +1546,46 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
 
     budget_skipped = []
     if max_queries is not None and len(items) > max_queries:
+        items, over = fair_share(items, groups, max_queries)
         budget_skipped = [{"label": i["label"], "hunt": i.get("hunt") or i.get("dfir"), "source": i["source"],
-                           "reason": f"over the query budget of {max_queries}"} for i in items[max_queries:]]
-        items = items[:max_queries]
+                           "reason": f"over the query budget of {max_queries}"} for i in over]
     return {"tier": tier, "generated": now_iso(), "window": {"start": sc.iso(start), "end": sc.iso(end)},
             "scope": scope, "items": items, "skipped": skipped + budget_skipped}
+
+
+def fair_share(items, starts, budget):
+    """Keep at most `budget` items. With target groups (Tier 1 and 2), take one query from each target in turn
+    so a few large targets cannot use the whole budget; without, keep the first ones (Tier 0 is in severity
+    order). Window parts of one query stay together. Returns (kept, over), both in plan order."""
+    def units_of(seq):
+        units = []
+        for item in seq:
+            if units and item.get("partOf") and units[-1][0].get("partOf") == item["partOf"]:
+                units[-1].append(item)
+            else:
+                units.append([item])
+        return units
+
+    chosen, used = set(), 0
+    if not starts:  # a prefix: stop at the first query that does not fit, so order is never skipped
+        for unit in units_of(items):
+            if used + len(unit) > budget:
+                break
+            chosen.update(id(i) for i in unit)
+            used += len(unit)
+    else:
+        bounds = sorted({0, *starts, len(items)})
+        queues = [units for a, b in zip(bounds, bounds[1:]) if (units := units_of(items[a:b]))]
+        progress = True
+        while progress:
+            progress = False
+            for units in queues:
+                if units and used + len(units[0]) <= budget:
+                    unit = units.pop(0)
+                    chosen.update(id(i) for i in unit)
+                    used += len(unit)
+                    progress = True
+    return [i for i in items if id(i) in chosen], [i for i in items if id(i) not in chosen]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1477,12 +1614,23 @@ def main(argv=None):
     rs.add_argument("--errors", type=Path, help="JSON object: plan label -> error text (default: the errors "
                     "already ingested for this plan, from the case's query log)")
     rs.add_argument("--factor", type=int, default=RESPLIT_FACTOR, help="Parts per failed item (default 4)")
+    rs.add_argument("--slices", type=int, default=MAX_SLICES,
+                    help="Most parallel slices inside one part (default 15). 1 runs each part as one query: use it "
+                         "when parallel slices time out on a busy tenant, and run the parts one at a time")
     for cmd in (rp, rb, cp, rs):
         cmd.add_argument("--case-dir", default=".")
         cmd.add_argument("--mcp-case-dir", help="Absolute path of this case on the MCP server")
+    for cmd in (rp, cp):
+        cmd.add_argument("--inline", action="store_true",
+                         help="No outputFile: the MCP returns rows in its response and you save that response, "
+                              "unchanged, to each item's inputFile. For an MCP that cannot write to a folder "
+                              "this machine reads (a container started without an output folder)")
     rp.add_argument("--sources", help="Comma-separated dataSource.name values (default: the schema cache enumeration)")
     rp.add_argument("--schema-cache", type=Path, help="s1_sdl_schema_cache.json, to narrow the probe to known fields")
     rp.add_argument("--discriminators", default=",".join(DISCRIMINATORS_DEFAULT))
+    rp.add_argument("--hours", type=float, default=REGISTRY_HOURS,
+                    help="Probe the last N hours of the case window (default 24; 0 = the whole window). Field "
+                         "population needs a representative day, and a 7-day probe of every source times out")
     rb.add_argument("--registry", type=Path, required=True, help="hunt_registry.json to write (merged with an existing one)")
     cp.add_argument("--registry", type=Path, required=True)
     cp.add_argument("--tier", choices=("0", "1", "2", "full"), required=True)
@@ -1519,6 +1667,8 @@ def main(argv=None):
 def run_command(args, lib, root, case):
     lib = apply_overrides(lib, case.get("hunt", {}).get("overrides"))
     hunt_dir = root / "analysis" / "hunt"
+    if getattr(args, "inline", False) and args.mcp_case_dir:
+        raise SystemExit("--inline and --mcp-case-dir exclude each other: inline results have no outputFile")
     if args.command == "registry-plan":
         cache = schema_cache_or_exit(args.schema_cache)
         if args.sources:
@@ -1533,13 +1683,12 @@ def run_command(args, lib, root, case):
         for d in discriminators:
             if not FIELD.match(d):
                 raise SystemExit(f"Bad discriminator field {d!r}")
-        sc, _ = postmortem()
+        if args.hours < 0:
+            raise SystemExit("--hours must be 0 or more")
         items = registry_plan(root, case, lib["roles"], [s for s in sources if s not in undiscovered], cache,
-                              discriminators)
-        if args.mcp_case_dir:
-            for item in items:
-                item["arguments"]["outputFile"] = sc.server_path(root, Path(item["inputFile"]), args.mcp_case_dir)
+                              discriminators, args.hours, INLINE if args.inline else args.mcp_case_dir)
         plan = {"tier": "registry", "generated": now_iso(), "window": case["window"], "discriminators": discriminators,
+                **({"inline": True} if args.inline else {}),
                 "items": items, "skipped": [{"source": s, "reason": "SentinelOne derived stream, not hunted"}
                                             for s in sources if is_derived(s)]
                 + [{"source": s, "reason": UNDISCOVERED} for s in undiscovered]}
@@ -1553,7 +1702,7 @@ def run_command(args, lib, root, case):
     if args.command == "registry-build":
         plan = read_json(hunt_dir / "plan_registry.json")
         previous = read_json(args.registry) if args.registry.is_file() else None
-        registry = registry_build(root, lib["roles"], plan, previous)
+        registry = registry_build(root, lib["roles"], plan, previous, case)
         write_json(args.registry, registry)
         unfamilied = [s for s, d in registry["sources"].items() if not d.get("family")]
         print(f"{len(registry['sources'])} sources, {len(registry['incomplete'])} probe(s) not yet ingested"
@@ -1564,28 +1713,32 @@ def run_command(args, lib, root, case):
     if args.command == "resplit":
         if args.factor < 2:
             raise SystemExit("--factor must be 2 or more")
+        if args.slices < 1:
+            raise SystemExit("--slices must be 1 or more")
         plan = read_json(args.plan)
         errors = read_json(args.errors) if args.errors else logged_errors(root, plan)
-        plan, replaced, stuck = resplit(root, plan, errors, args.factor, args.mcp_case_dir)
+        plan, replaced, stuck = resplit(root, plan, errors, args.factor, args.mcp_case_dir, args.slices)
         write_json(args.plan, plan)
         new = [i for i in plan["items"] if re.sub(r"~[0-9]+$", "", i["label"]) in replaced]
+        ready = sum(1 for i in plan["items"] if i.get("inputReady"))
         print(f"{len(replaced)} failed item(s) split into {len(new)} smaller parts -> {args.plan}. "
-              "Run the new parts (skip items marked inputReady), then ingest and evaluate."
+              f"Run the items not marked inputReady ({len(plan['items']) - ready} of {len(plan['items'])}), "
+              "then ingest and evaluate."
               if replaced else "No failed item to split.")
         for label, reason in stuck:
             print(f"cannot split {label}: {reason}")
         return 1 if stuck else 0
 
-    registry = read_json(args.registry)
-    for source, family in case.get("hunt", {}).get("sourceFamilies", {}).items():
-        if source in registry.get("sources", {}):
-            registry["sources"][source]["family"] = family
+    registry = apply_source_families(read_json(args.registry), case)
     targets = read_json(args.targets) if args.targets else None
     if args.tier in ("1", "2") and targets is None:
         raise SystemExit("Tier 1 and 2 need --targets")
-    plan = compile_plan(root, case, lib, registry, args.tier, targets, args.max_queries, args.mcp_case_dir,
+    plan = compile_plan(root, case, lib, registry, args.tier, targets, args.max_queries,
+                        INLINE if args.inline else args.mcp_case_dir,
                         set(args.hunts.split(",")) if args.hunts else None,
                         set(args.tactics.split(",")) if args.tactics else None)
+    if args.inline:
+        plan["inline"] = True
     plan["skipped"] += [{"hunt": d["hunt"], "source": None, "leg": None, "reason": f"disabled for this tenant: {d['reason']}"}
                         for d in lib["disabled"] if args.tier in ("0", "full")]
     plan["tuned"] = lib["tuned"]

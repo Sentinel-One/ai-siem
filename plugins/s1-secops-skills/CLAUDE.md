@@ -26,6 +26,8 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 | limit 1000
 ```
 
+On a high-volume tenant this can time out. If it does, list the sources as a mergeable count in parallel time slices: `powerquery_run` with `| group n=count() by dataSource.name, dataSource.vendor, dataSource.category | sort -n | limit 1000`, `hours: 24`, `slices: 15` and `merge: {"keys": ["dataSource.name", "dataSource.vendor", "dataSource.category"], "sum": ["n"]}`. Store the names, vendors and categories in the cache as `data_source_enumeration.UniqueDataSourceNames`, `UniqueVendors` and `UniqueCategories`, the shape the cache readers expect.
+
 **Step 2, from the returned list:**
 
 - For EVERY source returned, including S1 internal streams (`alert`, `vulnerability`, `misconfiguration`, `asset`, `finding`, `ActivityFeed`, `Identity`, `indicator`) and every third-party source, use the field schema recorded in the project cache under the Step 0 trust/refresh rules.
@@ -34,7 +36,7 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 
 **Step 2 (schema), per-source schema discovery (ONLY on cache miss/stale, or for a single missing source):**
 
-PowerQuery's default projection only returns `timestamp + message`, so it cannot discover schemas. Use the `powerquery_schema_discover` MCP tool (s1-secops-mcp), which returns sample events as full attribute sets and drops `logVolume` metering rows. Call it for EVERY source from Step 1, not a curated subset, issuing the calls in parallel: `{"dataSourceName": "<dataSource.name>", "maxEvents": 2, "startTime": "24h"}`. For a larger sample use `powerquery_run` with `queryType: "LOG"` and an `outputFile`. The MCP server runs on the user's machine and reads credentials from environment variables or the OS keychain; never run a discovery script from the Cowork sandbox (it cannot reach `*.sentinelone.net`, and a proxy error read as an empty result fabricates a schema). If a credential is missing, ask the user to run `s1-secops-mcp setup`.
+PowerQuery's default projection only returns `timestamp + message`, so it cannot discover schemas. Use the `powerquery_schema_discover` MCP tool (s1-secops-mcp), which returns sample events as full attribute sets and drops `logVolume` metering rows. Call it for EVERY source from Step 1, not a curated subset, issuing the calls in parallel: `{"dataSourceName": "<dataSource.name>", "maxEvents": 2, "startTime": "24h"}`. Two samples miss sparse fields: for a source you will hunt or build a detection on, use `maxEvents` 50. For a larger sample use `powerquery_run` with `queryType: "LOG"` and an `outputFile`. The MCP server runs on the user's machine and reads credentials from environment variables or the OS keychain; never run a discovery script from the Cowork sandbox (it cannot reach `*.sentinelone.net`, and a proxy error read as an empty result fabricates a schema). If a credential is missing, ask the user to run `s1-secops-mcp setup`.
 
 Then write the cache with the Write tool, shaped as `{"schema_cache_version": "<UTC ISO-8601>Z", "ttl_days": 30, "data_source_enumeration": {...}, "schemas": {"<source>": ["field.a", ...]}, "pending_rediscovery": [...]}`.
 
@@ -632,6 +634,7 @@ For any investigation culminating in deliverables:
 7. **Verify:** re-fetch deployed artifacts, confirm versions, run a sample query against each rule's PQ body to confirm it parses.
 
 **Read-only by default (s1-secops-mcp 1.5.5+).** Every s1-secops-mcp call that changes the tenant (step 6 deploys, UAM notes/status/verdict/assignment, case writes, ingest, `| savelookup`) is refused unless the user enabled write. If a tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)`:
+
 - Do not retry it or work around it (no alternate `s1_api_post` route, no other MCP server's query tool with `| savelookup`, no other MCP).
 - Tell the user exactly what was refused and how to enable write per `docs/read-only.md` (Docker launcher `install --read-write`, Windows `-ReadWrite`; `.mcpb` setting; Node `S1_READ_ONLY=false`; then restart Claude Desktop).
 - Offer the deliverable as a file instead (dashboard/parser/workflow JSON, rule body, note text) so the user can apply it themselves.

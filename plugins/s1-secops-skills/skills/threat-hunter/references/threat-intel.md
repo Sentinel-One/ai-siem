@@ -48,11 +48,16 @@ list, say so once in the run summary and the report's limitations:
    sites), shared public infrastructure (public DNS resolvers, CDNs, cloud storage roots) and file
    names: report indicator lists mix all of these in with the attacker's infrastructure, and some
    reports list only reference links.
-2. Write them to a file (`{"iocs": [{"type": "ip", "value": "..."}, ...]}`, or one per line) and run
+2. Write them to a file (`{"iocs": [{"type": "ip", "value": "..."}, ...]}`, or one per line, where a
+   line may name its type first: `ip 198.51.100.7`, `domain: example.org`) and run
    `dfir_select.py --case-dir <run> --iocs <file>`. It refangs values, drops private, reserved and
    special-use addresses and names and file names (counted, with the reason), and writes one
-   `ioc_sweep` target per indicator type and batch of 20.
-3. `hunt_compile.py compile --tier 2 --targets <run>/analysis/hunt/tier2_targets.json`. Each target
+   `ioc_sweep` target per indicator type and batch of 20 to `tier2_targets_ioc.json`, beside the
+   run's DFIR targets. Mark known-good control indicators `"control": true` (or start the text line
+   with `control`): they get batches of their own, because a busy control in a mixed batch fills its
+   row limit and hides the real matches.
+3. `hunt_compile.py compile --tier 2 --targets <run>/analysis/hunt/tier2_targets_ioc.json --name ioc`
+   (its plan, `plan_tier2_ioc.json`, and findings, `dfir_findings_ioc.json`, sit beside the DFIR ones). Each target
    compiles against every source whose discovered fields carry that indicator type (IP: source and
    destination IP roles; domain: domain and URL roles; hash: SHA-256, SHA-1 and MD5 roles), grouped by
    host, user and the indicator field, so every row names the indicator that matched. Run, ingest,

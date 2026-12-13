@@ -265,10 +265,129 @@ class IocTests(unittest.TestCase):
         values = [(f"8.8.{i // 250}.{i % 250 + 1}", "ip") for i in range(25)] + [("8.8.0.1", None),
                   ("dl.badhost.top", "domain"), ("10.0.0.1", "ip"), ("x.exe", None)]
         targets, counts, dropped = dfir_select.ioc_targets(values, window)
-        self.assertEqual(counts, {"ip": 25, "domain": 1, "hash": 0})
+        self.assertEqual(counts, {"ip": 25, "domain": 1, "hash": 0, "control": 0})
         self.assertEqual([len(t["values"]) for t in targets], [20, 5, 1])
         self.assertTrue(all(t["query"] == "ioc_sweep" and t["stage"] == "ioc" for t in targets))
         self.assertEqual(sum(dropped.values()), 2)
+
+
+class IocInputTests(unittest.TestCase):
+    def test_typed_text_lines_and_controls(self):
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "iocs.txt"
+            path.write_text("# a comment\nip 8.8.4.4\ndomain: dl.badhost.top\nsha256,{}\nhxxp://9.9.9[.]9/x\n"
+                            "control ip 1.1.1.1\ncontrol 8.8.8.8\n".format("c" * 64))
+            values = dfir_select.read_iocs(path)
+        self.assertEqual(values[0], ("8.8.4.4", None, False))
+        self.assertEqual(values[1], ("dl.badhost.top", "domain", False))
+        self.assertEqual(values[4], ("1.1.1.1", None, True))
+        window = (datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc))
+        targets, counts, dropped = dfir_select.ioc_targets(values, window)
+        self.assertEqual(counts, {"ip": 2, "domain": 1, "hash": 1, "control": 2})
+        self.assertEqual(dropped, {})
+        control = [t for t in targets if t.get("control")]
+        self.assertEqual([t["values"] for t in control], [["1.1.1.1", "8.8.8.8"]])
+        self.assertTrue(all(not set(t["values"]) & {"1.1.1.1", "8.8.8.8"} for t in targets if not t.get("control")),
+                        "a control never shares a batch with a real indicator")
+
+    def test_control_prefix_needs_a_separator(self):
+        self.assertEqual(dfir_select.parse_line("control.example.com"), ("control.example.com", None, False))
+        self.assertEqual(dfir_select.parse_line("control-panel.org"), ("control-panel.org", None, False))
+        self.assertEqual(dfir_select.parse_line("control: 8.8.8.8"), ("8.8.8.8", None, True))
+        self.assertEqual(dfir_select.parse_line("control"), ("control", None, False))
+
+    def test_a_redacted_query_still_matches_its_plan_item(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "raw"
+            raw.mkdir()
+            record = {"label": "ioc-1", "start": "s", "end": "e", "query": "<redacted>", "query_redacted": True,
+                      "status": "OK", "evidence_file": "raw/none.jsonl"}
+            (raw / "pq_log.jsonl").write_text(json.dumps(record) + "\n")
+            latest = hc.latest_evidence(tmp)
+        item = {"label": "ioc-1", "arguments": {"startTime": "s", "endTime": "e", "query": "token=abc123"}}
+        self.assertIs(hc.find_record(latest, item), latest[("ioc-1", "s", "e", "<redacted>")])
+        self.assertTrue(hc.recorded(latest, item))
+        other = {"label": "ioc-2", "arguments": dict(item["arguments"])}
+        self.assertFalse(hc.recorded(latest, other))
+
+
+class BudgetTests(unittest.TestCase):
+    def test_fair_share_gives_every_target_a_query_first(self):
+        items = [{"label": f"big-{i}"} for i in range(10)] + [{"label": "small-0"}] + \
+                [{"label": f"parted~{i}", "partOf": "parted"} for i in (1, 2)]
+        kept, over = hc.fair_share(items, [0, 10, 11], 4)
+        self.assertEqual([i["label"] for i in kept], ["big-0", "small-0", "parted~1", "parted~2"],
+                         "one query per target first; window parts of one query stay together")
+        self.assertEqual(len(over), 9)
+        flat, _ = hc.fair_share(items, [], 3)
+        self.assertEqual([i["label"] for i in flat], ["big-0", "big-1", "big-2"])
+        # Without targets the budget is a prefix: a query that does not fit stops it, nothing behind it jumps ahead.
+        ordered = [{"label": f"a~{i}", "partOf": "a"} for i in (1, 2, 3)] + [{"label": "b"}, {"label": "c"}]
+        self.assertEqual(hc.fair_share(ordered, [], 2)[0], [])
+        # Items before the first target start are still shared, never dropped.
+        five = [{"label": x} for x in "vwxyz"]
+        self.assertEqual(len(hc.fair_share(five, [1, 3], 5)[0]), 5)
+
+    def test_threat_led_budget_is_shared_across_targets(self):
+        books = hc.load_library(pack_paths=[])["playbooks"]
+        node = CveRankTests.node
+        wide = [node("CVE-2024-30001", f"srv-{i}") for i in range(200)]
+        narrow = [node("CVE-2024-30002", "ws-9", software="Exchange Server", title="Exchange RCE")]
+        result = cve_rank.rank(wide + narrow, wide + narrow, None, None, books)
+        targets, reasons = cve_rank.targets(result, registry(), hc.load_library(pack_paths=[]), {"P1"}, max_queries=4)
+        cost = sum(-(-len(t["values"]) // 20) for t in targets)
+        self.assertLessEqual(cost, 4)
+        cves = {c for t in targets for c in t["cves"]}
+        self.assertIn("CVE-2024-30002", cves, "a wide CVE does not take the whole budget")
+        self.assertTrue(any("over the query budget" in r for r in reasons))
+
+    def test_cold_signals_share_the_cap(self):
+        import hunt_eval
+        signals = [{"hunt": "noisy", "source": "s", "severity": "high", "n": 100 - i, "entity": str(i)} for i in range(50)]
+        signals += [{"hunt": "quiet", "source": "s", "severity": "high", "n": 1, "entity": "q"}]
+        kept, dropped = hunt_eval.cap_signals(signals, 10)
+        self.assertEqual(len(kept), 10)
+        self.assertEqual(len(dropped), 41)
+        self.assertIn("quiet", {s["hunt"] for s in kept})
+
+
+class RegistryTests(unittest.TestCase):
+    def test_other_discriminators_resolve_kinds_and_families_apply(self):
+        roles = hc.load_library(pack_paths=[])["roles"]
+        plan = {"discriminators": ["event.type", "class_uid"], "items": [], "window": None}
+        groups = [({"event.type": "traffic", "class_uid": 4001}, 50, {"dst.ip.address": 50}),
+                  ({"event.type": "utm", "class_uid": 2004}, 5, {"dst.ip.address": 5})]
+        # Feed registry_build one ingested probe result (two event types) in place of the case's evidence.
+        original = hc.logical_results
+        items = [{"label": "x", "registry": {"source": "Example FW", "paths": ["dst.ip.address"],
+                                             "discriminators": ["event.type", "class_uid"]},
+                  "arguments": {"startTime": "a", "endTime": "b", "query": "q"}}]
+        rows = [{"dataSource.vendor": "ExampleVendor", "dataSource.category": "security", "event.type": d["event.type"],
+                 "class_uid": d["class_uid"], "n": n, "p0": f["dst.ip.address"]} for d, n, f in groups]
+        rows += rows  # the same event-type group comes back once per probe chunk
+        hc.logical_results = lambda *_: [(items[0], rows, {"status": "OK"}, [])]
+        try:
+            registry = hc.registry_build(Path("."), roles, dict(plan, items=items), None,
+                                         {"hunt": {"sourceFamilies": {"Example FW": "network"}}})
+        finally:
+            hc.logical_results = original
+        source = registry["sources"]["Example FW"]
+        self.assertEqual(source["family"], "network", "case.json sourceFamilies apply at build")
+        self.assertEqual(source["discriminator"], "event.type")
+        self.assertEqual(source["types"]["traffic"]["values"]["class_uid"], ["4001"])
+        view = hc.SourceView("Example FW", source, roles)
+        term, types = hc.resolve_kinds(view, {"kinds": ["network_conn"]})
+        self.assertIn("class_uid", term)
+        self.assertEqual(types, {"traffic"}, "only the event type carrying class_uid 4001")
+        self.assertEqual(source["types"]["traffic"]["fields"]["class_uid"], 50, "counted once, not once per chunk")
+        # A value list cut at the cap is inconclusive: the kind resolves on the field, as before values were kept.
+        capped = json.loads(json.dumps(source))
+        for slot in capped["types"].values():
+            slot["values"]["class_uid"] = ["9999"]
+            slot["valuesTruncated"] = ["class_uid"]
+        _, types = hc.resolve_kinds(hc.SourceView("Example FW", capped, roles), {"kinds": ["network_conn"]})
+        self.assertEqual(types, {"traffic", "utm"})
 
 
 class PipelineTests(unittest.TestCase):
@@ -315,7 +434,12 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([s["source"] for s in probe["skipped"]], ["alert", "Undiscovered Source"])
         self.assertIn("powerquery_schema_discover", probe["skipped"][1]["reason"])
         probed = {p for item in probe["items"] for p in item["registry"]["paths"]}
-        self.assertTrue(probed and probed <= set(fields), "only fields discovery has seen are probed")
+        self.assertTrue(probed and all(hc.plausible(p, set(fields)) for p in probed),
+                        "only fields discovery has seen, and their siblings, are probed")
+        self.assertTrue(probed & set(fields))
+        window = probe["items"][0]["arguments"]
+        self.assertEqual(hc.parse_iso(window["endTime"]) - hc.parse_iso(window["startTime"]), hc.timedelta(hours=24),
+                         "the registry probes the last day of the window")
 
         self.ok(run("hunt_compile.py", "compile", "--case-dir", self.case, "--registry", self.reg, "--tier", "full"))
         plan = json.loads((hunt_dir / "plan_tierfull.json").read_text())
@@ -398,12 +522,14 @@ class PipelineTests(unittest.TestCase):
         iocs = hunt_dir / "iocs.json"
         iocs.write_text(json.dumps({"iocs": [{"type": "ip", "value": "8.8.4.4"}, {"type": "file_name", "value": "a.exe"},
                                              "dl.badhost.top", "b" * 64]}))
+        dfir_targets = (hunt_dir / "tier2_targets.json").read_text()
         out = run("dfir_select.py", "--case-dir", self.case, "--iocs", iocs)
         self.ok(out)
         self.assertIn("1 IPs, 1 domains, 1 hashes", out.stdout)
+        self.assertEqual((hunt_dir / "tier2_targets.json").read_text(), dfir_targets, "the DFIR targets are kept")
         self.ok(run("hunt_compile.py", "compile", "--case-dir", self.case, "--registry", self.reg, "--tier", "2",
-                    "--targets", hunt_dir / "tier2_targets.json"))
-        ioc_plan = json.loads((hunt_dir / "plan_tier2.json").read_text())
+                    "--targets", hunt_dir / "tier2_targets_ioc.json", "--name", "ioc"))
+        ioc_plan = json.loads((hunt_dir / "plan_tier2_ioc.json").read_text())
         self.assertTrue(ioc_plan["items"])
         self.assertTrue(all(i["dfir"] == "ioc_sweep" for i in ioc_plan["items"]))
         for item in ioc_plan["items"]:
@@ -627,6 +753,79 @@ class LongWindowTests(unittest.TestCase):
         _, replaced3, _ = hc.resplit(self.root, plan, {parts[0]["label"]: "timed out"}, 4)
         self.assertEqual(replaced3, [parts[0]["label"]])
 
+
+    def test_a_short_group_query_still_splits(self):
+        end = self.start + hc.timedelta(hours=24)
+        items = hc.plan_items(self.sc, self.root, self.data, None, "day", self.QUERY, self.start, end, "t", 200)
+        self.assertNotIn("merge", items[0]["arguments"], "a one-day window runs as one query")
+        plan, replaced, stuck = hc.resplit(self.root, {"items": items}, {items[0]["label"]: "timed out"}, 4,
+                                           max_slices=1)
+        self.assertEqual((replaced, stuck), ([items[0]["label"]], []))
+        parts = [i for i in plan["items"] if i.get("partOf")]
+        self.assertEqual(len(parts), 4)
+        self.assertTrue(all(p["combine"] == "merge" and p["arguments"]["slices"] == 1 for p in parts))
+        self.assertTrue(all(p["merge"]["sum"] == ["n"] for p in parts))
+
+    def test_resplit_marks_recorded_items_and_ingest_counts_them(self):
+        end = self.start + hc.timedelta(days=4)
+        a = hc.plan_items(self.sc, self.root, self.data, None, "done", self.QUERY, self.start, end, "t", 200)
+        b = hc.plan_items(self.sc, self.root, self.data, None, "fails", self.QUERY, self.start, end, "t", 200)
+        self.save(a + b)
+        self.ingest({a[0]["label"]: [self.row("a", 1, 1, 2)]}, errors={b[0]["label"]: "timed out"})
+        self.assertEqual(run("hunt_compile.py", "resplit", "--case-dir", self.case, "--plan",
+                             self.plan_path).returncode, 0)
+        plan = json.loads(self.plan_path.read_text())
+        kept = next(i for i in plan["items"] if i["label"] == a[0]["label"])
+        self.assertTrue(kept.get("inputReady"), "a recorded item is not run again")
+        self.assertFalse(any(i.get("inputReady") for i in plan["items"] if i.get("partOf") == b[0]["label"]))
+        proc = run("hunt_eval.py", "ingest", "--case-dir", self.case, "--plan", self.plan_path)
+        self.assertIn("already recorded 1", proc.stdout)
+        self.assertIn("not yet run 4", proc.stdout)
+
+    def test_partial_results_are_counted_and_must_be_disclosed(self):
+        items = hc.plan_items(self.sc, self.root, self.data, None, "grp", self.QUERY, self.start,
+                              self.start + hc.timedelta(hours=12), "t", 200)
+        self.save(items)
+        path = Path(items[0]["inputFile"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"rows": [self.row("a", 1, 1, 2)], "omittedEvents": 12,
+                                    "startTime": items[0]["arguments"]["startTime"],
+                                    "endTime": items[0]["arguments"]["endTime"]}))
+        self.assertEqual(run("hunt_eval.py", "ingest", "--case-dir", self.case, "--plan", self.plan_path).returncode, 0)
+        plan = json.loads(self.plan_path.read_text())
+        plan.update({"tier": "1"})
+        for item in plan["items"]:
+            item.update({"hunt": "h", "leg": "main", "source": "SentinelOne", "keys": {"host": "endpoint.name"},
+                         "sums": {}, "bucket": None, "shape": {"kind": "match"}, "severity": "low",
+                         "technique": "T1", "tactic": "TA0001"})
+        self.plan_path.write_text(json.dumps(plan))
+        proc = run("hunt_eval.py", "evaluate", "--case-dir", self.case, "--plan", self.plan_path)
+        self.assertIn("1 partial", proc.stdout + proc.stderr)
+        hits = json.loads((self.case / "analysis/hunt/hits_tier1.json").read_text())
+        self.assertEqual(len(hits["coverage"]["partial"]), 1)
+        body = self.case / "report/src/body.md"
+        body.parent.mkdir(parents=True, exist_ok=True)
+        body.write_text("Findings.\n")
+        check = run("hunt_report.py", "check", "--case-dir", self.case)
+        self.assertIn("came back PARTIAL", check.stdout)
+        body.write_text("Findings. One result is partial: the engine omitted events.\n")
+        self.assertNotIn("came back PARTIAL", run("hunt_report.py", "check", "--case-dir", self.case).stdout)
+
+    def test_inline_items_carry_no_output_file(self):
+        end = self.start + hc.timedelta(days=20)
+        items = hc.plan_items(self.sc, self.root, self.data, None, "inl", self.QUERY, self.start, end, "t", 200,
+                              mcp_dir=hc.INLINE)
+        self.assertEqual(len(items), 2)
+        for item in items:
+            self.assertTrue(item["inline"])
+            self.assertNotIn("outputFile", item["arguments"])
+            self.assertNotIn("previewRows", item["arguments"])
+            self.assertEqual(item["arguments"]["maxRows"], hc.INLINE_PART_ROW_CAP)
+            self.assertTrue(item["inputFile"])
+        plan, replaced, _ = hc.resplit(self.root, {"inline": True, "items": items},
+                                       {items[0]["label"]: "timed out"}, 4)
+        self.assertEqual(replaced, [items[0]["label"]])
+        self.assertTrue(all("outputFile" not in i["arguments"] for i in plan["items"]), "resplit keeps inline")
 
     def test_a_second_writer_on_the_same_case_is_refused(self):
         with hc.run_lock(self.root, "evaluate"):

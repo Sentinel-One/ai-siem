@@ -827,7 +827,8 @@ def publish(args):
     if not slug:
         raise ValueError("The customer organization must contain a letter or number")
     edition = "" if report["release"] else "_DRAFT"
-    stem = f"{slug}_Incident_Report_v{report['version']}{edition}_{report['date_iso']}"
+    kind = {"hunt": "Hunt_Report"}.get((case or {}).get("report_type"), "Incident_Report")
+    stem = f"{slug}_{kind}_v{report['version']}{edition}_{report['date_iso']}"
     if not standalone and report.get("stem") is not None:
         stem = report["stem"]
         if (not isinstance(stem, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,180}", stem)

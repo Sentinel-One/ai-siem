@@ -27,9 +27,11 @@ the CVE priorities. The steps:
    open questions. Answer or delete every TODO.
 4. `hunt_report.py check --case-dir <run>`: fails on a step the run still owes (a plan compiled but
    not run, Tier 1 or Tier 2 targets not hunted, P1 or P2 CVEs ranked but not hunted), on leftover
-   TODO text, on a CVE or fingerprint the run did not produce, and on a missing Annex Q.
+   TODO text, on a CVE or fingerprint the run did not produce, on a missing Annex Q, and while
+   body.md does not disclose truncated or PARTIAL results or Tier 0 signals dropped over the cap.
 5. `build_report.py --case-dir <run>` renders the neutral HTML and the Markdown edition under
-   `deliverables/`.
+   `deliverables/`, named `<organization>_Hunt_Report_v<version>_<date>` (`_DRAFT` before the date
+   until the report is released).
 
 Writing rules:
 

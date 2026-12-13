@@ -15,6 +15,8 @@ in `<run>/analysis/hunt/plan_tier<N>.json`. Every item carries the exact `argume
 Every compiled query starts with `dataSource.name = '<source>' and tag != 'logVolume'`, so ingest
 metering rows never count, and ends with `| group n=count(), first=min(timestamp), last=max(timestamp) ... | sort -n | limit N`.
 A result at its row limit is recorded as TRUNCATED: it is the top N, and the coverage annex says so.
+A result the engine returns PARTIAL (it omitted events, for example a group limit)
+undercounts. Evaluate counts both, and `hunt_report.py check` fails until body.md says so.
 `first_seen` hunts reach back `baselineDays` before the window and sort newest `first` first, so the row limit keeps the entities that appeared most recently.
 
 ## Tier 0 signals
@@ -30,8 +32,11 @@ baseline in `state.json` (per hunt, leg and source):
 | `cold-high` | the baseline is cold and the hunt is high severity (not an anomaly hunt) |
 | `forced` | the hunt id is in `case.json` `hunt.force` |
 
-At most 300 signals, highest severity first. They are grouped into Tier 1 targets of 20 entities
-per query, at most 80 queries; the rest are reported as over budget, never silently dropped.
+At most 300 signals, highest severity first; within a severity the hunts and sources take turns, so
+one noisy hunt cannot fill the cap (a cold first run flags every entity of a high-severity hunt).
+Signals over the cap are counted per hunt in `signals.json` `droppedByHunt`, and the report has to
+say so. They are grouped into Tier 1 targets of 20 entities per query, at most 80 queries; the rest
+are reported as over budget, never silently dropped.
 
 ## Tier 1 hits
 
@@ -58,6 +63,8 @@ Hits are grouped by entity (`hg_` + 16 hex). A group is the unit of verdict and 
 | A 7 to 30 day look back | deep | `--tier full` over the longer window; the compiler slices it (below) |
 
 Cap any plan with `compile --max-queries N`; items beyond the cap are listed as skipped for budget.
+In Tier 1 and 2 the targets take turns, one query each, so a few large targets cannot use the whole
+budget; Tier 0 and `--tier full` keep severity order. Window parts of one query are kept or skipped together.
 Run plan items as parallel calls, 15 per message, and keep each item's `arguments` as given.
 
 **Time slicing.** Any item whose window is over two days is compiled with `slices` (one per day, at
@@ -82,11 +89,15 @@ replaces each failed item with four window parts (`--factor`), each sliced down 
 at most. The parts share a `partOf` label (`<label>~N`, nested on a second split) and evaluation
 recombines them: group rows by sum, min and max per key, event rows by concatenation, then the
 query's trailing sort and limit over the whole window. The parts run without that limit (up to 5000
-rows each), so the top N is exact. A result with some parts still failed is `PARTIAL`: its rows are an
+rows each, 1000 with `--inline`), so the top N is exact. A result with some parts still failed is `PARTIAL`: its rows are an
 undercount and never feed a baseline. Two failures cannot heal by splitting: a query whose answer
 changes when split (a distinct count, `top`, `join`, a second group stage) and a part already at the
 one-hour floor. Narrow those by source or window, or report them by name. `hunt_report.py check`
-does not pass while a failure can still be split.
+does not pass while a failure can still be split. A group query over two days or less runs unsliced
+and still splits: resplit derives its merge from the query. Resplit marks items already recorded
+`inputReady`: run the items not marked `inputReady`. When the parts' parallel slices time out too, resplit with
+`--slices 1` and run the parts one or two at a time. A group limit (PARTIAL) is not cleared by
+splitting the window: narrow the group keys or the sources.
 
 One run writes a case at a time. `hunt_compile.py`, `hunt_eval.py`, `dfir_select.py` and
 `hunt_state.py update` hold `analysis/hunt/.run.lock` while they work; a second one started on the

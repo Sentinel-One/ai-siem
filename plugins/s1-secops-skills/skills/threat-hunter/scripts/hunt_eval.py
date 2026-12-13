@@ -8,6 +8,7 @@ Subcommands:
   evaluate --plan P [--state S]    Tier 0: signals against the rolling baseline -> signals.json, tier1_targets.json
                                    Tier 1 / full: shape tests -> hits.json (fingerprinted, scored, grouped)
                                    Tier 2: per-entity DFIR summaries -> dfir_findings.json
+                                   (dfir_findings_<name>.json for a named plan, e.g. the IOC sweep)
 
 Outputs go to <case>/analysis/hunt/. Rows are read from the redacted evidence files ingest-pq wrote.
 """
@@ -343,7 +344,8 @@ def group_hits(hits):
 # ---------------------------------------------------------------------------------------------
 
 def ingest(root, plan, errors, case_script):
-    done = failed = waiting = 0
+    done = failed = waiting = already = 0
+    latest = hc.latest_evidence(root)
     for item in plan["items"]:
         args = item["arguments"]
         base = [sys.executable, str(case_script), "--case-dir", str(root), "ingest-pq", "--label", item["label"],
@@ -355,6 +357,9 @@ def ingest(root, plan, errors, case_script):
             cmd = base + ["--status", "ERROR", "--error", str(errors[item["label"]])[:2000]]
         elif Path(item["inputFile"]).is_file():
             cmd = base + ["--input", item["inputFile"]]
+        elif hc.recorded(latest, item):
+            already += 1  # ingest-pq consumed the staged file when it recorded this result
+            continue
         else:
             waiting += 1
             continue
@@ -365,7 +370,7 @@ def ingest(root, plan, errors, case_script):
                   file=sys.stderr)
         else:
             done += 1
-    print(f"Recorded {done}, failed to record {failed}, not yet run {waiting}")
+    print(f"Recorded {done}, already recorded {already}, failed to record {failed}, not yet run {waiting}")
     return 1 if failed else 0
 
 
@@ -375,7 +380,7 @@ def evaluate(root, case, plan, lib, state):
     tier = plan["tier"]
     window_start_ns = iso_ns(plan["window"]["start"])
     hunt_dir = root / "analysis" / "hunt"
-    coverage = {"ran": [], "errors": [], "truncated": [], "notRun": []}
+    coverage = {"ran": [], "errors": [], "truncated": [], "partial": [], "notRun": []}
     by_hunt_source = defaultdict(dict)
     # Window parts of one query (a long window, or a self-healing resplit) come back recombined exactly.
     for item, rows, record, parts in hc.logical_results(root, plan["items"], latest):
@@ -386,6 +391,8 @@ def evaluate(root, case, plan, lib, state):
             (coverage["errors"] if part_record["status"] == "ERROR" else coverage["ran"]).append(part["label"])
             if part_record.get("truncated"):
                 coverage["truncated"].append(part["label"])
+            if part_record["status"] == "PARTIAL" or part_record.get("partial"):
+                coverage["partial"].append(part["label"])
         if rows is None:
             continue
         status = record["status"]
@@ -435,9 +442,8 @@ def evaluate(root, case, plan, lib, state):
                                         "entityType": etype, "entity": entity, "n": n, "reason": reason,
                                         "severity": item["severity"], "tactic": item["tactic"],
                                         "technique": item["technique"]})
-        signals.sort(key=lambda s: (-hc.SEVERITIES.get(s["severity"], 0), -s["n"]))
-        dropped = max(0, len(signals) - SIGNAL_CAP)
-        signals = signals[:SIGNAL_CAP]
+        signals, over = cap_signals(signals, SIGNAL_CAP)
+        dropped = len(over)
         targets = defaultdict(list)
         for s in signals:
             if s["role"] and s["entity"] not in targets[(s["hunt"], s["source"], s["role"])]:
@@ -451,11 +457,16 @@ def evaluate(root, case, plan, lib, state):
                 continue
             queries += cost
             kept.append(t)
+        over_by_hunt = defaultdict(int)
+        for s in over:
+            over_by_hunt[s["hunt"]] += 1
         hc.write_json(hunt_dir / "signals.json", {"signals": signals, "droppedOverCap": dropped,
+                                                   "droppedByHunt": dict(sorted(over_by_hunt.items())),
                                                    "aggregates": aggregates, "coverage": coverage})
         hc.write_json(hunt_dir / "tier1_targets.json", kept)
-        print(f"Tier 0: {len(signals)} signals ({dropped} over the cap), {len(kept)} Tier 1 targets "
-              f"({queries} queries), {len(coverage['errors'])} errors, {len(coverage['notRun'])} not run")
+        print(f"Tier 0: {len(signals)} signals ({dropped} over the cap of {SIGNAL_CAP}"
+              f"{', across ' + str(len(over_by_hunt)) + ' hunts, listed in signals.json droppedByHunt' if dropped else ''}), "
+              f"{len(kept)} Tier 1 targets ({queries} queries), {coverage_line(coverage)}")
         return 0
 
     if tier in ("1", "full"):
@@ -510,7 +521,7 @@ def evaluate(root, case, plan, lib, state):
         new = sum(1 for h in hits if h["status"] == "new")
         print(f"Tier {tier}: {len(hits)} hits ({new} new, "
               f"{sum(1 for h in hits if h['status'] == 'suppressed')} suppressed) in {len(groups)} entity groups; "
-              f"{len(coverage['errors'])} errors, {len(coverage['truncated'])} truncated, {len(coverage['notRun'])} not run")
+              f"{coverage_line(coverage)}")
         return 0
 
     if tier == "2":
@@ -518,6 +529,8 @@ def evaluate(root, case, plan, lib, state):
         for (qid, source, entity), legs in by_hunt_source.items():
             for item, rows, _ in legs.values():
                 entry = findings[(item["entityType"], entity)]
+                if item.get("control"):
+                    entry["control"] = True  # known-good indicators the sweep was checked against
                 top = sorted(rows, key=lambda r: -hc.number(r.get("n")))[:5]
                 entry["queries"].append({"query": qid, "family": item.get("family"), "source": source,
                                          "tactic": item.get("tactic"), "techniques": item.get("techniques", []),
@@ -525,11 +538,44 @@ def evaluate(root, case, plan, lib, state):
                                          "events": sum(hc.number(r.get("n")) for r in rows), "top": top})
                 entry["rows"] += len(rows)
         out = [{"entityType": et, "entity": e, **v} for (et, e), v in findings.items()]
-        hc.write_json(hunt_dir / "dfir_findings.json", {"entities": out, "coverage": coverage})
+        name = f"_{plan['name']}" if plan.get("name") else ""
+        hc.write_json(hunt_dir / f"dfir_findings{name}.json", {"entities": out, "coverage": coverage})
         print(f"Tier 2: {len(out)} entities, {sum(len(e['queries']) for e in out)} query results; "
-              f"{len(coverage['errors'])} errors, {len(coverage['notRun'])} not run")
+              f"{coverage_line(coverage)}")
         return 0
     raise SystemExit(f"Unknown tier {tier}")
+
+
+def coverage_line(coverage):
+    line = (f"{len(coverage['errors'])} errors, {len(coverage['truncated'])} truncated, "
+            f"{len(coverage['partial'])} partial, {len(coverage['notRun'])} not run")
+    if coverage["partial"]:
+        line += (". PARTIAL means the engine omitted events (for example a group limit): those results undercount; "
+                 "resplit cannot clear a group limit, so narrow the group keys or the sources, or report it")
+    return line
+
+
+def cap_signals(signals, cap):
+    """Keep at most `cap` signals, most severe first, taking one per hunt and source in turn within a severity,
+    so one noisy hunt (a cold first run flags every entity of a high-severity hunt) cannot fill the cap.
+    Returns (kept, dropped)."""
+    ordered = sorted(signals, key=lambda s: (-hc.SEVERITIES.get(s["severity"], 0), -s["n"]))
+    kept, dropped = [], []
+    by_severity = defaultdict(list)
+    for s in ordered:
+        by_severity[hc.SEVERITIES.get(s["severity"], 0)].append(s)
+    for sev in sorted(by_severity, reverse=True):
+        queues = defaultdict(list)
+        for s in by_severity[sev]:
+            queues[(s["hunt"], s["source"])].append(s)
+        lanes = list(queues.values())
+        while any(lanes):
+            for lane in lanes:
+                if lane:
+                    s = lane.pop(0)
+                    (kept if len(kept) < cap else dropped).append(s)
+    kept.sort(key=lambda s: (-hc.SEVERITIES.get(s["severity"], 0), -s["n"]))
+    return kept, dropped
 
 
 def source_family_of(lib, source, plan):

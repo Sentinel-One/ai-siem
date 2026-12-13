@@ -18,9 +18,14 @@ With --iocs <file>, indicators from outside the run (an intel report, an advisor
 pivot) become `ioc_sweep` targets instead: one query per indicator type and batch of 20, over the case
 window, compiled against every source whose discovered fields carry that type. The file is JSON (a
 list of strings or of {"type", "value"} objects, or {"iocs": [...]}) or plain text, one per line.
+A plain-text line may name its type first ("ip 203.0.113.9", "domain: example.org", "sha256,<hash>").
 Values are refanged; private, reserved and special-use IPs and domains are dropped and counted.
+Known-good control indicators (JSON "control": true, or a text line starting with "control") are batched
+apart from the real ones: a busy control would otherwise fill a mixed batch's row limit and hide the
+real matches.
 
-Writes <case>/analysis/hunt/tier2_targets.json for `hunt_compile.py compile --tier 2`.
+Writes <case>/analysis/hunt/tier2_targets.json for `hunt_compile.py compile --tier 2`; an IOC sweep writes
+tier2_targets_ioc.json (compile it with --name ioc), so it never replaces the run's DFIR targets.
 """
 
 import argparse
@@ -227,35 +232,66 @@ def classify_ioc(value, kind=None):
     return None, "not an IP, domain, URL or file hash"
 
 
+TYPE_WORDS = {"ip", "ipv4", "ipv6", "ip-dst", "ip-src", "ipaddress", "ip_address", "domain", "hostname", "fqdn", "url",
+              "uri", "md5", "sha1", "sha-1", "sha256", "sha-256", "hash", "filehash", "file_hash"}
+_TYPED_LINE = re.compile(r"^\s*([A-Za-z][\w-]*)\s*[:,\t =]\s*(\S+)\s*$")
+
+
+def parse_line(line):
+    """(value, type, control) from one plain-text line: "value", "type value", "type: value" or
+    "type,value", optionally prefixed with "control"."""
+    text = line.strip()
+    control = False
+    prefix = re.match(r"control[\s:,]+(?=\S)", text, re.I)
+    if prefix:
+        control, text = True, text[prefix.end():]
+    typed = _TYPED_LINE.match(text)
+    if typed and typed.group(1).lower() in TYPE_WORDS | NON_NETWORK_TYPES:
+        word = typed.group(1).lower()
+        kind = word if word in NON_NETWORK_TYPES else ("domain" if word in ("domain", "hostname", "fqdn") else None)
+        return typed.group(2), kind, control
+    return text, None, control
+
+
 def read_iocs(path):
+    """[(value, type, control)] from JSON or plain text."""
     text = Path(path).read_text()
     try:
         data = json.loads(text)
     except ValueError:
-        return [(line, None) for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        return [parse_line(line) for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     if isinstance(data, dict):
         data = data.get("iocs", [])
-    return [(item.get("value", ""), item.get("type")) if isinstance(item, dict) else (str(item), None)
-            for item in data]
+    return [(item.get("value", ""), item.get("type"), bool(item.get("control"))) if isinstance(item, dict)
+            else (str(item), None, False) for item in data]
 
 
 def ioc_targets(values, case_window):
-    """ioc_sweep targets per indicator type, IOC_BATCH values each, plus what was dropped and why."""
+    """ioc_sweep targets per indicator type, IOC_BATCH values each, controls in batches of their own, plus
+    what was dropped and why. values: (value, type) or (value, type, control)."""
     start, end = case_window
-    kept, dropped = OrderedDict((t, []) for t in ("ip", "domain", "hash")), {}
-    for raw, kind in values:
+    kept = {group: OrderedDict((t, []) for t in ("ip", "domain", "hash")) for group in ("ioc", "control")}
+    seen, dropped = set(), {}
+    for entry in values:
+        raw, kind, control = (tuple(entry) + (False,))[:3]
         etype, value = classify_ioc(str(raw), kind)
         if etype is None:
             dropped[value] = dropped.get(value, 0) + 1
-        elif value not in kept[etype]:
-            kept[etype].append(value)
+        elif (etype, value) not in seen:
+            seen.add((etype, value))
+            kept["control" if control else "ioc"][etype].append(value)
     targets = []
-    for etype, vals in kept.items():
-        for i in range(0, len(vals), IOC_BATCH):
-            chunk = vals[i:i + IOC_BATCH]
-            targets.append({"query": "ioc_sweep", "entityType": etype, "entity": f"ioc-{etype}-{i // IOC_BATCH + 1}",
-                            "values": chunk, "start": iso(start), "end": iso(end), "stage": "ioc"})
-    return targets, {t: len(v) for t, v in kept.items()}, dropped
+    for group, by_type in kept.items():
+        for etype, vals in by_type.items():
+            for i in range(0, len(vals), IOC_BATCH):
+                chunk = vals[i:i + IOC_BATCH]
+                targets.append({"query": "ioc_sweep", "entityType": etype,
+                                "entity": f"{group}-{etype}-{i // IOC_BATCH + 1}", "values": chunk,
+                                "start": iso(start), "end": iso(end), "stage": "ioc",
+                                **({"control": True} if group == "control" else {})})
+    counts = {t: len(kept["ioc"][t]) for t in ("ip", "domain", "hash")}
+    counts["control"] = sum(len(v) for v in kept["control"].values())
+    return targets, counts, dropped
 
 
 def merge_hits(files):
@@ -277,6 +313,8 @@ def main(argv=None):
     parser.add_argument("--trigger", action="append", default=[], help="Entity value to take deep regardless of score")
     parser.add_argument("--iocs", type=Path, help="Indicators to sweep with ioc_sweep (JSON or one per line); "
                         "no hits file needed")
+    parser.add_argument("--out", type=Path, help="Targets file to write (default: tier2_targets_ioc.json with "
+                        "--iocs, tier2_targets.json otherwise)")
     args = parser.parse_args(argv)
     root, case = hc.load_case(args.case_dir)
     with hc.run_lock(root, "dfir_select"):
@@ -288,9 +326,12 @@ def run_command(args, root, case):
     if args.iocs:
         sc, _ = hc.postmortem()
         targets, counts, dropped = ioc_targets(read_iocs(args.iocs), sc.window(case))
-        hc.write_json(hunt_dir / "tier2_targets.json", targets)
-        print(f"IOC sweep: {counts['ip']} IPs, {counts['domain']} domains, {counts['hash']} hashes in "
-              f"{len(targets)} ioc_sweep targets -> {hunt_dir / 'tier2_targets.json'}")
+        out = args.out or hunt_dir / "tier2_targets_ioc.json"
+        hc.write_json(out, targets)
+        print(f"IOC sweep: {counts['ip']} IPs, {counts['domain']} domains, {counts['hash']} hashes"
+              f"{', ' + str(counts['control']) + ' controls in batches of their own' if counts['control'] else ''} in "
+              f"{len(targets)} ioc_sweep targets -> {out}. Compile with: hunt_compile.py compile --tier 2 "
+              f"--targets {out} --name ioc")
         for reason, n in sorted(dropped.items()):
             print(f"  dropped {n}: {reason}")
         return 0
@@ -305,9 +346,10 @@ def run_command(args, root, case):
     if unmatched:
         print(f"warning: no hit group for trigger(s) {', '.join(sorted(unmatched))}: nothing selected for them. "
               "Hunt them first (Tier 1 targets), or investigate them with soc-investigator.", file=sys.stderr)
-    hc.write_json(hunt_dir / "tier2_targets.json", targets)
+    out = args.out or hunt_dir / "tier2_targets.json"
+    hc.write_json(out, targets)
     hc.write_json(hunt_dir / "tier2_entities.json", entities)
-    print(f"Tier 2: {len(entities)} entities, {len(targets)} DFIR queries -> {hunt_dir / 'tier2_targets.json'}")
+    print(f"Tier 2: {len(entities)} entities, {len(targets)} DFIR queries -> {out}")
     return 0
 
 

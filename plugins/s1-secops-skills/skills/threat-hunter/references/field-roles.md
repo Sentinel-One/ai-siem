@@ -40,24 +40,34 @@ present" for a source you know carries that field.
  "sources": {"<dataSource.name>": {
    "vendor": "...", "category": "...", "family": "endpoint", "discriminator": "event.type",
    "events": 123456,
-   "types": {"Process Creation": {"n": 50211, "fields": {"src.process.name": 50211, "...": 0}}}}}}
+   "types": {"Process Creation": {"n": 50211, "fields": {"src.process.name": 50211, "...": 0},
+                                  "values": {"class_uid": ["1007"]}}}}}}
 ```
+
+`values` lists, per event type, the values the other discriminators carry (up to 50 each), so a
+kind keyed on `class_uid` or `activity_name` resolves on a source whose discriminator is
+`event.type`. A list cut at 50 is marked in `valuesTruncated`, and a kind then resolves on the
+field alone.
 
 `registry-plan` writes one probe query per source per 40 candidate paths:
 `dataSource.name = '<src>' tag != 'logVolume' | group n=count(), p0=count(<path> != null), ... by dataSource.vendor, dataSource.category, <discriminators> | sort -n | limit 300`.
-Candidates come from the shared schema cache (`--schema-cache`, required): a candidate the cache
-never saw for that source is left out, and a source with no schema there (absent, or under
+Candidates come from the shared schema cache (`--schema-cache`, required): a candidate is probed when
+the cache shows it or a sibling of it (another field of the same parent object, since a few sample
+events miss sparse fields), and a source with no schema there (absent, or under
 `pending_rediscovery`) is not probed and is listed in the plan's `skipped` with the discovery step to
 run. A cache older than its `ttl_days` is refused. The cache is the one every s1-secops skill builds
 with `powerquery_enumerate_sources` and `powerquery_schema_discover` (CLAUDE.md Steps 0 to 2). `registry-build`
 picks each source's discriminator (the one populated on most events), sums field population per
-event type, and classifies the family. SentinelOne's own derived streams (`alert`, `indicator`,
+event type, keeps the other discriminators' values, and classifies the family (`case.json`
+`hunt.sourceFamilies` wins). SentinelOne's own derived streams (`alert`, `indicator`,
 `ActivityFeed`, assets, vulnerabilities, misconfigurations, findings) are never hunted: they quote
 detections and are not independent telemetry.
 
-The probe window is the case window. Use at least 24 hours so quiet event types appear; a type with
-no events in the window is not in the registry, and hunts on it skip with "discriminator values not
-in the registry".
+The probe window is the last 24 hours of the case window (`--hours`; 0 for the whole window), so a
+7-day run does not probe every source over 7 days. A type with no events in the probe window is not
+in the registry, and hunts on it skip with "discriminator values not in the registry": raise `--hours`
+for a source whose event types are rare. Probes are group queries: a timed-out probe heals with
+`resplit` like any other query.
 
 ## Sources without a family
 
@@ -77,7 +87,7 @@ still hunted when the logon kind resolves for it.
 | Reason | Meaning | Action |
 |---|---|---|
 | `no primary source of family X` | no source of the hunt's families has events | a coverage gap: onboarding |
-| `no K events in this source (discriminator values not in the registry)` | the kind's event types did not occur in the probe window | widen the registry window, or add the source's literal to the kind |
+| `no K events in this source (discriminator values not in the registry)` | the kind's event types did not occur in the probe window | raise `registry-plan --hours`, or add the source's literal to the kind |
 | `role X is not present` | no candidate field for the role is populated on those event types | add the source's field to `sourceOverrides`, or accept the gap |
 | `query refused: ...` | a value failed the safety check, or the guard refused the query | fix the library entry |
 

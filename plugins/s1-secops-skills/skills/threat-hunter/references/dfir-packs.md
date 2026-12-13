@@ -60,7 +60,8 @@ with `powerquery_run` `slices` when the window exceeds a day.
 
 ## Reading the results
 
-`hunt_eval.py evaluate` on the Tier 2 plan writes `dfir_findings.json`: per entity, each query's rows,
+`hunt_eval.py evaluate` on the Tier 2 plan writes `dfir_findings.json` (`dfir_findings_<name>.json`
+for a named plan, such as the IOC sweep): per entity, each query's rows,
 event count and top five rows. Read them as a responder: build the chain (initial access, execution,
 persistence, credential access, movement, impact), mark each stage observed, not observed (the query
 ran, nothing matched) or not observable (no source), and cite the labels. A Tier 2 result never

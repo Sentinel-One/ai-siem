@@ -26,8 +26,8 @@ MDR or analyst verdict, or corroboration from a second independent source.
    (`s1_sdl_schema_cache.json`) that every s1-secops skill builds with `powerquery_enumerate_sources`
    and `powerquery_schema_discover`. It refuses a cache past its `ttl_days`, and a source with no
    discovered schema is reported, not guessed at.
-2. **Registry.** For every source, one bounded probe query measures how often each candidate field is
-   populated per event type. The result, `hunt_registry.json`, says which field plays which role
+2. **Registry.** For every source, bounded probe queries (one per 40 candidate paths) measure how
+   often each candidate field is populated per event type. The result, `hunt_registry.json`, says which field plays which role
    (process command line, parent process, user, source IP, file path and so on) on that tenant, and
    which family the source belongs to (endpoint, identity, network, proxy, cloud, SaaS, email).
 3. **Compile.** Each hunt names roles, not fields. It is compiled into PowerQuery against the real
@@ -242,7 +242,8 @@ Don't take it on trust. Check it. Every report carries its own evidence:
 - Every number comes from a file the run wrote.
 - Every query is listed in Annex Q with its window, its status and its row count.
 - `hunt_report.py check` refuses to pass a report that cites a CVE or a hit fingerprint the run did not
-  produce, still holds unanswered TODO sections, or has no Annex Q.
+  produce, still holds unanswered TODO sections, has no Annex Q, or does not disclose truncated or
+  PARTIAL results or Tier 0 signals dropped over the cap.
 
 Anyone with access to the tenant can rerun any query from Annex Q and see the rows for themselves.
 
@@ -268,9 +269,9 @@ Hunts are written in terms of roles, not field names. A role is what a field mea
 command line, the user, the source IP. Before anything is compiled, the run does three things:
 
 1. It reads the tenant's own schema cache.
-2. It sends one bounded probe query per source to measure how often each candidate field is filled
+2. It sends bounded probe queries per source (one per 40 candidate paths) to measure how often each candidate field is filled
    in, per event type.
-3. It compiles each hunt only against fields that schema discovery has seen on that tenant.
+3. It compiles each hunt only against fields the probe found populated on that tenant.
 
 A hunt that no source can answer is skipped. Each skip and its reason are listed in Annex C. A query
 that fails is recorded in Annex Q as an error, not dropped.

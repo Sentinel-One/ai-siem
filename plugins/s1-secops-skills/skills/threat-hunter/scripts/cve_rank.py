@@ -337,7 +337,7 @@ def host_values(assets):
 def targets(cves, registry, lib, priorities, max_queries=80):
     hunts = {h["id"]: h for h in lib["hunts"]}
     merged = {}
-    reasons = []
+    reasons, unscoped = [], []
     for record in cves.get("ranked", []):
         if record["priority"] not in priorities:
             continue
@@ -347,7 +347,15 @@ def targets(cves, registry, lib, priorities, max_queries=80):
         if left_out:
             reasons.append(f"{record['cve']}: {left_out} non-host assets left out (images, repositories, functions)")
         if not values:
-            reasons.append(f"{record['cve']}: no host names to scope to")
+            if not assets:
+                why = ("no asset was read for it (over --max-reads in the assets step, or its findings name none): "
+                       "raise --max-reads in the assets step")
+            elif not left_out:
+                why = "its assets have no names usable as hunt values"
+            else:
+                why = "it is on non-host assets only"
+            reasons.append(f"{record['cve']}: no host names to scope to; {why}")
+            unscoped.append(record["cve"])
             continue
         for hid in record.get("hunts", []):
             hunt = hunts.get(hid)
@@ -367,14 +375,34 @@ def targets(cves, registry, lib, priorities, max_queries=80):
                 points = INTEL_KEV if record.get("kev") else INTEL_CRITICAL
                 for value in values:
                     entry["intel"][value] = max(entry["intel"].get(value, 0), points)
-    out, used = [], 0
-    for entry in sorted(merged.values(), key=lambda e: (-len(e["cves"]), e["hunt"])):
-        cost = -(-len(entry["values"]) // 20)
-        if used + cost > max_queries:
+    # Share the budget: every target gets its first query (20 hosts, KEV hosts first) before any target gets a
+    # second, so a target spanning hundreds of hosts cannot use the budget the other CVEs need.
+    entries = sorted(merged.values(), key=lambda e: (-len(e["cves"]), e["hunt"]))
+    for entry in entries:
+        entry["values"] = sorted(entry["values"], key=lambda v: -entry["intel"].get(v, 0))
+    share = {id(e): 0 for e in entries}
+    used, progress = 0, True
+    while progress and used < max_queries:
+        progress = False
+        for entry in entries:
+            if used < max_queries and share[id(entry)] * 20 < len(entry["values"]):
+                share[id(entry)] += 1
+                used += 1
+                progress = True
+    out = []
+    for entry in entries:
+        n = share[id(entry)] * 20
+        if not n:
             reasons.append(f"{entry['hunt']} on {entry['source']}: over the query budget of {max_queries}")
             continue
-        used += cost
+        if n < len(entry["values"]):
+            reasons.append(f"{entry['hunt']} on {entry['source']}: {len(entry['values']) - n} of "
+                           f"{len(entry['values'])} host values over the query budget of {max_queries}")
+            entry["values"] = entry["values"][:n]
+            entry["intel"] = {v: entry["intel"][v] for v in entry["values"] if v in entry["intel"]}
         out.append(entry)
+    if unscoped:
+        reasons.append(f"{len(unscoped)} prioritised CVEs had no host names to scope a hunt to (listed above)")
     return out, reasons
 
 

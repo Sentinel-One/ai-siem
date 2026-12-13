@@ -58,6 +58,9 @@ LOCAL_*.txt
 # --- s1-secops-skills plugin: keep its CLAUDE.md (operating instructions) tracked ---
 !plugins/s1-secops-skills/CLAUDE.md
 
+# Generated Hyperautomation designs are local drafts for tenant import.
+hyperautomation-output/
+
 # --- Secrets: never commit real credentials ---
 **/credentials.json
 *.env

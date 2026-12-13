@@ -1,0 +1,8 @@
+---
+description: When the user describes a SentinelOne Hyperautomation workflow to design, follow the hyperautomation-designer skill.
+alwaysApply: true
+---
+
+When the user describes an automation, playbook, alert response, or Hyperautomation workflow to design, read and follow `.cursor/skills/hyperautomation-designer/SKILL.md`.
+
+Design and validate the workflow JSON locally. Talk the user through the console setup. Do not call the SentinelOne console or import, publish, activate, or run a workflow. The user imports the JSON into their tenant for testing.

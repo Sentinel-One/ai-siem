@@ -8,7 +8,10 @@
 //   asset as "AD User"; only the unified asset id resolves the specific named identity.
 // The `| sort username` before the limit makes the kept subset DETERMINISTIC on directories
 // larger than the cap. Raise the `| limit` to cover the full directory; 1000 is a template
-// default, not a platform cap (lookup tables allow up to 150 MB).
+// default. A savelookup table is
+// documented at 100,000 rows / 1.5 MB and measured up to 144.6 MB; confirm the summary row's `rows`
+// matches the inventory count. A parser lookup read a
+// 144 MB table (stored as a large datatable) at ingest.
 | datasource assets from 'surface/identity'
 | filter resourceType = 'AD User'
 | filter objectSid = *

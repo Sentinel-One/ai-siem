@@ -20,20 +20,20 @@ flows, `sdl-dashboard` for the dashboard); it does not reimplement them.
 - **Email on every failure**: one alert-triggered notifier flow for all detections, plus a per-device ingest-loss watchdog.
 - **Comprehensive dashboard**: 5 tabs (Overview, Devices, Volume & Sources, Latency & Lag, Parser Health) using number, line, bar, donut, table, and honeycomb panels.
 - **Cost-aware**: `sca:bytesToCharge` drives volume and a chargeback view; validated cost, clock-skew, coverage-gap, and quota-trend extensions are included.
-- **Bounded and safe at scale**: a device floor plus a per-event baseline lookup keep high-cardinality sources within the detection-rule budget; lookup datatables can be up to 150MB (extensible via SentinelOne).
+- **Bounded and safe at scale**: a device floor plus a per-event baseline lookup keep high-cardinality sources within the detection-rule budget; the baseline lookup table stays well inside the `savelookup` limits (100,000 rows and 1.5 MB documented, 144.6 MB measured).
 
 ## Run it with one prompt
 
 The whole solution deploys from a single prompt:
 
-> *"Deploy the ingest health monitoring solution per device to the Acme site and email soc@acme.com on every failure."*
+> *"Deploy the ingest health monitoring solution per device to the Acme site and email <soc@acme.com> on every failure."*
 
 That one prompt seeds the two baseline tables, creates and enables the per-device detections (volume spike/drop, ingest lag, parser drift), imports the Baseline Builder, Alert Notifier, and Ingest Loss Watchdog flows, and deploys the dashboard, previewing each step before it runs and asking only for the site and the notify address.
 
 More targeted prompts:
 
 - *"Deploy ingest health monitoring per device on the Acme site"*
-- *"Monitor ingest per firewall and endpoint and email soc@acme.com on any failure"*
+- *"Monitor ingest per firewall and endpoint and email <soc@acme.com> on any failure"*
 - *"Alert me when a specific firewall or endpoint stops sending logs"*
 - *"Which devices are spiking, dropping, or over the ingest lag SLA right now?"*
 - *"Find parser drift, where a parser stopped normalising"*
@@ -43,7 +43,7 @@ More targeted prompts:
 The sending device differs by source, so one universal key resolves all of them and falls back to
 the source name when a source has no device field:
 
-```
+```text
 device = device.name ? ... : endpoint.name ? ... : agent.uuid ? ... : src_endpoint.hostname ? ... : hostname ? ... : dataSource.name
 ```
 
@@ -97,6 +97,6 @@ return bounded rows; the per-event baseline lookup before the group keeps high-c
 (thousands of transient syslog hosts) within the scheduled-rule budget; `avg`/`stddev`/percentiles
 and the device coalesce confirmed; detections deployed and enabled. Console-only steps remain: bind
 the "SentinelOne SDL" connection on the Baseline Builder and Watchdog flows and activate them, then
-the rules go Active within ~1 hour and the Alert Notifier emails. Lookup datatables are limited by
-size (150MB, extensible via SentinelOne), not a small row count; hour-of-day plus the device floor
-keep the rule lookups compact.
+the rules go Active within ~1 hour and the Alert Notifier emails. A lookup datatable is documented at
+100,000 rows and 1.5 MB (144.6 MB measured); hour-of-day plus the device floor keep the
+baseline table and the rule lookups compact.

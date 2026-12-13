@@ -30,7 +30,7 @@ or the user volunteers a change.
   - **Lookup (query time)**: no parser; the analyst joins the lookup table at query or dashboard time
     with `| lookup`. Lean storage, nothing is written on the event, fields are chosen per query.
   - **Auto lookup (automatic lookup)**: a tenant-wide automatic lookup applied at query time, for small
-    shared reference sets only (100-row / 5 MB / 50-col cap). It does NOT cover the full asset tables and
+    shared reference sets only (100 rows / 5 MB / 50 columns combined). It does NOT cover the full asset tables and
     does not apply inside dashboards, alert triggers, or parser PowerQueries.
 - **Optional toggle (default: daily):** Hyperautomation refresh cadence, or none.
 
@@ -82,9 +82,9 @@ Note: `count(<predicate>)` is valid and counts the rows matching the predicate (
 
 | Mode (what the user picks) | Applied | Stored on event | Needs a parser in AI SIEM? | Asset auto-maps on detections? | Table size limit | Best for |
 |---|---|---|---|---|---|---|
-| **Ingest time (parser)** | ingest | yes, all fields | **Yes** (`/logParsers/<name>`, account scope) | **Yes** (parser stamps `device.uid`/`user.uid` + `class_uid`) | up to 150 MB per table | always-on context on a source |
-| **Lookup (query time)** | query time | no | no | no (analyst joins at query time) | up to 150 MB per table | lean storage, analyst picks fields, works in dashboards |
-| **Auto lookup** | query time, tenant-wide | no | no | no | 100 rows, 5 MB, 50 cols | small shared reference sets only |
+| **Ingest time (parser)** | ingest | yes, all fields | **Yes** (`/logParsers/<name>`, account scope) | **Yes** (parser stamps `device.uid`/`user.uid` + `class_uid`) | 100,000 rows / 1.5 MB documented, 144.6 MB measured | always-on context on a source |
+| **Lookup (query time)** | query time | no | no | no (analyst joins at query time) | 100,000 rows / 1.5 MB documented, 144.6 MB measured | lean storage, analyst picks fields, works in dashboards |
+| **Auto lookup** | query time, tenant-wide | no | no | no | 100 rows, 5 MB, 50 cols combined | small shared reference sets only |
 
 **Ingest time (parser) requires the parser to be deployed in AI SIEM (Singularity Data Lake)** with
 `sdl_put_file` to `/logParsers/<name>` at account scope (parsers are account-level), and it is the only
@@ -234,7 +234,7 @@ suppression. Deploy scoped to the site:
 - The identity builder filters `objectSid = *`, so SID-less objects return null on lookup (a no-match, not suppression).
 - Parsers apply to new events only; re-ingest after each change when validating.
 - Automatic lookups: 100 rows / 5 MB / 50 cols combined, and not in dashboards, alert triggers, or parser PQ.
-- Lookup datatables (savelookup / `| lookup`) can be up to 150 MB per table, so the `| limit` in the builder queries can be raised well beyond 1000 / 2000 when the inventory is larger. The small 100-row / 5 MB cap applies only to automatic lookups.
+- Lookup datatables (savelookup / `| lookup`) are documented at 100,000 rows and 1.5 MB per table; measured, `savelookup` wrote and `| lookup` read tables up to 144.6 MB in full, stored as a large datatable above about 1.6 MB (see `powerquery/references/commands-reference.md`, `lookup`). Raise the `| limit` in the builder queries above 1000 / 2000 to cover the inventory, keep only the columns the parser uses, and check the summary row's `rows` against the inventory count. Measured, a parser `computeFields | lookup` enriched events at ingest from a 144 MB large datatable; confirm enrichment on a sample event after the build. Automatic lookups are far smaller (100 rows / 5 MB / 50 columns combined).
 
 ## Extending the enrichment
 

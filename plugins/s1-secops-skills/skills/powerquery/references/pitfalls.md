@@ -26,7 +26,7 @@ This is NOT an all-column text search; it checks whether a specific attribute is
 
 **2. All-column text search: `* contains 'value'` or `* matches 'regex'`**
 
-Searches ALL indexed fields across the event. Use when you need to find a specific string anywhere in the event, what users describe as "search all logs for X", "all column search", "find this text anywhere". Only valid as the **initial filter** (before the first `|`). Not valid in `| filter …` after a pipe, and not valid in Alerts.
+Searches ALL indexed fields across the event. Use when you need to find a specific string anywhere in the event, what users describe as "search all logs for X", "all column search", "find this text anywhere". Cheapest as the **initial filter** (before the first `|`). It also works in `| filter …` on raw events, but runs after the scan there. Not valid in Alerts.
 
 ```text
 dataSource.name='MySource' * contains 'evil.com'      // string in any field on a source
@@ -44,6 +44,13 @@ Use when you want all events with no initial predicate.
 | limit 5                   // "all events, first 5"
 | group ct=count() by event.type
 ```
+
+### A value-anywhere search also finds the platform's own records of it
+
+`* contains`, `#ip` and `#hash` searches match SentinelOne's `alert`, `indicator` and `ActivityFeed`
+records, which quote command lines, domains and hashes. For telemetry hunts and third-party rule
+bodies add `!(dataSource.name in ('alert', 'indicator', 'ActivityFeed'))`, or group by `dataSource.name` and report those rows separately. A hit in
+these streams is not independent corroboration of the telemetry it describes.
 
 ### SQL-style `sort` direction keywords cause parse error (HTTP 500)
 
@@ -147,12 +154,27 @@ Fix: move `sort` before `compare`. The display ordering is applied to the main r
 | filter user in (role='admin' | columns user)     ← invalid
 ```
 
-Fix: move the subquery into the initial filter position.
+The error is HTTP 400 `subqueries can't be used after group, sort, or limit`. The restriction is on the outer pipeline only; the inner query may use `sort`, `limit` and `top`. Fix: move the subquery ahead of the `group`.
 
 ```text
 user in (role='admin' | columns user)
 | group count() by user
 ```
+
+### Subquery on a `let` field silently returns 0 rows
+
+A subquery filters the stored field at scan time, wherever it appears in the query. On a field created by `let` it matches nothing and returns 0 rows with HTTP 200; on a field overwritten by `let` it tests the original stored value.
+
+```text
+| let p = src.process.name
+| filter p in (| limit 1 | columns p='svchost.exe')     ← 0 rows, no error
+```
+
+Fix: subquery the raw field (`src.process.name in (...)`), or use a literal list (`| filter p in ('svchost.exe')`) for a computed value. Regression case `sq-on-let-field-silently-empty`.
+
+### An empty allowlist subquery excludes nothing
+
+`!(x in (<inner>))` returns **every** row when the inner returns nothing: a wrong inner filter, a misspelled datatable column, or an empty datatable all turn the exclusion into a no-op, and the result looks like "nothing matched the allowlist". Run the inner on its own (or count it) before trusting a zero-exclusion result. Regression case `sq-empty-inner-negated-returns-everything`.
 
 ### Subquery doesn't define the filter column
 
@@ -160,6 +182,8 @@ user in (role='admin' | columns user)
 user in (action='login')                                                     ← fails
 user in (action='login' | group count() by ip)                               ← fails ("user" column not produced)
 ```
+
+The error is HTTP 400 `Explicit column(s) 'user' must be defined for subquery, via columns or group command`. An alias satisfies it, which is also how you match against a differently named field: `user in (... | group 1 by user=actor.user.name)`.
 
 Fix: produce the column.
 
@@ -169,23 +193,28 @@ user in (action='login' | group 1 by user)
 user in (action='login' | top 10 count() by user)
 ```
 
-### Shortcut fields as initial filter return 500
+### Shortcut fields after a pipe are rejected
 
 ```text
-#cmdline contains 'python'              ← 500 on many tenants
-#name = 'bash'                           ← 500
-#hash = *                                ← 500
+dataSource.name = 'SentinelOne' | filter #name = 'svchost.exe'    ← HTTP 400 "Don't understand [#]"
 ```
 
-The docs list `#cmdline`, `#name`, `#hash`, `#ip`, `#storylineid`, `#username`, `#dns` as multi-field shortcuts. In practice, they're unreliable across tenants; in this deployment they all return 500 as initial filters. Fix: use the explicit field.
+`#cmdline`, `#name`, `#hash`, `#ip`, `#storylineid`, `#username` and `#dns` are multi-field shortcuts
+for the initial filter. There they expand to every matching field: `#cmdline contains 'powershell'`
+returns the same events as the three process command-line fields ORed together. After the first
+pipe they are not accepted. Fix: move the predicate before the first pipe, or name the fields.
 
 ```text
-src.process.cmdline contains 'python'
-src.process.name = 'bash'
-tgt.file.sha256 = *
+#cmdline contains 'powershell' | group n = count() | limit 1
+(src.process.cmdline contains 'powershell' or tgt.process.cmdline contains 'powershell' or src.process.parent.cmdline contains 'powershell') | group n = count() | limit 1
 ```
 
-The explicit form is only a few characters longer and always works. Save shortcuts for interactive Event Search, not scripted queries.
+The two return the same count. A shortcut can cover more fields than the obvious ones: `#name`
+matches more events than `src.process.name`, `tgt.process.name` and `src.process.parent.name`
+together, so when exact coverage matters, list the fields.
+
+Shortcut support can vary by tenant: run one shortcut query once before scripting against it, and
+prefer explicit fields in rule bodies and saved panels, where the matched fields should be visible.
 
 ### `parse` with the wrong argument order
 
@@ -232,13 +261,13 @@ These function names do not exist in PowerQuery and return `Unknown function '<n
 
 The valid date/time functions are: `strftime`, `simpledateformat`, `strptime`, `simpledateparse`, `timebucket`, `querystart`, `queryend`, `queryspan`. If you need a date function and aren't sure of the name, check `functions-reference.md §9` before writing the query.
 
-### `first(x)` / `last(x)` / `percentile(x, N)` return 500
+### `first(x)` / `last(x)` without a sort, and `percentile(x, N)`
 
-Some docs list these as aggregate functions, but they fail on many tenants. Use the reliable forms instead:
+`first(x)` and `last(x)` need a `sort` earlier in the pipeline; without it the query fails with `grouping function "first" requires a previous sort command`. With `| sort timestamp` before the `group` they work (regression cases `first-needs-sort` and `first-after-sort-works`). `percentile(x, N)` does not exist. Use:
 
-- `first(x)` → `min_by(x, timestamp)`
-- `last(x)` → `max_by(x, timestamp)`
-- `percentile(x, 0.95)` → `p95(x)` (also `p50`, `p99`)
+- `first(x)` → `min_by(x, timestamp)` (no sort needed, ordering explicit), or `| sort timestamp` first
+- `last(x)` → `max_by(x, timestamp)`, or `| sort timestamp` first
+- `percentile(x, 0.95)` → `p95(x)` (also `p50`, `p99`, or `pct(95, x)`)
 
 ### Ternary parsed as an identifier
 
@@ -430,8 +459,8 @@ EDR / Identity / CWS / EPP). The alert entity (user or host) is only usable as a
 key via the wildcard form `resources[*].name` (and `resources[*].type` for the asset type). The
 first-element forms do NOT work as a grouping key here: `resources[0].name` returns HTTP 400 in
 `group`/`columns`, `resources.name` returns null, and even `array_get(resources,0).name` cannot be a
-group key on this stream. Wildcard values come back JSON-array-wrapped, e.g. `["j.doe@corp.com"]` or
-`["DESKTOP-GDIA5I7"]`, so strip the `[` `]` `"` wrapping when post-processing. The same wildcard form
+group key on this stream. Wildcard values come back JSON-array-wrapped, e.g. `["<user>"]` or
+`["<host>"]`, so strip the `[` `]` `"` wrapping when post-processing. The same wildcard form
 reads optional MITRE on custom alerts: `finding_info.attacks[*].tactic.uid` / `.name`.
 
 ```text
@@ -439,6 +468,22 @@ dataSource.name='alert' class_uid=99602001
 | filter finding_info.title contains:anycase("SPIKE")
 | group hits = count() by entity = resources[*].name, tactic = finding_info.attacks[*].tactic.uid
 ```
+
+**Probe the shape first: on some tenants `resources` is a JSON string, and then `[*]` silently returns `[]`.**
+Run `| let t = type(resources) | group n=count() by t`. When it says `string`, every
+`resources[*].name` is the literal `[]` (one group holding every alert, no error), and
+the working accessor is a JSON parse:
+
+```text
+dataSource.name='alert' class_uid=99602001
+| let entity = json_object_value(array_get(array_from_json(resources), 0), 'name')
+| group hits = count() by entity
+```
+
+That `let` value is a normal scalar and can be a `group by` key. Regression cases
+`alert-resources-string-json-fallback`, `alert-resources-string-wildcard-empty`. The wildcard
+accessor also resolves only before the first `group`: after it, `resources[*].name` is
+HTTP 400 `undefined field` (regression case `wildcard-accessor-only-before-group`).
 
 For analytics over array fields, prefer top-level scalar fields
 (`severity_id`, `finding_info.title`, `metadata.product.name`, `class_name`),
@@ -481,6 +526,12 @@ If a query "misses" something you can see in the data, check whether case was th
 - `field = null`: only valid as a boolean test *after* the field has been computed by a preceding command (e.g., a left join or a `let`).
 - `in (…)` cannot match null. If null should count as a match, use `OR !(field = *)`.
 
+### `NOT f contains 'x'` without parentheses silently returns 0 rows
+
+The negation applies to the bare field before the comparison, so `NOT src.process.name contains 'svchost.exe'`, `!src.process.name contains '...'`, and `| filter NOT src.process.name = '...'` all return 0 rows with no error. Write `!(src.process.name contains 'svchost.exe')`. Regression cases `not-without-parens-is-silent-zero`, `bang-without-parens-is-silent-zero`.
+
+A related trap: a bare field or variable used as the whole predicate (`| filter x`) is read as a text search for that value, not as a truthiness test, and returns 0 rows. Use `| filter bool(x)` (regression case `bare-variable-filter-is-message-contains`).
+
 ### `x not in (...)` parses without error and silently returns 0 rows
 
 `not in` is accepted by the parser and returns no error and no rows. In a matched A/B control (live-verified 2026-07-29 via LRQ v2), `!(x in (...))` returned ~38k rows while the identical predicate written as `x not in (...)` returned 0. Always write the negation as `!(x in (...))`:
@@ -490,7 +541,19 @@ event.type = 'Process Creation'
 !(src.process.parent.name in ('explorer.exe', 'svchost.exe', 'services.exe'))
 ```
 
-### `count(x)` doesn't count nulls; does count zero / false
+### `field =:anycase 'val'` silently searches `message` text instead of the structured field
+
+`=:anycase` does not perform case-insensitive equality on a structured column in normal filter expressions; it silently falls back to searching `message` text and returns 0 rows on populated structured fields. Always use `in:anycase ('val')` even for a single value:
+
+```text
+// Wrong: silently searches message text
+dataSource.name = 'Okta' user.name =:anycase 'alice@example.com'
+
+// Correct: case-insensitive exact match on the structured field
+dataSource.name = 'Okta' user.name in:anycase ('alice@example.com')
+```
+
+### `count(x)` counts truthy values (not null, zero, or false)
 
 `count()` counts rows. `count(expr)` counts rows where `expr` is truthy. Zero, `false`, and empty string are falsy; they DON'T count. But null is also falsy, so this matches intuition.
 
@@ -525,9 +588,10 @@ If all else fails and you need exact numbers over a long range, `| nolimit`, but
 
 The query timeout is 5 minutes. If a 30-day query times out:
 
+- Split a LOG export or a moderate-volume mergeable aggregate with `powerquery_run`'s `slices` parameter (up to 15). For a PQ group-by, supply the matching `merge` keys and aggregates; for a LOG file export, `previewRows: 0` and `logRowFormat: "event"` keep the response compact and offline-ready. On saturated ~10^9/day tenants, run narrow sequential 1-day slices instead of parallel ones (see [`lrq-api.md#slicing-decision-matrix`](lrq-api.md#slicing-decision-matrix)).
 - Narrow the initial filter (almost always the biggest lever).
-- Use `top` instead of `group`.
-- Consider running the query over 7-day chunks and `savelookup`-ing each, then `union`-ing.
+- Use `top` instead of `group` on raw event scans (avoid it on `| datasource assets`, where `top` is much slower, 64 s vs 3.7 s measured; use `| group n=count() by ... | sort -n | limit 20`).
+- Consider running the query over 7-day chunks sequentially and `savelookup`-ing each into separate tables, then `union`-ing via `dataset`.
 
 Note the chunking suggestion above cannot be spread across separate writers to one table: see
 "`savelookup` replaces, it does not append".
@@ -539,6 +603,13 @@ source A then source B to the same table left only B's rows. Any design where N 
 `savelookup` into a shared table silently keeps only whichever ran last. If you need N producers,
 give each its own table and add a merge pass that `| dataset`-unions them into the canonical table
 (the merge is cheap, it reads datatables rather than raw events).
+
+`savelookup '<table>', 'merge'` is the in-place alternative (live-verified 2026-10):
+
+- **Ungrouped input** is appended: the result holds the new rows first, then the old rows, the columns are the union of both, and a column missing on one side is null. A key present in both appears twice.
+- **Input from `group ... by key`** is merged on the group-by columns: existing keys are updated, new keys are added, and keys absent from the new input are kept.
+
+So a table built only by repeated ungrouped merges grows without bound; group the producer's output by its key if you want upsert behaviour.
 
 ### A wide `| union` is what gets a query killed, not the time window
 
@@ -578,7 +649,7 @@ Same rule applies to value-anywhere lookups regardless of the source: when a use
 
 Three caveats worth remembering:
 
-- `* contains` / `* matches` only work in the **initial** filter: before the first `|`. They cannot be used in `| filter …` after a pipe, in Alerts, or after a `| group` / `| columns` that has reshaped the row.
+- `* contains` / `* matches` are cheapest in the **initial** filter: before the first `|`. They are slower in `| filter …` after a pipe, because they run after the scan there. They are not valid in Alerts, and do not use them after a `| group` / `| columns` that has reshaped the row (not tested).
 - If the value really only lives inside a JSON blob (e.g., a deeply nested key not exposed as a parsed field), neither `* contains` nor `message contains` will surface it efficiently. Pull rows with a narrower predicate (event type, actor, time slice) and post-process the blob in Python.
 - Negation against a JSON blob (e.g., "recipients NOT in `<owned_domain>`") is not expressible inline. Filter by the positive predicate, then post-process to apply the exclusion.
 
@@ -592,14 +663,14 @@ Grouping by full URL or full command line yields one row per variant, useless fo
 
 ### `lookup` before `group`
 
-A `lookup` before a `group` is evaluated per-event. Once per-group is always cheaper:
+A `lookup` before a `group` is evaluated per-event. When the join key survives the `group` unchanged and output grain is preserved, putting `lookup` after `group` is substantially cheaper (118 s lookup before `group` vs 40 s after, measured on different windows; keep pre-group `lookup` only when a selective lookup must prune rows before an intermediate cap or per-event membership changes the answer):
 
 ```text
-// ← slower
+// ← slower (per-event lookup when key survives grouping)
 | lookup os_version from machineinfo by endpoint.name
 | group count() by endpoint.name, os_version
 
-// ← faster
+// ← faster (per-group lookup)
 | group count() by endpoint.name
 | lookup os_version from machineinfo by endpoint.name
 ```
@@ -614,6 +685,10 @@ Two ways this silently returns nothing:
 ### `| dataset 'config://datatables/...'` requires a leading pipe
 
 `dataset` is a pipeline source command and MUST start with a leading `|`: `| dataset 'config://datatables/<name>'`. Without the leading `|`, `dataset '...'` is parsed as an initial text filter and returns **0 rows**.
+
+### `| dataset` errors: 500 for a bad scheme, 400 for a missing table
+
+Only `config://datatables/<name>` is a valid `dataset` source. Any other scheme, or a bare table name, returns HTTP **500** `No datasets matched the lookup`, which looks like a backend fault but is a query error: do not retry it. A missing table under the right scheme returns HTTP 400 `Lookup table /datatables/<name> does not exist`. Regression cases `dataset-unknown-scheme`, `dataset-missing-table`.
 
 ### Automatic lookup deploy fails: "Output value fields are not unique"
 
@@ -638,13 +713,13 @@ The `powerquery_run` MCP tool exposes two time-scoping parameters:
 
 When a bare `| group count()` with no `timebucket` dimension runs against a silently-expanded window, it aggregates across ALL SDL history for that source, not just the intended window. The result looks plausible (a single number) but can be off by orders of magnitude.
 
-**Failsafe for time-bounded aggregations:** add `by timebucket(timestamp, "<window>")` to force the engine to partition by time. Then `| sort -total | limit 1` returns only the most recent bucket:
+**Failsafe for time-bounded aggregations:** pass explicit validated UTC `startTime`/`endTime` bounds, and partition by `by bucket = timebucket(timestamp, "10m")`. Then `| sort -bucket | limit 1` returns the most recent bucket (note `timebucket` partitions scanned rows; it does not narrow the scan window on its own):
 
 ```text
 dataSource.name='MySource'
-| group total=count(), field_a=count(some.field)
-        by timebucket(timestamp, "10m")
-| sort -total
+| group total=count(), field_a=count(some.field != null)
+        by bucket=timebucket(timestamp, "10m")
+| sort -bucket
 | limit 1
 ```
 
@@ -653,7 +728,7 @@ Run with `hours=1` so the scan window covers at least one complete 10-minute buc
 Two annotations on this failsafe (live-verified 2026-07-29 via LRQ v2):
 
 - The unaliased `timebucket(timestamp, "10m")` group key is accepted by LRQ v2; the output column is named literally (`timebucket(timestamp, "10m")`). An alias (`by bucket=timebucket(timestamp, "10m")`) is still recommended for readability and for other runners.
-- `count(some.field)` counts TRUTHY values: rows where the field is 0, `false`, or the empty string are dropped along with nulls. `count(<predicate>)` counts matching rows and is valid, e.g. `count(some.field != null)` for an exact non-null count (`field != null` matches exactly the rows `field=*` matches). `count(field=*)` errors ("Don't understand [*]").
+- `count(some.field)` counts TRUTHY values: rows where the field is 0, `false`, or the empty string are dropped along with nulls. `count(<predicate>)` counts matching rows and is valid, e.g. `count(some.field != null)` for an exact non-null count (`field != null` matches exactly the rows `field=*` matches). `count(field=*)` errors ("Don't understand [*]"), and `count(!(field = *))` is rejected the same way; count absent rows as `count() - count(field != null)`.
 
 ### `count_distinct(x)` returns HTTP 500 "Unknown function"
 
@@ -690,7 +765,7 @@ Stage 1 deduplicates by grouping on the value you want to count; stage 2 counts 
 
 For a PowerQuery detection the scheduled rule is the usual home: `POST /web/api/v2.1/cloud-detection/rules` with `queryType: "scheduled"` + `queryLang: "2.0"`, the query in `data.scheduledParams.query`.
 
-The scheduled evaluator runs on a pre-aggregated layer and rejects a set of PowerQuery features: `datasource`, `dataset`, `savelookup`, `now()`, `querystart` / `queryend` / `queryspan`, `topK`, CIDR and wildcard `lookup`, `lookup` over a table above 10,000 rows, time-shifted `timebucket`, and `timebucket` under 30s. It also caps intermediate results near 1,000 rows and cannot build the alert title or description from the result.
+The scheduled evaluator runs the part of the body before the first `| group` on a pre-aggregated layer and rejects, at create: `dataset` or `datasource` as the source, `savelookup` anywhere, and before the first `group` `now()` / `querystart()` / `queryend()` / `queryspan()`, CIDR and wildcard `lookup`, and an exact `lookup` over a table above 10,000 rows; plus `timebucket` under 30s and a piped body with no `group` at all. The same functions and lookups are accepted after the first `group` (full table and error texts in [detection-rules.md](./detection-rules.md), "Scheduled-rule limits"). It also caps intermediate results near 1,000 rows and cannot build the alert title or description from the result.
 
 When the detection needs any of those, the **HA watchdog** is the supported answer: a scheduled Hyperautomation workflow that runs the query as an ordinary LRQ and posts the alert itself. It carries none of the evaluator's restrictions. The template is `sdl-solutions/assets/ha_watchdog.workflow.template.json`, and the UEBA SILENT / DORMANT detections and ingest-health monitoring are all built this way because the anti-join they need cannot run in a scheduled rule.
 
@@ -730,7 +805,7 @@ The 1,000-row intermediate cap in Alerts means a heavy `group` silently drops ro
 
 ### Rule uses `compare` or a subquery
 
-Alerts don't support these. Move the correlation logic into a `join` (bounded) or rewrite as a single-pass `group`.
+Scheduled rules do not support subqueries in alert evaluation; `compare` was accepted at create time in probes with firing unverified (see `references/detection-rules.md`). Move correlation logic into a bounded `join` or rewrite as a single-pass `group`.
 
 ### Array or very wide string breaks 1 MB
 
@@ -763,7 +838,7 @@ Before blaming the query:
 3. Case: are you using `contains` (ci) or `in` / `=` (cs)?
 4. Field name: does the field exist on this schema? Run `dataSource.name='X' field=* | limit 1 | columns field` to confirm it's populated.
 
-Don't keep re-running slightly rephrased versions, the Purple MCP docs warn explicitly against that. If the data isn't there, no rewrite finds it.
+Don't keep re-running slightly rephrased versions. If the data isn't there, no rewrite finds it.
 
 ### One predicate silently takes the whole result to zero
 
@@ -804,10 +879,14 @@ Common cause: grouping dropped a field you assumed was still present, or duplica
 ## Ingest-health validated pitfalls
 
 - `replace_all(...)` returns "Unknown function" on this engine; use `replace(...)`.
-- `count(field=*)` returns "Don't understand [*]"; count non-null rows with a flag: `| let f = (field ? 1 : 0) | group n = sum(f)`. Note the flag idiom is a TRUTHY count: 0, `false`, and the empty string are dropped along with null. For an exact non-null count use a predicate: `count(field != null)` (live-verified 2026-07-29; `field != null` matches exactly the rows `field=*` matches).
+- `count(field=*)` and `count(!(field = *))` return "Don't understand [*]"; count non-null rows with a flag: `| let f = (field ? 1 : 0) | group n = sum(f)`. Note the flag idiom is a TRUTHY count: 0, `false`, and the empty string are dropped along with null. For an exact non-null count use a predicate: `count(field != null)` (live-verified 2026-07-29; `field != null` matches exactly the rows `field=*` matches).
 - A second `group` cannot reference a field renamed in the first group: after `group ... by source = dataSource.name`, key the next group on `by source`, not `by source = dataSource.name` ("undefined field 'dataSource.name'").
 - Do not transpose on `dataSource.name` or a device key (values contain spaces); use honeycomb, single-series time charts, or `grouped_data`.
 - `avg()`, `stddev()`, `pct(N, x)` and `p10/p90/p999` all work in `group` (do not treat them as missing).
+
+### A space after a comma in a CSV header becomes part of the column name
+
+A header written `a, b` produces a second column whose name is `b` with a leading space, and its values keep the leading space too. The bare name then fails silently or loudly depending on where it is used: `| dataset ... | columns a, b` returns `b` as null with no error, while `| lookup b from <table> ...` is HTTP 400 `Column "b" not found in table`. Write CSV headers and values with no padding (`a,b`). Regression cases `lk-csv-header-space-dataset`, `lk-csv-header-space-lookup`.
 
 ### A comma in a CSV datatable breaks every query that joins it
 

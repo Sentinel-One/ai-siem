@@ -1,193 +1,319 @@
 # MCP Tools Reference
 
-Full reference for all tools exposed by `s1-secops-mcp` and `purple-mcp`. For architecture context see [architecture.md](./architecture.md).
+Full reference for the tools exposed by `s1-secops-mcp`, the one MCP server in the `sentinelone/secops-mcps` image from 1.6.0. For architecture context see [architecture.md](./architecture.md).
+
+From 1.6.0 the image no longer bundles `purple-mcp`, the VirusTotal MCP or the Shodan MCP. Purple AI questions, VirusTotal enrichment and Shodan exposure lookups are built into `s1-secops-mcp` (`purple_ai_query`, `ti_vt_*`, `ti_shodan_*`). To add another MCP server yourself from its official source (for example VirusTotal's hosted MCP for VT Intelligence search, sandbox behaviour summaries and collections), see [connect-optional-tools.md](./connect-optional-tools.md).
 
 ---
 
 ## s1-secops-mcp
 
-Runs as a local Node.js process. Source: `s1-secops-mcp/index.js`. Install via `claude_desktop_config.json`: see [credentials.md](./credentials.md).
+Runs on the user's machine over stdio, as a Node.js process or from the Docker image via the host launcher. Source: `mcp/s1-secops-mcp/index.js`. 62 tools are registered. The four threat-intelligence tools are listed only when their key is stored, so a client sees 58 tools with no threat-intelligence key, 60 with `VIRUSTOTAL_API_KEY` only and 62 with both `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY`. Credentials resolve per value from environment variables, then the OS keychain; there is no credentials file and no HTTP transport. Setup: [credentials.md](./credentials.md).
+
+### Read-only mode (1.5.5 and later)
+
+s1-secops-mcp is **read-only by default**. Every call that would change the tenant is refused before any network request, with a message that explains how to enable write (`S1_READ_ONLY=false`; launcher `install --read-write`, Windows `-ReadWrite`). Every tool stays listed in read-only mode (the threat-intelligence tools still depend on their keys, as above). While read-only, the description of each Write tool starts with `[Disabled: read-only mode, S1_READ_ONLY]`, and each Conditional tool's with `[Read-only mode, S1_READ_ONLY: write forms are refused]`. Every tool carries the MCP annotations `readOnlyHint`, `destructiveHint` and `openWorldHint`. Enabling write, accepted values and the controls that apply when write is on: [read-only.md](./read-only.md). Any other MCP server you connect yourself is not covered by this setting.
+
+| Access | Meaning | Tools |
+|---|---|---|
+| Read | Always runs | `s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host`, `ti_shodan_dns`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `sdl_list_files`, `sdl_get_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, `dac_export`, `dac_diff`, `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values`, `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules` (31) |
+| Conditional | Read forms run; write forms are refused while read-only | `s1_api_post`: allowed for GraphQL documents with only `query` operations, `/dv/init-query`, `/cloud-funnel/validate-query`, graph explorer queries, `available-actions` and `/xdr/assets/tags/count`; every other POST is treated as a write. `powerquery_run`: refused when the query contains `\| savelookup` (2) |
+| Write | Refused while read-only | `s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `ha_import_workflow`, `ha_delete_workflow`, `dac_apply`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply`, `case_rules_scope` (29) |
+
+Local file output (`outputFile`, `outputDir`, `s1_api_download`) writes only to your machine and is allowed in read-only mode. `dac_diff` sends a POST (`parse-vcs?mode=diff`) that changes nothing on the tenant, so it is classed Read and runs in read-only mode. Each tool heading below carries its access in brackets.
+
+**Behaviour common to every tool:**
+
+- **Redaction.** Token values are masked in every tool response and log line.
+- **Large integers.** API and PowerQuery results keep integers beyond 2^53 exact: 17-19 digit ids and nanosecond timestamps come back as strings, not rounded numbers. SDL's own `sum()`, `min()` and `max()` aggregates are floats and stay numbers. Sliced merges add and compare exact integers exactly.
+- **`outputFile`.** `powerquery_run`, `s1_api_get`, `s1_api_download` and `ha_export_workflow` accept an absolute `outputFile` path on the machine running the server. The full result is written there and the response carries only a summary (path, bytes, sha256, counts, plus a configurable preview for queries, default 5 rows, and `observedStart`/`observedEnd`/`undatedRows` for LOG exports), so bulk data does not pass through the model's context. The path must resolve inside `S1_OUTPUT_DIRS` (path-list; default: the home and temp directories), symlinks, dot paths and autostart folders (LaunchAgents, Windows Startup) below the root are refused, an existing file is never replaced unless `overwrite: true`, files are created mode 0600, and the path is checked before the API call. Under Docker, only the folder set with `install --output-dir` reaches your machine (mounted at the same path by the macOS/Linux launcher, at `/output` by the Windows launcher). Without it, a path inside the container is lost when the container exits, and a path on your machine is refused. From 1.5.4 the server in the image refuses both, with that advice, instead of reporting success for a file that is then lost.
 
 ### PowerQuery tools
 
-**`powerquery_enumerate_sources`**
-Lists every `dataSource.name` active in SDL over the last 24 hours. Run this at the start of every session: never assume which sources are present. Returns unique source names, vendors, and categories.
+**`powerquery_enumerate_sources`** [Read]
+Lists every `dataSource.name` active in SDL over the last 24 hours (`hours` to widen, optional `startTime`/`endTime` for fixed historical windows (s1-secops-mcp 1.6.5 or later), `scope` for one site). Run this at the start of every session: never assume which sources are present. Returns unique source names, vendors, and categories.
 
-**`powerquery_run`**
-Executes a PowerQuery string via the SDL Long-Running Query (LRQ) API. Polls until results are ready. Returns tabular results. Use for threat hunting, baseline queries, custom detection rule validation, and any SDL telemetry question.
+**`powerquery_run`** [Conditional: `| savelookup` is refused while read-only]
+Executes a query via the SDL Long-Running Query (LRQ) API: launch, poll, cancel, and launch-429 backoff are handled. Use for threat hunting, baseline queries, custom detection rule validation, dashboard panel validation, and any SDL telemetry question. Parameters beyond `query`, `hours` / `startTime` / `endTime`, `scope` and `maxRows`:
 
-**`powerquery_schema_discover`**
-Runs a V1 `query` (full-event JSON) against a specific `dataSource.name` to return field names and sample values. Use this before writing any query against a source: field names drift between sessions due to parser edits and reserved-field rewrites. Returns a dict of `{field_name: [sample_values]}`.
+| Parameter | Effect |
+|---|---|
+| `scope` | `"<accountId>"` or `"<accountId>:<siteId>"`, one account or site under the token. Sent as `tenant: false` + `accountIds` in the launch body, plus a `site.id='<siteId>'` term in the initial filter for a site (the LRQ API has no site field). This is what narrows a global or multi-account token: the `S1-Scope` header alone does not (issue #111). Unscoped, the query spans every account the token can reach. `scopeApplied` in the response says what was applied. For a leading `\| join` or `\| union` the site term goes into every subquery (lookup-table subqueries are left alone), and `\| datasource vulnerabilities` / `misconfigurations` get `\| filter siteId='<siteId>'`. Lookup tables are per scope (the same path at account and at site scope is two files), and the `S1-Scope` header, which the tool also sends, picks the copy that `\| dataset` and `\| lookup` read, on a global token too. A site scope is refused only for `\| datasource alerts`, which has no site column (use `uam_list_alerts` with `scopeType: "SITE"`). Same rules for `powerquery_enumerate_sources` and the `powerquery_schema_discover` fallback. |
+| `queryType` | `"PQ"` (default) runs a PowerQuery pipeline. `"LOG"` runs a raw event search: `query` is a filter expression only (no pipes) and every parsed field of each event comes back in `matches`. Use LOG for evidence-grade exports, full-event forensic timelines and S1QL-style hunts. |
+| `logLimit` | LOG only: server-side cap per query or slice (default and maximum 5000). `truncatedByServerCap: true` means the window held more events; slice it or narrow the filter. |
+| `slices` | 2-15: split the window into equal time slices run in parallel. For windows over about 24 hours (30 days: about 5 s as 15 slices against 21-40 s unsliced, identical totals). |
+| `merge` | With `slices` on a PQ group-by: `{"keys": [...], "sum": [...], "min": [...], "max": [...]}`. `count()` results are sums. Non-additive aggregates (`estimate_distinct`, `avg`, percentiles, `top`) are refused across merged slices, and `savelookup` is refused on any sliced call even without `merge` (the refusal without `merge` needs s1-secops-mcp 1.6.5 or later). `keys` must list every group-by column by its exact output name; the runner validates unknown or unaccounted columns preflight (when the group shape is recognisable) and post-flight against returned columns (it cannot know whether a real column assigned to `sum` was meant to be a key). A trailing `\| sort` / `\| limit` is applied after the merge; any other command after the last `\| group` is refused. Without `merge`, slice rows are concatenated. With LOG, `anySliceTruncated` reports a capped slice. |
+| `outputFile`, `overwrite` | Write the full result as `.csv`, `.jsonl` / `.ndjson`, or JSON (any other extension); see above. For LOG exports, the receipt also includes `observedStart`, `observedEnd`, and `undatedRows`. |
+| `previewRows` | Needs s1-secops-mcp 1.6.5 or later. With `outputFile`, return up to 50 preview rows (default 5). Use 0 to get the row count, byte count and checksum with an empty preview. The file contains all returned rows. |
+| `logRowFormat` | Needs s1-secops-mcp 1.6.5 or later. LOG only. `"lrq"` (default) preserves the original match. `"event"` returns `{timestamp, severity, values}` in inline results, files and previews. Session fields from `serverInfo` are merged into `values`, with the event field winning on a shared key. Rows without an object-valued `values` are preserved. In `.csv`, `values` is serialized as JSON in one cell. |
+| `edrStrict` | Sends top-level `scheme: "edr"` so an unknown or wrongly cased EDR field fails with HTTP 400 instead of silently returning 0 rows. |
+| `includeMetering` | Keep SDL ingest-metering rows (`tag='logVolume'`), which are excluded by default; the response's `effectiveQuery` shows what was sent. |
+
+Needs s1-secops-mcp 1.6.5 or later. Successful runs report `elapsedMs` for client-observed LRQ execution time (launch, polling, and cleanup). Each entry in a sliced run's `sliceSummary` also reports its own `elapsedMs`, and any backend completeness flags SDL returned (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`) are preserved per slice and rolled up on the sliced response. Completed POST launch responses with populated data are returned directly without a 1 s first-poll sleep. If a slice fails, the error identifies its index and UTC window, and the server aborts queued/active sibling queries before awaiting cleanup.
+
+**`powerquery_schema_discover`** [Read]
+Fetches sample events as full attribute sets for one `dataSourceName` (exact `dataSource.name`), with `maxEvents` (default 5, max 50), `startTime` (`"24h"`, `"7d"` or ISO), optional `endTime` (ISO UTC for fixed historical windows; `endTime` needs s1-secops-mcp 1.6.5 or later) and `scope`. Use this before writing any query against a source: field names drift between sessions due to parser edits and reserved-field rewrites. Metering rows are dropped and counted in `excludedMeteringRows`. When the V1 query returns no events (an unscoped V1 query on a global or multi-account token returns none), it falls back to an LRQ LOG search with the same scope and window; `via` says which path answered (`v1-query` or `lrq-log`). The fallback also reports session-level fields (`account.id`, `site.id`, `serverHost`), which LOG returns under `serverInfo` for `addEvents` and agent-shipped data rather than with the event fields. Replaces the SDLClient V1 schema loop that older docs described.
 
 ### Management Console REST tools
 
-These five tools are generic REST wrappers over the S1 Management Console API v2.1 (781 operations, 113 tags). The path always starts with `/web/api/v2.1/`.
+These six tools are generic REST wrappers over the S1 Management Console API v2.1 (781 operations, 111 tags). The path always starts with `/web/api/v2.1/`.
 
-**`s1_api_get`**
-Read any resource: agents, threats, sites, alerts, detection rules, exclusions, IOCs, accounts, groups, policies, and more. Supports all query parameters as a `params` dict. Example: `GET /web/api/v2.1/agents?limit=20&siteIds=123`.
+All of them send `S1_CONSOLE_API_TOKEN`. Some endpoints refuse a token whose user spans several accounts (for example `/threat-intelligence/iocs` writes, HTTP 403 code 4030010); the error then carries a hint. Use a console API token minted at a single account or site; store it in its own keychain profile (`s1-secops-mcp setup --profile <name>`) and run a second MCP entry with `S1_PROFILE=<name>` (or make that token your default).
 
-**`s1_api_post`**
-Create or action: create IOC, create detection rule, isolate endpoint, add exclusion, create Hyperautomation workflow, etc. Body is passed as-is: the tool does not auto-wrap in `{"data": {...}}`. Check the swagger or SKILL.md for the correct envelope per endpoint.
+**`s1_api_get`** [Read]
+Read any resource: agents, threats, sites, alerts, detection rules, exclusions, IOCs, accounts, groups, policies, and more. Supports all query parameters as a `params` dict. Example: `GET /web/api/v2.1/agents?limit=20&siteIds=123`. With `outputFile`, the full JSON response is written to disk and only a summary (path, bytes, sha256, item count, pagination) returns; for binary responses use `s1_api_download`.
 
-**`s1_api_put`**
+**`s1_api_download`** [Read]
+Binary GET saved to `outputFile`: RemoteOps fetch-files results, threat file fetch, CSV and other exports. Returns the file size, sha256 and content type, never the bytes. Same `outputFile` rules as above; `params` as for `s1_api_get`.
+
+**`s1_api_post`** [Conditional: only allowlisted query POSTs run while read-only]
+Create or action: create IOC, create detection rule, isolate endpoint, add exclusion, create Hyperautomation workflow, etc. Body is passed as-is: the tool does not auto-wrap in `{"data": {...}}`. Check the swagger or SKILL.md for the correct envelope per endpoint. In read-only mode only the query POSTs listed in [Read-only mode](#read-only-mode-155-and-later) run; an endpoint missing from that allowlist is treated as a write.
+
+**`s1_api_put`** [Write]
 Full-replace update: update detection rule, update policy, update exclusion. Requires all mandatory fields: omitting required fields returns 400.
 
-**`s1_api_patch`**
+**`s1_api_patch`** [Write]
 Partial update: used for endpoints that support PATCH (fewer than PUT). Rare in the S1 API.
 
-**`s1_api_delete`**
+**`s1_api_delete`** [Write]
 Delete with filter body: delete IOCs, detection rules, exclusions. Many S1 DELETE endpoints accept a filter body (e.g. `{"filter": {"ids": [...]}}`). Pass it as the `body` param.
 
 Reference: `mgmt-console-api/SKILL.md` for confirmed body schemas and required fields per endpoint surface.
 
 ### UAM tools
 
-**`uam_list_alerts`**
-List UAM alerts via GraphQL. Filter with individual convenience params, not a single filter string: `status` (valid values `NEW`, `IN_PROGRESS`, `RESOLVED` only; there is no `OPEN`, which silently returns 0 results), `severity` (e.g. `CRITICAL`), `detectionProduct` (e.g. `EDR`), `searchText`, plus `startTime`/`endTime` for a time window and `first`/`after` for pagination. Returns UUID-based alert objects with full context.
+**`uam_list_alerts`** [Read]
+List UAM alerts via GraphQL. Filter with individual convenience params, not a single filter string: `status` (valid values `NEW`, `IN_PROGRESS`, `RESOLVED` only; there is no `OPEN`, which silently returns 0 results), `severity` (e.g. `CRITICAL`), `detectionProduct` (e.g. `EDR`), `searchText` (matches the alert name only; the API rejects an all-fields search), plus `startTime`/`endTime` for a time window, `first`/`after` for pagination, and `viewType` (`ALL` default, `ENDPOINT`, `IDENTITY`, `STAR`, `CUSTOM_ALERTS`, `CLOUD`, `THIRD_PARTY`, `DLP`). `scopeIds` with `scopeType` (`ACCOUNT` default, or `SITE`) lists one account or site; without it a global or multi-account token lists every account's alerts. Returns UUID-based alert objects with full context, each with `accountId`, `accountName`, `siteId` and `siteName`.
 
-**`uam_get_alert`**
-Fetch a single UAM alert by UUID. Returns full alert detail including raw indicators, assets, threat info, analyst notes, and history.
+**`uam_get_alert`** [Read]
+Fetch a single UAM alert by UUID. Returns severity, status, analyst verdict, detection source, assignee, timestamps, external and storyline ids, the analyst notes, the alert's history (`history`: status, verdict and
+assignment changes with their text and time, up to 500 entries; `historyTotalCount` and
+`historyTruncated` say whether there are more), and the alert's scope as `accountId`, `accountName`, `siteId` and `siteName` (where the alert is now). When the alert was detected under a different account or site, `detectionScope` holds that scope. Use the account and site as the scope of every follow-up query and action on the alert.
 
-**`uam_add_note`**
+**`uam_add_note`** [Write]
 Add a text note to an alert. Appears in the alert's notes history.
 
-**`uam_set_status`**
-Set alert status. Valid values: `NEW`, `IN_PROGRESS`, `RESOLVED`. To mark an alert as a false positive, add a note via `uam_add_note` explaining why and set status to `RESOLVED`. Verdict (`analystVerdict`) is a separate field on the alert; this tool does not change it.
+**`uam_available_actions`** [Read]
+Ask the API which actions can be triggered on a given UAM alert. Read-only: it changes nothing. Without `scopeIds` it asks in the alert's own account, as the writes do (before 1.5.3 it used only the first 100 accounts, and an alert in account 101+ of a global token was offered nothing). Returns each action with `isDisabled` and, when disabled, a `disabledReason`. This is the authoritative way to explain a refused write, because availability is filtered by the caller's permissions AND the alert type AND the scope: `statusUpdate` is offered on a native STAR alert but not on an alert ingested via the UAM Alert Interface, and the `S1/incident/*` actions report `INCIDENT_ACTIONS_ONLY_AVAILABLE_FROM_SITE_VIEW` under ACCOUNT scope. An action missing from the list means this identity lacks what this alert needs, never that the action is impossible. Call it before concluding that a UAM write cannot be done. Optional `scopeIds` (default: every account visible to the token) and `scopeType` (`ACCOUNT`, `SITE` or `GROUP`; availability can differ between ACCOUNT and SITE).
 
-**`purple_ai_alert_summary`**
+**`uam_set_status`** [Write]
+Set alert status. Valid values: `NEW`, `IN_PROGRESS`, `RESOLVED`. The analyst verdict is a separate field: set it with `uam_set_verdict`.
+
+**`uam_set_verdict`** [Write]
+Set the analyst verdict (action `S1/alert/analystVerdictUpdate`). The 20 valid values are the console's sub-verdicts, for example `TRUE_POSITIVE_MALWARE`, `TRUE_POSITIVE_BENIGN`, `FALSE_POSITIVE_BENIGN`, `FALSE_POSITIVE_USER_ERROR`, and `UNDEFINED` to clear. `TRUE_POSITIVE`, `FALSE_POSITIVE` and `SUSPICIOUS` alone are not values and are refused before any request.
+
+**`uam_assign_alert`** [Write]
+Assign an alert to a console user, or unassign it (action `S1/alert/assignUser`). Pass exactly one of `userId` (the numeric console user id, which is what the console sends), `email` (resolved to exactly one user with `GET /web/api/v2.1/users?email=`), or `unassign: true` (sends `value: null`). A service-user token can assign to a human user.
+
+All three write tools also take optional `scopeIds` (default: the alert's own account, read from the alert) and `scopeType` (`ACCOUNT` default, `SITE` or `GROUP`).
+
+**How the three write tools work.** Each sends the console's exact `alertTriggerActions` request (captured from a console HAR): operation `AlertTriggerActions`, `scope` set to the alert's own account, `viewType: "ALL"`, one action, filter by alert id. It then re-reads the alert and fails unless the alert shows the requested value. The result carries `outcome` (`applied`, `already_set` or `scheduled`), `verified: true`, and the `before` and `after` state. A refusal fails loudly. `errorType MISSING_PERMISSION` means the calling role lacks **Unified Alerts > *type* Alerts: Manage** for this alert type (STAR, Endpoint, Identity, Mobile or Generic); the error names the role and lists its missing Manage permissions when the token can read its own role. Measured on 2026-10-08 with a role that has no Unified Alerts Manage permission: writes on a native STAR alert succeeded (that role has the legacy STAR Rule Alerts update permissions), and writes on an alert ingested via `/v1/alerts` failed with `MISSING_PERMISSION`. Ingested alerts most likely need **Generic Alerts: Manage**. Grant it at Policies and settings > User management > Console users > Roles.
+
+**`purple_ai_alert_summary`** [Read]
 Generate a Purple AI natural-language summary for a specific UAM alert. Pass the alert's OCSF JSON (as returned by `uam_get_alert`) and receive a `{ token, summary }` result that's identical to what the Purple AI card surfaces in the console alert detail. Synchronous; no polling.
 
-**`uam_ingest_alert`**
-Ingest a synthetic alert via the UAM Alert Interface (HEC). For creating test/synthetic alerts. Requires `S1_HEC_INGEST_URL` and `S1_CONSOLE_API_TOKEN`.
+**`purple_ai_query`** [Read] (1.6.0)
+Ask Purple AI a question in natural language (`purpleLaunchQuery` at `/web/api/v2.1/graphql`, synchronous, about 5 to 15 s). Uses the console API token; available whenever the console is configured, no extra key. Parameters: `question` (required, up to 4000 characters), `hours` (default 24) or `startTime` / `endTime` (ISO 8601 or epoch milliseconds) for the time range Purple scopes a generated query to. Returns `{resultType, message, summary, powerQuery {query, timeRange, viewSelector}, starRule, suggestedQuestions}`. `resultType` is `MESSAGE` for a written answer (for example "What is T1059?") or `POWER_QUERY` for a hunt question. Purple does **not** run the query: review `powerQuery.query`, then run it with `powerquery_run`. Purple can AND fields from different schema families (for example `event.type` with `winEventLog.id`), which returns nothing; split such a query by `dataSource.name`. Each call is a new conversation with no memory of earlier calls. Purple AI auto-investigation (`aiInvestigation/run`) still needs a browser session and is not exposed.
 
-**`uam_post_alert`**
-Post an OCSF-formatted alert to the HEC ingest endpoint.
+**`uam_ingest_alert`** [Write]
+Ingest a synthetic alert via the UAM Alert Interface. For creating test/synthetic alerts. One round-trip: a single `POST /v1/alerts` carrying its indicator inline in `finding_info.related_events[]`. That inline copy is what populates `alert.indicators`, the field the console Indicators tab renders. Requires `S1_HEC_INGEST_URL` and `S1_CONSOLE_API_TOKEN`. Parameters: `scope` (required, `<accountId>` or `<accountId>:<siteId>`), `title` (default `MCP Test Alert`), `description`, `hostname` (default `mcp-test-host`), `filename` (default `test-payload.exe`), `sha256` (64 lowercase hex; a zeroed placeholder when omitted). `inline` is accepted for backward compatibility and ignored: indicators always ride inline.
 
-**`uam_available_actions`**
-Ask the API which actions can be triggered on a given UAM alert. Read-only: it changes nothing. Returns each action with `isDisabled` and, when disabled, a `disabledReason`. This is the authoritative way to explain a refused write, because availability is filtered by the caller's permissions AND the alert type AND the scope: `statusUpdate` is offered on a native STAR alert but not on an alert ingested via the UAM Alert Interface, and the `S1/incident/*` actions report `INCIDENT_ACTIONS_ONLY_AVAILABLE_FROM_SITE_VIEW` under ACCOUNT scope. An action missing from the list means this identity lacks what this alert needs, never that the action is impossible. Call it before concluding that a UAM write cannot be done.
+**`uam_post_alert`** [Write]
+Post a raw OCSF-formatted alert to `/v1/alerts` on the ingest host. Carry every indicator inline in `finding_info.related_events[]`.
 
-Indicators are no longer posted separately: `/v1/indicators` is unreachable, so they are created inline with the alert in a single `POST /v1/alerts` (see `uam_post_alert`).
+> **Indicators cannot be ingested separately.** There is no usable `POST /v1/indicators`: it refuses the console API token and the SDL Log Write Key alike, so no credential can drive it. The two-call flow (post indicator, sleep, post alert referencing it) is gone, along with its sleep and ordering contract. The `uam_post_indicators` tool was removed for the same reason. Alert creation and IOCs are unaffected and still use `S1_CONSOLE_API_TOKEN`.
+>
+> Verify an ingested alert with `alert(id) { indicators { type uid title description message severity observables { name value type } } }`. `Indicator` has no `name` and no `category` field; querying either returns `Validation error ... Field 'name' in type 'Indicator' is undefined`.
 
 ### SDL tools
 
-**`sdl_list_files`**
-List configuration files on the SDL tenant (parsers, dashboards, lookups, datatables) via `POST <console>/sdl/v2/graphql`. Returns each file's `name`, `version` and `udoId`. Optional `pathPrefix` scopes the listing, e.g. `/logParsers/` or `/dashboards/`, so a caller does not have to pull all 2,264 files into context.
+**`sdl_list_files`** [Read]
+List configuration files on the SDL tenant (parsers, dashboards, lookups, datatables) via `POST <console>/sdl/v2/graphql`. Returns each file's `name`, `version` and `udoId`. Optional `pathPrefix` scopes the listing, e.g. `/logParsers/` or `/dashboards/`, so a caller does not have to pull all 2,264 files into context. Paged with `limit` (default 500, max 5000) and `offset` (default 0); page with `offset += limit` while `offset` is below `totalCount`.
 
-**`sdl_get_file`**
+**`sdl_get_file`** [Read]
 Download the content of a single SDL configuration file. Address it by `path` for name-addressed namespaces (`/logParsers/`, `/lookups/`, `/datatables/`, `/automaticLookups`) or by `udoId` for a dashboard. The console's Configuration Files grid displays a dashboard as `/dashboards/id/<udoId>/<name>`; that is a display string, not a path. Pass the number as `udoId` and the file's real name is `/dashboards/<name>`.
 
-**`sdl_put_file`**
+**`sdl_put_file`** [Write]
 Upload or update a configuration file on SDL. Used for deploying parsers and dashboards. Takes `path` or `udoId`, plus optional `expectedVersion`, which is enforced on both address forms. A path-addressed write to an existing dashboard is refused, because `addConfigFile(name:)` creates a duplicate rather than updating in place; the tool names the `udoId`s already holding that name. Create a dashboard by name once, then address it by `udoId`. Authorised by `S1_CONSOLE_API_TOKEN`.
 
-**`sdl_delete_file`**
+**`sdl_delete_file`** [Write]
 Delete a configuration file from SDL by `path` or `udoId`. The tool verifies removal by re-reading and returns `{status, deleted, raw}`.
 
-**`hec_ingest`**
-Ingest raw logs/events into SDL via the event collector (`/services/collector/raw` and `/event`). Applies a named parser via `?sourcetype` and lands the data for Event Search, PowerQuery, and detection rules. Posts to `S1_HEC_INGEST_URL`. Replaces the removed `sdl_upload_logs`. Used for ingesting custom telemetry or test events during parser development.
+**`hec_ingest`** [Write]
+Ingest raw logs/events into SDL via the event collector (`/services/collector/raw` and `/event`). Applies a named parser via `?sourcetype` and lands the data for Event Search, PowerQuery, and detection rules. Posts to `S1_HEC_INGEST_URL`. Replaces the removed `sdl_upload_logs`. Used for ingesting custom telemetry or test events during parser development. Parameters: `logContent` (required; on `raw`, each line is an event), `parser` (sent as `?sourcetype=`; omit to skip parsing), `fields` (object of extra key-value query params, each becoming a field; avoid HEC-reserved names), `endpoint` (`raw` default, or `event` for structured JSON), `compress` (gzip, default true), `isParsed` (with `event`: index the JSON fields directly, no parser). `scope` is accepted and ignored.
 
-Raw log ingest authenticates with an **SDL Log Write Key**, carried in `S1_HEC_TOKEN`. The Management Console API token is refused: on identical requests the write key returns `HTTP 200 {"text":"Success","code":0}` while the console token returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}`. Mint the key at Console > Singularity Data Lake > API Keys > Log Write Key; no API creates one. It is optional in config because only log ingest needs it.
+Raw log ingest authenticates with an **SDL Log Write Key**, carried in `S1_HEC_TOKEN`. `hec_ingest` sends it as `Authorization: Bearer <key>`; the collector also accepts `Authorization: Splunk <key>`. The write key returns `HTTP 200 {"text":"Success","code":0}` and needs no `S1-Scope` header. The Management Console API token is not a reliable substitute, and its behaviour differs per console (measured 2026-10-09): on some it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one (the header then decides where its events land); on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` with or without the header. A `400 Missing S1-Scope header` means the call carried the console token without a scope header; a `403 code 4` means this console does not accept user tokens at the collector. Use the write key in both cases. Mint the key at Console > Singularity Data Lake > API Keys > Log Write Key; no API creates one. It is optional in config because only log ingest needs it.
 
-**The ingest scope cannot be overridden.** A Log Write Key is minted for exactly one account or site and writes only there, so the key itself fixes the destination. `hec_ingest` sends no `S1-Scope` header, and sending one has no effect. To write elsewhere, use a key minted for that scope.
+**The ingest scope cannot be overridden.** A Log Write Key is minted for exactly one account or site and writes only there, so the key itself fixes the destination. `hec_ingest` sends no `S1-Scope` header, and with a write key sending one does not change where events land. To write elsewhere, use a key minted for that scope.
 
-When ingesting pre-structured / OCSF JSON with `?isParsed=true` (no parser), every event MUST also include the SentinelOne source-attribution fields `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security`; other categories ingest but do not process correctly for custom OCSF sources), `event.type`, and `site_id`. OCSF does not define these; without them events land with a null source (no attribution, degraded console rendering, and any `dataSource.name`-based filter or detection will not match). Emit `event.type` as a FLAT dotted key (e.g. `"event.type": "DNS Activity"`); a nested `event:{...}` object is silently dropped because `event` is a HEC-reserved key.
+When ingesting pre-structured / OCSF JSON with `?isParsed=true` (no parser), every event MUST also include the SentinelOne source-attribution fields `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security`, other categories ingest but do not process correctly for custom OCSF sources), and `event.type`. OCSF does not define these; without them events land with a null source (no attribution, degraded console rendering, and any `dataSource.name`-based filter or detection will not match). Emit `event.type` as a FLAT dotted key (e.g. `"event.type": "DNS Activity"`); a nested `event:{...}` object is silently dropped because `event` is a HEC-reserved key. Placement comes from the Log Write Key, not from the event: an account key writes `site.id` null, and a `site_id` field in the event stays an ordinary field.
 
-The SDL config-file and dashboard tools take an optional `scope` argument, `"<accountId>"` or `"<accountId>:<siteId>"`, sent as the `S1-Scope` header. (`hec_ingest` is the exception: its destination comes from the Log Write Key, not from a header.) **Reads are scope-FILTERED, not merely scope-tagged**: measured live on one tenant, the same dashboard listing returned 1,515 at account scope and 7 at a single site scope. An object created at site scope is invisible to an account-scoped listing, so every "not found" is scope-relative. `scope` falls back to `S1_SCOPE` in credentials and omitting it uses the token default.
+The SDL config-file and dashboard tools take an optional `scope` argument, `"<accountId>"` or `"<accountId>:<siteId>"`, sent as the `S1-Scope` header. (`hec_ingest` is the exception: its destination comes from the Log Write Key, not from a header.) **Reads are scope-FILTERED, not merely scope-tagged**: measured live on one tenant, the same dashboard listing returned 1,515 at account scope and 7 at a single site scope. An object created at site scope is invisible to an account-scoped listing, so every "not found" is scope-relative. `scope` falls back to `S1_SCOPE` (environment or keychain) and omitting it uses the token default.
+
+**One global token, any account or site.** A global or multi-account token can drive every account and site it is authorized for, one call at a time: pass the account or site the user named on each call (`scope` on the PowerQuery and SDL tools, `scopeIds`/`scopeType` on the UAM tools, `accountIds`/`siteIds` on the Hyperautomation and `s1_api_*` tools). Leave it out and the call covers every account the token reaches. The SDL config and dashboard tools honour the `S1-Scope` header on such a token (measured: a dashboard created at one account was not visible from another). The LRQ PowerQuery tools do not rely on the header: see `scope` under `powerquery_run`. UAM alert writes act in the alert's own account automatically.
 
 ### SDL dashboard lifecycle tools
 
 These run on the `dashboardsV2` GraphQL surface, the one the console itself drives. It is dashboard-aware where the config-file tools above are not: it carries name, description, tabs, sharing and authorship. A dashboard's `id` here is the same value as its `udoId` in `sdl_list_files`.
 
-**`sdl_list_dashboards`**
-List dashboards visible at a scope with `{id, name, description, configType, access:{public, users, owner}}`. Prefer this over `sdl_list_files` when you need the owner or sharing state; prefer `sdl_list_files` when you need the numeric version for optimistic locking.
+**`sdl_list_dashboards`** [Read]
+List dashboards visible at a scope with `{id, name, description, configType, access:{public, users, owner}}`. Prefer this over `sdl_list_files` when you need the owner or sharing state; prefer `sdl_list_files` when you need the numeric version for optimistic locking. Paged with `limit` (default 100, max 1000) and `offset` (default 0); `totalCount` always reports the full number. `namesOnly: true` returns just `{id, name}`, the cheap way to resolve a name to an id.
 
-**`sdl_get_dashboard`**
+**`sdl_get_dashboard`** [Read]
 Read one dashboard including its tabs, by `id` (preferred) or `name`. Note `tabs[].graphs`, `.parameters`, `.filters` and `.options` come back as JSON **strings**, not objects. The `version` field here is a display string and is usually empty; it is NOT the optimistic-locking token, use `sdl_get_file` for that.
 
-**`sdl_create_dashboard`**
-Create a dashboard from a complete dashboard-JSON document passed as one `config` string. This is the preferred deploy path: it takes the whole document (`configType`, `duration`, `description`, `tabs[]`) in one call, and it validates the JSON before sending, which avoids the console editor's stub-append failure (`{graphs: []}{...}` yields `Content is invalid json / Additional text after JSON object` and leaves an empty dashboard behind). `isPublic` defaults to **true**, diverging from the raw API's false: `access.owner` is the calling identity, so with a service-account token a private dashboard is readable through the API but invisible in the console to a human at any scope, which is indistinguishable from a failed deploy. Names reject `( ) [ ] { } : , & ' % #` with only `Invalid name` as the error; letters, digits, space, `-`, `_`, `.` and `/` are accepted.
+**`sdl_create_dashboard`** [Write]
+Create a dashboard from a complete dashboard-JSON document passed as one `config` value (a JSON string or an object). This is the preferred deploy path: it takes the whole document (`configType`, `duration`, `description`, `tabs[]`) in one call, and it validates the JSON before sending, which avoids the console editor's stub-append failure (`{graphs: []}{...}` yields `Content is invalid json / Additional text after JSON object` and leaves an empty dashboard behind). `isPublic` defaults to **true**, diverging from the raw API's false: `access.owner` is the calling identity, so with a service-account token a private dashboard is readable through the API but invisible in the console to a human at any scope, which is indistinguishable from a failed deploy. Names reject `( ) [ ] { } : , & ' % #` with only `Invalid name` as the error; letters, digits, space, `-`, `_`, `.` and `/` are accepted. `failIfNameExists: true` refuses when a dashboard of that name already exists at the scope (default false, which permits siblings; costs one extra listing call).
 
-**`sdl_share_dashboard`**
-Share or unshare a dashboard to scopes and/or users via `shareResource`. This is the **only** SDL operation that takes an explicit scope target; every other operation infers scope from the request header. Use it to push an account-scoped dashboard down to a specific site without recreating it. Note the two different scope arguments: the `scopes` array is where the dashboard goes, while `scope` is the header for the call itself.
+**`sdl_share_dashboard`** [Write]
+Share or unshare a dashboard with the account or with users via `shareResource`. It is not a deployment route: to deploy a dashboard to a site, create it at the site with `sdl_create_dashboard` and `scope: "<accountId>:<siteId>"`. Note the two different scope arguments: the `scopes` array lists the share targets, while `scope` is the header for the call itself.
 
-**`sdl_save_dashboard_layout`**
-Replace the panel layout of one tab. `graphs` is a JSON string shaped `{"graphs":[...]}`, including the wrapper key, even though the response echoes a bare array. Use for incremental panel edits; use `sdl_create_dashboard` for a whole new document.
+**`sdl_save_dashboard_layout`** [Write]
+Save panel positions (layout x/y/w/h) for one tab. Layout only, matched by array index: titles, markdown and queries in the payload are ignored, and the panel count must match the tab's (the tool reads the tab first and refuses a mismatch, and warns when content changes were dropped). `graphs` is a JSON string shaped `{"graphs":[...]}`, including the wrapper key, even though the response echoes a bare array. To edit panel content or add or remove panels use `sdl_put_file` with `expectedVersion`; for a new document use `sdl_create_dashboard`.
 
-**`sdl_delete_dashboard`**
+**`sdl_delete_dashboard`** [Write]
 Delete a dashboard by `id` or `name`. The mutation returns a bare boolean, so the tool re-reads afterwards and only reports success once removal is confirmed.
 
 ### Hyperautomation tools
 
-**`ha_list_workflows`**
-List Hyperautomation workflows on the tenant. Supports scope, sort, and pagination. Returns each workflow's `id`, `name`, `state`, `status`, `revisionId`, and action list.
+**`ha_list_workflows`** [Read]
+List Hyperautomation workflows on the tenant. Parameters: `limit` (default 50, max 200), `skip` (offset, default 0), `accountIds` (comma-separated; one account's account- and site-level workflows), `siteIds` (comma-separated; misses account-level workflows; omit both for every account the token can reach), `nameContains` (sent as `name__contains`, the only name filter the API honours; `name`, `search` and `query` are ignored and return the unfiltered page), `sortBy` (`updated_at` default, `created_at`, `name`), `sortOrder` (`desc` default, `asc`). Returns each workflow's `id`, `name`, `state`, `status`, `revisionId`, and action list.
 
-**`ha_get_workflow`**
-Fetch a single workflow by `workflowId` and optional `revisionId`. Auto-resolves `revisionId` from the list if omitted.
+**`ha_get_workflow`** [Read]
+Fetch a single workflow by `workflowId` and optional `revisionId`. Auto-resolves `revisionId` from the list if omitted. Returns the workflow's metadata and action stubs (`id`, `integration_id`, `type`), not each action's `data`; for the full definition call `s1_api_get` on `/web/api/v2.1/hyper-automate/api/public/workflow-import-export/export/{workflow_id}/{version_id}`.
 
-**`ha_import_workflow`**
+**`ha_import_workflow`** [Write]
 Import a workflow JSON into the tenant. Requires `Hyper Automate.write` permission. Creates the workflow in draft state. Response uses `id` (not `workflowId`) and `version_id` (not `versionId`).
 
-**`ha_export_workflow`**
-Export all workflows as a ZIP archive.
+**`ha_export_workflow`** [Read]
+Export every workflow in scope as a ZIP archive (one workflow: see `ha_get_workflow`). Pass `outputFile` (absolute path ending in `.zip`) to save the archive to disk; the response then carries only its path, size and sha256.
 
-**`ha_delete_workflow`**
-Delete one or more workflows via `DELETE /workflows/{id}` (soft, recoverable). Scope with `accountIds` or `siteIds` to match where the workflow lives. Requires Hyper Automate.write permission.
+**`ha_delete_workflow`** [Write]
+Delete one or more workflows via `DELETE /workflows/{id}` (soft, recoverable). Scope with `accountIds` or `siteIds` to match where the workflow lives. An active workflow cannot be deleted (HTTP 400): the tool deactivates it, retries once and reports `deactivatedFirst: true`. Requires Hyper Automate.write permission.
+
+### Detection as Code tools (1.6.1)
+
+These drive the console's native Detection as Code engine (`/web/api/v2.1/cloud-detection/rules/export-vcs` and `parse-vcs`). Rules are YAML files plus a `deployments.yaml` manifest that maps targets (`scopeId`, `scopeLevel: global|account|site`) to rule globs. In a repository with a CI pipeline, the official SentinelOne `detection-as-code` reference workflow applies on merge; these tools adopt existing rules, preview a change and apply where no pipeline exists. Playbook: `sdl-solutions/references/detection-as-code.md`.
+
+**`dac_export`** [Read]
+Export every custom detection rule the token can see as Detection as Code YAML. The console returns a ZIP per page of up to 500 rules (`export-summary.json` plus `rules/<scopeLevel>-<scopeId>/exported-rule-<id>.yaml`); the tool follows `nextCursor`. Each exported rule carries `importCustomRuleId`, the id of the existing console rule. Returns counts by scope folder and by `queryType`. Parameters: `outputFile` (raw ZIP; page 2 onward as `<name>-page<N>.zip`), `outputDir` (extract the archive there; unsafe entry names are refused, files mode 0600), `overwrite`, `maxPages` (default and max 100), `listLimit` (rule paths listed when no output path is given, default 50, max 500). Writes only to the local machine.
+
+**`dac_diff`** [Read]
+Preview a deployment: bundles the rule YAML and posts it to `parse-vcs?mode=diff`. The console validates every rule and returns what an apply would do (`creates`, `updates`, `deletes`, `imports`, `retains`, `summary.total*`) without changing anything; validation errors come back verbatim. Input is `files` (relative path to YAML text, including `deployments.yaml`) or `repoDir` (absolute path to the detections root inside the allowed output folders, with optional `deploymentsFile`; symlinks and hidden entries such as `.git` are skipped). Required: `vcsRepoId` (the id the CI pipeline uses for this repository; the console keys rule ownership on it), `vcsRepoName`, `vcsCommitId`. Optional `maxItems` (default 25, max 1000), `outputFile`, `overwrite`. Runs in read-only mode.
+
+**`dac_apply`** [Write, destructive]
+Apply a reviewed deployment (`parse-vcs?mode=apply`), for repositories without a CI pipeline or to bootstrap one. It rebuilds the bundle and refuses before sending anything unless it hashes to `expectedZipSha256` (`bundle.zipSha256` from the `dac_diff` the user reviewed), so the rule content is exactly what was reviewed. It then runs a fresh diff and refuses, showing both, unless every summary total equals `expectedSummary` (the `summary` from that diff). Apply creates and updates rules and deletes rules whose files were removed with `deletePolicy: Delete`. Same inputs as `dac_diff`, plus the required `expectedSummary` and `expectedZipSha256`. HTTP 429 is retried; a timeout, network error or 5xx is not, and the error says the apply may have been committed, so run `dac_diff` before trying again.
+
+Rules managed this way are listed with source `DAC` and `editable: false`: change them in the repository, not on the console Detections page or through the custom-rule API. Only `queryLang` `"2.0"` rules can be managed. A rule removed from the repository follows its `deletePolicy`: `Retain` (the default) releases it as a normal console rule; `Delete` removes it, which takes two applies. A bundle under a different `vcsRepoId` cannot take over rules another repository owns.
+
+### Asset Inventory tools (1.6.1)
+
+GraphQL `query` documents on `POST /web/api/v2.1/graphql`, all read-only. The `surface` argument is the curated console view (`NETWORK_DISCOVERY` returns Active assets only, as on the console Network Discovery page; `ENDPOINT` returns agent-backed assets). The `surfaces` filter is the raw surface tag and also returns Inactive and agentless records. Every tool takes an optional `scope` (`{scopeType: "ACCOUNT"|"SITE"|"GROUP", scopeIds: ["<id>"]}` or `{scopeType: "TENANT", scopeIds: []}`). Reference: `mgmt-console-api/references/ASSET_INVENTORY_GRAPHQL.md`.
+
+**`asset_inventory_counts`** [Read]
+Totals per category (with subcategories) and per surface (`assetInventoryAssetCounts`), for a quick overview. Do not mix these totals with filtered or surface totals from `asset_inventory_search`: they are different views. For Network Discovery and Device numbers use `asset_inventory_search` with `countOnly`.
+
+**`asset_inventory_search`** [Read]
+List, filter, sort and page assets on any surface (`assetInventoryAssets`). Parameters: `surface`, `category` and `subCategory` (enums such as `SERVER`, `LAPTOP`), `filters` (AND-combined `{fieldId, <operator>}` items; filter values are display labels, `stringEqual` and `stringIn` are exact and case-sensitive, `match` is a case-insensitive contains), `sort`, `fields`, `first` (1 to 1000, default 50), `after`, `maxPages` (1 to 50), `countOnly`, `outputFile` (`.json`, `.jsonl` or `.csv`) and `overwrite`. Inline results are limited to 1000 rows.
+
+**`asset_inventory_get`** [Read]
+One asset's overview (`assetInventoryAssetOverview`) by `resourceId` (the `id` from `asset_inventory_search`) or, for Endpoint assets, by `agentUuid`: criticality, tags (including `S1_Asset_criticality`), infection status, risk factors, active and missing coverage, alert counts per severity, scope ids and agent. Optional `fields` overrides the default set. A missing asset returns `Asset with identifier ... not found`.
+
+**`asset_inventory_filter_values`** [Read]
+The values that exist for one or more fields, with the number of assets for each (`assetInventoryFiltersCount`). Required `fieldIds` (for example `["missingCoverage", "managedState"]`); optional `surface`, `filters` and `scope`. Use it to get exact filter labels before filtering, and as a fast group-by for coverage questions.
 
 ---
 
-## purple-mcp
+### Case Management tools (1.6.4)
 
-Fetched automatically from GitHub via `uvx` on first launch. Source: `github.com/Sentinel-One/purple-mcp`. No local install needed.
+`POST /web/api/v2.1/cases/graphql`. Arguments are written as escaped GraphQL literals; every write re-reads what it changed and fails unless the re-read shows it. Case state and alert state are independent: no case tool changes an alert unless `case_triage` gets `alsoAlerts: true`. Reference: `mgmt-console-api/references/CASE_MANAGEMENT.md`.
 
-### Alert tools
+**`case_list`** [Read]
+Cases with filters (status, severity, analyst verdict, assignee or `unassigned`, case types, creation rule, words in the name, created range, raw `filters`), sort and cursor paging. Without a status filter the API leaves CLOSED cases out; `includeClosed: true` includes them. Default scope: every account the token can see.
 
-**`list_alerts`**
-List UAM alerts with rich filter support (status, severity, detection product, date range). Returns paginated alert summaries.
+**`case_get`** [Read]
+One case with its detail fields (alert ids, assets, products, MITRE ATT&CK, watchers, counts, SLO fields), notes, tasks, linked IOCs and latest messages. `includeAlerts: true` reads the member alerts from UAM.
 
-**`search_alerts`**
-Text-search across alerts. Returns matching alerts with relevance context.
+**`case_for_alert`** [Read]
+The case an alert belongs to, or `null`.
 
-**`get_alert`**
-Full alert detail: indicators, assets, threat info, agent, analyst notes, history.
+**`case_metadata`** [Read]
+Case fields with enum values and filter types, case type options, file upload limits.
 
-**`get_alert_history`**
-Audit log of all status and verdict changes for an alert.
+**`case_rules`** [Read]
+Creation rules of a scope in rank order, or one rule with its expression, grouping and default tasks; whether the scope inherits its rules (`linked`); with `includeMetadata`, the alert properties a rule can match and the grouping limits.
 
-**`get_alert_notes`**
-All analyst notes added to an alert (includes MDR closure notes and analyst verdicts).
+**`case_create`** [Write]
+A case from UAM alert ids (1 to 500), waiting until it is ready. Alerts that are already in another case stay there and are listed under `notAdded`. Default scope: the first alert's site.
 
-**`uam_add_note`** / **`uam_set_status`**
-Alert annotation and triage (purple-mcp versions; prefer these over s1-secops-mcp equivalents for richer field access).
+**`case_update`** [Write]
+Name, status (not CLOSED), severity, analyst verdict, assignee or case types of one case. Reads first and sends every field, so omitted fields keep their value.
 
-### Asset and inventory tools
+**`case_triage`** [Write]
+Status, severity, verdict or assignee of 1 to 100 cases; CLOSED requires `closingReason`. `alsoAlerts: true` applies status (CLOSED as RESOLVED), verdict and assignee to every member alert, up to 200.
 
-**`list_inventory_items`** / **`search_inventory_items`** / **`get_inventory_item`**
-Agent inventory: OS, version, network interfaces, groups, policy, last-seen, agent UUID. Use `get_inventory_item(agent_uuid)` to get asset criticality context during alert triage.
+**`case_add_note`** [Write]
+A note; plain text is sent as escaped HTML. Verified on the stored HTML.
 
-### Vulnerability tools
+**`case_task`** [Write]
+Create, update (read-then-write) or delete a task. Status `TO_DO` or `DONE`.
 
-**`list_vulnerabilities`** / **`get_vulnerability`** / **`get_vulnerability_history`** / **`get_vulnerability_notes`**
-CVE and patch gap data per agent. Filter by severity, exploitability, CVE ID.
+**`case_iocs`** [Write]
+Link Threat Intelligence IOCs (`ioCId`, `type`, `value`), creating missing ones at the case's account with `createMissing: true`; or unlink them.
 
-### Misconfiguration tools
+**`case_post_message`** [Write]
+A message or reply in the case's collaboration space.
 
-**`list_misconfigurations`** / **`get_misconfiguration`** / **`get_misconfiguration_history`** / **`get_misconfiguration_notes`**
-Agent configuration hygiene findings (missing EDR, outdated agent, policy gaps).
+**`case_alerts`** [Write]
+Add alerts to a case (listing any that stayed in another case) or remove them.
 
-### Purple AI tools
+**`case_rule_apply`** [Write, destructive]
+Create, update (read-then-write), enable, disable, rank or delete a creation rule. Takes `{match, conditions}` or the API tree, generates six-character node ids and validates the expression first. Refused while the scope inherits its rules.
 
-**`purple_ai`**
-Natural-language query against SDL telemetry. Sends the question to the Purple AI LLM, which returns a PowerQuery string plus an English summary. Claude then executes the returned query via `powerquery_run`. Requires Purple AI tenant entitlement.
+**`case_rules_scope`** [Write, destructive]
+Link a scope to inherited creation rules or unlink it (the inherited rules are copied in). Requires `confirm: true`; returns the state and rule count before and after.
 
-**`powerquery`**
-Run a raw PowerQuery string via the SDL LRQ engine (purple-mcp version). Equivalent to s1-secops-mcp `powerquery_run`.
+---
 
-### Timestamp tools
+<a id="shodan-mcp-optional"></a><a id="threat-intelligence-which-server-to-use"></a>
 
-**`get_timestamp_range`**
-Convert human-readable time ranges ("last 7 days", "yesterday") to epoch milliseconds for use in queries.
+### Threat-intelligence tools (1.6.0)
 
-**`iso_to_unix_timestamp`**
-Convert ISO 8601 timestamps to Unix milliseconds.
+Built into s1-secops-mcp: our own read-only code that calls the VirusTotal API v3 and the Shodan API directly with the operator's own keys (`www.virustotal.com` and `api.shodan.io` only, GET only). No third-party MCP server or package is involved. Each tool is listed only when its key is stored: `VIRUSTOTAL_API_KEY` for the two `ti_vt_*` tools, `SHODAN_API_KEY` for the two `ti_shodan_*` tools. `s1-secops-mcp setup` (or the launcher's `setup`) prompts for both; see [credentials.md](./credentials.md). Key values are redacted from every response and error. Enrich external indicators only: RFC1918 addresses and internal hostnames are enrichment-not-applicable.
+
+**`ti_vt_lookup`** [Read]
+VirusTotal report for one indicator. Parameters: `indicator` (a file hash (MD5, SHA-1 or SHA-256), IP, domain or URL; defanged input such as `hxxp://` and `[.]` is accepted) and optional `type` (`auto` default, `file`, `hash`, `ip`, `domain`, `url`). Returns `lastAnalysisStats` (malicious, suspicious, harmless, undetected), `detections` (the engines that flagged it malicious or suspicious), `reputation`, `communityVotes`, `tags`, `lastAnalysisDate` and a `link` to the VirusTotal page, plus per type:
+
+| Type | Extra fields |
+|---|---|
+| file | `sha256`, `sha1`, `md5`, `meaningfulName`, `names`, `typeDescription`, `size`, `threatLabel`, `threatCategories`, `threatNames`, `sandboxVerdicts`, `signature`, `yaraRules`, `sigmaStats`, `firstSubmission`, `lastSubmission` |
+| ip | `asOwner`, `asn`, `country`, `network`, `jarm` |
+| domain | `registrar`, `creationDate`, `categories`, `lastDnsRecords` |
+| url | `finalUrl`, `title`, `httpResponseCode`, `redirectionChain` |
+
+`found: false` means VirusTotal has no record of the indicator. That is not a benign verdict; report it as "no VirusTotal record".
+
+**`ti_vt_relationship`** [Read]
+One page of one VirusTotal relationship, to pivot from an indicator. Parameters: `indicator`, `relationship`, optional `type`, `limit` (1 to 40, default 10) and `cursor` (the `nextCursor` of a previous page). Items are trimmed to the fields used for pivoting (ids, names, detection counts). One relationship per call: to see contacted IPs and dropped files, make two calls.
+
+| Indicator type | Allowed relationships |
+|---|---|
+| file | `contacted_domains`, `contacted_ips`, `contacted_urls`, `dropped_files`, `execution_parents`, `bundled_files`, `embedded_domains`, `embedded_ips`, `embedded_urls`, `itw_urls`, `related_threat_actors`, `similar_files`, `comments` |
+| ip | `communicating_files`, `downloaded_files`, `referrer_files`, `resolutions`, `urls`, `related_threat_actors`, `historical_ssl_certificates`, `comments` |
+| domain | `communicating_files`, `downloaded_files`, `referrer_files`, `resolutions`, `subdomains`, `siblings`, `urls`, `related_threat_actors`, `historical_ssl_certificates`, `comments` |
+| url | `contacted_domains`, `contacted_ips`, `downloaded_files`, `communicating_files`, `redirects_to`, `redirecting_urls`, `last_serving_ip_address`, `related_threat_actors`, `comments` |
+
+Some relationships (for example `related_threat_actors` and `similar_files`) need a premium VirusTotal key; on a free key the call returns a 403 that says so.
+
+**VirusTotal limits.** A free key allows 4 lookups per minute and 500 per day. Each `ti_vt_lookup` and each `ti_vt_relationship` page counts as one lookup. A 429 is retried after a short wait; enrich the indicators that decide the verdict first.
+
+**`ti_shodan_host`** [Read]
+Shodan host information for one IP (`ip`, IPv4 or IPv6, defanged accepted): `org`, `isp`, `asn`, location, `os`, `hostnames`, `domains`, `tags` (for example `vpn`, `tor`, `honeypot`), `ports`, `vulns` (CVE ids Shodan associates with the host) and up to 25 services with product, version, HTTP title and TLS certificate. `found: false` means Shodan has not seen the IP, which is not a benign verdict. Does not spend query credits.
+
+**`ti_shodan_dns`** [Read]
+Resolve up to 25 `hostnames` to IP addresses, or reverse-resolve up to 25 `ips` to hostnames. Pass one list, not both. Does not spend query credits. Shodan allows about 1 request per second; a 429 is retried after a short wait.
+
+**Not built in.** VT Intelligence search (query syntax such as `type:peexe positives:10+`), file sandbox behaviour summaries, collections (threat-actor, campaign and report objects), IOC submission or upload, Shodan device search and the Shodan CVEDB lookups. For those, connect an MCP server from its official source, for example VirusTotal's hosted MCP: see [connect-optional-tools.md](./connect-optional-tools.md).
 
 ---
 
@@ -195,13 +321,28 @@ Convert ISO 8601 timestamps to Unix milliseconds.
 
 | Task | Tool |
 |---|---|
-| Hunt for process/network/file events in SDL | `powerquery_run` or purple-mcp `powerquery` |
-| Natural-language investigation query | purple-mcp `purple_ai` |
-| List/triage/annotate alerts | purple-mcp alert tools (richer); s1-secops-mcp UAM tools as fallback |
-| Get agent inventory, vulnerability, misconfiguration | purple-mcp |
+| Hunt for process/network/file events in SDL | `powerquery_run` |
+| Long-window aggregate (past about 24 h) | `powerquery_run` with `slices` + `merge` |
+| Every parsed field of raw events, evidence export | `powerquery_run` with `queryType: "LOG"` and `outputFile` |
+| Field schema of a source | `powerquery_schema_discover` |
+| Natural-language question or a draft hunt query | `purple_ai_query`, then review the query and run it with `powerquery_run` |
+| List, triage or annotate alerts (notes and history included) | `uam_list_alerts`, `uam_get_alert`; writes with `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert` |
+| Which case an alert is in; read, triage or close a case | `case_for_alert`, `case_get`; writes with `case_update`, `case_triage`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message` |
+| Open a case from alerts, or automate case creation | `case_create`, `case_alerts`; rules with `case_rules`, `case_rule_apply` |
+| Asset criticality, tags and coverage for one asset | `asset_inventory_get` |
+| Asset counts, coverage gaps, unprotected devices | `asset_inventory_search` (`countOnly`), `asset_inventory_filter_values`; `asset_inventory_counts` for an overview |
+| Agent inventory, vulnerabilities, misconfigurations | `s1_api_get` / `s1_api_post` (read) on the endpoints in the mgmt-console-api skill |
 | Agents, threats, sites, groups, policies (REST) | `s1_api_get` / `s1_api_post` |
 | Create/update/delete detection rules or exclusions | `s1_api_post` / `s1_api_put` / `s1_api_delete` |
+| Put custom rules under Git (Detection as Code) | `dac_export` to adopt, `dac_diff` to preview, `dac_apply` where no CI pipeline applies |
+| Create or delete IOCs | `s1_api_post` / `s1_api_delete` from an MCP entry whose token is minted at a single account or site (`S1_PROFILE`) |
+| Download a fetched file, RemoteOps output, or export | `s1_api_download` |
 | Deploy parser or dashboard to SDL | `sdl_put_file` |
 | Ingest custom log events | `hec_ingest` |
 | Import Hyperautomation workflow | `ha_import_workflow` |
-| Enrich IOC (IP, hash, domain, URL) | Threat-intel MCP tools (default bundle: virustotal-mcp; substitute your provider's tools if different) |
+| Enrich an IOC (hash, IP, domain, URL) | `ti_vt_lookup` (needs `VIRUSTOTAL_API_KEY`), or another threat-intel provider you have connected |
+| Pivot on an IOC's relationships | `ti_vt_relationship`, one relationship per call |
+| What an external IP exposes to the internet | `ti_shodan_host` (needs `SHODAN_API_KEY`); DNS with `ti_shodan_dns` |
+| VT Intelligence search, sandbox behaviour summaries, collections | Not built in: a connected VirusTotal MCP ([connect-optional-tools.md](./connect-optional-tools.md)) |
+
+Rows that create, update, delete, deploy, ingest, import or annotate through s1-secops-mcp need write enabled; in the default read-only mode those calls are refused. See [Read-only mode](#read-only-mode-155-and-later).

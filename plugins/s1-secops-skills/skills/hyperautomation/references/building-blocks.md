@@ -162,6 +162,12 @@ Reference incoming data: `{{http-trigger.body.someField}}`
 `"vulnerability"` (10), `"activity"` (3).
 `event_subtypes` options: `"CREATE"` (434), `"UPDATE"` (26).
 
+**Activity triggers are automatic only.** An on-demand run (`run_automatically: false`) is
+started from the record's page, which exists for alerts and vulnerabilities but not for
+activities. The console UI only offers an automatic activity trigger. The import API still
+accepts `"event_type": "activity"` with `run_automatically: false`, and the flow then never runs.
+Always emit `run_automatically: true` for an `activity` group.
+
 > **`compared_value` format trap**: when `comparison_operator` is `"in"`, `compared_value` must
 > be a **JSON-encoded string of an array** (e.g. `"[\"HIGH\",\"CRITICAL\"]"`), not a raw JSON
 > array. Every active production flow uses this string-encoded format.
@@ -376,13 +382,65 @@ See workflow-schema.md for simple vs. multi style details.
 Operators (with usage counts in active corpus):
 `"equals"` (1,105), `"not_equals"` (271), `"greater_than_or_equals"` (194), `"greater_than"`
 (168), `"contains"` (34), `"in"` (1), `"less_than_or_equals"` (1), `"less_than"` (1).
-Also valid but unused in corpus: `"not_contains"`, `"is_empty"`, `"is_not_empty"`.
+`"not_contains"` imports and runs (verified live). Import also accepts `"exists"`, `"not_exists"`, `"updated"` and `"contains_one_of"`, but the console UI rejects `exists` (see `validation-rules.md` → Condition rules). NOT accepted: `"is_empty"` and `"is_not_empty"` (import fails with HTTP 422, verified live 2026-10-08). The console UI also requires a non-empty compared value, so `"not_equals"` against `""` shows as invalid. Test for non-empty against a sentinel instead (see `validation-rules.md`).
 
 > **`condition_type` is universally `"multi"`** in active flows (1,697 of 1,697). Always emit
 > multi, even for a single comparison.
 >
 > **For `comparison_operator: "in"`**, encode `compared_value` as a JSON string of an array
 > (e.g. `"[\"HIGH\",\"CRITICAL\"]"`), not a raw array.
+
+### Switch (multi-branch, release 26.3.6)
+
+Routes a workflow into several branches from one step, instead of chaining Condition actions.
+Use it for "handle alerts differently by severity or source" and any other multi-way choice.
+
+What the product guarantees (release 26.3.6 notes and the HA team announcement, 2026-11-05):
+
+- **Cases:** 1 to 20. Each case has a name and its own condition, built with the same condition
+  builder as Condition, including several condition groups. Case names are at most 20
+  characters, unique, and contain only letters, numbers and spaces. Order matters.
+- **Evaluation mode:** *First matching branch* (cases in order, take the first true one) or *All
+  matching branches* (take every true case).
+- **Default branch:** always present; runs when no case matches.
+- **Output:** `switch_cases_matches`, an object mapping each case to `true` / `false`. The key is
+  the case name in lowercase with spaces replaced by hyphens (`Case 1` becomes `case-1`), so
+  renaming a case changes its key. Read it downstream as
+  `{{<switch-slug>.data.switch_cases_matches.case-1}}`.
+- **Execution view:** the branches that ran are highlighted on the canvas.
+
+JSON, as far as it is confirmed. The start of the action input is visible in the release notes:
+
+```json
+{
+  "type": "switch",
+  "action_type": "switch",
+  "switch_cases": [
+    {
+      "id": "<uuid>",
+      "label": "Case 1",
+      "condition": {
+        "operator": "and",
+        "conditions": [
+          {
+            "operator": "and",
+            "conditions": [
+              {"input_value": "{{manual-trigger.data.something}}", "compared_value": "1", "comparison_operator": "equals"}
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+A case's `condition` is the grouped form (an outer `operator` with condition groups inside), not
+the flat `conditions` / `conditions_relationship` form of a Condition action. **Not yet confirmed
+from an export:** the field that holds the evaluation mode, how the Default branch is represented,
+and the `connected_to[].custom_handle` value that ties each case to its downstream action
+(Condition uses `"true"` / `"false"`). Until those are confirmed, build the Switch in the console,
+export the workflow and copy its shape; do not guess those three fields.
 
 ### Delay
 
@@ -438,6 +496,11 @@ Must have `"parent_action": <loop_export_id>`. `"connected_to": []`.
 }
 ```
 
+Mail delivery is per console. Measured 2026-10-09: on one console the action sent the mail
+(run `Completed`); on a mail-sandboxed console it failed with SES `MessageRejected`
+(`Email address is not verified ... no-reply@sentinelone.net, <recipient>`), which errors the whole run. With
+`continue_on_fail: true` the same run finished `CompletedWithErrors` and continued past the step.
+
 `mime_type`: `"text/plain"` or `"text/html"`. HTML is more common in active flows (analyst-
 friendly tables, embedded SentinelOne logo banner).
 For attachments, use the keys **`file_name`** and **`file_content`** (NOT `name`/`content`):
@@ -452,28 +515,41 @@ For attachments, use the keys **`file_name`** and **`file_content`** (NOT `name`
 99% of active flows send to a single recipient. `to` and friends are arrays of strings; each
 element can be a literal or a `{{...}}` expression.
 
-### Data Formation
+### Data Formation: not GA, never emit
+
+`data_formation` never reached GA (Hyperautomation team, #ask-hyperautomation-team, 2026-11-05). Old workflows on some consoles still carry it, and an import may accept it, but it is
+not in the product: do not generate it and do not copy it from an exported flow. Rewrite any
+`data_formation` step you meet as a **Variable** action.
+
+The common "Generate UUID" case as a Variable:
 
 ```json
 {
-  "type": "data_formation",
+  "type": "variable",
   "tag": "core_action",
   "data": {
     "name": "Generate UUID",
-    "action_type": "data_formation",
-    "data": {
-      "uuid": "{{Function.SUBSTRING(Function.GENERATE_UUID4(), 6)}}"
-    }
+    "action_type": "variable",
+    "variables": [
+      {
+        "name": "uuid",
+        "value": "{{Function.SUBSTRING(Function.GENERATE_UUID4(), 6)}}",
+        "should_use_as_output": false,
+        "is_secret": false
+      }
+    ],
+    "variables_scope": "local",
+    "expire_in_unit": null,
+    "expire_in_value": null,
+    "expire_method": null,
+    "workflows_acl": null
   }
 }
 ```
 
-Builds a structured object on the fly without paying for a Variable action. `data` is an
-object whose values can be literals or `{{...}}` expressions; reference downstream as
-`{{generate-uuid.data.uuid}}`. Real corpus uses include: building Slack channel-config dicts,
-shaping note bodies, normalizing event objects before SDL ingest. **75 of 249 data_formation
-actions in the corpus are exactly the "Generate UUID" template above**, copy it verbatim
-when you need a correlation ID.
+Reference it as `{{local_var.uuid}}`. To build a structured object (a Slack channel-config dict, a
+note body, an event for SDL ingest), put the JSON in a variable's `value`; variables holding JSON
+are stored already parsed (see `functions-reference.md`).
 
 ### HTTP Request (core: no integration)
 
@@ -536,7 +612,7 @@ Same as above but:
 - `"connection_id": null` (set to null for import; user configures)
 - `"connection_name": ""`
 - `"integration_id": null` (set to null for import)
-- `"public_action_id": "<uuid>"` (from the integration's action catalog)
+- `"public_action_id": "<uuid>"` (from the action library: `scripts/find_action.py`)
 - URL uses `{{Connection.protocol}}{{Connection.url}}/path/to/api`
 
 When generating workflows for import, always set `connection_id`, `connection_name`,
@@ -699,8 +775,12 @@ Reference response: `{{wait-for-slack.body}}`, `{{wait-for-slack.timeout}}`,
 ### LLM (native AI action)
 
 A first-class core action, **not** an OpenAI/Anthropic `http_request` and **not**
-integration-backed. It needs no connection: `integration_id`, `connection_id` and
-`connection_name` are all `null` and `use_connection_name` is `false`.
+integration-backed. It sends one prompt through the SentinelOne AI Gateway and returns the
+model's response to later steps, so there is no API key or connection to manage:
+`integration_id`, `connection_id` and `connection_name` are all `null` and
+`use_connection_name` is `false`. Each run is stateless (no memory of earlier runs) and makes
+one synchronous request. In the editor it is **Add Action > Core > LLM Actions**. Public
+reference: KB article "The LLM action in Singularity Hyperautomation" (000013038).
 
 ```json
 {
@@ -713,26 +793,115 @@ integration-backed. It needs no connection: `integration_id`, `connection_id` an
   "data": {
     "name": "AI Summary of auth",
     "action_type": "llm",
-    "model": "019c981f-3ffe-7741-8c40-5babcc3f4432",
+    "model": "<model id from the target console>",
     "prompt": "Look at the results at {{local_var.auth_details}} and summarise with your verdict at the end.",
     "response_format": "off",
-    "json_schema": null
+    "json_schema": ""
   }
 }
 ```
 
 | Field | Required | Notes |
 |---|---|---|
-| `model` | yes | Console-assigned model UUID. **Tenant-specific, do not hard-code across tenants**; read it off an existing `llm` action in the target console. The literal string `"deep"` also appears in the corpus, so the field is not strictly a UUID. |
-| `prompt` | yes | Free text; interpolate prior step output with the normal `{{...}}` expressions. |
-| `response_format` | yes | `"off"` in every observed action (16/16). Set `"off"` unless you have confirmed another value on the target console. |
-| `json_schema` | yes | Present but `null` in every observed action. Pairs with a structured `response_format`. |
+| `model` | yes | The id of a model tier. Read the ids from the target console (below), never copy one from another console or from memory. |
+| `prompt` | yes | Free text with the normal `{{...}}` expressions. Reference workflow data through variables instead of pasting it, so the prompt stays the same across runs. Never put a secret variable in a prompt. |
+| `response_format` | yes | One of `"off"`, `"auto"`, `"strict"`; any other value is refused at import with 422 "Input should be 'off', 'auto' or 'strict'" (3 consoles). |
+| `json_schema` | yes | A JSON **string**, never an object: build it with `json.dumps(schema, indent=2)`. The console editor stores the schema as text, so an object only opens there after it is re-saved as a string. With `"off"`, use `""` (what the UI saves); `null` also appears in the corpus. |
 
-Reference the output like any other action: `{{ai-summary.body}}`.
+**Model tiers.** The editor offers tiers rather than named models:
 
-Use it for: alert triage verdicts, human-readable incident summaries, and picking one response
-action by name from a fixed list (see `autonomous-soc-template.md`). It is rare in the corpus
-(16 actions), so treat the shape above as the whole known surface rather than a subset.
+| Tier | Use it for |
+|---|---|
+| Quick | Classification, extraction and short results. Start here; it fits most triage work. |
+| Balanced | Condensing content, enrichment and judgments that weigh several factors. |
+| Max | Hard reasoning: conflicting evidence, high-consequence decisions, long documents. |
+
+Move up a tier only when Quick fails your own test cases. A higher tier costs more credits for
+the same request.
+
+To find the ids, call
+`GET /web/api/v2.1/hyper-automate/api/v1/workflow-actions/{workflow_id}/{version_id}/models/available`
+with `siteIds` or `accountIds` for the workflow's scope (any workflow id and version id in that
+scope works). Each entry has `id` (the value for `model`), `model_name` (`quick`, `balanced`,
+`max`) and `model_display_name`. Use whatever tiers the console returns. An id the console does not
+offer still imports and activates, and the step then fails at run time with
+`"Provided model is not authorized for this client."` The tier name (`"quick"`) in place of the
+id also runs, but the id is the form the editor writes, so emit the id.
+
+**Response format.** The editor labels map to the JSON values:
+
+| Editor label | `response_format` | What `data` holds |
+|---|---|---|
+| Off | `"off"` | Free text (a string). Best for report text, notes, email bodies. Do not feed it to a branch or a third-party tool. |
+| JSON (Auto) | `"auto"` | A parsed JSON object whose shape is not guaranteed. The prompt must contain the word "JSON", or the step returns an error. |
+| JSON Schema (Strict) | `"strict"` | An object that conforms to `json_schema`, built in the editor's field schema builder (Basic or Advanced). |
+
+Use **strict** for anything a later step branches on, loops over, or writes to another system.
+Give it a real schema: list every field under `required`, set `additionalProperties: false`, and
+use `enum` for any value a Condition tests. A strict step returns the enum, integer and array
+types its schema declares. Strict with `json_schema: ""` is accepted at import and behaves like
+auto (an object of no fixed shape), so it guarantees nothing.
+
+**Output.** The step returns `status` (`success` when the model returned a usable response) and
+`data`. When the response is JSON, `data` is the parsed object with keys normalised for dot
+access. Read the output at `.data`, not `.body`: `{{ai-summary.data}}`,
+`{{ai-summary.data.verdict}}`, `{{ai-summary.status}}`. A step added in the editor without being
+renamed is `{{llm-action.data}}`; a second one is `{{llm-action-2.data}}`.
+
+**Branching on a strict output.** A field can be read directly
+(`{{ai-triage.data.route}}`). When a missing or unexpected value must fall to a safe route, read
+it with JQ and a default, one variable per field, then branch on the variable:
+`{{Function.DEFAULT(Function.JQ(ai-triage.data, local_var.jq_triage_route, true), "investigate")}}`.
+Make the default the safe route (investigate or escalate), never the destructive one, and test
+the value with `equals` against an enum member.
+
+**Testing in the editor.** The step's **Test** section sends a real request and shows the model
+output, whether it conformed to the schema, and the credits the run consumed. Test runs are billed
+like production runs. Test Downstream, Manual Output and Save As Custom Action work as on other
+steps.
+
+**Credits.** Every run draws on the Singularity Credits balance shared with other SentinelOne AI
+features: at least 1 credit, in whole credits, priced at run time from the tokens sent and
+received and the tier. Short Quick requests usually cost the 1-credit minimum. When the balance
+runs out, the step shows **Failed - Insufficient Credits**, the rest of the workflow still runs,
+and the workflow stays active; later runs succeed once credits are restored. A failed step has no
+usable answer, so check `{{<slug>.status}}` is `success` before any step uses `.data`, and wire an
+error branch for the failure so a triggering workflow does not silently produce nothing.
+
+**Limits.** One request per run, no conversation context between runs, a 32 MB maximum response
+and a 15-minute request timeout. Responses are not deterministic: confirm critical decisions with
+a Condition step or a human approval (`references/interaction-forms.md`).
+
+**If the console does not accept the `llm` action** (the step is missing from the editor, or the
+import, activation or run is refused because of it), LLM actions are off for that scope. They are
+off by default and an admin turns them on per scope under **Policy & Settings > AI Management**;
+enablement does not inherit, so turning them on for an account leaves its sites off. If the option
+is not there, tell the user to contact their SentinelOne account team to turn it on, and offer the
+same flow without the `llm` step in the meantime.
+
+Use it for: alert triage verdicts, extracting indicators from free text, human-readable incident
+summaries, and picking one response action by name from a fixed list (see
+`autonomous-soc-template.md`).
+
+**Start from an LLM Cookbook template.** The console's template library (Hyperautomation >
+Templates) has ten LLM Cookbook workflows, each a working pattern. Find them by name; template ids
+differ between consoles. Cookbooks 1 to 5 set the output contract in the prompt; 6 to 10 use strict
+schemas and are the better base for anything that branches.
+
+| Job | Template |
+|---|---|
+| Route an alert to one of a few outcomes, with a separate human-readable rationale | LLM Cookbook 1 - The Router |
+| Extract indicators from pasted text in the Threat Intelligence API's own type names | LLM Cookbook 2 - The Extractor |
+| Produce email-ready HTML instead of markdown | LLM Cookbook 3 - The Renderer |
+| Rank a PowerQuery result by what needs attention, posted to Slack | LLM Cookbook 4 - The Analyst |
+| Propose a remediation, critique it in a second call, then ask for approval | LLM Cookbook 5 - The Advocate |
+| Route on an enum plus an integer confidence, with a threshold kept in the workflow | LLM Cookbook 6 - The Gatekeeper |
+| Return an array of typed IOCs and loop straight into the Threat Intelligence API | LLM Cookbook 7 - The Harvester |
+| Fill one nested analysis object and render it as both an email and an alert note | LLM Cookbook 8 - The Composer |
+| Daily digest of open HIGH/CRITICAL alerts that sends nothing on a quiet day | LLM Cookbook 9 - The Dispatcher |
+| Two calls in tension (proposal, typed objections) with an approval gate | LLM Cookbook 10 - The Tribunal |
+
+Full descriptions are in `marketplace-templates.md`.
 
 ---
 
@@ -757,6 +926,33 @@ Action → Condition (Is Success, checks status_code) →
   "payload": "{\n  \"query\": \"mutation AddNoteToAlert($note:String!, $id:String!) { alertTriggerActions(actions:[{ id:\\\"S1/alert/addNote\\\", payload:{ note:{ value:$note }}}], filter:{ or:[{ and:[{ fieldId:\\\"id\\\", stringEqual:{ value:$id } }]}]}) { ... on ActionsTriggered { actions { actionId } } } }\",\n  \"variables\": {\n    \"id\": \"{{singularity-response-trigger.data.id}}\",\n    \"note\": \"{{local_var.note_markdown}}\"\n  }\n}"
 }
 ```
+
+### Add Note to the alert's Case (Case Management GraphQL)
+
+Two `http_request` actions: find the case, then write to it (skip the second when `caseForAlert` is null).
+
+```json
+{
+  "name": "Find Alert Case",
+  "action_type": "http_request",
+  "method": "post",
+  "url": "{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/cases/graphql",
+  "payload": "{\n  \"query\": \"query q($a: ID!) { caseForAlert(alertId: $a) { id publicId } }\",\n  \"variables\": { \"a\": \"{{singularity-response-trigger.data.id}}\" }\n}"
+}
+```
+
+```json
+{
+  "name": "Add Note to Case",
+  "action_type": "http_request",
+  "method": "post",
+  "url": "{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/cases/graphql",
+  "payload": "{\n  \"query\": \"mutation n($c: ID!, $t: String!, $h: String!) { createNote(caseId: $c, contentPlainText: $t, contentHtml: $h) }\",\n  \"variables\": {\n    \"c\": \"{{find-alert-case.body.data.caseForAlert.id}}\",\n    \"t\": \"{{local_var.note_text}}\",\n    \"h\": \"<p>{{local_var.note_text}}</p>\"\n  }\n}"
+}
+```
+
+Variable types: ids are `ID!`, text is `String!`. More case write-backs (message, IOC link, close) are
+in `api-integration.md`, "Case write-backs".
 
 ### SDL Query (AI SIEM Singularity Data Lake)
 

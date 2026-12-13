@@ -24,8 +24,10 @@ seen in live but never in the baseline window (new behaviour).
 The "principal" is whoever the events are attributed to, user, host,
 IP, role, account. The "action" is what they did, event type, API
 call, command, status. Both vary per source. Pick from what the source
-actually carries, schema discovery via `inspect_source.discover_schema()`
-in the mgmt-console-api skill picks these for you. Common defaults:
+actually carries: run `powerquery_schema_discover` (s1-secops-mcp) on the
+source and pick from the populated fields. On the user's host, the
+mgmt-console-api skill's `inspect_source.discover_schema()` picks these for
+you. Common defaults:
 
 | Source category | Typical principal | Typical action | Coalesce-style fallback |
 |---|---|---|---|
@@ -38,9 +40,15 @@ in the mgmt-console-api skill picks these for you. Common defaults:
 | Web proxy (Zscaler, Cloudflare) | `actor.user.email_addr` or `src.ip.address` | category / action | source-specific |
 | AI security (Example Source, etc.) | `user` | `action` | source-specific (run schema discovery) |
 
-When in doubt, run `python scripts/inspect_source.py --source "<name>" --window 24h`
-from the mgmt-console-api skill. It returns `prim_key` and `action_key`
-based on what the source actually populates.
+When in doubt, call `powerquery_schema_discover` with the source name as
+`dataSourceName` and `maxEvents` of 20 to 50. On the user's host (Claude Code or a terminal),
+`python scripts/inspect_source.py --source "<name>" --window 24h` from the
+mgmt-console-api skill returns `prim_key` and `action_key` based on what the
+source actually populates.
+
+To run the per-day slices below, issue one `powerquery_run` call per day in
+parallel (each with its own `startTime` / `endTime`), or one call with
+`slices` and a `merge` spec when a summed baseline is enough.
 
 ## Building block 1: per-day count slice
 
@@ -60,7 +68,7 @@ dataSource.name = '<source>'
 
 Set `startTime` / `endTime` on the LRQ call to a single 24h window.
 For a 7-day baseline run this 7 times; for 30-day, 30 times. Run up to
-3 in parallel, per-user 3 req/sec rate cap is the binding constraint.
+15 in parallel through a token bucket at 25 calls/s (see sdl-solutions `references/query-slicing.md`).
 See `references/lrq-api.md` in this skill for the slicing strategy.
 
 **Why slice rather than aggregate inside the query:** a single 7d (let
@@ -267,7 +275,7 @@ The end-to-end production shape with persisted baselines:
    - Runs the per-day count slices for the previous N days
    - Computes baseline per (pair, DoW) client-side
    - Writes the baseline rows to a lookup table via `| savelookup '<source>_baseline_dow', 'merge'`
-   - Lookup tables can be up to 150 MB per table (operator-confirmed 2026-07-29), so table size is rarely the constraint; for very high-cardinality sources, persisting only the top-K pairs by baseline_avg still keeps rule-time lookups fast
+   - A lookup table is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `references/commands-reference.md`, `lookup`); for high-cardinality sources persist only the top-K pairs by baseline_avg, which keeps the table bounded and rule-time lookups fast
 
 2. **Author the detection rule** as a PowerQuery Alert (`queryLang: "2.0"`,
    `queryType: "scheduled"`):
@@ -280,7 +288,7 @@ dataSource.name = '<source>'
 | let dow = strftime(timestamp, '%a')
 | group live_count = count() by action, principal, dow
 | lookup avg=baseline_avg, sd=baseline_stddev from <source>_baseline_dow by action, principal, dow
-| filter avg = *
+| filter avg = * and sd > 0
 | let z = (live_count - avg) / sd
 | filter z >= 3.0 OR z <= -3.0
 | sort -z
@@ -312,8 +320,7 @@ with no error. See `references/pitfalls.md`. Compute first and last position ins
 `group` instead.
 
 ```text
-dataSource.name = 'Windows Event Logs' winEventLog.id=4624 winEventLog.data.event.eventData.targetUserName=* winEventLog.data.event.eventData.ipAddress=*
-| filter endpoint.name != null
+dataSource.name = 'Windows Event Logs' winEventLog.id=4624 winEventLog.data.event.eventData.targetUserName=* winEventLog.data.event.eventData.ipAddress=* endpoint.name=*
 | let loc = geo_ip_location(winEventLog.data.event.eventData.ipAddress)
 | let cc  = geo_ip_country_iso(winEventLog.data.event.eventData.ipAddress)
 | filter geo_is_point(loc)
@@ -322,7 +329,7 @@ dataSource.name = 'Windows Event Logs' winEventLog.id=4624 winEventLog.data.even
         last_ip   = max_by(winEventLog.data.event.eventData.ipAddress, timestamp),
         t0 = oldest(timestamp), t1 = newest(timestamp),
         places = estimate_distinct(loc), logons = count(),
-        countries = array_agg_distinct(cc), hosts = array_agg_distinct(endpoint.name)
+        countries = array_agg_distinct(cc, 20), hosts = array_agg_distinct(endpoint.name, 20)
   by principal_v = winEventLog.data.event.eventData.targetUserName, win = timebucket('4h')
 | filter places >= 2
 | let km    = geo_distance(first_loc, last_loc, 'kilometer')
@@ -364,7 +371,7 @@ shape above.
 | User asks for... | Use |
 |---|---|
 | "Write a baseline detection PQ" | This file (building blocks 1-5): paste the placeholders into PQ templates |
-| "Run a 30-day baseline for `<source>` end-to-end" | `mgmt-console-api` skill, `scripts/baseline_anomaly.py` |
-| "What field should I baseline on?" | `mgmt-console-api`, `scripts/inspect_source.py --source "<name>"` |
+| "Run a 30-day baseline for `<source>` end-to-end" | Parallel per-day `powerquery_run` calls plus the math in this file; on the host, `mgmt-console-api` skill, `scripts/baseline_anomaly.py` |
+| "What field should I baseline on?" | `powerquery_schema_discover`; on the host, `mgmt-console-api`, `scripts/inspect_source.py --source "<name>"` |
 | "Why does my baseline flag every Sunday?" | DoW stratification: section above |
 | "Author this as a STAR rule body" | `references/detection-rules.md` in this skill, plus the lookup pattern in section "Productionising" |

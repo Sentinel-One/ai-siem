@@ -18,9 +18,9 @@ description: >
 > changes which files exist as far as the caller can tell.
 > Full detail: [`sdl-api/references/config-file-graphql.md`](../sdl-api/references/config-file-graphql.md)
 
-This skill helps you design, author, and deploy Singularity Data Lake (SDL) dashboards, from a single panel to a full multi-tab SOC dashboard. Dashboards live as configuration files in SDL and are authored as JSON (or a relaxed JavaScript-literal superset of it). You deploy them via the `sdl-api` skill's `put_file` method.
+This skill helps you design, author, and deploy Singularity Data Lake (SDL) dashboards, from a single panel to a full multi-tab SOC dashboard. Dashboards live as configuration files in SDL and are authored as JSON (or a relaxed JavaScript-literal superset of it). You deploy them with the `sdl_put_file` MCP tool.
 
-> **Sandbox proxy blocked?** If `put_file` or SDL API calls to `*.sentinelone.net` fail with a connection or proxy error inside the Claude sandbox, use the `s1-secops-mcp` server instead. It runs locally via `node` and bypasses the sandbox proxy entirely. Setup: add it to `claude_desktop_config.json` (see `s1-secops-mcp/README.md`). Use the `sdl_put_file` tool to deploy dashboards and `sdl_get_file` / `sdl_list_files` to inspect what's already deployed.
+> **Talk to the tenant through the `s1-secops-mcp` MCP tools.** `sdl_list_files` / `sdl_get_file` / `sdl_put_file` inspect and deploy dashboards, `powerquery_enumerate_sources` and `powerquery_schema_discover` drive pre-authoring discovery, and `powerquery_run` validates every panel query. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin). The local scripts in `scripts/` that make no network calls (`panel_safety_check.py`, `render_validation_pdf.py`) run anywhere; `validate_dashboard.py` calls the tenant and is host-only.
 
 ## Before you start: REST cannot SEE most dashboards
 
@@ -60,7 +60,7 @@ already requested.
 
 | Always | Never wait to be told |
 |---|---|
-| Put the initial predicate of a `\| datasource` query inside `where (...)` | Do not write `\| datasource alerts \| filter status = 'NEW'` |
+| Put the initial predicate of a `\| datasource alerts` query inside `where (...)`; on `\| datasource assets` use `\| filter` | Do not write `\| datasource alerts \| filter status = 'NEW'`, and do not write `\| datasource assets ... where (...)` (it caps at 20 rows) |
 | Run source enumeration and schema discovery before authoring, and use only fields you confirmed | Do not assume a field exists because it exists on another tenant |
 | Search the account for a deployed dashboard already doing this, and copy its working pattern | Do not theorise about why something cannot work before looking |
 | Lead the dashboard `description` with a bold instruction to set the data selector to **All Data** | Do not ship a `\| datasource` or alert-stream dashboard without it |
@@ -80,24 +80,28 @@ rather than silently following the prompt into a broken panel.
 
 This workflow is mandatory for every new or modified dashboard. Steps 0, 1, and 7 are non-negotiable: pre-flight discovery, the safety pre-flight check, and the post-deploy log-evidence report. Skipping any of them produces dashboards that look fine in isolation but mislead, hang, or silently drop data.
 
-0. **Discovery (MANDATORY for every session)**: Re-enumerate connected data sources (`| group UniqueDataSourceNames = array_agg_distinct(dataSource.name) | limit 1000`), run V1-query schema discovery on every source the dashboard will touch, and validate the discriminator field for any `event.type` you intend to count. See **Pre-authoring discovery** below. Never start a panel from a remembered schema.
+0. **Discovery (MANDATORY for every session)**: Re-enumerate connected data sources (`| group UniqueDataSourceNames = array_agg_distinct(dataSource.name) | limit 1000`), run schema discovery on every source the dashboard will touch, and validate the discriminator field for any `event.type` you intend to count. See **Pre-authoring discovery** below. Never start a panel from a remembered schema.
 
-   **Execution path for schema discovery via s1-secops-mcp:**
+   **Execution path for discovery via s1-secops-mcp:**
 
-   1. **PowerQuery enumeration** (`array_agg_distinct(dataSource.name)`): run via `mcp__s1-secops-mcp__powerquery_run` directly. The s1-secops-mcp server runs locally and makes direct HTTPS calls without sandbox interference.
-   2. **V1 query schema discovery** (full event JSON per source): use `mcp__s1-secops-mcp__powerquery_schema_discover` to fetch sample events from each data source and inspect their field names and types. The MCP server runs on your local machine and bypasses the sandbox proxy entirely.
+   1. **Source enumeration**: `powerquery_enumerate_sources`, or `powerquery_run` with the `array_agg_distinct(dataSource.name)` query, at the dashboard's `scope`.
+   2. **Schema discovery** (full event JSON per source): `powerquery_schema_discover` per source (issue them in parallel), at the same `scope`. Persist the field lists with the Write tool if later steps will need them.
 0.5. **Establish both scopes before authoring anything.** Ask, or read from the request: which scope is this dashboard *deployed* at, and which data should its panels *read*? If the deployment target is a site, every query panel gets `site.id='<siteId>'` unless the user explicitly asked for account-wide queries. See **Scope doctrine** below. Getting this wrong is not a cosmetic error: an unscoped panel on a site dashboard reports another site's numbers, and a `site.name` filter silently drops alert and asset records.
 1. **Understand the ask**: What data should the dashboard show? Who is the audience (SOC analyst, manager, customer POC)? What time range makes sense? What posture should each panel reflect (a panel that legitimately returns 0 needs a markdown header explaining the SOC-positive interpretation, see **Empty results are valid evidence**).
 2. **Design the structure**: Choose tabs (if multi-topic), then panels per tab. Match panel type to the data shape using the guide in `references/panel-type-cheatsheet.md`. Key decisions: flows/kill-chains → `sankey`; KPI vs SLA target → `bullet`; SOC queue health → `gauge`; 3D outlier detection → `scattered_bubble`; time-based density → `heatmap`; multiple queries in one panel → tabbed table. Where one `event.type` covers multiple semantic populations (delivery-time vs click-time, scheduled vs on-demand, inbound vs outbound), build separate sections per population, not a mixed section.
 3. **Write the JSON**: Use the panel type reference below and real examples in `references/community-examples.md`. Compute explicit `x`/`y`/`w`/`h` for every panel. Apply the naming-hygiene rule from **Panel naming hygiene** so titles read as SLA-grade claims.
-4. **Validate queries**: Sample 3-5 events per source/event-ID to confirm field semantics. Test each panel query via the `powerquery` skill. Run the parallel load test (see **Pre-deploy validation**), acceptance thresholds: slowest panel ≤ 2s, wall-clock ≤ 5s. Run `scripts/panel_safety_check.py` against the dashboard JSON; resolve every flag before deploy.
-5. **Deploy**: Use the `sdl-api` skill's GraphQL methods. First deploy only: `put_config_file(name="/dashboards/my-dashboard", content=...)`, then record the returned `udoId`. Every deploy after that: `config_file(udo_id=...)` for the current `version`, then `put_config_file(udo_id=..., content=..., expected_version=...)` as the CAS guard. A name-addressed write to an existing dashboard is refused because it duplicates. Save a backup of the prior JSON first. Sleep 3s, then re-read by `udo_id` to verify the version bumped AND grep the returned content for a canary string from your change.
+4. **Validate queries**: Sample 3-5 events per source/event-ID to confirm field semantics. Test each panel query with `powerquery_run` (see the `powerquery` skill). Run the parallel load test (see **Pre-deploy validation**), acceptance thresholds: slowest panel ≤ 2s, wall-clock ≤ 5s. Run `scripts/panel_safety_check.py` against the dashboard JSON (local, no network); resolve every flag before deploy.
+5. **Deploy** with the GraphQL-backed MCP tools (see `references/deployment.md`). First deploy: `sdl_create_dashboard` with `name`, `config` (the dashboard JSON as a string), `isPublic: true` and `scope` (`"<accountId>:<siteId>"` for a site); this is the default and the only way to deploy to a site. Record the returned id: it is the `udoId` (`sdl_list_files` with `pathPrefix: "/dashboards/"` resolves it if needed). Every deploy after that: `sdl_get_file` with `udoId` for the current `version`, then `sdl_put_file` with `udoId`, `content` and `expectedVersion` as the CAS guard. A path-addressed write to an existing dashboard is refused because it duplicates. Save a backup of the prior JSON first. Wait 3s, then re-read by `udoId` to verify the version bumped AND check the returned content for a canary string from your change.
 6. **Iterate**: Show the user what was built, explain each panel, offer to tweak. If the dashboard hangs, follow the escalation ladder in **Pre-deploy validation**.
-7. **Log-evidence report (MANDATORY)**: Run `scripts/validate_dashboard.py` against the deployed dashboard JSON to replay every panel, persist per-panel evidence (sample rows, row count, matchCount, elapsed, errors) to a JSON, and emit a markdown evidence file. Then run `scripts/render_validation_pdf.py` to render the PDF report (cover, per-tab sections, sample-data tables, empty-result appendix with SOC-meaningful interpretations). Deliver both alongside the dashboard. A dashboard delivered without an evidence report is incomplete.
+7. **Log-evidence report (MANDATORY)**: Replay every non-markdown panel against live data and keep the evidence. A dashboard delivered without an evidence report is incomplete.
 
-   **`validate_dashboard.py` MUST be run as a background process**, at ~10s per panel, a 30-panel dashboard takes 5 minutes; a 60-panel dashboard takes 10-30 minutes. Both exceed the MCP timeout. Start it with `python3 scripts/validate_dashboard.py ... > /tmp/validate_out.txt 2>&1 &`, confirm the PID, then poll `len(json.load(open(evidence_json)))` vs the expected panel count in short separate calls. The script persists results after every panel (idempotent), so a cancelled poll never loses work. When a `stacked_bar` or `line` panel using `| transpose` returns 0 rows in validation, cross-check whether the corresponding number panel for the same source shows data, if it does, the empty result is a V1-API artefact, not a broken query. Document it in the Appendix as confirmed false-empty and do not remove the panel.
+   - **Replay:** one `powerquery_run` call per panel, with the panel's exact `query`, the dashboard's time range (`hours` or `startTime` / `endTime`) and the same `scope` the dashboard is deployed at. Issue the calls in parallel, about 10 per turn, so a 60-panel dashboard takes a few turns, not one long blocking run. Keep `maxRows` small (for example 20); you need the row count, columns and the first 3 rows.
+   - **Persist:** write the evidence JSON with the Write tool, one entry per panel keyed `"<tab>::<title>"` with `ok`, `verdict` (`PASS` / `WARN` / `EMPTY` / `FAIL`, or `SKIP` for markdown), `style`, `query`, `row_count`, `columns`, `sample_rows` (first 3 rows verbatim), `matchCount`, `elapsed_s` (null when not measured) and `error` (first 300 characters on failure). Apply the per-style pass conditions in **Log-evidence report** below. Write the markdown evidence file next to it.
+   - **Render:** run `scripts/render_validation_pdf.py <evidence.json>` (local, no network) for the PDF (cover, per-tab sections, sample-data tables, empty-result appendix with SOC-meaningful interpretations). Deliver the PDF and the markdown alongside the dashboard.
 
-8. **Screenshot review with the user (MANDATORY).** API validation proves each panel's query returns rows; it does NOT prove the panel RENDERS. Render-only failures happen in the browser, not the API, so `validate_dashboard.py` cannot see them: a panel showing "Couldn't load content", a markdown tile showing "Untitled", a number reading "34 principals" under a title that already says principals, an empty chart, or a broken legend. After EVERY deploy, ALWAYS ask the user to open the dashboard and send screenshots of each tab, then read them, diagnose each visual defect, fix the JSON, and re-deploy, without waiting to be asked. Prompt explicitly, e.g.: "The dashboard is deployed at `/dashboards/<name>`. Please open it and send screenshots of each tab so I can catch any render-only issues and fix them automatically." Treat this as part of deployment, not optional polish. Fixes for the common render-only defects are in the **Quick triage** table.
+   When a `stacked_bar` or `line` panel using `| transpose` returns 0 rows in validation, cross-check whether the corresponding number panel for the same source shows data; if it does, record it in the Appendix as a confirmed false-empty and do not remove the panel. On the user's host, `scripts/validate_dashboard.py` automates the same replay and writes the same JSON shape; run it as a background process there, since it takes about 10 s per panel.
+
+8. **Screenshot review with the user (MANDATORY).** API validation proves each panel's query returns rows; it does NOT prove the panel RENDERS. Render-only failures happen in the browser, not the API, so query replay cannot see them: a panel showing "Couldn't load content", a markdown tile showing "Untitled", a number reading "34 principals" under a title that already says principals, an empty chart, or a broken legend. After EVERY deploy, ALWAYS ask the user to open the dashboard and send screenshots of each tab, then read them, diagnose each visual defect, fix the JSON, and re-deploy, without waiting to be asked. Prompt explicitly, e.g.: "The dashboard is deployed at `/dashboards/<name>`. Please open it and send screenshots of each tab so I can catch any render-only issues and fix them automatically." Treat this as part of deployment, not optional polish. Fixes for the common render-only defects are in the **Quick triage** table.
 
 ## Scope doctrine
 
@@ -132,10 +136,16 @@ A second query surface, alongside the event stream. `| datasource <adapter>` rea
 | columns <projection>
 ```
 
-**The initial predicate must live inside `where (...)`.** It is an adapter parameter, not a
+**On `alerts`, the initial predicate must live inside `where (...)`.** It is an adapter parameter, not a
 PowerQuery command, and `| datasource alerts | filter status = 'NEW'` is the single most common
 failure. Once past the adapter, normal PowerQuery applies, including `| filter` on a *derived*
 field.
+
+**On `assets`, the opposite holds: use `| filter`, never `where (...)`.** `| datasource assets from
+'surface/networkDiscovery' where (assetStatus = 'Active')` returns at most 20 rows whatever the
+predicate, and so does the same `where` grouped or counted (measured: 20 against 249 with `| filter`;
+Missing EPP 5 against 20). It raises no error, so the panel looks plausible and under-reports.
+`| datasource assets from '<subset>' | filter <predicate>` returns the full result.
 
 Adapters, per-adapter `where (...)` operator support, pushdown limits, the null idioms, ActivityFeed
 type codes and the multi-hop sankey shape are tabulated in
@@ -253,7 +263,7 @@ Single-tab, multi-tab and the top-level properties. See [`references/panel-types
 
 ## Panel types
 
-Every panel is an object inside `graphs`; the `graphStyle` property picks the panel type. Every panel also needs an explicit `layout` object with `x`, `y`, `w`, `h` (omitting them can hang the renderer).
+Every panel is an object inside `graphs`; the `graphStyle` property picks the panel type. Every panel also needs an explicit `layout` object with `x`, `y`, `w`, `h` (omitting them can hang the renderer). The grid is **60 columns wide**: `w: 60` is full width, `30` half, `20` a third. A layout authored for a 12-column grid renders as a strip in the left fifth of the page. In a `TABBED` document each tab's label key is **`tabName`**, not `name`; a tab with only `name` is refused as "one of the tabs in dashboard has a blank name".
 
 The full per-panel JSON catalog (layout helper, line/area, stacked bar, pie/donut, table, number/gauge, honeycomb, heatmap, distribution, and markdown panels) is in [`references/panel-types.md`](references/panel-types.md), with a one-line-per-panel summary in [`references/panel-type-cheatsheet.md`](references/panel-type-cheatsheet.md).
 
@@ -292,6 +302,7 @@ preemptively when authoring panels of these shapes.
 | Two or more near-identical dashboards share a name in *Configuration files* | `/dashboards/id/<udoId>/<name>` is a display string, not a path; writing to it returns `no file exists at path`. Duplicates come from `addConfigFile(name:)` creating a copy instead of updating, so every name-addressed deploy adds one. A name-addressed copy (`udoId: null`) can also coexist with udoId-addressed ones. | Resolve the name with `sdl_list_files` (`pathPrefix: "/dashboards/"`) and address every update by `udoId`. Name-addressed writes are for the first create only; `sdl_put_file` refuses the rest. Delete surplus copies by `udoId`. |
 | `columns resources[0].name` or `group by finding_info.attacks[0].tactic.name` is rejected (HTTP 400, reported as 500 on some versions), **or worse, the escaped form `finding_info.attacks\[0\].tactic.name` parses and returns 0 rows silently** | PowerQuery does not accept bracket-array indexing in any position. The V1 query API exposes nested arrays as flattened display keys (`resources[0].name`), but those are NOT valid PowerQuery field paths. When the field is not present in flattened format there is no error, just no result, and `array_get(finding_info.attacks, 0).tactic.name` is also a parse error. The silent-zero case is the dangerous one: an empty panel that looks like "no such activity". | Prefer top-level scalars (`severity_id`, `finding_info.title`, `metadata.product.name`, `class_name`, `time`), or the **inventory**, which exposes the same data as clean scalars: `\| datasource alerts` has `mitreTactics` / `mitreTechniques`. The `[*]` wildcard accessor does work as a group key on the alert stream where the parser flattened it. Flattening is per-tenant and per-parser, so probe with a small `\| group count() by <field>` before relying on either bracket form. |
 | `\| parse "app=$val$" from message` fails with "Start quote with no matching end quote" when the raw field value is wrapped in double quotes (e.g. `app="HTTPS.BROWSER"`) | The `\| parse` format string uses `"..."` as its outer delimiter. Any `"` character embedded in the format, to match quote-wrapped KV values common in network device logs, is treated as a string terminator. No escape sequence (backslash, single-quote outer, hex) works around this. | Use a two-pass parse: pass 1 captures the entire non-whitespace token including quotes (`{regex=\\S+}`), pass 2 extracts the clean value from that token. See **Two-pass parse for quoted KV values** below. |
+| Table panel shows its header and no rows, while the same query returns rows in PowerQuery | The panel's `layout.h` is under 10, which leaves no room for rows (seen 2026-10-14: a 5-row result rendered as headers only at height 8) | Give every table panel `layout.h` of at least 10, and check it in the pre-deploy validation. |
 
 ---
 
@@ -329,7 +340,7 @@ for example a site-scoped parser with HEC ingestion where account-scope parsers 
 unparsed, carry no `dataSource.category`, and appear only under All Data.
 
 **API-passing is not render-passing.** The LRQ API never applies the console `preFilter`, so a panel
-set can validate cleanly through `scripts/validate_dashboard.py` and still fail in the browser.
+set can validate cleanly through `powerquery_run` replay and still fail in the browser.
 Treat them as two separate gates, and do not conclude a query is wrong from a blank panel until the
 selector has been checked.
 
@@ -352,7 +363,13 @@ Source-by-source field patterns and starting-point queries (S1 internal OCSF sou
 
 ## Deploying a dashboard via API
 
-Deployment via the `sdl-api` GraphQL methods (resolve the `udoId`, write with a CAS guard, verify by re-fetch with a canary grep, and handle name-vs-udoId duplicates) is documented in [`references/deployment.md`](references/deployment.md).
+Deployment via the `sdl_*` MCP tools (resolve the `udoId`, write with a CAS guard, verify by re-fetch with a canary grep, and handle name-vs-udoId duplicates) is documented in [`references/deployment.md`](references/deployment.md).
+
+**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_create_dashboard`, `sdl_put_file`, `sdl_share_dashboard`, `sdl_save_dashboard_layout` and `sdl_delete_dashboard` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `sdl_list_dashboards`, `sdl_get_dashboard` and every panel query still run. Check the mode before a create, share and layout sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+- If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Offer the dashboard JSON as a local file via the Write tool so the user can paste it into the console editor or deploy it later.
+- Never enable write on the user's behalf by editing their MCP client config.
 
 ---
 
@@ -377,7 +394,7 @@ Reading only this file is not enough, and that has cost real time: the XDR scope
 
 ## Skill scripts (in `scripts/`)
 
-These scripts are mandatory parts of the workflow, not optional tooling.
+The safety check and the PDF renderer are mandatory parts of the workflow, not optional tooling. Neither makes a network call.
 
 **They live in the installed plugin directory and are not always reachable from a sandbox.** If
 `scripts/panel_safety_check.py` cannot be executed, do not skip the gate: the checks it performs are
@@ -387,7 +404,7 @@ no `area` with a `query`, `transpose` last, spaces around `-` in arithmetic, no 
 `sum(if())`, `| limit` on every number and table panel, and a `layout` on every panel.
 
 - `scripts/panel_safety_check.py <dashboard.json>`: pre-deploy. Scans dashboard JSON for known-bad patterns (markdown `content` vs `markdown` field, `area` + `query`, transpose-not-terminal, hyphenated arithmetic, `count_if` / `sum(if())` / mid-pipeline `| union` (union-first is allowed) / named subqueries, `\\s`/`\\d` regex escapes inside `matches`, full-text combined with timebucket+transpose, missing layout, missing `| limit` on number/table panels). Exits non-zero on any flag. Run before every `put_file`.
-- `scripts/validate_dashboard.py <dashboard.json> [--start 7d] [--out <dir>]`: post-deploy. Replays every non-markdown panel against the SDL `power_query` API, persists per-panel evidence (style, query, elapsed, rowCount, matchCount, columns, sample rows, error) to a JSON keyed on `tab::title`, and emits a markdown evidence file. Idempotent, resumes cleanly, persists after each panel. Auth falls through to console JWT (force-clears scoped keys). **Always run as a background process** (`... &`); see step 7 in the Workflow section. Do not wait for it inline.
+- `scripts/validate_dashboard.py <dashboard.json> [--start 7d] [--out <dir>]`: post-deploy, **host-only** (it calls the tenant, so it does not run in the Cowork sandbox; use parallel `powerquery_run` calls there, see step 7). Replays every non-markdown panel against the SDL `power_query` API, persists per-panel evidence (style, query, elapsed, rowCount, matchCount, columns, sample rows, error) to a JSON keyed on `tab::title`, and emits a markdown evidence file. Idempotent, resumes cleanly, persists after each panel. Reads credentials from environment variables or the OS keychain. Run it as a background process (`... &`).
 - `scripts/render_validation_pdf.py <evidence.json> [--out <pdf>]`: post-deploy. Reads the validation JSON and emits a PDF report with cover page, per-tab sections, sample-data tables (first 3 rows of N), and an Appendix listing every empty-result panel with the operator's prepared SOC-meaningful interpretation. The PDF is the leadership deliverable; the markdown evidence stays in version control.
 
 ## Log-evidence report (mandatory deliverable)
@@ -430,6 +447,9 @@ The browser-renderer execution path, the parallel load test with its acceptance 
 
 Sample events per event ID before grouping: the same field name carries different meaning across Windows event IDs, and subject vs target is the classic trap. See [`references/pre-authoring-discovery.md`](references/pre-authoring-discovery.md).
 
+- **Vendor parsers leave common fields absent.** A panel that groups by an absent field shows one `null` row (or "0" on a bar chart). Measure coverage first: `dataSource.name='<src>' tag != 'logVolume' | group n = count(), a = count(<field> != null) | limit 1`. Seen live: Palo Alto THREAT logs carry the verdict in `unmapped.action` with `action` empty; Zscaler often has no `src_endpoint.hostname` (present on 259 of 1,023 events on one tenant); Mimecast URL Protect click events have no `email.from` (0 of 37); Netskope has no `http_request.*` fields. Guard with a fallback: `| let host_v = (src_endpoint.hostname != null) ? src_endpoint.hostname : src_endpoint.ip` (verified 2026-10-14).
+- **Count "blocked" on a positive match, across vendor vocabularies.** "Anything but allow" over-counts: Netskope logs alert, useralert, bypass and proceed verdicts, which outnumbered real blocks by about 60 to 1 on one tenant. Matching only `block` under-counts: Palo Alto writes `Deny` / `deny`. Match the whole set, case-insensitively: `| let blocked = action matches '(?i)block|deny|drop|reject'` (verified 2026-10-14: 134 of 1,156 Palo Alto events, equal to the Deny plus deny total).
+
 ## Escalation ladder when a deployed dashboard hangs
 
 The step-by-step escalation ladder for a deployed dashboard that hangs (session reset, hard refresh, dev-tools network check, isolate the slow panel, halve the panel count, diff against a working dashboard, roll back) is in [`references/deployment.md`](references/deployment.md).
@@ -454,13 +474,10 @@ The full pre-deploy checklist (pre-authoring, JSON structure, query hygiene, nam
 - **Use `estimate_distinct()`** for cardinality counts on the event stream: exact distinct is expensive on large datasets. It is an approximation, measured at 14,196 against a true 14,043, so do not quote it as an exact figure. On `| datasource` inventory queries the chained-group form is cheap and exact, and is preferred: `| group n = count() by assetName | group total = count()`.
 - **Add a markdown panel** to each tab explaining what it covers: this helps both users and future editors understand the dashboard at a glance.
 
-## Sandbox proxy blocked? Use Desktop Commander
+## Why the MCP tools and not a script in the sandbox
 
-Dashboard deployment uses `sdl_client.py` from the `sdl-api` skill, which
-makes direct HTTPS calls to `*.sentinelone.net`. If you see `SandboxProxyBlockedError`
-or `OSError: Tunnel connection failed: 403 Forbidden`, the Cowork sandbox proxy is
-blocking those calls.
-
-The fix: use s1-secops-mcp MCP tools instead. Use `sdl_put_file` and `sdl_get_file`
-to deploy dashboards directly. These tools run locally and bypass the sandbox proxy entirely.
-No Desktop Commander workaround is necessary.
+The Cowork sandbox blocks outbound HTTPS to `*.sentinelone.net`, so `sdl_client.py` or
+`validate_dashboard.py` run from the sandbox fail with `SandboxProxyBlockedError` or
+`OSError: Tunnel connection failed: 403 Forbidden`. Use the `s1-secops-mcp` tools
+(`sdl_put_file`, `sdl_get_file`, `powerquery_run`), which run on the user's machine. If a tool
+reports a missing credential, ask the user to run `s1-secops-mcp setup` on their machine.

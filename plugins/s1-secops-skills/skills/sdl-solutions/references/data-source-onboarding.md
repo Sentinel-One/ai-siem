@@ -70,6 +70,16 @@ If live discovery finds nothing, ask the user to upload a raw sample of the sour
 proceed from the sample. Confirm the source is sending now (recent `timestamp` values), not a
 stale historical trickle, before building anything on top of it.
 
+**When the source is not sending yet, pick the ingest path first.** Data Pipelines (DPM) offers
+ready integrations (a source plus an OCSF serializer), so the events arrive already parsed: the
+"Logs already parsed in DPM" row above. For a source with no integration, the Generic Collector
+(Open Beta, site version 2.47.0 or later) pulls on a schedule from an HTTP API or an object store
+(S3, Azure Blob, GCS), with jq for paging and record extraction. For Windows hosts without an
+agent, the Windows Event Forwarding source makes the pipeline a Windows Event Collector (Kerberos
+or mutual TLS). Data Pipelines alerts then watch the pipeline side (a source or destination that
+stops sending, errors, an ingestion drop or spike, a site down), which complements per-device ingest
+health in the Data Lake (`ingest-health-monitoring.md`).
+
 **Prefer live data, and ask before ingesting test samples.** Validate against the live stream
 wherever possible. If you need to HEC-ingest a synthetic sample to test the parser, ask the user
 for permission first every time. The live stream usually makes sample ingest unnecessary: deploy
@@ -164,7 +174,51 @@ Mind the tenant dashboard pitfalls in the umbrella SKILL.md and the dashboard sk
 not `content:` for markdown panels; `stacked_bar`/`line` not `area` for query-driven series;
 nothing after `transpose`; spaces around `-` in arithmetic; `| limit 1` on number panels.
 
+### Prove a field mapping on a tenant that carries the source
+
+A mapping written from documentation or one sample is a hypothesis. Before shipping a dashboard
+panel or detection preset:
+
+1. Count field coverage over 24 hours, never values:
+   `dataSource.name = '<src>' tag != 'logVolume' | group n = count(), f1 = count(<field1> != null), f2 = count(<field2> != null) | limit 1`.
+   A field present on under 90% of the events the panel or rule reads is the wrong field.
+2. Run every rule and panel query that reads the source and record row counts. A rule that
+   returns hundreds of principals a day is a noise problem to fix before shipping, not a success.
+3. On a customer tenant print counts and value shapes only; never print or commit customer values.
+
+Field placement varies by parser and connector version. Treat these as starting checks and
+measure each one with step 1 on the tenant before a rule or panel reads it:
+
+- **Entra ID:** sign-ins can name the user in `user.name` rather than `actor.user.name`. Token
+  refreshes are logged as single-factor sign-ins, so MFA detections filter
+  `unmapped.isInteractive = true`. Factor changes are audit events with the user in
+  `actor.user.name` and the change in `unmapped.activityDisplayName`; alert on deletions, admin
+  changes and resets rather than on every self-service enrolment. `status_code` is numeric on one
+  connector and text on another: compare with `string(status_code)` or check the type first. Some
+  connectors keep values only inside `message`.
+- **Netskope:** the URL can be in `web_resource.url_string` or only in `unmapped.*`, with site,
+  action and category in `unmapped.site`, `unmapped.action` and `unmapped.category`. User agent and
+  domain can also be only in `unmapped.*`.
+- **Microsoft 365:** the result can be in `unmapped.ResultStatus` (Succeeded, PartiallySucceeded,
+  Failed) with `status` unset.
+- **Proofpoint:** click logs (`clicksPermitted`) carry `unmapped.url` and
+  `unmapped.classification` without `email.from`; message logs carry the sender.
+- **FortiGate:** config changes are event logs with `unmapped.cfgpath` / `unmapped.logdesc`.
+- **Palo Alto:** the verdict can be only in `unmapped.action`.
+- **CloudTrail:** a parser can write class 4002 rather than 6003 (API Activity). The caller ARN can
+  be only in `unmapped.userIdentity.arn`; the event name in `activity_name` or `unmapped.eventName`.
+- **AWS WAF:** path in `web_resources.url.path`, query in `http_request.args`, and the user agent
+  only inside `http_request.http_headers`.
+- **Zeek DNS:** values can be only inside `message`, so rules match only once the parser maps them.
+- **Sign-in, Office 365 and API activity records** also carry `http_request.user_agent`: a
+  user-agent rule meant for web traffic must also require a URL field and exclude
+  `class_uid in (3001, 3002, 3003, 3004, 3005, 3006, 6003)`.
+- **SentinelOne `alert`, `indicator` and `ActivityFeed` records** quote IOC strings: exclude them
+  from third-party rules with `!(dataSource.name in ('alert', 'indicator', 'ActivityFeed'))`.
+
 ### Detections (load `mgmt-console-api` + `powerquery`)
+
+Prove every detection with the detection testing playbook (`references/detection-testing.md`) before enabling it.
 
 Identify the top detections that matter for this source class and author them as STAR scheduled
 rules from `assets/onboarding_detection.template.json`. Map every rule to MITRE ATT&CK in the
@@ -257,7 +311,8 @@ an analyst would actually do when one of those detections fires:
    route to analyst triage with enrichment context instead of auto-containment.
 
 Render `assets/threat_response_workflow.template.json` for this (tokens: `{{SOURCE_LABEL}}`,
-`{{ACCOUNT_ID}}`, `{{VT_API_KEY}}`, `{{NOTIFY_WEBHOOK_URL}}`, `{{IOC_TTL_HOURS_NEG}}`).
+`{{ACCOUNT_ID}}`, `{{NOTIFY_WEBHOOK_URL}}`, `{{IOC_TTL_HOURS_NEG}}`). Bind a VirusTotal connection in
+Hyperautomation > Integrations after import: the API key lives there, never in the workflow JSON.
 
 **Present the HA flow(s) to the user for review before importing**, the same as detections: show
 what each flow does and its trigger, and wait for approval. Then ask **where to deploy** (which

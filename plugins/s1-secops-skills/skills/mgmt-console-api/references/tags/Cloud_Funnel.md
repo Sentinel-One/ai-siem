@@ -123,3 +123,14 @@ Parameters:
 - `body` [body, v2_1.cloud_funnel.schemas_QueryValidationSchema]:
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+
+## Notes
+
+- **Scope.** On a token that spans several accounts, the Cloud Funnel GETs return 403 "User scope
+  level is account" unless you pass `accountId` or `siteId`.
+- **`GET /cloud-funnel/onboarding`** returns `bucketUrl`, `cloudProvider`, `desiredFields`,
+  `disableStream`, `globalOnboardingExists`, `isInheriting` and `query` (S-26.4.2).
+- **EDR Slim Schema (S-26.3.6+).** A relational export schema with a smaller per-event payload and no
+  data loss. It is chosen in the console Cloud Funnel page. When it is on, the field selection is fixed.
+  It is required when the destination is Google SecOps and optional for other providers. The
+  onboarding GET above carries no schema field, so confirm the choice in the console.

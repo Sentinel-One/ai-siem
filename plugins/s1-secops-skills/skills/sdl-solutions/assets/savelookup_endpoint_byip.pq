@@ -7,8 +7,10 @@
 //   device_assetid  = the unified asset id (the `id` from datasource assets). UNIVERSAL reconciliation key.
 //   device_agentid  = the numeric console agent id (agentId). NOT agentUuid and NOT a uuid.
 // The `| sort device_ip` before the limit makes the kept subset DETERMINISTIC on estates larger
-// than the cap. Raise the `| limit` to cover the full estate; 2000 is a template default, not a
-// platform cap (lookup tables allow up to 150 MB).
+// than the cap. Raise the `| limit` to cover the full estate; 2000 is a template default. A savelookup table is
+// documented at 100,000 rows / 1.5 MB and measured up to 144.6 MB; confirm the summary row's `rows`
+// matches the inventory count. A parser lookup read a
+// 144 MB table (stored as a large datatable) at ingest.
 | datasource assets from 'surface/endpoint'
 | filter name = *
 | filter agentLastReportedIp = *

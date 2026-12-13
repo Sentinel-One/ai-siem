@@ -1,0 +1,5 @@
+# Default reviewers for everything in the repo: the ai-siem-team team
+# (Write access to this repository). Membership is managed in GitHub, not here.
+# Add path patterns above this line to give a directory its own owners; the
+# last matching pattern wins.
+* @Sentinel-One/ai-siem-team

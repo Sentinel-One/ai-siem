@@ -20,18 +20,22 @@ const EXPECTED_TOOLS = [
   'powerquery_enumerate_sources',
   'powerquery_run',
   'powerquery_schema_discover',
-  // Mgmt Console (10)
+  // Mgmt Console (15)
   's1_api_get',
   's1_api_post',
   's1_api_put',
   's1_api_delete',
   's1_api_patch',
+  's1_api_download',
   'purple_ai_alert_summary',
+  'purple_ai_query',
   'uam_list_alerts',
   'uam_get_alert',
   'uam_add_note',
   'uam_available_actions',
   'uam_set_status',
+  'uam_set_verdict',
+  'uam_assign_alert',
   // SDL API: config files (4)
   'sdl_list_files',
   'sdl_get_file',
@@ -55,14 +59,45 @@ const EXPECTED_TOOLS = [
   // UAM Ingest (3)
   'uam_ingest_alert',
   'uam_post_alert',
+  // Built-in threat intelligence (4): listed only when their key is set
+  'ti_vt_lookup',
+  'ti_vt_relationship',
+  'ti_shodan_host',
+  'ti_shodan_dns',
+  // Detection as Code (3)
+  'dac_export',
+  'dac_diff',
+  'dac_apply',
+  // Asset Inventory GraphQL (4)
+  'asset_inventory_counts',
+  'asset_inventory_search',
+  'asset_inventory_get',
+  'asset_inventory_filter_values',
+  // Case Management GraphQL (15)
+  'case_list',
+  'case_get',
+  'case_for_alert',
+  'case_metadata',
+  'case_rules',
+  'case_create',
+  'case_update',
+  'case_triage',
+  'case_add_note',
+  'case_task',
+  'case_iocs',
+  'case_post_message',
+  'case_alerts',
+  'case_rule_apply',
+  'case_rules_scope',
 ];
+const KEY_GATED = new Set(['ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns']);
 
 test('server version matches package.json', () => {
   assert.equal(SERVER_INFO.version, PKG_VERSION);
 });
 
-test('ALL_TOOLS exposes exactly 32 tools', () => {
-  assert.equal(ALL_TOOLS.length, 32, `expected 32, got ${ALL_TOOLS.length}`);
+test('ALL_TOOLS registers exactly 62 tools', () => {
+  assert.equal(ALL_TOOLS.length, 62, `expected 62, got ${ALL_TOOLS.length}`);
 });
 
 test('every expected tool is registered, no extras', () => {
@@ -81,8 +116,10 @@ test('every tool has name, description, inputSchema, handler', () => {
   }
 });
 
-test('TOOL_DEFS matches ALL_TOOLS shape and excludes handlers', () => {
-  assert.equal(TOOL_DEFS.length, ALL_TOOLS.length);
+test('TOOL_DEFS lists every tool except key-gated ones without a key, and excludes handlers', () => {
+  // The suite runs with no VirusTotal or Shodan key (setup.mjs turns the keychain off).
+  assert.equal(TOOL_DEFS.length, ALL_TOOLS.filter(t => !KEY_GATED.has(t.name)).length);
+  assert.ok(!TOOL_DEFS.some(d => KEY_GATED.has(d.name)));
   for (const def of TOOL_DEFS) {
     assert.ok(def.name);
     assert.ok(def.description);
@@ -92,9 +129,9 @@ test('TOOL_DEFS matches ALL_TOOLS shape and excludes handlers', () => {
 });
 
 test('no removed tools sneak back in', () => {
-  // These were removed 2026-05-03 because the underlying API requires a
-  // browser-session teamToken that service-account API tokens never obtain.
-  const removed = ['purple_ai_query', 'purple_ai_investigate'];
+  // purple_ai_investigate (aiInvestigation/run) needs a browser-session teamToken that service-account
+  // API tokens never obtain. purple_ai_query returned in 1.6.0 with a request shape that works.
+  const removed = ['purple_ai_investigate'];
   const names = new Set(ALL_TOOLS.map(t => t.name));
   for (const r of removed) {
     assert.ok(!names.has(r), `removed tool reintroduced: ${r}`);

@@ -7,6 +7,198 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.6.5 and s1-secops-skills plugin 1.4.10: PowerQuery timing, exports and diagnostics
+
+- s1-secops-mcp: `powerquery_run` reports `elapsedMs` and SDL's completeness flags (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`) per result and per slice.
+- s1-secops-mcp: `previewRows` for `outputFile` receipts, `logRowFormat: "event"` for LOG rows, and the time range a LOG export holds.
+- s1-secops-mcp: `startTime` and `endTime` on `powerquery_enumerate_sources` and `powerquery_schema_discover`.
+- s1-secops-mcp: typed joins (including `| sql join`) run as written; short queries return from the launch response; LRQ failures name their cause; a failed slice cancels the others; a sliced `| savelookup` is refused; `outputFile` writes the whole result or leaves no file.
+- powerquery: a cost table in the entry point, one slicing decision matrix shared with sdl-api and mgmt-console-api, Summary Service rules, detection rule guidance (backslashes in rule text, scheduled interval and lookback limits, MITRE per scope), and a three-tier query linter with new evals.
+- powerquery: correlation rules with custom grouping across data sources (each source's field in one entity group), validated with alerts as the proof, and when an ordered rule fires.
+- sdl-dashboard: Summary Service rules for panels, and corrected panel examples.
+- sdl-solutions: detection testing proves single-event, correlation, First Seen and scheduled rules.
+- mgmt-console-api: raising an alert from a hunt finding (Event Search marks and `dv-mark-as-threat`); Detection Library created and updated times, release notification, sorting and paging; corrected PowerQuery recipes and custom detection rule lifecycle details.
+- soc-investigator and sdl-solutions: alerts raised by hand from Event Search are recognised and kept out of noise tuning.
+- Image: base updated to the current distroless Node 24 build (Node v24.23.0).
+- Plugin bundle rebuilt at 1.4.10.
+- Contributors: Pier-Luc Charbonneau (PowerQuery timing, completeness, export and diagnostics changes, and the PowerQuery skill rework).
+
+### Added - s1-secops-skills plugin 1.4.9 (s1-secops-mcp unchanged at 1.6.4): First Seen rules, the alert Export API and LLM actions
+
+- mgmt-console-api: First Seen rules (`queryType: "uebafirstseen"`): create body, listing filter, validation rules, lifecycle, the alert they raise and current limits. Detection Library API: rule types, required scope, cursor paging.
+- mgmt-console-api: the UAM alert Export API (`GET /unifiedalerts/export`, S-26.4.2+) for bulk and incremental export, with paging, the indexing-time window, checkpoint cycle, limits and error codes.
+- mgmt-console-api: Lateral Movement alerts (source asset, target user and exclusion hash fields), AI investigation eligibility by alert type, and Cloud Funnel notes.
+- powerquery: the rule types side by side, First Seen, and Threat Intelligence Indicator events with a join back to the matched event.
+- sdl-solutions: First Seen or UEBA NEW-BEHAVIOR, First Seen in Detection as Code and exclusions, event collection filters, the exclusion hit-count review, and choosing an ingest path for a new source.
+- hyperautomation: MDR response action and escalation workflows.
+- hyperautomation: the native LLM step (tiers, response formats, strict schemas, output, credits, limits, enablement), LLM Cookbook template routing, six `llm` validation checks, reading a run's output, and a build, run and check loop. The autonomous SOC Response Decision uses a strict enum.
+- soc-investigator: Threat Intelligence Indicator matches in hunts, and alert severity on Windows Agent 26.3.
+- Tests: a First Seen round trip in the STAR rule lifecycle test, and a read-only alert Export API test.
+- Plugin bundle rebuilt at 1.4.9.
+
+### Added - s1-secops-skills plugin 1.4.8 (s1-secops-mcp unchanged at 1.6.4): PQC readiness and RemoteOps results to SDL
+
+- sdl-solutions: PQC readiness. Cryptography exposure from EDR runtime signals and a RemoteOps crypto inventory from the built-in Crypto Inventory scripts, with landing and coverage queries, the inventory schema, detection drafts and migration guidance (CNSA 2.0, NIST IR 8547 draft).
+- sdl-solutions: RemoteOps results to SDL. Run a Data Collection script on explicit endpoints into the Data Lake: Data Export Profile, execute body, guardrails and approval, the landed fields (`task.parentId`, `agent.uuid`, console output as `stdout` / `stderr` events), and delivery checks.
+- sdl-dashboard: Summary Service guidance for dashboard panels, including re-bucketing with `timebucket(bucket, '<unit>')`.
+- powerquery: predicate cost, shortcut fields in the initial filter only, RemoteOps result fields, and cryptography hunts.
+- powerquery and mgmt-console-api: scheduled rule asset binding through `entityMappings` on `| group` output columns.
+- powerquery and sdl-solutions: lookup table limits as documented (`savelookup` / `/datatables/` 100,000 rows and 1.5 MB, Custom Data Tables 150 MB, automatic lookups 100 rows, 5 MB and 50 columns combined), with measured results alongside, across the references, guides and savelookup templates.
+- hyperautomation: B15, a RemoteOps Data Collection run into the Data Lake.
+- Plugin bundle rebuilt at 1.4.8.
+
+### Added - s1-secops-skills plugin 1.4.7 (s1-secops-mcp unchanged at 1.6.4): Hyperautomation action library
+
+- hyperautomation: the action library ships with the skill, 3,690 packaged actions across 226 integrations, searched locally with `scripts/find_action.py`. Each result gives the `public_action_id`, `integration_id`, method, path, and `url` and `payload` templates. The integration catalog documents the action library API and shows which actions workflows use most.
+- hyperautomation: the 156 marketplace templates are indexed, and the skill points to a matching template before building a workflow from scratch.
+- hyperautomation: the autonomous SOC template and the building-blocks catalog carry library action ids, checked by a test.
+- sdl-dashboard: `panel_safety_check.py` treats a `|` or a character range inside a quoted regex as part of the string (rules P01 and P02).
+- Plugin bundle rebuilt at 1.4.7.
+
+### Added - s1-secops-skills plugin 1.4.6 (s1-secops-mcp unchanged at 1.6.4): Detection testing
+
+- sdl-solutions: Detection testing. Platform coverage, real-data validation, synthetic query proof, alert proof, real-telemetry proof on test endpoints, native versus custom, A/B, and evidence labelled simulated, real telemetry or real data. Onboarding field checks for common third-party sources, a regression check before deploying a suppression, and evidence reporting in solution summaries.
+- powerquery: EDR DNS, registry and process field facts, operator facts (`matches`, `!` on a variable, case-sensitive `=`), a Sigma and KQL conversion reference, and detection rule guidance (enable after create, test timing per rule type, scheduled-rule restrictions, lookup limits, `queryLang`).
+- mgmt-console-api: detection rule activation and `queryLang` guidance, and the RemoteOps script recipe.
+- soc-investigator: corroboration counts telemetry only; TTP sweeps report events with no `agent.uuid` as test data.
+- sdl-log-parser: OCSF mapping checklist for the fields detections read.
+- Plugin bundle rebuilt at 1.4.6.
+
+### Added - s1-secops-mcp 1.6.4 and s1-secops-skills plugin 1.4.5: Case Management
+
+- s1-secops-mcp 1.6.4 (image `sentinelone/secops-mcps:1.6.4`): 15 Case Management tools. The reads are `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules`. The writes are `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply` and `case_rules_scope`, and each one is verified by re-reading what it changed. Case and alert state stay separate unless `case_triage` is asked to update the alerts too.
+- soc-investigator: triage starts from the alert's case, investigates every alert in it as one incident, and writes the findings back to the case when the analyst agrees.
+- mgmt-console-api: a Case Management reference (`references/CASE_MANAGEMENT.md`) and the payloads for opening a case from an alert.
+- hyperautomation: case write-backs from workflows (note, message, IOCs, status, opening a case) with typed GraphQL variables. Also: condition rules for string inputs and non-empty tests, scalar variables, and the agent move endpoints.
+- sdl-solutions: Case Management onboarding, with six starter creation rules mapped to MITRE ATT&CK tactics and an end-to-end test.
+- Docs: release notes 1.6.4, an upgrade section from 1.6.3 to 1.6.4, a Case Management onboarding guide, and tool references for 62 tools.
+
+### Changed - hyperautomation skill
+
+- Condition rules: non-empty tests use a sentinel, numeric/boolean-looking literals are coerced, `exists` and empty values are rejected by the UI, `simple` is no longer listed as valid; `not_contains` verified.
+- Added agent group/site move endpoints; documented the body-marker pitfall and empty variable values.
+
+### Changed - s1-secops-skills plugin 1.4.4 (s1-secops-mcp unchanged at 1.6.3)
+
+- sdl-solutions, Unprotected endpoints dashboard template 1.0.1: a Missing EPP by subnet panel (active devices, missing EPP, deploy candidates and percentage missing per account, site and subnet); the device list shows each device's own IP and subnet with the site's public IP in its own column, returns every device up to 10,000, and labels sites with their account. Queries checked against the Asset Inventory GraphQL API on nine consoles.
+- Unprotected endpoints report: device lists use the device's own IP and add public IP and account; the subnet breakdown adds deploy-ready and percentage missing.
+- powerquery, sdl-dashboard and mgmt-console-api: `| datasource assets` list queries start with `| sort id | let …` before `columns`; Network Discovery `internalIps` is the device address and `ipAddress` the site's public IP; dashboard deploys read and diff again when a write is refused.
+- Upgrade: [plugin 1.4.3 to 1.4.4](plugins/s1-secops-skills/docs/upgrading.md#plugin-143-to-144).
+
+### Changed - s1-secops-skills plugin 1.4.4 (s1-secops-mcp unchanged at 1.6.3)
+
+- sdl-solutions, Unprotected endpoints dashboard template 1.0.1: a Missing EPP by subnet panel (active devices, missing EPP, deploy candidates and percentage missing per account, site and subnet); the device list shows each device's own IP and subnet with the site's public IP in its own column, returns every device up to 10,000, and labels sites with their account. Queries checked against the Asset Inventory GraphQL API on nine consoles.
+- Unprotected endpoints report: device lists use the device's own IP and add public IP and account; the subnet breakdown adds deploy-ready and percentage missing.
+- Upgrade: [plugin 1.4.3 to 1.4.4](plugins/s1-secops-skills/docs/upgrading.md#plugin-143-to-144).
+
+### Changed - s1-secops-skills plugin 1.4.3, s1-secops-mcp 1.6.3
+
+- `uam_get_alert` and `uam_list_alerts` return the alert's account and site; `uam_get_alert` adds `detectionScope` when the alert was detected elsewhere, and returns the alert's history.
+- sdl-solutions, Unprotected endpoints report: every Network Discovery device with Missing EPP is checked against every agent (live and decommissioned, every site) by MAC, by IP on the same gateway MAC and by hostname, and classed as a likely false positive, a review item or unprotected. The report adds AD, Entra and cloud gap lists, a Network Discovery settings check and the options that close what no single source sees. The dashboard template runs the same check in PowerQuery.
+- Alert triage uses the alert's account and site as the scope of follow-up queries and actions.
+- Release notes: [s1-secops-skills 1.6.3](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.3.md).
+
+### Changed - s1-secops-skills plugin 1.4.2, s1-secops-mcp 1.6.2
+
+- New Detection as Code tools: `dac_export`, `dac_diff`, `dac_apply`. `dac_apply` requires the reviewed bundle's `expectedZipSha256` and `expectedSummary`, and reports when an apply may have been committed.
+- New Asset Inventory tools: `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values`.
+- `powerquery_run` handles a subquery in the initial filter with metering exclusion and with a site scope.
+- `s1_api_get` adds `isLegacy=false` only to the rule listing and single-rule paths.
+- sdl-solutions: Detection as Code uses the native engine only; Unprotected endpoints report with an optional dashboard template and a user guide.
+- mgmt-console-api: Asset Inventory GraphQL reference; Detection as Code endpoints; verify-and-repeat rule delete.
+- powerquery and mgmt-console-api: custom correlation entity rules and limits.
+- sdl-dashboard: use `| filter`, not `where (...)`, on the `assets` datasource.
+- soc-investigator: asset context in triage from `asset_inventory_get`.
+
+### Changed - s1-secops-skills plugin 1.4.1 (image and MCP unchanged at 1.6.0)
+
+- PowerQuery skill:
+  - corrections from live testing (lazy quantifiers, lookaheads and named groups work; `* contains` works after a pipe; `first()`/`last()` need a `sort`; `| columns *` is rejected);
+  - more banned names with replacements, and 12 new live regression cases;
+  - documents the s1-secops-mcp 1.6.0 subquery metering issue and its workaround;
+  - the skill's Python client inserts the metering filter at the first top-level pipe.
+- Hyperautomation skill:
+  - `data_formation` (never GA) replaced by a Variable action;
+  - activity triggers must be automatic;
+  - the Switch action (26.3.6) is documented;
+  - the catalog gains Switch, LLM and Agentic Investigation entries.
+
+### Changed - s1-secops-skills: MCP 1.6.0, image 1.6.0, plugin 1.4.0
+
+- `s1-secops-mcp` adds built-in `purple_ai_query` (Purple AI questions with the console token) and read-only threat-intel tools: `ti_vt_lookup` and `ti_vt_relationship` (VirusTotal), `ti_shodan_host` and `ti_shodan_dns` (Shodan). The threat-intel tools are listed once the user stores that service's key.
+- Image `sentinelone/secops-mcps:1.6.0` runs `s1-secops-mcp` only, on a distroless Node 24 base with no shell, package manager or npm. The bundled purple-mcp, VirusTotal and Shodan servers are removed. Docker Scout reports 0 critical, high or medium findings.
+- The launchers write a single `s1-secops-mcp` entry and remove the older entries they created. `--with-shodan` is accepted and has no effect.
+- New `plugins/s1-secops-skills/docs/connect-optional-tools.md`. Skills, CLAUDE.md and docs use the built-in tools. `docs/upgrading.md` covers 1.5.7 to 1.6.0, including the tool renames.
+- `plugins/s1-secops-skills/.upstream.json` records the source commit of each sync.
+- Release notes: [s1-secops-skills 1.6.0](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.0.md).
+
+### Fixed - launcher connects under Claude Code on Linux and WSL (image and MCP unchanged at 1.5.7)
+
+- `mcp/docker/s1-secops-mcp-launch.sh` forwards stdin with `dd` instead of `cat`. Claude Code connects stdio servers over a Unix socket, and the uutils `cat` in recent Ubuntu releases does not forward socket input, so servers timed out on connect.
+- `install --claude-code` registers the servers with Claude Code (`claude mcp add-json --scope user`) and sets `MCP_TIMEOUT` to at least 120 s in `~/.claude/settings.json` (applies to all MCP servers; a symlinked settings file is preserved). Older entry names are removed only when they run this launcher. Chosen automatically when run inside Claude Code, with a message that the Claude Desktop config is unchanged.
+- On WSL without a Linux Secret Service, credentials use Windows Credential Manager through `powershell.exe`, shared with the Windows launcher and Cowork. Reads have a wall-clock timeout (`S1_KEYCHAIN_TIMEOUT`).
+- Clearer guidance when no terminal is available for prompts or Docker WSL integration is off; optional `S1_LAUNCH_TRACE` stage timing.
+- `launcher-test.sh` covers stdio over a Unix socket, `--claude-code` against a stub `claude`, and (Linux) the WSL credential path against a stand-in `powershell.exe`. New workflow `.github/workflows/launcher-tests.yml` runs shellcheck and the launcher tests.
+- Docs: `upgrading.md`, `docker.md` (options and troubleshooting), README, `credentials.md`, `installation.md` and `testing.md`.
+
+### Fixed - Windows launcher configures Claude-Data installs (image and MCP unchanged at 1.5.7)
+
+- `s1-secops-mcp-launch.ps1 install` also writes the Claude Desktop config in `%LOCALAPPDATA%\Claude-Data\<package id>\`, used by some Claude Desktop builds in place of the MSIX package copy, so the MCP servers appear on those installs.
+- `install` warns when it finds no existing Claude Desktop config and explains how to point it at the right file with `-ConfigPath`. Folder discovery works on Windows PowerShell 5.1.
+- README and `docs/installation.md` describe the three Windows config locations and the `-ConfigPath` fallback.
+
+### Security - dependency and base-image updates (image and MCP 1.5.7)
+
+- Updated the Node base image to v24.22.1, the bundled VirusTotal and Shodan MCP dependencies (zod 4, patched transitive packages) and the purple-mcp Python dependencies. Debian packages are fetched over HTTPS during the image build. No tool, configuration or behaviour changes. Plugin unchanged at 1.3.17.
+- Release notes: [secops-mcps 1.5.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.5.7.md).
+
+### Security - monitors/ Python dependencies
+
+- Recompiled `monitors/requirements.txt` to clear 15 Snyk vulnerabilities (1 Critical, 7 High, 7 Medium) in aiohttp, certifi, multidict, requests and urllib3. Only the certifi MPL-2.0 license notice remains.
+- Cleaned `monitors/requirements.in`: removed duplicate and conflicting pins and aligned it with the lockfile. The lockfile now also includes `typing-extensions`, which was missing. numpy 2.5.4 requires Python 3.12 or later.
+
+### Changed - CODEOWNERS uses a team
+
+- `.github/CODEOWNERS` now assigns `*` to `@Sentinel-One/ai-siem-team` instead of three individual handles, so reviewer membership is managed in GitHub.
+
+### Changed - docs and scanner config cleanup
+
+- Removed `.trufflehogignore`: no workflow referenced it, so it had no effect, and its patterns (`*.md`, `tests/`, `fixtures/`) would have hidden exactly the places credentials leak if it were ever wired in. CI scans every path.
+- Secret scan now reports unverified findings as well (removed `--only-verified`) and excludes exactly two paths via `.github/trufflehog-exclude.txt`: the packaged `plugins/s1-secops-skills/dist/` bundles (archives of already-scanned source) and `hyperautomation/references/integration-catalog.md` (public action-pack UUIDs that match a detector shape).
+- Plugin README: added a read-only-by-default and support banner at the top.
+- `mcp/docker/README.md`: verify examples now use image 1.5.6.
+
+### Security - read-only checks follow the request URL (image and MCP 1.5.6)
+
+- `s1_api_post` now decides read or write from the exact path the request is sent to. Paths whose written and resolved forms could differ (`#` fragments, `;` parameters, backslashes, encoded separators, dot segments) are treated as writes and refused in read-only mode. All Management API tools reject `#` and `\` in a path. Plugin unchanged at 1.3.16.
+- Release notes: [secops-mcps 1.5.6](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.5.6.md).
+
+### Changed - read-only by default and third-party notices (image and MCP 1.5.5, s1-secops-skills v1.3.16)
+
+- **Read-only by default:** `s1-secops-mcp` starts in read-only mode (`S1_READ_ONLY`). Tools that change the tenant return a clear message with the steps to enable write; investigation, hunting and reporting are unchanged. Enable write with the launcher's `install --read-write` (Windows `-ReadWrite`), the `.mcpb` setting, or `"S1_READ_ONLY": "false"`. Each write is recorded in the server audit log. Details: [read-only.md](plugins/s1-secops-skills/docs/read-only.md).
+- **Third-party notices:** [THIRD_PARTY_NOTICES.md](plugins/s1-secops-skills/THIRD_PARTY_NOTICES.md) covers every bundled component, its license, and the VirusTotal and Shodan service terms. It ships in the image with the `s1-secops-mcp` license and a new `notices` command.
+- **Supply-chain attestations:** images are published with SLSA provenance and an SPDX SBOM.
+- **Skills (plugin 1.3.16):** read-only mode support in all eight skills, plus PowerQuery, dashboard and onboarding guidance.
+- Release notes: [secops-mcps 1.5.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.5.5.md).
+
+### Added - optional Shodan MCP and outputFile fix (image and MCP 1.5.4, s1-secops-skills v1.3.15)
+
+- **Optional Shodan MCP** in `sentinelone/secops-mcps:1.5.4`: exposure intelligence for external IPs and domains (ports, services, banners, TLS/JARM, host CVEs) and Shodan CVEDB lookups. 11 read-only tools, stdio only, key isolated to that server. The launcher's `install` adds it only when `SHODAN_API_KEY` is stored (or with `--with-shodan` / `-WithShodan`).
+- **`outputFile` under Docker:** the server in the image refuses a path that is not inside the folder shared with `install --output-dir`, and says so, instead of reporting success for a file that is lost when the container exits.
+- **Image hardening:** base image pinned by digest (Node 24), `libexpat1` 2.9.0-1, and unused Debian packages with unfixed HIGH CVEs removed. 0 fixable HIGH or CRITICAL findings. VEX statements in `mcp/docker/vex/`.
+- **Skills (plugin 1.3.15):** `mgmt-console-api` and `powerquery` give the `install --output-dir` advice. Plugin 1.3.14 added the offline `sdl-log-parser` lint.
+- Release notes: [secops-mcps 1.5.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.5.4.md).
+
+### Security - credentials move to the OS keychain (s1-secops-skills v1.3.12, MCP and image 1.5.2)
+
+- **No more plaintext credentials.** Console, ingest and VirusTotal keys are stored in the OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager) and never written to disk in clear text.
+- **`credentials.json` is no longer read.** The MCP server, the Python clients and the plugin's session hook used to search several folders for a plaintext credentials file. That loading code is removed, so a stray copy can no longer be picked up. Existing files can be imported once with `s1-secops-mcp setup --import-json` and then deleted.
+- **No tokens in client configs or Docker metadata.** A host launcher reads the keychain and passes values to the container over stdin, so they do not appear in the Claude Desktop config, `docker inspect` or the process list.
+- The HTTP transport and shared VM deployment are removed; each user runs the server over stdio with their own credentials.
+- The bundled VirusTotal MCP picks up fixes for CVE-2026-90711 (`proxy-addr`, critical) and CVE-2026-104850 (`@modelcontextprotocol/sdk`, high).
+- Also in this release: verified UAM alert status, verdict and assignee updates; PowerQuery raw-log queries, parallel time slicing and file output; a smaller plugin package; docs re-synced with the code. Licence metadata is AGPL-3.0, matching this repository.
+- Upgrading from 1.4.x is a breaking change: see `plugins/s1-secops-skills/docs/upgrading.md` and the [1.5.2 release notes](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.5.2.md).
+
 ### Added - site-level dashboard lifecycle and scope-aware SDL calls (s1-secops-skills v1.3.2, MCP 1.3.6)
 
 - **`s1-secops-mcp` gains six dashboard-lifecycle tools** on the `dashboardsV2` GraphQL surface, the one the console itself drives: `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`. Tool count 26 to 32.
@@ -121,7 +313,7 @@ agnostic OCSF overlays for generic / template / unknown-vendor data
 Removed 16 directories from `pipelines/community/transform_ocsf/` for vendors
 whose log streams are typically delivered to AI SIEM via first-party or
 vendor-native ingestion paths in supported deployments, rather than via
-community-contributed Observo transforms:
+community-contributed Data Pipelines transforms:
 
 - `aws_guardduty_logs/`, `aws_waf/`
 - `azure_ad/`, `azure_platform/`
@@ -217,7 +409,7 @@ at least one working alternative covering the same vendor cluster
 ## [1.0.1] - 2025-09-14
 
 ### Added
-- Pipelines directory structure for Observo Transformations
+- Pipelines directory structure for Data Pipelines Transformations
 - Updated main branch as default branch
 
 ## [1.0.0] - 2025-09-12

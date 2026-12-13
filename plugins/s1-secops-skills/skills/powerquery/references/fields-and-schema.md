@@ -16,8 +16,8 @@ and look at what comes back. Typos in field names don't raise errors, missing fi
 
 | Field | Meaning |
 |---|---|
-| `event.type` | High-level event category: `Process Creation`, `File Creation`, `File Deletion`, `File Modification`, `File Rename`, `Registry Value Modified`, `IP Connect`, `DNS Resolved`, `Module Load`, `Windows Event Log Creation`, `Login`, etc. |
-| `event.category` | OCSF-aligned category (`process`, `file`, `network`, `logins`, …) |
+| `event.type` | Event type, matched exactly and case-sensitively (`'Process Creation'`, not `'process creation'`). Process: `Process Creation`, `Process Termination`, `Open Remote Process Handle`, `Duplicate Process Handle`. File: `File Creation`, `File Modification`, `File Rename`, `File Deletion`. Registry: `Registry Value Create`, `Registry Value Modified`, `Registry Value Delete`, `Registry Key Create`, `Registry Key Delete`. Network: `IP Connect`, `IP Listen`, `DNS Resolved`, `DNS Unresolved`, and the HTTP method (`GET`, `POST`, ...) for `url` events. Also `Module Load`, `Named Pipe Creation`, `Named Pipe Connection`, `Task Register`, `Task Update`, `Task Start`, `Task Delete`, `Task Trigger`, `Driver Load`, `Command Script`, `Behavioral Indicators`, `Threat Intelligence Indicators`, `Windows Event Log Creation`, `Login`. |
+| `event.category` | Event category: `process`, `file`, `registry`, `ip`, `dns`, `url`, `module`, `named_pipe`, `scheduled_task`, `cross_process`, `indicators`, `logins`, `driver`, `command_script`, `threat_intelligence_indicators`. There is no `network` category on EDR telemetry: use `ip`, `dns` or `url`. |
 | `event.id` | Unique event ID |
 | `event.time` | Human-readable event time |
 | `timestamp` | Nanoseconds since epoch; renders as datetime in results |
@@ -77,7 +77,9 @@ Use `#hash = '…'` to find a hash anywhere (MD5, SHA1, or SHA256).
 
 ## Network fields
 
-`event.type = 'IP Connect'` / `event.category = 'network'`.
+Third-party sources place fields differently by parser and connector version: check coverage on the tenant first (`sdl-solutions/references/data-source-onboarding.md`, "Prove a field mapping").
+
+`event.category = 'ip'` (`IP Connect`, `IP Listen`), `event.category = 'dns'` (`DNS Resolved`, `DNS Unresolved`), `event.category = 'url'` (`event.type` is the HTTP method).
 
 | Field | Meaning |
 |---|---|
@@ -87,7 +89,7 @@ Use `#hash = '…'` to find a hash anywhere (MD5, SHA1, or SHA256).
 | `event.network.direction` | `INCOMING` / `OUTGOING` |
 | `event.network.protocolName` | `tcp`, `udp`, `http`, `tls`, etc. |
 | `url.address` | URL (HTTP / TLS / similar) |
-| `dns.request` / `dns.response` | DNS query / response (use `#dns` to search all DNS fields) |
+| `event.dns.request` / `event.dns.response` | DNS query / answer. `event.dns.response` is empty on `DNS Unresolved`. Names can end in a trailing dot: anchor suffix matches with `\\.?$`. |
 
 Detect internal vs external: `net_rfc1918(dst.ip.address)` (IPv4 private), `net_private(dst.ip.address)` (IPv4 or IPv6 private), or explicit `net_ipsubnet(dst.ip.address, '10.0.0.0/8')`.
 
@@ -143,15 +145,95 @@ SentinelOne's built-in behavioural indicators.
 | `indicator.description` | Longer description: use `contains` on this to find MITRE technique references, e.g., `indicator.description contains 'T1082'` |
 | `indicator.metadata` | Additional context |
 
+## Threat Intelligence Indicator fields (`tiIndicator.*`)
+
+A Threat Intelligence Indicator (TII) event is written when an EDR event matches an IOC, whether
+from your own IOC store (IOC Management), a Marketplace feed or the Mandiant repository. Matches
+found later by a retrospective (retro hunt) pass arrive as the same event type. Filter on
+`event.type = 'Threat Intelligence Indicators'` (`event.category = 'threat_intelligence_indicators'`,
+`dataSource.name = 'SentinelOne'`). The event also carries the matching process's `src.process.*`
+fields, storyline and endpoint fields.
+
+| Field | Meaning |
+|---|---|
+| `tiIndicator.value` | The IOC value that matched (domain, IP, URL or hash) |
+| `tiIndicator.type` | IOC type, for example `DNS`, `IPv4`, `URL`, `SHA1`, `SHA256`, `MD5` |
+| `tiIndicator.source` | IOC source, for example `Mandiant`. Values are case-sensitive with `=`: use `in:anycase (...)` |
+| `tiIndicator.comparisonMethod` | How it matched, for example `EQUALS` |
+| `tiIndicator.name`, `tiIndicator.uid` | IOC name and id, when the source provides them |
+| `tiIndicator.malwareNames`, `tiIndicator.threatActors` | Attribution from the source, often empty. Values are delimited by control characters, so match with `contains:anycase`, never `=` |
+| `tiIndicator.addedBy`, `tiIndicator.uploadTime`, `tiIndicator.modificationTime`, `tiIndicator.validUntil` | IOC lifecycle metadata |
+| `tiindicator.originalEvent.id` | `event.id` of the EDR event that matched. Note the lowercase `tiindicator` prefix: the camel-case `tiIndicator.originalEvent.*` form is not a field |
+| `tiindicator.originalEvent.traceId`, `.time`, `.index` | Batch trace id, time and index of the original event (`event.id` is `<traceId>_<index>`) |
+
+Matches per endpoint and source:
+
+```text
+event.type = 'Threat Intelligence Indicators'
+| group matches = count(), iocs = estimate_distinct(tiIndicator.value),
+        first_seen = min(event.time), last_seen = max(event.time)
+  by endpoint.name, tiIndicator.source, tiIndicator.type
+| sort -matches
+| limit 50
+```
+
+Each match with the event that triggered it (one-to-one on `event.id`):
+
+```text
+| join
+  ti = (event.type = 'Threat Intelligence Indicators'
+        | columns oid = tiindicator.originalEvent.id, ioc = tiIndicator.value),
+  orig = (event.type != 'Threat Intelligence Indicators' event.id = *
+          | columns oid = event.id, orig_type = event.type, dns = event.dns.request)
+  on oid
+| columns oid, ioc, orig_type, dns
+```
+
+Alerting on matches is a single-event STAR rule (`queryType: "events"`, `queryLang: "2.0"`), for
+example `event.type = 'Threat Intelligence Indicators' AND tiIndicator.source in:anycase ('Mandiant')`.
+Add conditions on `tiIndicator.type`, `tiIndicator.value` or the endpoint to scope it. See
+`detection-rules.md`.
+
 ---
 
 ## Registry, DNS, and module load
 
-Registry: `event.type = 'Registry Value Modified'` and friends. Field paths: `registry.keyPath`, `registry.valueName`, `registry.value`.
+Registry: `event.category = 'registry'`. Value events are `Registry Value Create`, `Registry Value Modified` and `Registry Value Delete`; key events are `Registry Key Create` and `Registry Key Delete`. A new value (for example a new Run entry) is `Registry Value Create`, so persistence detections read Create and Modified: `event.type in ('Registry Value Create', 'Registry Value Modified')`. `registry.keyPath` holds the key and the value name, with a `MACHINE\` or `USER\<SID>\` root (not `HKLM\` or `HKU\`): match the key segment unanchored, or the full key and value name with `ends_with`. Read the value data from `registry.value`; the value name is the last segment of `registry.keyPath`.
 
-DNS: `#dns`, or `dns.request = 'example.com'`.
+DNS: `event.category = 'dns'`, with `event.dns.request = 'example.com'`.
+
+Process names: `tgt.process.name` is the image file name (a renamed binary matches by its new name) and `tgt.process.displayName` is the file description. Match on those rather than `tgt.process.image.originalFileName`.
 
 Module load: `event.type = 'Module Load'`, with `module.path`, `module.sha256`, `module.signedStatus`.
+
+---
+
+## RemoteOps script results
+
+A RemoteOps Data Collection script whose output destination is the Data Lake writes a results file
+that the Data Lake ingests with no parser: one event per record, the script's own fields at the top
+level, queryable in the XDR view. Every event from the run carries this context:
+
+| Field | Meaning |
+|---|---|
+| `dataSource.name`, `event.type` | `SentinelOne`, `RemoteOps Scripts` |
+| `task.parentId` | the run (the `parentTaskId` returned by execute) |
+| `task.id`, `task.runScript.name` | the task on one endpoint, and the script file name |
+| `agent.uuid`, `endpoint.name`, `endpoint.ip.address`, `endpoint.os`, `site.id` | the endpoint |
+| `artifact.type` | `stdout` or `stderr` on console output events, with the line in `task.runScript.stdData` |
+
+Find a run by its parent task, and filter on a field only the script writes so console output from
+the same task is never counted as records:
+
+```text
+event.type = 'RemoteOps Scripts' task.parentId = '<parentTaskId>' <marker_field> = *
+| group records = count() by agent.uuid, endpoint.name
+| sort -records
+| limit 100
+```
+
+Check the landed field layout on the first run before writing panels. Running scripts into the Data
+Lake: sdl-solutions `references/remoteops-to-sdl.md`.
 
 ---
 
@@ -206,12 +288,12 @@ dataSource.name='Windows Event Logs' endpoint.name='D01-QCDC01'
 
 Works for any source / endpoint combination. Divide by `1024 / 1024 / 1024` for GiB (binary) or by `1_000_000_000` for GB (decimal), depending on preference. The `number()` cast keeps the sum safe against string-typed columns, per the warning above.
 
-Per-source volume leaderboard:
+Per-source volume leaderboard. `tag != 'logVolume'` drops SDL ingest-metering rows, which also carry `sca:bytesToCharge` and `sca:ingestTime` and would otherwise inflate `events` (measured 2026-10-03: 7,390 of 383,044 rows in 12h; their bytes were 0.06% of the total):
 
 ```text
-sca:bytesToCharge=* dataSource.name=*
-| let gib = number(sca:bytesToCharge) / 1024 / 1024 / 1024
-| group GiB = sum(gib), events = count() by source = dataSource.name
+sca:bytesToCharge=* dataSource.name=* tag != 'logVolume'
+| group bytes = sum(number(sca:bytesToCharge)), events = count() by source = dataSource.name
+| let GiB = bytes / 1073741824
 | sort -GiB
 | limit 25
 ```
@@ -221,7 +303,7 @@ sca:bytesToCharge=* dataSource.name=*
 `sca:ingestTime` is in seconds; `timestamp` is in nanoseconds. Convert before subtracting:
 
 ```text
-sca:ingestTime=* dataSource.name=*
+sca:ingestTime=* dataSource.name=* tag != 'logVolume'
 | let ingest_ts = number(sca:ingestTime)
 | let evt_ts = number(timestamp) / 1000000000
 | let lag_min = (ingest_ts - evt_ts) / 60
@@ -234,10 +316,17 @@ Source: used throughout the `sdl-solutions` ingest-health-monitoring templates (
 
 ---
 
+## HEC-ingested (`isParsed`) timestamp behaviour
+
+- `event.time` is NOT populated on HEC `isParsed` events; the real event timestamp is `timestamp` (epoch **nanoseconds**). `newest(event.time)` returns null, while `newest(timestamp)` works. `strftime(event.time, '%H')` silently returns `"00"` for every row (causing off-hours filters such as `hod < '05'` to match every row), whereas `strftime(timestamp, '%H')` returns the real hour.
+- `timebucket()` reads the implicit event time and is unaffected. When comparing a table-stored nanosecond `timestamp` with an HA-injected epoch-millisecond timestamp, convert units explicitly (`number(last_ms) / 1000000` or multiply ms by `1_000_000`).
+
+---
+
 ## Finding fields you don't know
 
 If you don't know the field name, either:
 
-1. **Use Purple AI first.** `mcp__purple-mcp__purple_ai(query="show me processes that accessed lsass.exe")`; it knows the schema and returns a working PQ.
-2. **Explore a single event.** `event.type = 'Registry Value Modified' | limit 1`, the Event Search UI will show every parsed field; in the MCP call, follow up with `| columns registry.keyPath, registry.valueName, registry.value, timestamp` to confirm your guesses.
+1. **Use Purple AI first.** `purple_ai_query(question="show me processes that accessed lsass.exe")`; it knows the schema and returns a draft PQ in `powerQuery.query`. Purple does not run it: review it, then run it with `powerquery_run`.
+2. **Explore a single event.** `event.type = 'Registry Value Create' | limit 1`, the Event Search UI will show every parsed field; in the MCP call, follow up with `| columns registry.keyPath, registry.value, timestamp` to confirm your guesses.
 3. **Use `* contains 'value'` as an initial filter** to find which fields mention a known value, then pivot.

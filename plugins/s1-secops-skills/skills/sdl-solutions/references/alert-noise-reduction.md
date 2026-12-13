@@ -132,6 +132,15 @@ informational-only, or signal-worth-keeping. This table is the evidence for ever
   ("host made N C2/DGA lookups in an hour"), not per event.
 - **Real detections.** Confirm the S1-native detections (STAR/EDR/CWS/identity/email) are the small
   remainder and route triage there.
+- **EDR event volume (Linux and Container agents 24.3+).** When the noise is low-value EDR telemetry
+  rather than alerts, an event collection filter (console: Policies and settings > Event control)
+  stops matching events at the agent before they reach the Data Lake. Use its Simulate step (last 7
+  days) first. Filtered events are not searchable and no STAR rule fires on them, so never filter an
+  event pattern that a detection, investigation or compliance report depends on.
+- **Unused agent exclusions (Windows and macOS agents 26.2+).** The console Exclusions page shows a
+  hit count and recent activity for each exclusion. Use it to find exclusions that never match and
+  retire them. The Custom Detection exclusions API (`/cloud-detection/exclusions`) has no hit-count
+  field, so this review is a console step.
 
 State what is API-deployable (dashboard, HA flow, exclusion lookup, correlation rule) vs a console
 recommendation (the marketplace connector's ingestion severity filter). Never claim to have changed a
@@ -164,11 +173,29 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
    `dataSource.name='<<NOISY_SOURCE>>' <<ALERT_FILTER>> | group n = count() by <<ACTION_FIELD>> | sort -n | limit 10`.
    Any non-`<<MITIGATED_VALUE>>` rows mean the source has started passing the signature: re-triage it
    and update or retire the auto-resolve flow.
+   **Native alternative: Automatic alert actions (platform S-26.3.4).** The console now has rules
+   that run actions on alerts matching your conditions, at site, account or global scope, with a
+   preview of the historical alerts a rule would have matched. Ranked rules (only the
+   highest-ranked match runs, for mitigation-type actions) and Independent rules (run on every
+   match, for assign / add-note / status actions). For a simple "resolve with a note when product =
+   X and signature = Y and action = blocked" condition, offer this as the lower-maintenance option.
+   It is **console-only**: no API was found for it (not in the UAM GraphQL schema or the REST spec,
+   checked 2026-10-05), so the skill cannot create or verify the rule. Recommend the conditions,
+   let the user create it in the console, and keep the HA flow for anything the console conditions
+   cannot express, for the mandatory mitigation guard, or when the deployment must be automated.
+
+   **One-off clean-up of an existing backlog.** Bulk actions now take up to 10,000 alerts per
+   selection (S-26.3.4). A filter-based `alertTriggerActions` call returns
+   `TriggerActionsScheduled` and runs asynchronously; re-read the alerts to confirm (verified
+   2026-10-05: a note added to 3,657 alerts in one call). Same mitigation-guard rule applies: the
+   filter must include the action/disposition condition.
 3. **Optional exclusion lookup / correlation rule.** Use the `custom-detection-exclusions` solution
    for a maintainable CSV anti-join, or a scheduled PowerQuery detection for the preserve-as-signal
    correlation.
 
 ## Step 5: validate and hand off
+
+**Regression check before deploying a suppression.** List the entities it removes over the same window and check each against analyst verdicts on past alerts for the rule (`uam_list_alerts`, any `TRUE_POSITIVE_*` verdict except `TRUE_POSITIVE_BENIGN`). If the rule has tagged positive test events, run the tuned body over them: it must still match every one. A removed entity with a true-positive verdict blocks the change (`references/detection-testing.md`, step 7).
 
 - Re-run the dashboard panels and confirm they render (screenshots) and match the Step 1/2 numbers.
 - Confirm the HA flow imported, published to Shared Draft, and is inactive.
@@ -185,3 +212,9 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
   does not support.
 - Do not claim the connector ingestion filter was changed via API; it is a console setting.
 - Do not treat a single already-actioned signature tagged "High" as an urgent High.
+- Do not tune for alerts an analyst raised by hand from Event Search (Mark as alert, Mark as
+  suspicious, Mark as threat): no rule stands behind them, so there is nothing to suppress. Leave
+  them out of the noisiest-signature ranking. For a suspicious or threat mark the title is not a
+  signature either: in the measured case it was the file name followed by a behavioural
+  indicator. Those alerts carry `finding_info.analytic.name='Deep Visibility Command'` and no
+  `finding_info.analytic.uid` (measured); for Mark as alert, check the console's Initiated by.

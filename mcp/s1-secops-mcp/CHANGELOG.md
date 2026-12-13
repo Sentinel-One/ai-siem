@@ -1,5 +1,867 @@
 # Changelog
 
+## 1.6.5 (image `sentinelone/secops-mcps:1.6.5`, plugin 1.4.10), 2026-12-10
+
+The skills document the new `powerquery_run` fields and parameters as "1.6.5 or later" in `powerquery/SKILL.md` and `docs/mcp-tools.md`.
+
+Pier-Luc Charbonneau contributed the `powerquery_run` timing, completeness, export and diagnostics changes and the PowerQuery skill rework (cost table, slicing decision matrix, query linter and evals); his items are marked with his name.
+
+### s1-secops-mcp: added
+
+- `powerquery_run`: reports `elapsedMs` (client-observed LRQ time: launch, polling and cleanup) on single PQ and LOG results and on every `sliceSummary` entry, and passes through the completeness flags SDL returns (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`), rolled up on sliced results. (Pier-Luc Charbonneau)
+- `powerquery_run`: `previewRows` (0 to 50, default 5) sets the preview size on `outputFile` receipts, and `logRowFormat` (`"lrq"` default or `"event"`) returns LOG rows as `{timestamp, severity, values}` with the `serverInfo` session fields merged under the event's own fields, in inline results, files and previews. LOG file receipts report `observedStart`, `observedEnd` and `undatedRows`. (Pier-Luc Charbonneau)
+- `powerquery_enumerate_sources` and `powerquery_schema_discover`: accept `startTime`/`endTime` for fixed historical windows. On schema discovery both the V1 query and the LRQ LOG fallback get the same absolute window: a relative `startTime` such as `"24h"` counts back from `endTime`, and an `endTime` that is not a date is refused before any request. (Pier-Luc Charbonneau)
+
+### s1-secops-mcp: fixed
+
+- `powerquery_run`: a query that opens with a typed join (`| left join`, `| inner join`, `| outer join`, `| sql join` or `| sql left|inner|outer join`) is now sent unchanged, like `| join`. The metering filter used to be added in front of it, which SDL rejects with HTTP 400 "join can only be used as the first command in a query". The same fix is in `mgmt-console-api/scripts/pq.py`.
+- `powerquery_run`: uses a completed LRQ `POST` launch response directly when the step counters and the mode-specific payload are complete, so a short query no longer waits for the 1 s first poll and an extra `GET`. The best-effort `DELETE` still runs, and a relaunch after a 404 that itself fails no longer deletes the first query twice. (Pier-Luc Charbonneau)
+- `powerquery_run`: LRQ failures identify an empty response body and include `Retry-After` when present, add a syntax hint on a launch HTTP 500 and a scope and concurrency hint on a poll HTTP 403, and report the window length and last known progress on the 5 minute timeout. A failed slice names its index and UTC window and aborts active and queued siblings before cleanup is awaited, which fixes a race where an idle worker launched the next slice while the failed slice waited on its `DELETE`. (Pier-Luc Charbonneau)
+- `powerquery_run`: a sliced `| savelookup` is refused even without `merge`, and `sliceWindow` keeps milliseconds on sub-second windows. A caller abort that lands between slices rejects with the abort reason. (Pier-Luc Charbonneau)
+- `powerquery_run`: `outputFile` writes keep going until the whole buffer is flushed (a short `writeSync` used to leave a truncated file while the receipt reported the full size and hash); a write that fails removes the partial file, and sliced inline LOG results are capped to `maxRows` before the `"event"` conversion. (Pier-Luc Charbonneau)
+- Image: base re-pinned to the current `gcr.io/distroless/nodejs24-debian13` build (Node v24.23.0).
+- Docs: `docs/mcp-tools.md` now says the runner validates `merge` keys before launching and again against the returned columns, which it already did. (Pier-Luc Charbonneau)
+
+### powerquery
+
+- `SKILL.md`: progressive-disclosure slimming, from 52,550 bytes (499 lines) to 23,289 bytes (182 lines). The raw LRQ HTTP transcript, the metering rewrite, the HEC timestamp notes and the detection API payloads moved to the references that own them, and a "Query performance and cost" decision table now puts the cost rules in the entry point. (Pier-Luc Charbonneau)
+- `references/lrq-api.md`: one slicing decision matrix (parallel 7 to 15 slices for moderate volumes, sequential narrow slices on saturated tenants, never slice `savelookup`), kept identical in the `sdl-api` and `mgmt-console-api` copies. (Pier-Luc Charbonneau)
+- `references/query-cost.md`: a repeatable cold-window A/B benchmark protocol built on the `queryOutcome` audit fields, and the 15 to 30 day row re-measured (all windows completed). (Pier-Luc Charbonneau)
+- `examples/` and `references/`: OR-chained `contains`, literal-only regexes and unbounded `array_agg_distinct` replaced with the cheaper forms, a `sd > 0` guard in the baseline example, and `sort id | let` before `columns` on `datasource assets`. (Pier-Luc Charbonneau)
+- `evals/evals.json`: 8 new optimization and export evals (9 to 17 cases, 58 to 86 assertions). `tools/run_evals.py` grades saved PowerQuery in three tiers: `pq_valid` (hard syntax and correctness errors, including `count_distinct`, `count_if`, `sum(if())`, `| columns *`, infix `not in`, `count(f = *)`, `=:anycase` in a filter, a `transpose` or `compare` that is not last, a `union` that is not first, `first`/`last` without a `sort`, and `nolimit` with a subquery), plus the opt-in `pq_perf_clean` and `pq_summary_clean` (performance and Summary Service checks). Hyperautomation `{{...}}` template values inside a query are ignored by the linter, since they are substituted before the query runs. (Pier-Luc Charbonneau)
+- `tests/test_powerquery_skill_invariants.py`: pins the metering section of `references/lrq-api.md`, the dash rule, the export contract, the slicing matrix links, a 28,000 byte budget for `SKILL.md` and the linter tiers. (Pier-Luc Charbonneau)
+- `references/detection-rules.md` and `references/sigma-conversion.md`: "S1QL string escaping" rewritten (a single backslash escapes the next character, so double every backslash in the rule text; real-time alerts and PowerQuery agree case for case) and the JSON examples fixed; native MITRE as a per-scope capability; the interval must divide 1440 and the lookback cap depends on the interval, replacing the fixed ratio of 96; correlation intervals rounded up to a divisor of 1440.
+- `SKILL.md` and `references/query-cost.md`: a timebucket is optional for Summary Service eligibility, a scheduled-rule `timebucket` is only required to be at least 30 s when used, and the scheduled lookback reaches 30 days.
+- `SKILL.md` and `references/detection-rules.md`: custom correlation grouping across data sources: one entity group holding each source's field name, with a placeholder example and a second group for a compound key. Validated end to end on S-26.4.2 (alert as proof, positive and negative per shape). `matchInOrder: true` fires only when stage 1 is timestamped first and does not arrive in a later request than stage 2 (within one batch only event time counts), so cross-source rules should use `false`; a custom-entity alert carries one indicator per matched event, whose observables give the matched key, and events with no `site.id` put the alert in the account's Default site.
+
+### mgmt-console-api
+
+- `references/POWERQUERY_RECIPES.md`: replaced 7 calls to the nonexistent `count_distinct()` with `estimate_distinct()`. (Pier-Luc Charbonneau)
+- `references/lrq-api.md`: the slicing decision matrix. (Pier-Luc Charbonneau)
+- `references/detection-rules.md`, `references/WORKFLOWS.md` and `references/tags/Custom_Detection_Rule.md`: native MITRE as a per-scope capability, the first scheduled run before `Active`, First Seen activation in 2.5 to 11 minutes, the Device correlation preset is `endpoint`, a create with `status: "Active"` goes straight to Activating, and a bulk delete can leave Active rules disabled.
+- `references/WORKFLOWS.md`: a new recipe, from a hunt finding to an alert with no rule: the Event Search actions Mark as alert, Mark as suspicious and Mark as threat, their eligibility, limits and permissions, and the API route `POST /threats/dv-mark-as-threat`. Measured on a lab endpoint: `affected: 1` means the command was sent, the storyline must still be live (an exited process fails with activity 4103 `idNotFound`), and a suspicious mark sets the verdict, mitigates under a protect policy and adds no blocklist entry.
+- `references/querying-logs.md`: the UAM GraphQL mutations are the three note mutations and `alertTriggerActions` (introspected); alerts are raised with `uam_post_alert` or a mark.
+- `references/detection-rules.md` and `references/tags/Platform_Detection_Rules.md`: the Detection Library lists `createdAt` and `updatedAt` per rule (enable or disable does not change `updatedAt`), the release-summary notification setting, and per-rule change history in the console; `/detection-library/rules` takes `limit` up to 1000, cursor paging with the default sort, and `sortBy`/`sortOrder`, while `/detection-library/platform-rules` refuses the sort parameters; the cross-source correlation summary.
+
+### sdl-api
+
+- `references/lrq-api.md`: the slicing decision matrix. (Pier-Luc Charbonneau)
+
+### sdl-dashboard
+
+- `references/panel-types.md`: spaces around the arithmetic in the honeycomb example, and a guard against a zero range. (Pier-Luc Charbonneau)
+- Tests: the docs-lint harness no longer puts a filter in front of queries that start with `| union`, which the new Tier 1 rule requires to open the pipeline. (Pier-Luc Charbonneau)
+- `references/query-performance.md`: Summary Service rules: a timebucket in the first `group` is optional, tables come from an explicit `group` with `count()` and `max(timestamp)` instead of a raw-row listing (with a before and after example), classify after the first `group`, additive aggregates, conditional counts instead of a `| union`, predicate cost order, and the LRQ API gives no signal about summary use.
+- `references/panel-types.md`: the RFC1918 regex in the panel JSON doubles its backslashes, so `\.` reaches the query as an escaped dot instead of any character.
+
+### sdl-solutions
+
+- `references/query-slicing.md`: points at the unified slicing decision matrix. (Pier-Luc Charbonneau)
+- `references/detection-testing.md`: the alert proof (step 4) covers single-event, correlation, First Seen and scheduled rules, with the measured create constraints per type, enable-to-Active times, staged sends (near misses, a quiet period, then positives), the First Seen baseline, correlation legs in event-time order, per-type resend rules, per-case alert judging with an alert-count bound, the scheduled late pass, collateral alerts, and delete-and-read-back until no proof rule remains. Also: account Log Write Keys write `site.id` null, HEC places events by a top-level `time`, `entityMappings` `identifierType` values, native MITRE as a per-scope capability, scheduled interval and lookback caps, the `severities=` platform-rule filter, and doubled backslashes in real-time bodies.
+- `SKILL.md` and `docs/solutions/detection-testing.md`: alert timings per rule type and the staged-send rule.
+- `SKILL.md`, `references/custom-detection-exclusions.md`, `references/detection-as-code.md` and `references/ingest-health-monitoring.md`: native MITRE as a per-scope capability; every backslash doubled in real-time rule text, with the JSON examples fixed to match; correlation windows 10 to 720 only; a single correlation sub-query allowed when `matchesRequired` is above 1; a scheduled first run can come before `Active`; a bulk delete can leave Active rules disabled; the ingest-loss watchdog runs as an HA LRQ because its baseline reads a `| dataset` table.
+- `references/alert-noise-reduction.md`: alerts raised by hand from Event Search have no rule to tune and stay out of the noisiest-signature ranking; marked alerts carry `finding_info.analytic.name='Deep Visibility Command'`.
+
+### soc-investigator
+
+- `references/evidence-and-verdict-discipline.md`: recognising alerts a person raised from Event Search. A suspicious mark arrives with `TRUE_POSITIVE_BENIGN_BUT_SUSPICIOUS` already set; that records the hunter's escalation, not a review, so it is not a Benign precedence verdict.
+
+### docs
+
+- `docs/detection-rule-types.md`: the backslash rule and the JSON examples; custom correlation grouping across sources and the `matchInOrder` arrival rule.
+- `docs/mcp-tools.md`: HEC placement comes from the Log Write Key (a `site_id` field in the event stays an ordinary field).
+- `docs/upgrading.md`: the 1.6.4 to 1.6.5 section and a rollback to 1.6.4; current-version references across the docs, launchers and build files move to 1.6.5.
+
+## Plugin 1.4.9 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-12-09
+
+### mgmt-console-api
+
+- `references/detection-rules.md`: First Seen rules (`queryType: "uebafirstseen"`): the create body, listing filter, validation rules measured against the live API, lifecycle, the alert they raise, and what they do not support yet. Detection Library (`GET /detection-library/rules`): rule types, required scope, cursor paging and duplication.
+- `references/UNIFIED_ALERTS.md`: the alert Export API (`GET /unifiedalerts/export`, S-26.4.2+) for bulk and incremental export: required lower bound, filters, paging, the indexing-time window, checkpoint cycle, multi-account tokens, limits and error codes. Lateral Movement alerts: where the source asset and the exclusion hash live, and the new source and target actions.
+- `references/purple-ai.md`: which alert types are eligible for an AI investigation, checked with `uam_available_actions`.
+- `references/tags/Cloud_Funnel.md`: scope requirement, the onboarding response fields and the EDR Slim Schema option.
+- Tests: `tests/test_star_rule_lifecycle.py` adds a reversible First Seen lifecycle (`--skip-first-seen` to skip). New `tests/test_uam_export.py` (read-only) checks the Export API contract.
+
+### powerquery
+
+- `references/detection-rules.md`: the five ways to build a detection, First Seen as a rule type, and MITRE mapping through the HA watchdog.
+- `references/fields-and-schema.md`: Threat Intelligence Indicator events (`event.type = 'Threat Intelligence Indicators'`, `tiIndicator.*`), with per-endpoint and join-to-original-event queries.
+
+### sdl-solutions
+
+- UEBA anomaly detection: when to use a native First Seen rule and when to use NEW-BEHAVIOR or GEO-NEW.
+- Detection as Code: First Seen rules appear in the export and stay managed in the console. Detection exclusions: a First Seen rule takes an exclusion as a clause in its own filter.
+- Alert noise reduction: event collection filters for EDR volume (Linux and Container agents 24.3+) and the exclusion hit-count review.
+- Ingest health: a volume drop can come from an event collection filter.
+- Data source onboarding: choosing an ingest path (Data Pipelines integrations, Generic Collector, the WEF source, pipeline alerts).
+
+### hyperautomation
+
+- `references/workflow-schema.md`: MDR response action and escalation workflows (Wayfinder MDR Essentials or Elite), inheritance and how they combine with standard actions. Not tested in this skill: it needs the MDR add-on.
+- `references/building-blocks.md`: the native LLM step in full. Model tiers (Quick, Balanced, Max) and how to read their ids from the target console; the three response formats (Off, JSON (Auto), JSON Schema (Strict)) and what each returns; `status` and `data`; schema rules for anything that branches; Test, credits, running out of credits, enablement per scope and limits. A guide to the ten LLM Cookbook templates by job.
+- `references/api-integration.md`: the model tiers endpoint, and reading a run's marked output variables (`workflow-execution/output/{id}/raw`) to test a workflow from a script.
+- `references/validation-rules.md`: checks for the LLM step (model id from the console, strict schema shape, the word "JSON" for auto, a Condition with a safe default, no secrets in prompts, an error branch).
+- `SKILL.md`: LLM requests go to the native step (OpenAI only as a fallback), and a build-to-an-outcome loop that imports, runs and checks a workflow before handing it over.
+
+### soc-investigator
+
+- Threat Intelligence Indicator matches as a hunt step, and why they are not independent corroboration.
+- Alert severity on Windows Agent 26.3 and later: include Informational when counting or comparing across agent versions.
+
+### docs
+
+- `docs/detection-rule-types.md`: First Seen as the fourth rule type; mitigation per rule type.
+
+## Plugin 1.4.8 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-12-04
+
+### sdl-solutions
+
+- New solution: PQC readiness (`references/pqc-readiness.md`, `docs/solutions/pqc-readiness.md`). Runtime signals from native EDR telemetry (end-of-life OpenSSL 1.x, private-key export, forced legacy algorithms, rare writers of crypto configuration), the built-in Crypto Inventory RemoteOps scripts delivered to the Data Lake, the PQC dashboard, landing and coverage queries, the inventory schema, detection drafts and migration guidance.
+- New solution: RemoteOps results to SDL (`references/remoteops-to-sdl.md`, `docs/solutions/remoteops-to-sdl.md`). Prerequisites, Data Export Profile lookup by `scopeLevel` and `scopeId`, guardrail check, the execute body with `SingularityXDR`, how results land (one event per record, the run in `task.parentId`, console output as separate events, XDR view), judging delivery by records, and troubleshooting.
+
+### powerquery
+
+- Shortcut fields: work in the initial filter and are rejected after a pipe (HTTP 400). `#cmdline` matches the three process command-line fields; `#name` covers more than the three process-name fields.
+- `references/query-cost.md`: predicate cost ranking and query hygiene.
+- `references/fields-and-schema.md`: RemoteOps script results: the run, endpoint and console-output fields (`task.parentId`, `agent.uuid`, `artifact.type`).
+- `examples/investigations.md`: cryptography hunts and the fleet-prevalence rarity pattern.
+
+### sdl-dashboard
+
+- `references/query-performance.md`: Summary Service eligibility, re-bucketing with `timebucket(bucket, '<unit>')` in a second `group`, correct two-stage aggregates, and how to check a panel. Tip numbering is sequential.
+
+### hyperautomation
+
+- `references/building-blocks-catalog.md`: B15, running a RemoteOps Data Collection script into the Data Lake (guardrail check, batches, status by `parentTaskId`, delivery check by PowerQuery).
+
+## Plugin 1.4.7 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-11-27
+
+### hyperautomation
+
+- Action library: all 3,690 packaged actions across 226 integrations ship with the skill (`assets/action-library.json`, index in `references/action-library-index.md`). `scripts/find_action.py` searches it locally and returns each action's `public_action_id`, `integration_id`, method, path, and `url` and `payload` templates. `--id` resolves an older id to the current entry.
+- Marketplace templates: the 156 ready-made workflows are indexed in `references/marketplace-templates.md` (search with `find_action.py --templates`). The skill checks them before building a workflow from scratch.
+- `references/integration-catalog.md` documents the action library API (`/public-actions`, `/integrations/all`, `/integrations/{id}`, `/templates`). Its usage tables show which actions workflows use most, and ids come from the library.
+- Built-in `integration_id` values and library `public_action_id` values are the same on every console.
+- The Agentic Investigation actions in `references/autonomous-soc-template.md` and the integration-backed example in `references/building-blocks-catalog.md` carry current library ids. A test checks every hard-coded `public_action_id` against the library.
+
+### sdl-dashboard
+
+- `scripts/panel_safety_check.py`: P01 and P02 ignore text inside quoted strings, including a `|` inside a quoted regex, so a regex such as `"[A-F0-9]{32}|[A-Z2-7]{40}"` is read as part of the string, not as a pipe or as hyphenated arithmetic. Regression tests added.
+
+## Plugin 1.4.6 (skills only; image and s1-secops-mcp unchanged at 1.6.4), 2026-11-26
+
+### sdl-solutions
+
+- New solution: Detection testing (`references/detection-testing.md`, `docs/solutions/detection-testing.md`). Platform coverage, real-data validation, synthetic query proof, alert proof, real-telemetry proof on Windows and Linux test endpoints, native versus custom, A/B and shadow mode, evidence labelling, safe bulk deployment, and reference sections on Sigma conversion, EDR and third-party field facts and PowerQuery facts.
+- Data source onboarding: field checks for Entra ID, Netskope, Microsoft 365, Proofpoint, FortiGate, Palo Alto, CloudTrail, AWS WAF and Zeek DNS, written as checks to measure on each tenant; detections are proven with the playbook before they are enabled.
+- Detection exclusions and alert noise reduction: a regression check before deploying a suppression.
+- Risk-Based Alerting: the SYSTEM and service-account exclusion is written `!( ... in:anycase (...))`.
+- Detection as Code and MITRE mapping: pointers to the playbook; a rule-body change carries its A/B result.
+- The solution summary reports simulated, real-telemetry and real-data evidence separately for every detection.
+- Solution guides: onboarding, exclusions, noise reduction, Detection as Code, MITRE mapping and Risk-Based Alerting point to Detection testing for proof, the regression check and A/B results.
+
+### powerquery
+
+- EDR fields: `event.dns.request` / `event.dns.response`, the full `event.category` and `event.type` lists, registry Create and Modified value events, `MACHINE\` and `USER\<SID>\` key roots, process name fields. DNS, Run-key and UAC-bypass examples updated.
+- Operators: `matches` is an unanchored search, `!` before a bare `let` variable is a text search, `=` is case-sensitive on enum-like fields, `count(!(f = *))` is rejected, `net_incidr` is banned (use `net_ipsubnet`).
+- New `references/sigma-conversion.md` (Sigma, KQL and SPL to PowerQuery).
+- Detection rules: enable after create; when test events count for `events`, `correlation` and `scheduled` rules; scheduled-rule restrictions in one table; lookup limits; `queryLang` for `events` rules.
+- Value-anywhere searches leave out `alert`, `indicator` and `ActivityFeed` records.
+- `SKILL.md` "Before you deploy" follows the detection testing lifecycle.
+- Seven live regression cases for the field and operator facts.
+
+### mgmt-console-api
+
+- Detection rules: enable after create, test timing per rule type, `queryLang` for `events` rules, scheduled-rule restrictions by reference.
+- Platform Detection Rules: rules that return no query are compared by metadata.
+- RemoteOps recipe: upload, `guardrails/check`, `execute`, `status` with `parentTaskId`, delete.
+
+### soc-investigator
+
+- Corroboration counts only telemetry, not SentinelOne's own alert, indicator and activity records.
+- TTP sweep: events with no `agent.uuid` are reported as test data.
+
+### sdl-log-parser
+
+- OCSF mapping: the fields detections read when onboarding web, proxy, DNS, cloud audit and identity sources.
+
+### CLAUDE.md
+
+- Cross-source IOC template and corroboration rule leave out SentinelOne's own records.
+
+### Tests
+
+- `tools/run_evals.py`: lint rules for unparenthesised `NOT`, `dns.request`, `registry.valueName`, `tgt.process.image.originalFileName`, `event.category = 'network'`, S1QL 1.0 operators and `net_incidr`. The documented-query lint now covers the sdl-solutions, mgmt-console-api, soc-investigator and sdl-dashboard references (364 blocks).
+
+## 1.6.4 (image 1.6.4, plugin 1.4.5), 2026-11-23
+
+### s1-secops-mcp
+
+- Case Management tools (15), over `POST /web/api/v2.1/cases/graphql`:
+  - reads: `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules`;
+  - writes: `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply`, `case_rules_scope`.
+- Arguments are written as GraphQL literals by a strict builder: strings JSON-escaped, enum values and field names checked against a pattern, ids checked.
+- Every write re-reads what it changed and returns `verified`, or fails with the last read.
+- `case_update` and `case_task` update read the current values and send every field, because the API replaces the whole case or task.
+- `case_create` and `case_alerts` report alerts that stayed in another case (`notAdded`, with that case).
+- `case_triage` closes with a required `closingReason`; `alsoAlerts: true` applies status, verdict and assignee to the member alerts. No other case tool changes an alert.
+- `case_rule_apply` generates six-character expression node ids, validates the expression before sending, reads before update so grouping and tasks are kept, and is refused while the scope inherits its rules.
+- `case_rules_scope` requires `confirm: true`.
+- `case_list` takes `includeClosed`: without a status filter the API leaves CLOSED cases out.
+- Read-only mode: the five reads run, the ten writes are refused. `case_rule_apply` and `case_rules_scope` carry `destructiveHint`. The audit line records `caseId`, `ruleId`, `action` and the number of `caseIds`.
+- Tests: `tests/cases-1.6.4.test.mjs` (literal builder, expression ids, read-then-write, refusals).
+- Read-only classification of GraphQL documents ignores string literals: a `#` or the word `mutation` inside a string no longer changes how a document is classified, and an unterminated string is treated as a write.
+- `scopeIds` must be a non-empty array, and `scopeType` without `scopeIds` is refused, so a scoped write cannot fall back to the default account.
+- `case_task` update also checks the assignee and due date. Linking a newly created IOC matches the returned value case-insensitively. Alert lookups after a create or add are bounded. Creation rules are read eight levels deep, matching what `case_rule_apply` accepts.
+
+### Image
+
+- Base image re-pinned: Node 24.22.3 and the current Debian 13 glibc. Docker Scout reports no critical or high vulnerabilities, and no fixable ones at any severity.
+
+### mgmt-console-api
+
+- `references/CASE_MANAGEMENT.md`: the case tools, behaviour to know before acting, request shapes, filters, variable types and creation rules (inheritance, expression ids).
+- `UNIFIED_ALERTS.md`: `S1/incident/create` (`{createIncident:{name, severity, description}}`) and `S1/incident/addToExisting` (`{addToIncident:{id}}`) payloads; the alert's `case { id }`.
+- `CAPABILITY_MAP.md` and `SKILL.md` route case work to the case tools.
+- `CAPABILITY_MAP.md`: moving an agent to a group uses `PUT /groups/{group_id}/move-agents`, and moving it to another site uses `POST /agents/actions/move-to-site`.
+
+### soc-investigator
+
+- Triage calls `case_for_alert` and investigates the case as one incident; the case's notes and verdict are read before the verdict.
+- Findings are written back to the case (note, IOCs, tasks, message, verdict and status) only on the user's yes; `alsoAlerts` only when the user wants the alerts to follow.
+- `case.json` in the investigation output.
+
+### sdl-solutions
+
+- Case Management onboarding (`references/case-management-onboarding.md`, `assets/case_creation_rules.json`): inheritance check, six starter creation rules with grouping and default tasks, and an end-to-end test with a test alert.
+
+### CLAUDE.md
+
+- Triage reads the alert's case before the verdict; case writes need the user's agreement and leave alert state unchanged.
+
+### hyperautomation
+
+- Case write-backs from a workflow through `/cases/graphql` with typed variables (`ID!` for ids, `String!` for text): find the alert's case, open one, add a note, post a message, link an IOC, close it.
+- Condition rules: when the input is a string, a compared value that looks like a number or boolean is coerced and never matches, so emit `yes`/`no` from `Function.JQ` and wrap ID lists in commas for `contains`. Numeric inputs such as `status_code` still compare against `"200"`.
+- Non-empty tests use a sentinel (`not_equals "NONE"`): the console UI rejects an empty compared value and `exists`, though both import. `not_contains` is verified; `simple` conditions are documented for reading only.
+- Scalar variables never carry an empty `value` (the UI flags it as required), and a body variable is referenced as `{{local_var.x}}`, never wrapped in `<<...>>`.
+- Agent moves: `PUT /groups/{id}/move-agents` returns 200 with `data.agentsMoved`; `POST /agents/actions/move-to-site` takes `data.targetSiteId`; there is no `agents/actions/move-to-group`.
+
+## Plugin 1.4.4 (skills only; image and s1-secops-mcp unchanged at 1.6.3), 2026-11-10
+
+### Unprotected endpoints dashboard template (1.0.1)
+
+- New panel: Missing EPP by subnet. One row per account, site and subnet with active devices, missing EPP, deploy candidates and the percentage missing; the 500 subnets with the most unprotected devices.
+- The device list shows each device's own IP (`internalIps`) and its subnet, with the site's public IP (`ipAddress`) as its own column, and returns up to 10,000 devices.
+- The device list returns every unprotected device: it sorts on the asset id before a `let`, so the assets adapter neither returns a partial page nor skips devices that share a name. Matched against the Asset Inventory GraphQL API device by device on nine consoles.
+- Sites are labelled with their account in the site, subnet and device list panels, so same-named sites in different accounts stay separate.
+- The About panel shows the dashboard version and defines IP, public IP and subnet. Taller site, OS, review and subnet tables.
+- Verdict labels say "Agent", in the template, `nd_agent_crosscheck.pq` and `nd_agent_crosscheck.py`.
+
+### Unprotected endpoints report
+
+- Device lists show IP from `internalIps`, with public IP as its own column, and the account, site and subnet breakdown carries active devices, deploy-ready and the percentage missing.
+- The PowerQuery fallback list sorts on `id` and uses a `let` before `columns`, for the same reason as the dashboard.
+
+### powerquery, mgmt-console-api, sdl-dashboard
+
+- `| datasource assets` list queries start with `| sort id | let …` before `columns`, so the adapter neither returns a partial page nor skips assets that share a name (`powerquery/references/datasource-command.md`, `sdl-dashboard/references/uql-datasource.md`). The PowerQuery list example in `mgmt-console-api/references/ASSET_INVENTORY_GRAPHQL.md` follows the rule.
+- Network Discovery fields: `internalIps` is the device's own address, `subnets` the networks it was found on, and `ipAddress` the public address the site's traffic leaves from.
+- `sdl-dashboard/references/deployment.md`: when a write is refused (it can arrive as a generic GraphQL error), read the dashboard again and diff it before writing; a save in the dashboard UI, including a panel resize, creates a new version.
+
+### Tests
+
+- powerquery and mgmt-console-api invariants: the assets list rule and the documented list query; the Network Discovery IP fields.
+- Dashboard invariants: the device list sorts on `id`, then a `let`, before `columns`; IP never reads `ipAddress`; the subnet panel groups by account, site and subnet; sites are grouped with their account; the About panel shows the template version; the report and dashboard verdict labels match.
+
+## 1.6.3 (image `sentinelone/secops-mcps:1.6.3`, plugin 1.4.3), 2026-11-09
+
+### Changed
+
+- `uam_get_alert` and `uam_list_alerts` return the alert's `accountId`, `accountName`, `siteId` and `siteName` as flat fields, from `realTime.scope`. `uam_get_alert` adds `detectionScope` when `detectionTime.scope` names a different account or site.
+- `uam_get_alert` returns the alert's history from the `alertHistory` connection: `history` (`createdAt`, `eventType`, `eventText`), `historyTotalCount` and `historyTruncated`. It reads up to 5 pages of 100 entries.
+
+### Skills and docs (plugin 1.4.3)
+
+- Unprotected endpoints report:
+  - Every Network Discovery device with Missing EPP is checked against every agent, live and decommissioned, in every site, by MAC, by IP on the same gateway MAC, and by hostname.
+  - Each device gets one verdict: likely false positive, review, or unprotected.
+  - Guards: no randomised, shared, VPN or all-zero MACs; no shared gateways; no junk hostnames; IP plus hostname must point at the same agent.
+  - New in the report: a False-positive check section, AD, Entra and cloud gap lists, a Network Discovery settings check, and a table of the options that close what no source can see.
+  - Matcher: `sdl-solutions/scripts/nd_agent_crosscheck.py`.
+- Unprotected endpoints dashboard template:
+  - Two panels run the check in PowerQuery (`sdl-solutions/assets/nd_agent_crosscheck.pq`): devices per verdict, and the likely false positives and review items with the matched agent. A third shows Missing EPP devices by identity strength with the matcher's MAC and hostname rules.
+  - The device-type, site and review-status panels map missing values to `Not reported`.
+  - The device list is labelled as the 1,000 most recently active.
+- CLAUDE.md alert triage reads the alert's account and site and uses them as the scope of follow-up queries and actions.
+
+### Tests
+
+- `tests/uam-scope-1.6.3.test.mjs`: scope fields on list and get, `detectionScope` only when it differs, a missing alert.
+- `tests/uam-history-1.6.3.test.mjs`: history entries, paging by `endCursor`, the page cap with `historyTruncated`, an empty history, a missing alert.
+- `sdl-solutions/tests/test_nd_agent_crosscheck.py`: every verdict and every guard of the matcher, the other-inventory rules and the command line.
+
+## 1.6.2 (image `sentinelone/secops-mcps:1.6.2`, plugin 1.4.2), 2026-11-09
+
+### Changed
+
+- `dac_apply` requires `expectedZipSha256` (`bundle.zipSha256` from the reviewed `dac_diff`). It rebuilds the bundle and refuses before any request when the SHA-256 differs, so changed rule content with unchanged summary totals is refused. The fresh-diff summary check still runs after it.
+- `dac_apply`: a timeout, network error or HTTP 5xx on `mode=apply` is not retried and the error says the apply may have been committed and to run `dac_diff` first. HTTP 429 is retried; the assumption that the console refuses a 429 before processing is stated in the tool description.
+- `dac_diff` / `dac_apply`: `deploymentsFile` must have a `.yaml` or `.yml` extension.
+- `asset_inventory_search` / `asset_inventory_filter_values` descriptions: `match` applies to text fields such as `name`; list fields (`missingCoverage`, `activeCoverage`, `surfaces`, `discoveryMethods`) refuse it with `Invalid filter type FULLTEXT` and take `stringIn`.
+
+### Tests
+
+- `tests/dac-1.6.2.test.mjs`: hash requirement and validation, refusal of edited content with equal totals before any request, upper-case hash accepted, apply timeout / network error / 5xx not retried and flagged, 4xx not flagged, 429 retried, `deploymentsFile` extension.
+
+## 1.6.1 (image `sentinelone/secops-mcps:1.6.1`, plugin 1.4.2), 2026-11-09
+
+### Fixed
+
+- `powerquery_run` inserts the metering predicate (`tag != 'logVolume'`) and the site filter (`site.id='<siteId>'`) at the first `|` at parenthesis depth 0, outside quotes. A subquery in the initial filter (`f in (... | group 1 by f)`) works with metering exclusion and with a site scope; it no longer fails with HTTP 400 `Expected ")"`. `queryType: "LOG"` still rejects any pipe and does not accept subqueries.
+- `s1_api_get` adds `isLegacy=false` only to `/cloud-detection/rules` and `/cloud-detection/rules/<id>`. Other sub-paths pass through unchanged: `/cloud-detection/rules/export-vcs` rejects `isLegacy` with HTTP 400 and returns a ZIP (use `s1_api_download` or `dac_export`). The same rule applies in `mgmt-console-api/scripts/s1_client.py`.
+
+### New: Detection as Code tools
+
+- `dac_export` (read): exports every custom detection rule the token can see as Detection as Code YAML (`export-vcs`, a ZIP per page of up to 500 rules), follows `nextCursor`, and returns counts by scope folder and `queryType`. Writes the raw ZIP (`outputFile`) or extracts it (`outputDir`, unsafe entry names refused, files mode 0600).
+- `dac_diff` (read, runs in read-only mode): bundles rule YAML plus `deployments.yaml`, from inline `files` or a `repoDir`, and posts it to `parse-vcs?mode=diff`. Returns creates, updates, deletes, imports, retains and the summary totals; console validation errors come back verbatim. Nothing on the tenant changes. `vcsRepoId`, `vcsRepoName` and `vcsCommitId` are required.
+- `dac_apply` (write, destructive): runs a fresh diff of the same bundle and sends `parse-vcs?mode=apply` only when every summary total equals the `expectedSummary` from the reviewed diff; otherwise it refuses and shows both.
+- `lib/zip.js`: a ZIP writer and reader on `node:zlib`. No new dependency.
+
+### New: Asset Inventory tools
+
+- `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (all read): GraphQL `query` documents on `/web/api/v2.1/graphql` (`assetInventoryAssetCounts`, `assetInventoryAssets`, `assetInventoryAssetOverview`, `assetInventoryFiltersCount`). The `surface` argument is the console view (`NETWORK_DISCOVERY` = Active assets only; `ENDPOINT` = agent-backed); the `surfaces` filter is the raw tag. Filters are sent as GraphQL variables, requested fields are allowlisted, and a GraphQL `errors` array on HTTP 200 is a tool error. `asset_inventory_search` pages with `maxPages` and writes `.json`, `.jsonl` or `.csv` with `outputFile`.
+- 47 tools are registered; 43 are listed with no threat-intel keys.
+
+### Skills and docs (plugin 1.4.2)
+
+- sdl-solutions, Detection as Code: native engine only. Rules are YAML plus a `deployments.yaml` manifest per console; existing rules are adopted with `dac_export`, every pull request is reviewed with a console-computed diff, and a merge applies it through the official SentinelOne `detection-as-code` reference workflow (GitHub Actions; CLI mode for GitLab and Azure). Templates are in `sdl-solutions/assets/dac-native/`. The TOML starter (`detection-as-code-starter/`, `dac_lint.py`, `dac_sync.py`) is removed.
+- sdl-solutions, new Unprotected endpoints report (`references/unprotected-endpoints.md`): Active Network Discovery devices missing EPP, split into deploy-ready, agent support unknown and cannot-take-an-agent, with breakdowns and Sentinel Deploy remediation. Read-only; optional PowerQuery telemetry check and an optional dashboard template (`assets/unprotected_endpoints_dashboard.template.json`). Eleven solutions in all.
+- mgmt-console-api: new `references/ASSET_INVENTORY_GRAPHQL.md` (operations, filters, paging, scope, view semantics, coverage labels, recipes). `references/detection-rules.md` covers `export-vcs` and `parse-vcs`, and bulk rule delete as verify-and-repeat: a rule still activating is disabled rather than deleted, so re-list and repeat the delete for the remaining ids until none remain.
+- powerquery and mgmt-console-api: custom correlation entities (the group model, reserved names, restricted categories, the 2,000,000-entity limit, at most 10 sub-queries, allowed `windowMinutes`, mitigation group requirements) with the API rejection for each mistake. Rule 21 matches the 1.6.1 metering placement.
+- sdl-dashboard: on the `assets` adapter use `| filter`; `where (...)` returns at most 20 rows.
+- soc-investigator: triage reads asset context (criticality, tags, infection status, alert counts) with `asset_inventory_get`.
+- Plugin description lists the eleven solutions.
+
+### Tests
+
+- New `tests/regressions-1.6.1.test.mjs` (metering and site placement with subqueries, LOG pipe guard, `isLegacy` path table), `tests/dac-1.6.1.test.mjs` (ZIP round trip, unsafe entry names, size cap, `dac_apply` summary check and read-only refusal) and `tests/asset-inventory-1.6.1.test.mjs` (field allowlist, variables, GraphQL `errors` handling). `smoke.test.mjs` expects 47 tools.
+- `docker/smoke-test.sh` expects 43 tools with no threat-intel keys and 47 with both.
+- `tools/pq_live_regression.py` gains `--site <siteId>` (applies the tool's site filter and then the metering rewrite, in the server's order) and a live case `subquery-in-initial-filter`. Live run: 81 of 81 pass with the query unchanged, with `--mcp-rewrite`, and with `--mcp-rewrite --site` on a site holding EDR data.
+- New evals: powerquery (reserved entity name, quarantine group, 11 sub-queries), sdl-solutions (native DaC repo and delete flow, import without drift, unprotected endpoints report). New invariants for the Unprotected Endpoints playbook and dashboard template and for the Asset Inventory GraphQL reference.
+
+## Plugin 1.4.1 (skills only; image and s1-secops-mcp unchanged at 1.6.0), 2026-11-05
+
+### powerquery
+
+- Rule 3: lazy quantifiers are accepted and match lazily. Lookaheads and named groups are accepted by `matches`; lookbehinds are untested.
+- `* contains` / `* matches` also work in `| filter` after a pipe; the initial filter is still cheaper.
+- Rule 13: `first()` / `last()` need a `sort` earlier in the pipeline; prefer `min_by` / `max_by`. Same correction in the three identical `lrq-api.md` copies (powerquery, sdl-api, mgmt-console-api).
+- `| columns *` is rejected (HTTP 400); the O365 example and reference use `queryType: "LOG"` instead. The O365 recipe that used the banned `(field = *) ? a : b` form uses the bare-field ternary.
+- BANNED table: `count(distinct x)`, `count_distinct`, `date_format`, `bin`, `day_of_week`, `substring`, `lowercase` / `uppercase`, `replace_all`, `contains_any`, `f[0]`, `| columns *`, each with what to write instead. New verified-behaviours list (`pct()`, bare `limit`, default projection, unaliased group keys, `n / 0`).
+- Rule 21 known issue: `powerquery_run` in s1-secops-mcp 1.6.0 breaks queries with a subquery in the initial filter (`Expected ")"`). Workaround: write `tag != 'logVolume'` yourself, or `includeMetering: true`. The tool fix (split at the first top-level `|`) is planned for the next s1-secops-mcp release.
+- 12 new live regression cases. Backtest on 2026-11-05: 65 of 65 non-fixture cases pass with the query unchanged; through the 1.6.0 rewrite, the 16 subquery cases fail as described above and everything else passes. `tools/pq_live_regression.py --mcp-rewrite` reproduces the tool's rewrite.
+
+### mgmt-console-api
+
+- `scripts/pq.py`: the automatic metering predicate is inserted at the first `|` at parenthesis depth 0, so subqueries in the initial filter no longer break (5 new unit tests; verified live).
+- `sdl-api`: `| columns *` is documented as HTTP 400 "Don't understand [*]", as measured.
+
+### hyperautomation
+
+- `data_formation` never reached GA: no template generates it; the Generate UUID idiom and the catalog recipes use a Variable action, and a validation rule and a common-mistakes entry forbid it.
+- Activity triggers are automatic only: `"event_type": "activity"` with `run_automatically: false` imports but never runs. Documented in the schema, building blocks and validation rules.
+- New Switch action (release 26.3.6): cases, limits, evaluation modes, Default branch, the `switch_cases_matches` output and the confirmed start of its JSON. The evaluation-mode field, the Default-branch representation and the per-case edge handle are marked as unconfirmed, to be taken from a console export.
+
+## 1.6.0 (image `sentinelone/secops-mcps:1.6.0`, plugin 1.4.0), 2026-11-05
+
+### New: built-in Purple AI and threat intelligence
+
+- `purple_ai_query`: natural-language Purple AI questions (`purpleLaunchQuery`, synchronous) with the console API token. Returns `resultType` (`MESSAGE` or `POWER_QUERY`), the answer, and any generated PowerQuery with its time range; the query is not run. Read-only, always listed when the console is configured.
+- `ti_vt_lookup` and `ti_vt_relationship`: VirusTotal API v3 reports and one relationship page per call, with an allowlist of relationships per indicator type. Listed only when `VIRUSTOTAL_API_KEY` is set.
+- `ti_shodan_host` and `ti_shodan_dns`: Shodan host information and DNS resolve or reverse. Listed only when `SHODAN_API_KEY` is set.
+- The threat-intel client (`lib/ti.js`) uses Node's `fetch` only, pins each request to its service origin, validates and refangs indicators, retries 429 and network errors, and never puts a key in an error message. 40 tools are registered; 36 are listed with no threat-intel keys.
+- `SHODAN_API_KEY` is a keychain name (Node and Python clients) and appears in `setup`, `status` and the credentials-status resource.
+
+### Changed: one server, distroless image
+
+- The image runs only `s1-secops-mcp`. The bundled `purple-mcp`, VirusTotal MCP and Shodan MCP servers are removed. Starting one of those names exits 78 with the update instruction.
+- Base image `gcr.io/distroless/nodejs24-debian13` (Node.js 24.22.2), pinned by digest: no shell, no package manager, no npm, no Python, runs as uid 65532. `libssl3t64`, `zlib1g`, `libzstd1` and `libgomp1` are removed at build time because Node compiles in its own OpenSSL and zlib; a build step proves crypto, TLS and zlib still work. Docker Scout: 12 packages, 0 critical, 0 high, 0 medium, 7 low. Image size 224 MB.
+- The stdin secrets preamble (`S1_SECRETS_STDIN=1`) is read by the server (`lib/stdio-transport.js`); the wire format is unchanged. The dispatcher is `docker/container-entry.mjs` (`s1-secops-mcp`, `versions`, `notices`, `help`). The server handles SIGTERM itself.
+- Launchers: `install` and `config` write the `s1-secops-mcp` entry only and remove older entries that ran the launcher. `--with-shodan` / `-WithShodan` are accepted and have no effect. Install reports which built-in tools are on.
+- `uam_list_alerts` description no longer refers to another server.
+
+### Skills and docs (plugin 1.4.0)
+
+- CLAUDE.md, soc-investigator, mgmt-console-api and powerquery use the built-in tools: `ti_vt_lookup` / `ti_vt_relationship` for enrichment (any connected threat-intel provider still satisfies the enrichment rule), `purple_ai_query` for Purple AI, `uam_get_alert` for alert notes and history.
+- `mgmt-console-api/scripts/purple_ai.py` sends the request shape that works for API tokens.
+- New `docs/connect-optional-tools.md`: adding VirusTotal's hosted MCP, SentinelOne's open-source purple-mcp or another provider from its official source. `docs/upgrading.md` has a 1.5.7 to 1.6.0 section with a tool-rename table.
+
+### Tests
+
+- New `tests/ti-1.6.0.test.mjs` (14 cases): indicator parsing, key-gated listing, read-only classification, request paths and headers, 404/429/401 handling, key redaction, Purple AI request shape and error handling.
+- `docker/smoke-test.sh` rewritten for the distroless image (32 checks). Launcher tests cover the single entry, removal of pre-1.6.0 entries and the removed server names.
+
+## Launcher update for Claude Code, Linux and WSL (image and MCP unchanged at 1.5.7), 2026-10-30
+
+- Fixed: servers started by Claude Code on Linux timed out on connect. Claude Code connects stdio servers over a Unix socket, and the uutils `cat` shipped by recent Ubuntu releases does not forward socket input. The launcher now forwards stdin with `dd`, which handles pipes and sockets alike.
+- `install --claude-code` registers the servers with `claude mcp add-json --scope user` and sets `MCP_TIMEOUT` to 120 s in `~/.claude/settings.json` (applies to every MCP server; a larger value and a symlinked settings file are preserved). Older entries are removed only when they run this launcher. Chosen automatically when `install` runs inside Claude Code, which reports that the Claude Desktop config was left unchanged.
+- WSL: without a Linux Secret Service, credentials are stored in and read from Windows Credential Manager through `powershell.exe`, shared with the Windows launcher and Cowork.
+- `install` and `setup` prompt through the terminal when stdin is a pipe, and print one clear `setup` command when no terminal is available. Missing Docker WSL integration is reported with the setting to change.
+- `S1_LAUNCH_TRACE=<file>` logs launcher stages with timestamps for diagnosing slow starts (no values are logged).
+- The Windows Credential Manager read has a wall-clock deadline (`S1_KEYCHAIN_TIMEOUT`).
+- `launcher-test.sh` checks the initialize handshake over a Unix socket as well as a pipe, `--claude-code` against a stub `claude`, and the WSL credential path against a stand-in `powershell.exe`. CI runs shellcheck and `launcher-test.sh`.
+
+## Windows launcher update (image and MCP unchanged at 1.5.7), 2026-10-28
+
+- `install` also writes the Claude Desktop config in `%LOCALAPPDATA%\Claude-Data\<package id>\`, the per-account data folder some Claude Desktop builds use instead of the MSIX package copy. Previously the servers did not appear on those installs.
+- `install` warns when it finds no existing Claude Desktop config, and explains how to target the right file with `-ConfigPath`.
+- Folder discovery works on Windows PowerShell 5.1.
+
+## 1.5.7 (image `sentinelone/secops-mcps:1.5.7`), 2026-10-26
+
+### Security: dependency and base-image updates
+
+- Base image `node:24-trixie-slim` moves to Node.js 24.22.1.
+- Debian packages are fetched over HTTPS during the image build.
+- purple-mcp environment: certifi 2026.10.23, fastmcp 4.1.2 or later, OpenTelemetry 1.45.1 or later, setuptools 84.1.0 or later. The build runs `pip check` after the upgrades.
+- VirusTotal and Shodan MCPs: zod 4.6.7, follow-redirects 1.16.1, undici 7.30.1, body-parser 2.4.0, fast-uri 3.1.9, hono 4.13.13, ip-address 10.7.4. `npm audit` reports 0 vulnerabilities in both. IP-address validation now uses Node's `net.isIP`.
+- Docker Scout: no fixable vulnerabilities remain. The one remaining HIGH (zlib1g, CVE-2026-85091) has no upstream fix and is covered by the VEX statements.
+- No change to `s1-secops-mcp` behaviour or the plugin (1.3.17).
+
+## Plugin 1.3.17 (skills only), 2026-10-16
+
+No change to `s1-secops-mcp` or the image (1.5.6).
+
+- hyperautomation: new `references/l1-triage-template.md`. `llm` `json_schema` is a JSON string
+  (`""` with `response_format: "off"`) and output is read at `<slug>.data`; strict-output branching
+  with a safe default; `run_automatically` is per filter group; account-scope workflow lists include
+  site-level workflows of every site, filter on `scope_level` / `scope_id` before a delete-by-name;
+  the export, patch, re-import, re-bind loop; raw-alert hash and `S1-Scope` extraction; an
+  approval-email placeholder for shared flows; two new validation-rule checks; when a console does
+  not accept the `llm` action, the user is pointed to their account team to enable it.
+- mgmt-console-api: new `references/licences.md` (account then site, site `PUT` rejects
+  `settings`, console label to module name, audit against a golden account).
+- CLAUDE.md: Investigation Hygiene section.
+- Tests: new invariant cases in the hyperautomation and mgmt-console-api suites.
+
+## 1.5.6 (image `sentinelone/secops-mcps:1.5.6`), 2026-10-14
+
+### Security: read-only mode path handling
+
+- `s1_api_post` is now classified on the path the request is actually sent to. A path that could read one way and resolve another (a `#` fragment, `;` parameters, a backslash, whitespace, percent-encoded `#`, `;`, `/`, `\` or `.`, or `.` / `..` segments) is treated as a write and refused in read-only mode, before any network call.
+- All Management API tools reject a `#` or `\` in the path, read or write.
+- Tests: 2 new cases in `tests/readonly-1.5.5.test.mjs` covering 14 path forms; each asserts the refusal and that nothing is sent.
+- No change to the tools, the plugin (1.3.16) or the image contents beyond `s1-secops-mcp`.
+
+## 1.5.5 (image `sentinelone/secops-mcps:1.5.5`), 2026-10-14
+
+### Changed: read-only by default
+
+- **The server starts read-only.** `S1_READ_ONLY` unset, empty, `true`, `1`, `yes` or `on` is read-only; `false`, `0`, `no` or `off` enables write; any other value stays read-only and logs a warning (fails closed).
+- **Refused before any network call while read-only:**
+  - 18 write tools: `s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `ha_import_workflow`, `ha_delete_workflow`;
+  - `s1_api_post`, except an allowlist of query POSTs: GraphQL documents with only `query` operations, `/dv/init-query`, `/cloud-funnel/validate-query`, graph explorer queries, `available-actions` and `/xdr/assets/tags/count`. An endpoint missing from the allowlist is treated as a write;
+  - `powerquery_run` queries containing `| savelookup`.
+- The other 15 tools always run. Every tool stays listed; while read-only, write tool descriptions start with `[Disabled: read-only mode, S1_READ_ONLY]` and conditional ones with `[Read-only mode, S1_READ_ONLY: write forms are refused]`. Every tool carries the MCP annotations `readOnlyHint`, `destructiveHint` and `openWorldHint`.
+- The refusal names the tool and says how to enable write. Classification lives in one place, `lib/access.js`.
+- purple-mcp, the VirusTotal MCP and the Shodan MCP are not affected. purple-mcp's `powerquery` can still run `| savelookup`.
+
+### Added: controls when write is enabled
+
+- A write is refused when no console API token is configured (except `hec_ingest`, which uses the SDL Log Write Key) or when the token is a JWT whose expiry has passed. Startup warns when the token expires within 7 days.
+- Each allowed write logs one stderr line, `[s1-secops-mcp] WRITE <iso time> tool=<name> path=...`, with no request bodies, tokens or headers. The token's console role remains the authoritative control.
+- The startup log prints a `Mode:` line, and `credentials-status` returns a `mode` object.
+
+### Enabling write
+
+- Docker launcher: `s1-secops-mcp-launch.sh install --read-write` (Windows: `s1-secops-mcp-launch.ps1 install -ReadWrite`) writes `"S1_READ_ONLY": "false"` into the `s1-secops-mcp` entry; `install` without the flag returns to read-only. The launcher forwards `S1_READ_ONLY` to the container only when the client config sets it, and `status` reports that the setting lives in the client config.
+- `.mcpb` extension: new **Read-only mode (recommended)** setting, on by default.
+- Node install: `"S1_READ_ONLY": "false"` in the entry's `env` block. Plain `docker run`: `-e S1_READ_ONLY=false`.
+- Full reference: [docs/read-only.md](../../plugins/s1-secops-skills/docs/read-only.md).
+
+### Added: third-party notices and build attestations (image)
+
+- `THIRD_PARTY_NOTICES.md` at the repo root, copied into the image at `/usr/share/doc/secops-mcps/THIRD_PARTY_NOTICES.md`. The repo `LICENSE` (AGPL-3.0) is now in the image at `/opt/s1-secops-mcp/LICENSE`.
+- New dispatcher command `notices` (aliases `licenses`, `license`), also on both launchers. The entrypoint help mentions read-only mode and `notices`.
+- `docker/build.sh` and the CI workflow build with `--provenance=mode=max --sbom=true`: pushed images carry SLSA provenance and an SPDX SBOM attestation.
+
+### Tests
+
+- `tests/readonly-1.5.5.test.mjs`: 12 tests.
+- `docker/smoke-test.sh` T32 to T36: read-only refusal under `--network none`, `S1_READ_ONLY=false` lifts it, `| savelookup` refused, `notices`, license files present.
+- `docker/launcher-test.sh` and `launcher-test.ps1`: `--read-write` / `-ReadWrite` on `config` and `install`, and runtime forwarding of `S1_READ_ONLY`.
+
+### Skills (plugin 1.3.16)
+
+- Plugin 1.3.16 ships with this release. Install `s1-secops-skills-v1.3.16.plugin` (Cowork → Customize → Browse plugins → upload → **Replace**).
+- Read-only mode guidance in all eight skills: check the mode before a multi-step deployment, stop on the refusal (no retry, no workaround through another tool), tell the user how to enable write, and offer the artifact as a local file. Never enable write on the user's behalf. Enforced by the new `tools/check_skill_readonly.py`, which runs in CI and in the plugin build.
+- powerquery: two new rules, verified live: `round()` is an unknown function (use `floor(x * 10 + 0.5) / 10`), and a field cannot be defined twice in `let` (rename through `columns`). The presence-count rule gains a multi-field example.
+- sdl-dashboard: table panels need `layout.h` of at least 10 or they show headers only; measure vendor field coverage before grouping, with a fallback for absent fields; count "blocked" with `matches '(?i)block|deny|drop|reject'`, because vendors use different words.
+- sdl-solutions: prove a detection by its UAM alert, not a query match, and read each rule's `status` after deploy, since a rule left as Draft never alerts. The onboarding playbook adds a field-coverage check before shipping a preset, with field mappings observed for Entra ID, Netskope, Microsoft 365, Proofpoint, FortiGate, Palo Alto, Zscaler and Mimecast.
+
+## 1.5.4 (image `sentinelone/secops-mcps:1.5.4`)
+
+### Fixed
+
+- **`outputFile` under the Docker image no longer loses files.**
+  - **Before:** with no shared folder, a write to the container's `/tmp` or `/home/node` reported success (path, bytes, sha256), and the file was deleted when the container exited. A host path was refused with "Set S1_OUTPUT_DIRS", which does nothing under Docker because the client config never reaches the container.
+  - **Now:** in the image (`S1_IN_CONTAINER=1`, set by the Dockerfile) there is no default root. Without a folder shared by `install --output-dir`, `outputFile` is refused before any API call, and the message says to run `s1-secops-mcp-launch.sh install --output-dir <folder>` (Windows: `-OutputDir`) and restart Claude Desktop.
+  - **Unchanged:** the Node install keeps its home and temp default and its message.
+- The `outputFile` descriptions on `powerquery_run`, `s1_api_get`, `s1_api_download` and `ha_export_workflow` tell Claude the same, so it stops repeating the "Set S1_OUTPUT_DIRS" advice.
+- Tests: `tests/output-container-1.5.4.test.mjs` adds 8 tests. 7 of them fail on 1.5.3's `output.js`.
+
+### Skills (plugin 1.3.15)
+
+- `mgmt-console-api` ("Large results") and `powerquery` (`outputFile` row): if the server refuses
+  `outputFile` because no folder is shared with the container, Claude tells the user to run
+  `~/.local/bin/s1-secops-mcp-launch.sh install --output-dir <folder>` (Windows: `-OutputDir`) and
+  restart Claude Desktop, and does not ask them to set `S1_OUTPUT_DIRS`. Each skill's invariant
+  suite pins the sentence.
+
+## Unreleased: host launchers and plugin 1.3.14 (image and MCP unchanged at 1.5.3)
+
+### Skills (plugin 1.3.14)
+
+- **sdl-log-parser: offline parser lint.** `scripts/lint_parser.py` checks a parser file against
+  22 known traps before deploy, with no tenant and no dependencies, and exits non-zero on any
+  ERROR. `--new` for a parser being authored, `--json` / `--csv` for a directory report,
+  `--rules` to list the checks. Every rule is backed by a live-tenant result: a bad and good
+  parser pair, or the exact `putFile` rejection it predicts (R09, R19 to R22). SKILL.md adds it as
+  workflow step 4a; live validation stays the definition of done.
+- **Eval grader:** new `lint_clean` assertion type (`tools/run_evals.py`), backed by the same rules
+  module, now on the three parser-authoring cases.
+- **Corrected guidance (live-validated 2026-10-13):** a v0 `constants` entry is rejected only when
+  keyed `output`; keyed `field` it deploys and applies. A same-name rename nulls the field in v1
+  only. A lazy `[\s\S]*?` prefix fails only without a literal anchor. When no format matches, the
+  parser's root attributes are not applied either.
+
+### Fixed
+
+- **Windows launcher: Claude Desktop requests reached the server only when the connection closed.**
+  The relay copied stdin into docker with `Stream.CopyToAsync`, which on Windows PowerShell 5.1
+  (.NET Framework) leaves each message in the write buffer of the process's stdin stream. The
+  server answered `initialize` only after Claude Desktop gave up and closed stdin, logged as
+  `Couldn't start for Cowork and Code sessions. Error: Request timed out`. A relay thread now
+  flushes every chunk. Present since 1.5.0; macOS and Linux were never affected. Windows users
+  get the fix by running `install` again.
+
+### Added
+
+- **`install` and `config` on both launchers.** `install` copies the launcher to
+  `~/.local/bin/` (Windows: `%USERPROFILE%\bin\`), adds `s1-secops-mcp`, `purple-mcp` and
+  `virustotal` to the Claude Desktop config with the real path, keeps every other entry and a dated
+  backup, pulls the image and runs `setup` when no token is stored. `config` prints the same
+  entries for any MCP client. Both take `--image`, `--profile`, `--output-dir` and `--claude-md`
+  (Windows: `-Image`, `-Profile`, `-OutputDir`, `-ClaudeMd`). Nobody types a home path into JSON
+  any more, which was the most common first-run failure, and a launcher left under `~/Documents`
+  on macOS is moved out of the folders Claude Desktop cannot run scripts from.
+- **Windows MSIX installs.** The claude.ai installer now ships Claude Desktop as an MSIX package, and a
+  fresh install reads `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\claude_desktop_config.json`,
+  not the `%APPDATA%\Claude\` file that Settings > Developer > Edit config opens. The Windows `install`
+  writes both, so the servers load either way.
+- **No-clone install.** The docs lead with a one-line download from ai-siem followed by `install`.
+- **`docker/launcher-test.sh` and `docker/launcher-test.ps1`:** hermetic tests for both commands.
+
+## 1.5.3
+
+One global token drives any account or site under it (issue #111). Tool count stays 35.
+
+Measured live on 2026-10-09 against a service user spanning 385 accounts, with an
+account-level token as the control.
+
+### Fixed
+
+- **`scope` now narrows PowerQuery on a global or multi-account token.** `lrqRun` launched
+  every query with `tenant: true` and sent the scope only as an `S1-Scope` header, which
+  `/sdl/v2/api/queries` ignores for a multi-account user. `scope: "<A>"` returned 19 accounts
+  (20 unscoped) and `scope: "<A>:<S>"` 29 account:site pairs. A scope is now sent as
+  `tenant: false, accountIds: ["<A>"]`, and a site adds `site.id='<S>'` to the initial filter
+  (the API has no site field). After the fix: 1 account and 1 account:site pair. On the
+  account-level token the new body matches the old header exactly (184 = 184 for the account,
+  106 = 106 for a site). Applies to `powerquery_run` (PQ, LOG and every slice),
+  `powerquery_enumerate_sources` and the `powerquery_schema_discover` fallback. The response
+  carries `scopeApplied` (`mode`, `accountIds`, `siteFilter`), and `effectiveQuery` shows the
+  site term. For a leading `| join` or `| union` the term is added to every subquery
+  (lookup-table subqueries are left as they are), and `| datasource vulnerabilities` /
+  `misconfigurations` get `| filter siteId='<S>'`; all three matched the header ground truth on an
+  account-level token (union 37,106 = 37,106, join identical per source, misconfigurations 0
+  against 711 account-wide). Lookup tables need no filter: the same path at account and at
+  site scope is two files, and the `S1-Scope` header (still sent) picks the copy `| dataset`
+  reads, on the global token too (with `accountIds` and no header it found no table). A site
+  scope is refused only for `| datasource alerts`, which has no site column. An account the token cannot reach is a clear error (HTTP 403
+  "Not allowed to access requested resource" plus a hint); with a site scope the query retries
+  with `tenant: true` and keeps the site term, for a site-level token.
+- **`powerquery_schema_discover` falls back to an LRQ LOG search** when the V1 query returns no
+  events. Unscoped, V1 returned 0 for every source on the global token; the fallback returned
+  127 fields for `SentinelOne`. `via` reports which path answered (`v1-query` or `lrq-log`), and
+  a failed fallback is reported as `fallbackError` instead of failing the call.
+- **`uam_available_actions` defaults to the alert's own account**, as the write tools do. It
+  used the first 100 accounts only, so an alert in account 101+ was offered 0 actions with no
+  error (now 7). The write tools' all-accounts fallback follows the `/accounts` cursor too
+  (`allAccountIds`).
+
+### Added
+
+- `uam_list_alerts`: `scopeIds` and `scopeType` (`ACCOUNT` default, or `SITE`), sent as the UAM
+  `scope` argument. Unscoped the global token listed 135,303 alerts across accounts; scoped to
+  one account 120,777, all in it; scoped to a site, all in that site. Each alert now carries
+  `accountId` and `siteId`.
+- `ha_list_workflows`: `accountIds`. One account returned 15 workflows (14 account-level, 1
+  site-level); its sites via `siteIds` returned 1, and unscoped returned 105.
+- `ha_list_workflows`: `nameContains`, sent as `name__contains`, the only name filter the API
+  honours (`name`, `search` and `query` return the unfiltered page). Live: 83 workflows, 1 match.
+- `ha_delete_workflow`: an ACTIVE workflow is refused with HTTP 400, so the tool now deactivates
+  it and retries once, reporting `deactivatedFirst: true` (live: 204 after deactivation).
+- `powerquery_schema_discover`: the LRQ fallback also reports session-level fields
+  (`account.id`, `site.id`, `serverHost`), which LOG returns under `serverInfo` for `addEvents`
+  and agent-shipped data.
+- `sdl_create_dashboard`: `config` may be an object as well as a JSON string.
+- `tools/live_learnings_check.mjs` (repo, host-only): re-checks every API behaviour the skills
+  document as measured live; `--lab <accountId>:<siteId>` adds reversible writes.
+
+### Docs
+
+- Tool descriptions state that an unscoped call on a global token spans every account, and to
+  pass the account or site the user named. `ha_export_workflow` notes that an unscoped export
+  holds every account's workflows (253 KB against 26 KB for one account).
+- The three `lrq-api.md` copies, `powerquery/SKILL.md`, `mgmt-console-api` (SKILL.md,
+  UNIFIED_ALERTS.md, querying-logs.md), `hyperautomation/SKILL.md`, `query-slicing.md`,
+  `CLAUDE.md`, `docs/mcp-tools.md` and the MCP README replace the old claim that `tenant: true`
+  means "a default account" with the measured behaviour, and document scoping per tool.
+- Skills (plugin 1.3.13) fold the API behaviours confirmed live on 2026-10-09 on several
+  consoles; each has an invariant test. Detection library: the settings posture read, paging
+  limits and the severity recipe, `core` labels, inheritance (500 while inheriting, per-rule site
+  copies, independent scopes), `Activating` to `Active`, no backfill, back-dated events, activity
+  3776, asset linking by `agent.uuid`. UAM: optional but answer-changing `scope` on
+  `alertAvailableActions`, `alertName` filter, `sort`, introspection, AI Investigation
+  availability. Hyperautomation: list filters and paging, run-now body `{"data": {}}`, deactivate
+  and delete paths, response-trigger limits and conversion, connections by API and by name at
+  run time, `send_email` per console, `GENERATE_UUID4`, JQ features.
+  SDL: collector auth per console, scope attribution checks, `addEvents` behaviour, per-scope
+  datatables, GraphQL introspection. PowerQuery: the scheduled-rule toggle, `disableStreaksLogic`
+  placement, inventory site columns, `site.id` types, correlation alerts per seed.
+- Code comments in `lib/hec.js` and `lib/credentials.js` now match the collector measurements.
+
+## 1.5.2
+
+One console token, a setup check that matches the tools, and a docs and code sync. Tool count
+stays 35.
+
+### Changed
+
+- **`S1_CONSOLE_API_TOKEN_SINGLE_SCOPE` and `tokenKind` are removed** from the MCP, the
+  launchers, the entrypoint allowlist, the `.mcpb` manifest, the Python clients
+  (`S1Client(token_kind=...)` is gone) and the docs. Every call uses `S1_CONSOLE_API_TOKEN`.
+  Live check 2026-10-08: IOC create, list and delete succeed with the regular token of a
+  service user scoped to one account. A 403 with code 4030010 (a token whose user spans several
+  accounts) now carries a hint: use a token minted at a single account or site, in its own
+  keychain profile (`setup --profile <name>`), and a second MCP entry with `S1_PROFILE=<name>`.
+  A stored `<profile>:S1_CONSOLE_API_TOKEN_SINGLE_SCOPE` item is no longer read, listed or
+  removed by `forget`; delete it by hand (see docs/upgrading.md).
+- **`S1_SCOPE` setup accepts `<accountId>` or `<accountId>:<siteId>` only** (`setup`, both
+  launchers, Python `keychain_set`). A group part used to be accepted and then rejected by every
+  SDL and PowerQuery tool (`Invalid S1-Scope`).
+- `setup` accepts every environment alias the server resolves (`S1_BASE_URL`,
+  `SDL_CONSOLE_API_TOKEN`, `S1_UAM_ALERT_INTERFACE_URL`, `SDL_S1_SCOPE`, `VT_API_KEY`, ...):
+  `cli.js` now builds its alias map from `credentials.js`.
+- Docker: `docker/.dockerignore` was never read (the build context is the repo root). It is now
+  `docker/Dockerfile.dockerignore`, with root-relative patterns.
+- **Licence: AGPL-3.0** (was MIT), matching ai-siem: the repo `LICENSE`, `package.json`, the
+  `.mcpb` manifest, the plugin and marketplace entries, and the image label
+  `org.opencontainers.image.licenses`.
+
+### Docs
+
+- Dashboards: first deploy is `sdl_create_dashboard {name, config, isPublic: true, scope}`,
+  updates are `sdl_get_file` then `sdl_put_file {udoId, content, expectedVersion}` (SKILL.md,
+  docs/skills.md and CLAUDE.md said `sdl_put_file` by path).
+- Catalogs list all 8 skills and 10 sdl-solutions; docs/mcp-tools.md lists all 33 purple-mcp
+  tools and the previously undocumented tool parameters; docs/testing.md lists all 35
+  s1-secops-mcp tools; the Windows launcher's `versions`, `help` and `S1_CLAUDE_MD_PATH` support
+  is documented; a troubleshooting step no longer prints a secret; broken in-text references
+  fixed; release notes before 1.4.6 removed (this CHANGELOG is the full history).
+
+### Plugin
+
+- The plugin build leaves each skill's `tests/` and `evals/` out of the package, except files the
+  skill's own SKILL.md or references name as user tools.
+
+## 1.5.1
+
+Security patch for the image. No tool, parameter or behaviour change in s1-secops-mcp; the tool
+count stays 35.
+
+- **Image `sentinelone/secops-mcps:1.5.1`:** the bundled VirusTotal MCP fork is repinned to
+  `97ca2b8`, which overrides two transitive npm dependencies:
+  - `proxy-addr` 2.0.7 to 2.0.8, CVE-2026-90711 (critical, CVSS 9.1);
+  - `@modelcontextprotocol/sdk` 1.26.0 to 1.32.1, CVE-2026-104850 (high, CVSS 7.5).
+
+  Neither was reachable: the VirusTotal server runs on stdio, never loads Express or `proxy-addr`
+  (checked with a module-load hook through `tools/list`), and the SDK advisory excludes servers and
+  stdio clients. Both are fixed anyway so that image scans come back clean. The remaining Scout
+  findings are Debian 13 packages with no fixed version yet (expat, zlib, plus lows).
+- The launchers default to `sentinelone/secops-mcps:1.5.1`, and the docs pin it.
+- CI: `docker-publish.yml` carried `S1_MCP_VERSION: '1.4.0'`, which fails its own check against
+  `docker/build.sh`; it now matches. `docker/README.md` lists the actual VirusTotal and Purple
+  pins.
+
+## 1.5.0
+
+Credentials move to the OS keychain; plaintext files and the HTTP transport are gone.
+Every change below was verified live on an S-26.3.4 tenant on 2026-10-07/08 (A/B against
+1.4.0 and image 1.4.10). Tool count 35 (new: `s1_api_download`, `uam_set_verdict`,
+`uam_assign_alert`).
+
+### Breaking
+
+- **No credentials file, anywhere.** The `credentials.json` discovery chain (`S1_CREDS_FILE`,
+  `COWORK_WORKSPACE`, cwd walk-up, `~/mnt/*`, `CLAUDE_CONFIG_DIR/sentinelone`,
+  `~/.config/sentinelone`) is removed. Values resolve per name from environment variables,
+  then the OS keychain (service `sentinelone-mcp`, account `<profile>:<NAME>`, profile from
+  `S1_PROFILE`, default `default`). Migrate with `s1-secops-mcp setup --import-json <file>`,
+  check with `s1-secops-mcp status`, then delete the file.
+- **stdio only.** The Streamable HTTP transport, bearer tokens (`MCP_BEARER_TOKENS*`) and the
+  team VM deployment (`deploy/`: install.sh, systemd, Caddy, bridge) are removed.
+  `--transport http` and `MCP_TRANSPORT=http` now exit 2 instead of starting.
+- **Docker: secrets over stdin.** `-e S1_CONSOLE_API_TOKEN` still works but is readable through
+  `docker inspect`. The new host launcher `docker/s1-secops-mcp-launch.sh` (macOS/Linux) and
+  `.ps1` (Windows) read the keychain and send the values over stdin
+  (`S1_SECRETS_STDIN=1` in `entrypoint.sh`), so the MCP client config holds no secret.
+  Measured: secret hits in `docker inspect` and `ps eww` went from 3 to 0 per server.
+
+### New
+
+- Keychain backends: macOS `/usr/bin/security` (writes via `security -i` on stdin), Linux
+  `secret-tool` (stdin; headless, missing-tool, locked and timeout cases give a clear reason
+  and never fall back to a file), Windows Credential Manager via the optional
+  `@napi-rs/keyring` dependency. `S1_KEYCHAIN=off` disables it.
+- CLI: `setup` (no-echo prompts, or `NAME=value` lines on stdin; validates values; reads back
+  every write), `status` (source per value, secrets masked), `forget`, and `exec -- <cmd>`,
+  which runs purple-mcp or the VirusTotal MCP natively with keychain values mapped to
+  `PURPLEMCP_*` and `VT_API_KEY`.
+- purple-mcp threat intelligence enabled from the same keychain VT key. The launchers
+  (`s1-secops-mcp-launch.sh` / `.ps1`) now send `VIRUSTOTAL_API_KEY` to purple-mcp, the
+  entrypoint maps it to `PURPLEMCP_VT_API_KEY` for purple-mcp only and then unsets
+  `VIRUSTOTAL_API_KEY` / `VT_API_KEY` in that container, and `exec` sets
+  `PURPLEMCP_VT_API_KEY` too. Verified live 2026-10-08. The VirusTotal MCP stays the primary
+  enrichment and pivot server; use purple-mcp `threat_intel_search` for VT Intelligence hunts
+  and never call `threat_intel_get_file_relationships` or `threat_intel_get_file_behavior`
+  (0.8M to 27M characters per call). See docs/mcp-tools.md.
+- Redaction: configured secret values are masked in all tool output and logs; error output and
+  logs also mask `ApiToken`/`Bearer`/`Basic`/`Splunk` token-shaped values.
+- `powerquery_run`: `queryType: "LOG"` (raw events, every parsed field, `truncatedByServerCap`),
+  `slices` (2-15, parallel) with `merge {keys,sum,min,max}`; a trailing `| sort` / `| limit` is
+  applied after the merge, other post-group commands and non-additive aggregates are refused.
+  Live: 2/8/15 slices match unsliced exactly over 24h and 7d.
+- `outputFile` on `powerquery_run` (.csv/.jsonl/.json), `s1_api_get`, `ha_export_workflow` (ZIP),
+  and the new `s1_api_download` (binary GET to file). Paths must be absolute and inside
+  `S1_OUTPUT_DIRS` (default home and temp), no overwrite unless asked, no symlinks (including
+  dangling ones), files mode 0600, path validated before the API call.
+- `tokenKind: "single_scope"` on `s1_api_*` uses `S1_CONSOLE_API_TOKEN_SINGLE_SCOPE` (IOC
+  writes); never falls back to the default token.
+- Optional Claude Desktop extension (`mcpb/`), sensitive fields stored by Desktop in the OS store.
+- UAM alert management matches the console. `uam_set_verdict` (S1/alert/analystVerdictUpdate,
+  the 20 AnalystVerdict values, `TRUE_POSITIVE` / `FALSE_POSITIVE` / `SUSPICIOUS` refused before
+  any request) and `uam_assign_alert` (S1/alert/assignUser by numeric `userId`, by `email`
+  resolved through `GET /users?email=`, or `unassign: true`, which sends `value: null`). These
+  and `uam_set_status` send the console's `alertTriggerActions` document verbatim, captured from
+  a console HAR: `?opname=AlertTriggerActions`, `scope` = the alert's own account, `viewType:
+  ALL`, one action, filter by id. Each reads the alert first, re-reads it afterwards, and fails
+  unless the alert shows the requested value; the result has `outcome`
+  (`applied`/`already_set`/`scheduled`), `verified`, `before` and `after`. Optional
+  `scopeIds`/`scopeType` override the scope.
+- `MISSING_PERMISSION` names the RBAC permission for the alert type ("Unified Alerts > STAR /
+  Endpoint / Identity / Mobile / Generic Alerts: Manage", plus the legacy STAR Rule Alerts
+  permissions for STAR), the console path to grant it, and, when the token can read its own
+  role (`GET /user`, `GET /rbac/role/{id}`), which Manage permissions that role lacks. It also
+  re-reads the alert and reports that it is unchanged. Live: STAR alert writes succeeded and an
+  ingested alert's writes failed with a role that has no Unified Alerts Manage permission;
+  the request shape (with or without `scope` / `viewType`) did not change either outcome.
+
+### Fixed
+
+- Ids beyond 2^53 returned as JSON numbers (SDL shareResource dashboard ids) were rounded,
+  so a follow-up get or delete missed the dashboard. Responses are now parsed with exact
+  integers (`lib/json.js`), and `sdl_share_dashboard` returns the id it was given.
+- `powerquery_run` results are parsed the same way: ids and nanosecond timestamps beyond 2^53
+  come back as exact strings instead of rounded numbers, and sliced merges add and compare
+  them exactly (BigInt). Float literals such as `1e21` stay numbers.
+- LRQ launch retries 429/502/503/504 (not a plain 500, which SDL returns for some invalid
+  queries).
+- `edrStrict: true` no longer fails with "Unknown EDR field 'tag'": the metering filter is not
+  added to strict EDR queries.
+- `uam_list_alerts` `searchText` matched nothing (`fieldId '*'` is rejected); it now matches
+  `alertName`.
+- `s1_api_post` reports a GraphQL `errors[]` response with no data as an error.
+- LRQ: a poll answered 404 "Requested token=... not found" (seen in three A/B runs; a rerun
+  always succeeded) relaunches the query once instead of failing it. A second 404 is fatal.
+- `uam_set_status` now verifies by re-reading the alert, and an invalid status is refused before
+  any request.
+- `uam_get_alert` returns `assignee.userId` and `ticketId`.
+- `uam_available_actions` no longer offers `scopeType: GLOBAL` (the API rejects it);
+  `uam_list_alerts` accepts `viewType: DLP`.
+- `uam_post_alert`: the `alert` parameter description no longer tells callers to reference a
+  previously posted indicator by uid (that endpoint is gone); it describes the inline
+  `related_events[]` shape, the single `resources[]` entry and the Fingerprint-array hashes.
+
+## 1.4.0
+
+From the S-26.2.x / S-26.3.x release-note review, each verified on a live S-26.3.4 tenant on
+2026-10-05. Tool count stays 32.
+
+### `powerquery_run`: optional `edrStrict`
+
+`edrStrict: true` sends the LRQ launch with a top-level `scheme: "edr"`. An unknown or wrongly
+cased EDR field (for example `Endpoint.name`) then fails with HTTP 400 `Unknown EDR field: ...`
+instead of silently returning 0 rows; correct fields return the same rows (6,709 with or without
+it on the test query). Without it, and with an `i.scheme="edr"` filter inside the query, a typo
+still returns 0 rows. The parameter must be top level: inside `pq` the API answers 400
+`Invalid JSON`. Default off, so existing calls are unchanged.
+
+### `engines.node` is `>=24`
+
+Node 18 and 20 are end of life. CI and the image already run Node 24.
+
+## 1.3.10
+
+Fixes from a field smoke test (2026-10-02), each reproduced and verified on a live
+tenant on 2026-10-03. Tool count stays 32.
+
+### SDL ingest-metering rows are excluded by default
+
+Every ingest writes receive-time accounting rows under the source's own
+`dataSource.name`: `tag='logVolume'`, with `metric` / `value` / `path1`, and they also
+carry `sca:bytesToCharge` and `sca:ingestTime`. They inflated per-source counts and
+made a silent source look live. Over a fixed 12h window they were 7,390 of 383,044 rows.
+
+- `powerquery_run` and `powerquery_enumerate_sources` add `tag != 'logVolume'` to the
+  initial filter (new `lib/metering.js`), where dropping rows costs least, and return
+  `effectiveQuery`. `!=` keeps rows that have no `tag`; the older
+  `(tag != 'logVolume' OR !(tag = *))` form returned the same 375,654 rows. The filter
+  is not added when the query mentions `logVolume` or starts with `| datasource`,
+  `| dataset`, `| join` or `| union`. `includeMetering: true` opts out.
+- `powerquery_schema_discover` over-fetches and drops metering rows client-side, and
+  reports `excludedMeteringRows`. Before this, a sample could be partly or entirely
+  metering (42 to 64% of rows on 4 sources), so the reported schema included fields
+  the source doesn't have.
+
+### `sdl_create_dashboard`: tab label key is `tabName`
+
+A tab labelled with `name` was refused by the API as "one of the tabs in dashboard
+has a blank name", which doesn't say which key it wanted. The tool now catches this
+before sending and names the key. The description shows the `tabName` shape and the
+60-column panel grid.
+
+### `sdl_save_dashboard_layout` only moves and resizes panels
+
+Tested live on four dashboards: titles, markdown and queries in the payload were
+ignored, and only the layouts were applied, matched by position in the array. A
+shorter payload changed nothing, and a longer one was refused ("Index 4 out of bounds
+for length 4"). The tool now reads the tab first and refuses a payload whose panel
+count differs. It also warns when content changes would be dropped. The description
+no longer says the tool can add or remove panels.
+
 ## 1.3.9
 
 Three defects from a field smoke test, plus the delivery-channel fault that kept

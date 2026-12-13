@@ -3,7 +3,7 @@
 Ready-to-deploy PowerQuery bodies for STAR / Custom Detection / PowerQuery Alerts. Each rule:
 
 - Is sized for the 1,000-row / 1 MB alert budget.
-- Uses no `nolimit`, no `compare`, no subqueries.
+- Uses no `nolimit`, and stays within the scheduled-rule restrictions before its first `| group` (`references/detection-rules.md`, "Scheduled-rule limits").
 - Emits `agent.uuid` + `src.process.storyline.id` (or an equivalent asset key) so the detection engine maps the finding to the right asset.
 - Carries `oldest(timestamp)` / `newest(timestamp)` as first / last seen.
 - Ends with `| sort -count | limit N` to cap alert volume.
@@ -78,7 +78,7 @@ src.process.cmdline matches '(?i)\\s-(e|en|enc|enco|encod|encode|encoded|encoded
 ```text
 event.type = 'Process Creation'
 src.process.name in ('certutil.exe', 'bitsadmin.exe', 'mshta.exe', 'regsvr32.exe', 'rundll32.exe')
-(src.process.cmdline contains 'http://' or src.process.cmdline contains 'https://' or src.process.cmdline contains 'frombase64string')
+src.process.cmdline contains ('http://', 'https://', 'frombase64string')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -96,7 +96,7 @@ src.process.name in ('certutil.exe', 'bitsadmin.exe', 'mshta.exe', 'regsvr32.exe
 ```text
 event.type = 'Process Creation'
 src.process.name = 'rundll32.exe'
-src.process.cmdline matches '(?i)javascript:'
+src.process.cmdline contains 'javascript:'
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -115,8 +115,8 @@ src.process.cmdline matches '(?i)javascript:'
 ### Run-key / RunOnce registry write (T1547.001)
 
 ```text
-event.type = 'Registry Value Modified'
-registry.keyPath matches '(?i)(\\\\Run\\\\|\\\\RunOnce\\\\|\\\\RunServices\\\\)'
+event.type in ('Registry Value Create', 'Registry Value Modified')
+registry.keyPath contains ('\\Run\\', '\\RunOnce\\', '\\RunServices\\')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -152,7 +152,7 @@ src.process.cmdline matches '(?i)(schtasks\\s+/create|new-scheduledtask|register
 
 ```text
 event.type = 'Process Creation'
-src.process.cmdline matches '(?i)(__EventFilter|CommandLineEventConsumer|FilterToConsumerBinding)'
+src.process.cmdline contains ('__EventFilter', 'CommandLineEventConsumer', 'FilterToConsumerBinding')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -171,8 +171,8 @@ src.process.cmdline matches '(?i)(__EventFilter|CommandLineEventConsumer|FilterT
 ### UAC bypass via fodhelper / computerdefaults (T1548.002)
 
 ```text
-event.type = 'Registry Value Modified'
-registry.keyPath matches '(?i)\\\\Classes\\\\ms-settings\\\\Shell\\\\Open\\\\command'
+event.type in ('Registry Value Create', 'Registry Value Modified')
+registry.keyPath contains '\\Classes\\ms-settings\\Shell\\Open\\command'
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -190,7 +190,7 @@ registry.keyPath matches '(?i)\\\\Classes\\\\ms-settings\\\\Shell\\\\Open\\\\com
 
 ```text
 event.type = 'Process Creation'
-src.process.cmdline matches '(?i)(printspoofer|juicypotato|tokenvator|getsystem)'
+src.process.cmdline contains ('printspoofer', 'juicypotato', 'tokenvator', 'getsystem')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -211,11 +211,7 @@ src.process.cmdline matches '(?i)(printspoofer|juicypotato|tokenvator|getsystem)
 
 ```text
 event.type = 'Process Creation'
-(
-  src.process.cmdline contains 'wevtutil cl'
-  or src.process.cmdline matches '(?i)Clear-EventLog'
-  or src.process.cmdline matches '(?i)Clear-WinEvent'
-)
+src.process.cmdline contains ('wevtutil cl', 'Clear-EventLog', 'Clear-WinEvent')
 | group
     count      = count(),
     first_seen = oldest(timestamp),
@@ -276,7 +272,7 @@ event.type = 'Process Creation'
 event.type = 'Process Creation'
 (
   (src.process.name in ('procdump.exe', 'procdump64.exe') and src.process.cmdline contains 'lsass')
-  or src.process.cmdline matches '(?i)(mimikatz|sekurlsa|secretsdump|comsvcs\\.dll)'
+  or src.process.cmdline contains ('mimikatz', 'sekurlsa', 'secretsdump', 'comsvcs.dll')
 )
 | group
     count      = count(),
@@ -417,16 +413,16 @@ Normalizing by `queryspan` keeps the threshold meaningful whatever lookback the 
 ### DNS to low-reputation TLD
 
 ```text
-event.category = 'network'
+event.category = 'dns'
 event.type = 'DNS Resolved'
-dns.request matches '(?i)\\.(top|xyz|tk|ml|cf|gq|ga)$'
+event.dns.request matches '(?i)\\.(top|xyz|tk|ml|cf|gq|ga)\\.?$'
 | group
     queries    = count(),
     first_seen = oldest(timestamp),
     last_seen  = newest(timestamp),
     host       = any(endpoint.name),
     process    = any(src.process.name)
-  by agent.uuid, dns.request
+  by agent.uuid, event.dns.request
 | filter queries >= 5
 | sort -queries
 | limit 100
@@ -563,7 +559,7 @@ When a rule is otherwise correct but fires on 1-2 known-good patterns, use a `lo
 
 The `group` destroys every non-aggregated field, so the lookup key MUST be carried through as an aggregate (`path = any(src.process.image.path)`) and the lookup keyed on that alias. Keying the lookup on `src.process.image.path` after the group suppresses nothing: A/B-validated read-only 2026-07-29 via LRQ v2, projecting `src.process.image.path` after this group returns 400 "undefined field 'src.process.image.path'", while the `path = any(...)` alias projects populated values. Alternatively, run the `lookup` BEFORE the `group` (see `references/detection-rules.md` pattern 4), at per-event cost.
 
-The allowlist datatable needs a key column `image_path` (the full process image path) and a column `allowed` (any truthy value). Table size is rarely the constraint (lookup datatables can be up to 150 MB per table, operator-confirmed; scheduled rules may enforce a smaller row cap, see `references/detection-rules.md`). Prefer an opt-in allowlist over an opt-out denylist; the allowlist stays bounded.
+The allowlist datatable needs a key column `image_path` (the full process image path) and a column `allowed` (any truthy value). A `/datatables/` table is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `references/commands-reference.md`, `lookup`); an exact `lookup` before the first `group` of a scheduled rule accepts up to 10,000 rows (see `references/detection-rules.md`). Prefer an opt-in allowlist over an opt-out denylist; the allowlist stays bounded.
 
 ---
 

@@ -21,12 +21,16 @@ Full reference for PowerQuery expression syntax. Read when the query needs anyth
 |---|---|
 | AND | `a b`, `a and b`, `a AND b`, `a && b` |
 | OR | `a or b`, `a OR b`, `a \|\| b` |
-| NOT | `not a`, `NOT a`, `!a` |
+| NOT | `!(a)`, `NOT (a)`: always parenthesise a negated comparison (see below) |
 | Arithmetic | `+ - * / %` (modulo), unary `-x` |
 | Comparison | `< <= > >= == != =` (= is synonym for ==) |
 | Ternary | `cond ? then : else` (put spaces around the `:`: it can be parsed as an identifier character otherwise) |
 
 Parentheses work as expected: `a AND (b OR c)`.
+
+**Negation binds tighter than the comparison, so a negated predicate needs parentheses.** `NOT src.process.name contains 'svchost.exe'` and `!src.process.name contains 'svchost.exe'` do not mean "name does not contain": the negation applies to the bare field first, and the query silently returns 0 rows with no error. `!(src.process.name contains 'svchost.exe')` is the correct form. The same applies to `=` and `in` (regression cases `not-without-parens-is-silent-zero`, `bang-without-parens-is-silent-zero`).
+
+**A bare field or variable is not a truthiness test in `filter`.** `| filter x` is read as a text search for the value, not "x is truthy", and returned 0 rows where `| filter bool(x)` returned every row (regression case `bare-variable-filter-is-message-contains`). Use `bool(x)`, `x = *`, or an explicit comparison. The same holds for `!` before a bare field or `let` variable: `| let priv = net_rfc1918(dst.ip.address) | filter !priv` is a text search and keeps every row (regression case `bang-let-variable-keeps-rows`). Write `| filter priv = false`, `| filter !(priv = true)` or `| filter !(bool(priv))`. `!` before a function call (`| filter !net_rfc1918(dst.ip.address)`) and `!` in `let`, `group` and `columns` negate as expected.
 
 ---
 
@@ -42,7 +46,7 @@ src.process.cmdline contains:matchcase 'PowerShell'            // case-sensitive
 
 Case-insensitive by default. Cannot be used on numeric values. The OR form is much faster than chaining `contains … OR contains …`.
 
-> **queryLang 2.0 vs 1.0 operators in Custom Detection rule bodies.** These are the `queryLang 2.0` operators. The S1QL-1.0 forms are different tokens: `contains:anycase` is the 2.0 spelling of 1.0 `ContainsCIS`, and `in:anycase` replaces 1.0 `In`. Custom Detection rules (events / correlation / scheduled) all run at `queryLang 2.0`, so their bodies must use the 2.0 operators. Confirmed live (2026-07): an events rule authored with the 1.0 operator `ContainsCIS` was accepted at create time but never fired; rewritten with `contains:anycase` it fired immediately. The API does not warn, it stores the 1.0 operator and the rule silently matches nothing. Lint rule bodies for 1.0 operators (`ContainsCIS`, `In`, etc.) before deploy.
+> **queryLang 2.0 vs 1.0 operators in Custom Detection rule bodies.** These are the `queryLang 2.0` operators. The S1QL-1.0 forms are different tokens: `contains:anycase` is the 2.0 spelling of 1.0 `ContainsCIS`, and `in:anycase` replaces 1.0 `In`. Scheduled and correlation rules always run at `queryLang 2.0`; an events rule runs at the `queryLang` it was created with. Set `queryLang: "2.0"` on `events` rules whose filter uses 2.0 operators (`in:anycase`, `contains:anycase`, `starts_with`, `ends_with`, `matches:matchcase`); an omitted `queryLang` is stored as `1.0` and a 2.0 operator then matches nothing. A 1.0 operator such as `ContainsCIS` in a 2.0 body is accepted at create and matches nothing, so write bodies with the 2.0 operators. Lint rule bodies for 1.0 operators (`ContainsCIS`, `In`, etc.) before deploy.
 
 ### `matches`: regex
 
@@ -52,7 +56,17 @@ src.process.cmdline matches ('regex1', 'regex2')               // OR of multiple
 src.process.cmdline matches:matchcase 'CaseSensitive'
 ```
 
-Case-insensitive by default. Regex has a 1,000-byte ceiling. Double-escape special characters (`\\d`, `\\s`, `\\\\` for a literal backslash). See §5 for escaping levels.
+Case-insensitive by default, and an unanchored search: `matches 'owershel'` finds `powershell.exe`, exactly like `contains`. Anchor with `^` and `$` for a whole-value match. Regex has a 1,000-byte ceiling. Double-escape special characters (`\\d`, `\\s`, `\\\\` for a literal backslash). See §5 for escaping levels.
+
+### `starts_with` / `ends_with`: prefix and suffix
+
+```text
+src.process.name starts_with 'svc'
+src.process.name ends_with '.exe'
+src.process.name starts_with:matchcase('Svc')                 // case-sensitive
+```
+
+Case-insensitive by default; `:matchcase` makes them case-sensitive. Valid in the initial filter and in `filter` / `let`. They return exactly the same rows as the anchored regex (`matches '^svc'`, `matches '\\.exe$'`) and read more clearly (regression cases `starts-with-*`, `ends-with-*`).
 
 ### `in`: exact equals any of
 
@@ -64,10 +78,15 @@ event.login.type in:anycase ('network')  // case-insensitive variant
 
 Default is case-sensitive (opposite of `contains`). Cannot match null. Quote strings; leave numbers and booleans bare.
 
+`any(f1, f2, ...) in (...)` tests several fields against one list and is true when any of them matches: `any(src.process.name, tgt.process.name) in ('svchost.exe')` returns the same rows as the OR of the two single-field tests (regression case `any-in-literal-list`).
+
+The list can also come from a query: `field in (inner query)`. That is a subquery, with its own rules (one field only, raw fields only, null and empty-inner behaviour); see `commands-reference.md` §14.
+
 ### Equality and inequality
 
 ```text
 endpoint.name = 'DC-1'                   // exact equal (case-sensitive for strings)
+event.type = 'Process Creation'          // enum-like fields too: 'process creation' returns nothing
 indicator.name != 'RawVolumeAccess'
 indicator.name !=*                       // never valid; use !(x=*) for is-null
 ```
@@ -82,9 +101,9 @@ dataSource.name = *                      // "field is present/non-null"; use as 
 indicator.category = *                   // same pattern; works for any field
 !(indicator.category = *)               // field is null / missing
 
-// 2. ALL-COLUMN TEXT SEARCH (initial filter only)
-* contains 'evil.com'                    // find text in ANY indexed field, initial filter only
-* matches 'regex'                        // regex across all indexed fields, initial filter only
+// 2. ALL-COLUMN TEXT SEARCH (cheapest in the initial filter)
+* contains 'evil.com'                    // find text in ANY indexed field
+* matches 'regex'                        // regex across all indexed fields
 $"regex"                                 // shorthand for message matches "regex" (initial filter only)
 
 // 3. EMPTY INITIAL FILTER (all events)
@@ -95,7 +114,7 @@ Key facts about `*`:
 
 - `*` by itself is NOT a valid filter. `*` alone returns HTTP 500 ("Don't understand [*]"). Never use `*` as the only initial token.
 - **`field = *`** (attribute wildcard) checks whether a specific field is present/non-null. Use `dataSource.name=*` as a query-opener for aggregations over all events that have that field. Confirmed working on live tenant.
-- **`* contains` / `* matches`** (all-column search) searches across ALL indexed fields. Only works in the **initial filter** (before the first `|`). Not valid in `| filter …` after a pipe, not in Alerts, not in dashboards. Much faster than `message contains` on JSON-blob sources.
+- **`* contains` / `* matches`** (all-column search) searches across ALL indexed fields. Cheapest in the **initial filter** (before the first `|`). It also works in `| filter …` on raw events, but there it runs after the scan (live-verified 2026-11-05: `event.type='Process Creation' | filter * contains 'svchost'` returned the same count as the initial-filter form; regression case `allfield-search-after-pipe`). Not valid in Alerts; use after `| group` / `| columns` and in dashboards was not tested. Much faster than `message contains` on JSON-blob sources. It also matches SentinelOne's own `alert`, `indicator` and `ActivityFeed` records, which quote the same values: add `!(dataSource.name in ('alert', 'indicator', 'ActivityFeed'))` for telemetry hunts, or group by `dataSource.name` (see `references/pitfalls.md`).
 - These two idioms are NOT interchangeable: `dataSource.name=*` checks a specific field for null; `* contains 'value'` searches all fields for a substring.
 
 ### Phrasebook: natural-language asks to canonical operator
@@ -104,8 +123,8 @@ When a user describes the search in English, the phrasing usually maps to one of
 
 | User asks for | Canonical PQ |
 |---|---|
-| "all column search" / "search all fields" / "search everything for X" / "anywhere in the event" / "wherever it appears" | `* contains 'value'` (initial filter only) |
-| "regex across every field" / "pattern match anywhere" | `* matches 'regex'` (initial filter only) |
+| "all column search" / "search all fields" / "search everything for X" / "anywhere in the event" / "wherever it appears" | `* contains 'value'` (in the initial filter, where it is cheapest) |
+| "regex across every field" / "pattern match anywhere" | `* matches 'regex'` (in the initial filter, where it is cheapest) |
 | "query all events for a source" / "aggregate over all logs" / "group by field across everything" | `dataSource.name=* \| group count=count() by dataSource.name`: field presence as opener |
 | "is this field set" / "rows where X is populated" | `field = *` |
 | "field is missing / null / empty" | `!(field = *)` |
@@ -121,6 +140,21 @@ Three common mistakes the phrasebook prevents:
 - "Search all data" sounds like a scope instruction (every site, all time) but is almost always a field-coverage instruction (every column). Map to `* contains`, not to a wider time range or `tenant=true` request body.
 - Reaching for `message contains 'value'` for value-anywhere lookups is a performance cliff on JSON-blob sources. `* contains 'value'` indexes across parsed fields and is dramatically faster. See `references/pitfalls.md` → "Reaching for `message contains` on a JSON-blob source".
 - Confusing `field=*` (attribute wildcard / field-is-present check) with `* contains 'value'` (all-column text search). They are different operators: `dataSource.name=*` is a null check on one field; `* contains 'value'` searches all fields for a substring.
+
+---
+
+### `any()` / `all()`: one predicate across several fields
+
+```text
+| filter any(src.process.name, tgt.process.name) = 'svchost.exe'      // true if either field matches
+| filter all(src.process.name, tgt.process.name) contains '.exe'      // true only if both match
+```
+
+They return the same rows as the explicit OR / AND (regression cases `any-fieldset-predicate`, `all-fieldset-predicate`). Use them in the initial filter or a `filter` before the first `group`. They are not expressions: inside `let` they are read as the `any()` aggregate and fail with HTTP 400 `'any' is a grouping function` (regression case `any-not-allowed-in-let`).
+
+### Triple-quoted strings
+
+`"""..."""` holds single and double quotes without escaping: `let t = """it's "both" quotes"""` (regression case `triple-quoted-string`). Useful for regexes and command lines full of quotes.
 
 ---
 
@@ -166,10 +200,11 @@ Shortcuts work in EDR and XDR data views. They are not supported for command nam
 
 ## 5. Regex dialect and escaping levels
 
-The engine uses `java.util.regex` semantics (also compatible with Python `re`). Some operations are unavailable:
+The engine uses `java.util.regex` semantics (also compatible with Python `re`):
 
-- **Lookaheads and lookbehinds are NOT supported** (performance reasons).
-- **Named capture groups are NOT supported.** Use positional groups and `\1`, `\2` (in agent parsers) or `$1`, `$2` (in SDL parsers).
+- **Lookaheads (`(?=…)`, `(?!…)`) and named groups (`(?<name>…)`) are accepted** by `matches` (live-verified 2026-11-05 on two tenants; regression cases `regex-lookahead-accepted`, `regex-lookahead-negative-control` and `regex-named-group-accepted`). Lookbehinds were not tested. They cost more than plain patterns, so keep them out of high-volume initial filters where a simpler pattern works.
+- **Lazy quantifiers (`.*?`, `+?`) are accepted and match lazily** (regression case `regex-lazy-is-lazy`). A negated character class (`[^"]*`) is still cheaper and clearer.
+- For back-references in replacements use positional groups: `$1`, `$2` in `replace()` and SDL parsers, `\1`, `\2` in agent parsers.
 - Default is case-insensitive. Append `:matchcase` for case-sensitive.
 - Max regex length: 1,000 bytes.
 
@@ -203,7 +238,7 @@ When specifying a time range in Event Search (and implicitly for PowerQuery time
 - Time-span shortcut: `From=3d To=+16h` means "16-hour window starting 3 days ago".
 - Start is inclusive; End is exclusive. Leave End empty to mean "now".
 
-When calling the Purple MCP `powerquery` tool, pass ISO-8601 with an explicit offset: `2026-04-19T06:00:00Z` or `2026-04-19T06:00:00-04:00`. Use the `get_timestamp_range` helper to build a range relative to now.
+When calling `powerquery_run` with `startTime` / `endTime`, pass ISO-8601 with an explicit offset: `2026-04-19T06:00:00Z` or `2026-04-19T06:00:00-04:00`. For a range relative to now, pass `hours` instead.
 
 ---
 
@@ -228,3 +263,5 @@ The engine works with booleans, 64-bit floats, UTF-8 strings, and null.
 - **Boolean context**: `null`, `0`, `""` → false. Everything else → true. Use `bool()` to be explicit.
 
 In `group` and `let`, a reference to a field not present in an event yields `null` (not an error).
+
+**String-to-number comparison is lenient on raw fields and strict after `group`.** In the initial filter and in `filter` on a raw field, `dst.port.number = '443'` matches the same rows as `dst.port.number = 443` (regression case `scan-phase-coerces-string-number`). After `group` (or on a computed value) the comparison is strict: `| group n=count() by p=dst.port.number | filter p='443'` returns 0 rows with no error while `filter p=443` returns the row (regression case `post-group-comparison-is-strict`). Compare with matching types after aggregation: numeric literal, or `number(x)`.

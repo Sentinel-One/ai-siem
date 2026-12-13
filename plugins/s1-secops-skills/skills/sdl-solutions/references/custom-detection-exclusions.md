@@ -46,6 +46,8 @@ Whatever the prompt leaves out, confirm it with the questions below before deplo
 
 This solution can build the exclusion into any of three STAR Custom Detection rule types. **Always ask which one before configuring anything else**, because the parameters and the exclusion mechanic differ by type:
 
+First Seen rules (`queryType: "uebafirstseen"`) take an exclusion only as a clause in their own filter, for example `AND !(tgt.process.name in:anycase ('<name>', '<name>'))` in `data.s1ql`; the API accepts this form. The platform's Detection Exclusions feature does not apply to First Seen rules.
+
 | | Single-event (`queryType: "events"`) | Correlation (`queryType: "correlation"`) | Scheduled (`queryType: "scheduled"`) |
 |---|---|---|---|
 | Detection body | one boolean S1QL filter, NO pipes, in `data.s1ql` | boolean S1QL sub-queries (NO pipes) in `data.correlationParams.subQueries[]`; `s1ql` stays `""` | PowerQuery (pipes) in `data.scheduledParams.query` |
@@ -104,7 +106,7 @@ Deploy envelope (render `assets/exclusion_detection_single_event.template.json`)
 
 Single-event rule rules:
 
-- **Backslash escaping (validated).** The engine matches a SINGLE backslash. Write one backslash in the console UI (`('corp\jdoe')`, `matches '(?i)\s...'`); double each backslash in the JSON POST body (`corp\\jdoe`, `\\s`) so JSON decoding restores one. The double-backslash form typed into the UI does NOT match.
+- **Backslash escaping.** Double every backslash in the rule text, in the console and in the API rule text alike (`('corp\\jdoe')`, `matches '(?i)\\s...'`). A single backslash escapes the next character, so `('corp\jdoe')` is `corpjdoe` and never matches the account. The JSON POST body doubles each one again (`corp\\\\jdoe`). Details: `powerquery/references/detection-rules.md`, "S1QL string escaping".
 - **`in:anycase`** makes the exclusion case-insensitive. Match the exact value format the field carries (for example `src.process.user` is `DOMAIN\username` on EDR).
 - **No lookup, no dashboard.** The list is hardcoded; to change it, edit the rule body (`PUT /web/api/v2.1/cloud-detection/rules/{id}`). For a large or frequently-changing list, use the scheduled path instead.
 - **Auto-binds the Target Asset** from the matched event; no `entityMappings` needed.
@@ -135,7 +137,7 @@ Worked example (encoded-PowerShell spike per user, excluding engineering account
       "entity": "user", "matchInOrder": false, "timeWindow": {"windowMinutes": 60},
       "subQueries": [
         {"matchesRequired": 2,
-         "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\s-enc' and NOT (src.process.user in:anycase ('corp\\jdoe','corp\\asmith'))"}
+         "subQuery": "event.type = 'Process Creation' and src.process.name in ('powershell.exe','pwsh.exe') and src.process.cmdline matches '(?i)\\\\s-enc' and NOT (src.process.user in:anycase ('corp\\\\jdoe','corp\\\\asmith'))"}
       ]
     }
   },
@@ -146,8 +148,8 @@ Worked example (encoded-PowerShell spike per user, excluding engineering account
 Render `assets/exclusion_detection_correlation.template.json`. Correlation rule rules:
 
 - **`queryLang` MUST be `"2.0"`.** A correlation POST without it (or with `"1.0"`) returns HTTP 400 `query lang must be 2.0`. `s1ql` stays an empty string; the logic is in `correlationParams`.
-- **`correlationParams` shape:** `entity` is one of `user`/`process`/`ip`/`endpoint`/`storyline`/`custom`/`none`; `matchInOrder` (`true` = ordered A-then-B sequence); 1 to 10 `subQueries[]` each `{subQuery, matchesRequired}`; `timeWindow.windowMinutes` is one of {1,5,10,30,60,240,480,720}.
-- **Same backslash escaping as single-event** (one backslash in the UI, double each backslash in the JSON POST body so JSON decoding restores one).
+- **`correlationParams` shape:** `entity` is one of `user`/`process`/`ip`/`endpoint`/`storyline`/`custom`/`none`; `matchInOrder` (`true` = ordered A-then-B sequence); 1 to 10 `subQueries[]` each `{subQuery, matchesRequired}`; `timeWindow.windowMinutes` is one of {10,30,60,240,480,720}.
+- **Same backslash escaping as single-event** (every backslash doubled in the rule text, doubled again in the JSON POST body).
 - **Append the negative list to every sub-query keyed to the excluded entity**, or the allowlisted entity can still satisfy the threshold through an un-filtered sub-query.
 - **No lookup, no dashboard** (no pipes): the list is hardcoded in the sub-query; to change it, edit the rule (`PUT /web/api/v2.1/cloud-detection/rules/{id}`). For a large or dynamic list, use the scheduled path.
 - **Inline mitigation is available** (like single-event): set `treatAsThreat`/`networkQuarantine` deliberately for active response.
@@ -194,7 +196,7 @@ on a host-style field (`edge`: list entry `EDGE-NYC` matched `edge-nyc`, proving
 `app.example.net` 2,933), and exact `=` (`www.example.com`, 3,007).
 
 **STAR scheduled-rule operator support (tenant-confirmed).** The rule trigger validator accepts
-`=`, `=:anycase`, and `left join`, but REJECTS `=:cidr` ("lookupType 'CIDR' is not supported") and
+`=`, `=:anycase`, and `left join`, but before the first `| group` (where an exclusion anti-join sits) it REJECTS `=:cidr` ("lookupType 'CIDR' is not supported") and
 `=:wildcard` ("lookupType 'WILDCARD' is not supported"). So a `=:cidr` or `=:wildcard` exclusion
 cannot live in a STAR scheduled rule. Options for those two: (a) run the detection from a
 Hyperautomation flow that POSTs the PowerQuery to the SDL query endpoint (CIDR and wildcard both run
@@ -304,14 +306,16 @@ Two ways, pick per the prompt:
 Confirm the load with a readback before wiring the rule:
 `<source filter> | lookup excl = reason from {{EXCL_TABLE}} by {{KEY_COL}} {{OP}} {{EVENT_FIELD}} | filter excl = * | group hits = count() by excl | sort -hits | limit 25`
 
-Limits: a CSV lookup table is up to 400 KB; a `savelookup` target up to 100,000 rows / 1.5 MB.
+Limits: a `/datatables/` lookup table, including a `savelookup` target, is documented at 100,000 rows and 1.5 MB and measured up to 144.6 MB (see `powerquery/references/commands-reference.md`, `lookup`), and an exact lookup before the first `| group` of a scheduled rule accepts up to 10,000 rows.
 Keep the list an opt-in allowlist (bounded), not an open-ended denylist.
 
 ## Step 2: render and preview the detection
 
+**Regression check before deploying a suppression.** List the entities it removes over the same window and check each against analyst verdicts on past alerts for the rule (`uam_list_alerts`, any `TRUE_POSITIVE_*` verdict except `TRUE_POSITIVE_BENIGN`). If the rule has tagged positive test events, run the tuned body over them: it must still match every one. A removed entity with a true-positive verdict blocks the change (`references/detection-testing.md`, step 7).
+
 Render `assets/exclusion_detection.template.json`. The body is the base detection wrapped with the
-anti-join. Because the STAR scheduled-rule validator accepts only `=` and `=:anycase` and REJECTS
-`=:cidr` / `=:wildcard` (see "STAR scheduled-rule operator support" above), the rule-body example
+anti-join. Because the STAR scheduled-rule validator accepts only `=` and `=:anycase` before the first `| group`, and REJECTS
+`=:cidr` / `=:wildcard` there (see "STAR scheduled-rule operator support" above), the rule-body example
 below uses the hostname `=:anycase` asset variant. Demo body (Akamai DNS, asset list AND domain
 list chained):
 
@@ -396,6 +400,8 @@ its title (title "Excluded (suppressed)" + value "17,478 suppressed" is redundan
 `total-excluded`.
 
 ## Step 6: validate and summarise
+
+Run the regression check from Step 2 on the deployed body before calling the change done.
 
 Run the rule body over the live window and confirm the kept rows match the dashboard's "net"
 panel. Read back the lookup table. Confirm the rule exists (GET with `isLegacy=false`) and the

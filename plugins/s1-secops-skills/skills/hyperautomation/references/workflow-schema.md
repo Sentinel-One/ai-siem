@@ -157,7 +157,15 @@ Multiple filter_groups = OR logic between groups.
 Conditions within a group use the `operator` field ("and" or "or").
 
 `run_automatically: true` = workflow fires automatically on matching events.
-`run_automatically: false` = workflow appears as on-demand option in alert UI.
+`run_automatically: false` = workflow appears as an on-demand option on the alert (or
+vulnerability) page. **Not valid for `event_type: "activity"`**: activities have no page to run a
+workflow from, the console only offers an automatic activity trigger, and an imported activity
+group with `run_automatically: false` never runs. Activity groups must use `true`.
+
+`run_automatically` is per group: if any one group has it `true`, the flow runs on every alert
+that group matches, including third-party and platform-rule alerts. For an expensive or
+destructive flow, use a single group scoped by alert name and severity with
+`run_automatically: false`, and after any import re-export the flow to check every group's value.
 
 Common `input_value` field names: `"detectionSource.product"`, `"severity"`, `"name"`,
 `"status"`, `"analytics.category"`
@@ -169,9 +177,35 @@ For `"in"` operator, `compared_value` is a JSON array string: `"[\"HIGH\",\"CRIT
 
 ---
 
+## MDR workflows (Wayfinder MDR Essentials or Elite)
+
+With a Wayfinder MDR Essentials or Elite add-on, two kinds of workflow hang off the MDR policy
+(console: Policies and settings > Products > Threat Services):
+
+- **Response action workflows** (MDR response policy tab): one workflow per response action, for
+  Kill, Quarantine, Un-quarantine, Remediate, Rollback and Disconnect from network. When an MDR
+  analyst runs that action, the workflow runs **instead of** the standard action, so the workflow
+  must include the step that performs it (for example the kill itself) as well as any ticket,
+  notification or condition. A workflow runs only while its response action is enabled in the
+  policy. Other policy actions (blocklist, firewall control, file fetch, exclusions) keep the
+  standard behaviour.
+- **Escalation workflows** (MDR Escalation Policy tab): one per escalation type (P1 to P4). They run
+  in addition to the configured escalation contacts.
+
+Both are created from the policy page (Customize or Configure, then a template or a blank
+workflow) and are inherited by child scopes; an active child-scope workflow replaces the inherited
+one rather than running alongside it. The console creates the trigger, so start there and use
+`ha_export_workflow` to see the exported shape before editing the JSON. Not tested in this skill:
+it needs the MDR add-on.
+
+---
+
 ## Condition action: two styles
 
 ### Simple condition (nested `condition` object, `condition_type: "simple"`)
+
+Reference only, for reading older exported flows. Never emit it: the active corpus uses `multi` for
+every condition (see `validation-rules.md` → Condition rules).
 
 ```json
 "condition_type": "simple",

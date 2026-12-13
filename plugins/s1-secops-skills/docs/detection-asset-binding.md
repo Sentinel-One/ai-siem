@@ -8,8 +8,8 @@ or `jdoe (AD User)` on the alert versus a blank "Unknown Device" they have to ch
 Everything here is tenant-validated (2026-06-14). The full tested matrix lives in the
 PowerQuery skill: [`powerquery/references/detection-rules.md`](../skills/powerquery/references/detection-rules.md).
 
-**Related:** for the three rule types (single-event, multi-event correlation, scheduled) and which to
-use when, see [detection-rule-types.md](./detection-rule-types.md). Asset binding on third-party and
+**Related:** for the rule types (single-event, multi-event correlation, scheduled, First Seen) and
+which to use when, see [detection-rule-types.md](./detection-rule-types.md). Asset binding on third-party and
 custom sources depends on the asset identity being **enriched into the raw log first**, the raw log
 does not carry the console asset id on its own, so the asset enrichment solution
 ([`docs/solutions/asset-enrichment.md`](./solutions/asset-enrichment.md)) is the prerequisite for
@@ -75,15 +75,24 @@ parser-less `isParsed` events against a live account-scoped events rule, read ba
 ## Scheduled (PowerQuery) rules
 
 A scheduled rule (`queryType: "scheduled"`) does not auto-bind. It binds via an explicit
-`data.entityMappings` array mapping result columns to entities. Project the asset identity columns in the
-rule body (`| columns device_host = ..., device_assetid = ..., src_ip = ...`) and set:
+`data.entityMappings` array mapping result columns to entities. Group by the asset identity columns in
+the rule body:
+
+```text
+dataSource.name = '<source>' <filter>
+| group hits = count() by device_assetid, device_host = hostname, src_ip
+```
+
+and map those output columns:
 
 ```json
 "entityMappings": [ { "columnName": "device_assetid" }, { "columnName": "device_host" }, { "columnName": "src_ip" } ]
 ```
 
-`entityMappings` is capped at 3 columns. This path binds for any source type and is the general fallback
-when the events-rule auto-bind is not suitable.
+The body must contain a `| group`. A body that only projects with `| columns` is rejected when the rule
+is saved: `This PowerQuery cannot be used in an alert: must include a 'group' command`. `entityMappings`
+is capped at 3 columns, and each name must match a column the query outputs. This path binds for any
+source type and is the general fallback when the events-rule auto-bind is not suitable.
 
 ## Enrich your logs so this happens automatically
 

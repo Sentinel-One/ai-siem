@@ -6,8 +6,8 @@ often needs when proving UAM / XDR telemetry end-to-end: indicator
 prevalence, outbound command-and-control, login-failure triage, and
 storyline rollups. Each recipe states what it finds, the fields it
 relies on, and the PowerQuery body. Paste into Event Search, the
-PowerQuery Alerts composer, or run through the Purple MCP
-`powerquery` tool.
+PowerQuery Alerts composer, or run through the s1-secops-mcp
+`powerquery_run` tool.
 
 For the PowerQuery language reference, see the `powerquery`
 skill. The conventions below (filter early, group narrow, explicit
@@ -23,8 +23,8 @@ indicator floods from pre-sales demos.
 ```text
 event.type = 'IndicatorEvent'
 | group hits = count(),
-        endpoints = count_distinct(endpoint.name),
-        sites = count_distinct(site.id),
+        endpoints = estimate_distinct(endpoint.name),
+        sites = estimate_distinct(site.id),
         last_seen = max(timestamp)
   by indicator.name, indicator.category
 | sort -hits
@@ -32,9 +32,9 @@ event.type = 'IndicatorEvent'
 ```
 
 Notes: `indicator.name` and `indicator.category` are the OCSF-mapped
-fields surfaced by the UAM ingestion path. `count_distinct` on
-`endpoint.name` is cheap and more accurate than `count_distinct` on a
-high-cardinality UUID field.
+fields surfaced by the UAM ingestion path. `estimate_distinct` (SDL has
+no `count_distinct`) on `endpoint.name` gives an approximate host spread
+fast; use two-stage `group` when an exact distinct count is required.
 
 ## 2. PowerShell reaching public IPs (outbound C2 hunt)
 
@@ -64,14 +64,13 @@ per-event, which is usually what you want.
 
 What it finds: authentication failures bucketed by target endpoint
 and source address. Good for lateral-movement / password-spray
-triage; the `count_distinct(src.ip.address)` column lets you rank by
-"one attacker hitting many boxes" vs "noise".
+triage; `distinct_users` ranks targeted single-account noise vs
+multi-account sprays.
 
 ```text
 event.type = 'LoginEvent' event.login.loginIsSuccessful = false
 | group fails = count(),
-        distinct_users = count_distinct(event.login.userName),
-        distinct_srcs = count_distinct(src.ip.address),
+        distinct_users = estimate_distinct(event.login.userName),
         last_fail = max(timestamp)
   by endpoint.name, src.ip.address
 | sort -fails
@@ -81,8 +80,9 @@ event.type = 'LoginEvent' event.login.loginIsSuccessful = false
 Notes: the correct field is `event.login.loginIsSuccessful` (NOT
 `event.login.isSuccessful` -- that returns null on every tenant).
 Pair with `#ip = '<src>'` (the `#ip` shortcut) for single-IP
-pivoting in Event Search, but keep `src.ip.address` for scripted /
-API use because shortcuts 500 on some tenants.
+pivoting in Event Search. Shortcuts work only in the initial filter, so
+in rule bodies and saved panels prefer `src.ip.address`, which states
+exactly which field is matched.
 
 ## 4. Storyline activity summary
 
@@ -94,9 +94,9 @@ when they open a UAM alert.
 ```text
 src.process.storyline.id = *
 | group events = count(),
-        procs = count_distinct(src.process.name),
-        files_touched = count_distinct(tgt.file.path),
-        distinct_dst_ips = count_distinct(dst.ip.address),
+        procs = estimate_distinct(src.process.name),
+        files_touched = estimate_distinct(tgt.file.path),
+        distinct_dst_ips = estimate_distinct(dst.ip.address),
         first_seen = min(timestamp),
         last_seen = max(timestamp),
         endpoints = array_agg_distinct(endpoint.name, 10)
@@ -152,14 +152,19 @@ endpoint.name = *
 Notes: `now()` returns a ms-epoch timestamp, so divide by 1000 to
 report seconds. A gap > 3600 is worth investigating.
 
-## Using these from Python
+## Running these recipes
 
-All four recipes run against the `powerQuery` SDL endpoint. With the
-`sdl-api` skill's client:
+Run any recipe with the `powerquery_run` MCP tool from `s1-secops-mcp`
+(pass the recipe as `query` and a window with `hours`, or `startTime` /
+`endTime`). The tool runs on the user's machine, so it works from Cowork.
+
+On the user's host (Claude Code or a terminal), the `sdl-api` skill's
+Python client is an alternative. It reads `S1_CONSOLE_API_TOKEN` from the
+environment or the OS keychain:
 
 ```python
 from sdl_client import SDLClient
-c = SDLClient()  # picks up S1_CONSOLE_API_TOKEN from credentials.json
+c = SDLClient()
 r = c.powerQuery(
     query="src.process.name contains 'powershell' dst.ip.address = * "
           "| let is_private = net_rfc1918(dst.ip.address) "
@@ -171,11 +176,11 @@ r = c.powerQuery(
 )
 ```
 
-For natural-language query generation, use the Purple MCP
-(`mcp__purple-mcp__purple_ai`). The `purple_query()` Python helper is
-non-functional for API tokens (requires browser-session teamToken;
-confirmed SERVICE_ERROR 2026-05-03). The Purple MCP handles both the
-NL-to-PQ step and execution.
+For natural-language query generation, use the s1-secops-mcp
+`purple_ai_query` tool. It returns the generated PQ but does not run
+it: review the query, then run it with `powerquery_run`. The
+`purple_query()` Python helper sends an older request shape that
+failed for API tokens (SERVICE_ERROR, 2026-05-03).
 
 ## Field reference quick-glance
 

@@ -1,13 +1,21 @@
 # API Integration Reference
 
-## Environment Variables
+## Credentials
 
-Two environment variables drive all API interactions with the console:
+Two values drive all API interactions with the console:
 
-| Variable | Contains |
+| Name | Contains |
 |----------|----------|
 | `S1_CONSOLE_URL` | Full console base URL, e.g. `https://usea1-acme.sentinelone.net` |
 | `S1_CONSOLE_API_TOKEN` | Console User (personal) API token (generated in Settings → Users → API Token) |
+
+They resolve from environment variables first, then the OS keychain (stored with
+`s1-secops-mcp setup`). There is no credentials file. From Cowork or any MCP client, make
+every call below through the `s1-secops-mcp` tools: `s1_api_get` for the checks and lists,
+`ha_import_workflow` / `s1_api_post` for imports and actions. The tools inject the
+`Authorization` header and mask the token in their output. The `curl` and JavaScript
+snippets in this file are the wire format, for host-only scripts that read the token from
+the environment.
 
 **Always validate these before use.** Run the two-step check below, if either step fails,
 stop and tell the user what went wrong before proceeding with any workflow operation.
@@ -272,6 +280,13 @@ don't trust a 500 from a malformed `filter` as evidence about permissions).
 
 Returns the full workflow JSON for re-import or inspection.
 
+**To read or diff one live workflow, export it on its own.** Both
+`GET /hyper-automate/api/public/workflow-import-export/export/{id}/{version_id}` and
+`GET /hyper-automate/api/public/workflow-import-export/export?workflow_ids=<id>` return the workflow
+JSON (`name`, `description`, `actions` with each action's `data`, `notes`), ready to re-import.
+`GET /hyper-automate/api/v1/workflows/single/{id}/{version_id}` (what `ha_get_workflow` calls)
+returns only action stubs (`id`, `integration_id`, `type`) with no `data`.
+
 **Finding IDs**: From the console URL when viewing a workflow:
 `https://<console>/hyperautomation/workflow/<workflow_id>/<version_id>`
 
@@ -322,13 +337,23 @@ Returns the full workflow JSON for re-import or inspection.
 | `workflow_ids` | string | Comma-separated IDs |
 | `tags` | string | Filter by tag |
 | `oversight` | boolean | Filter oversight workflows |
-| `limit` | integer | Page size |
+| `limit` | integer | Page size. Omitted, it returns 10 rows; it is not capped at 500 (`limit=2000` returned all 1,286 on one console) |
 | `skip` | integer | Offset for pagination |
 | `sortBy` | string | Field to sort by |
 | `sortOrder` | string | `asc` or `desc` |
 | `accountIds` | string | Scope to account(s) |
 | `siteIds` | string | Scope to site(s) |
 | `groupIds` | string | Scope to group(s) |
+
+Measured 2026-10-09: of the name filters tested, only `name__contains` is honoured. `name`,
+`search` and `query` are silently ignored and return the unfiltered page; the v1 base behaves the
+same. Each row is `{id, workflow: {...}, actions: [{id, integration_id, type}]}`: name, state,
+`version_id` and scope live under `row.workflow`, not at the top of the row.
+
+**An account-scope list includes every site's workflows.** `accountIds=<acct>` returns the
+account's own workflows and the site-level workflows of every site in that account. Before any
+delete-by-name, skip a row whose `workflow.scope_level == "site"` and whose `workflow.scope_id` is
+not the target site.
 
 ---
 
@@ -388,6 +413,11 @@ to deactivate the currently active version (you do not need to look the version 
 **Responses**: `204` success (no body), `422` validation error. Validated 2026-07-11: a bodyless
 `POST .../workflows/{id}/deactivate?siteIds=<id>` with no `version_id` returned `204`.
 
+Path variants (measured 2026-10-09): `POST /public/workflows/{id}/deactivate` (unversioned) and
+`POST /hyper-automate/api/v1/workflows/{id}/{version_id}/deactivate` both return `204`. The
+versioned public paths `/public/workflows/{id}/{version_id}/deactivate` and `.../deactivation`
+return `404`.
+
 ---
 
 ### 8a. Publish a Workflow (Share with team)
@@ -423,6 +453,12 @@ still-active flow first returned the 400 above.
 **Query params**: `accountIds` or `siteIds`, match where the workflow lives. A `404 "Object not
 found"` means the id is not under that scope (or already deleted).
 
+**Cleanup by name:** resolve the ids from a list scoped to the target, and drop rows whose
+`workflow.scope_level` / `workflow.scope_id` belong to another site (see section 5).
+
+Delete exists only on the v1 base: `DELETE /hyper-automate/api/v1/workflows/{id}` works and
+`DELETE /hyper-automate/api/public/workflows/{id}` returns `404` (measured 2026-10-09).
+
 **Responses**: `204` success (no body).
 
 ---
@@ -435,7 +471,7 @@ found"` means the id is not under that scope (or already deleted).
 
 **Query params**: `accountIds`, `siteIds`, `groupIds` for scope.
 
-**Body** (all fields optional):
+**Body**: the `data` object is REQUIRED; every field inside it is optional.
 
 ```json
 {
@@ -449,15 +485,31 @@ found"` means the id is not under that scope (or already deleted).
 }
 ```
 
-**Responses**: `201` success (returns the execution object with `id` and `state: "Running"`), `422` validation error.
+**Responses**: `201` success (returns the execution object with `id` and `state: "Running"`), `422` validation error, `400` for a workflow whose trigger cannot run on demand (below).
 
-> **Run-now returns HTTP 500 on an EMPTY body.** Posting `{}` returns
-> `500 {"detail":"Internal server error"}`, not a 4xx, so it reads like a server fault rather than
-> a malformed request and sends you debugging the wrong thing. Send the full envelope even when
-> there is no payload:
-> `{"data": {"payload": "{}", "singularity_response_event_id": null,
-> "singularity_response_event_type": null, "is_downstream_execution": false,
-> "parent_execution_id": null}}`. Tenant-validated 2026-08-18.
+> **Run-now needs the `data` object.** Measured 2026-10-09 on 2 consoles: `{"data": {}}` returned
+> `201`; an empty `{}` body returned a bare `500 {"detail":"Internal server error"}`, which reads
+> like a server fault rather than a malformed request; no body at all returned `422 "Field
+> required"`. Always send at least `{"data": {}}`.
+>
+> **A `singularity_response_trigger` workflow cannot be run on demand.** Run-now returns `400
+> "On-demand execution is not supported for trigger type 'singularity_response_trigger'. Only
+> workflows with a manual or scheduled trigger can be run on demand."` (2 consoles). UAM
+> `alertAvailableActions` never lists such a workflow either (0 `MARKETPLACE` actions for the
+> workflow's own alert). It starts from alerts with `run_automatically: true` on a filter group:
+> measured, the workflow started 6 to 8 s after each matching alert, and the execution carried
+> `singularity_response_event_type: "alert"` and `singularity_response_event_id: <alert id>`.
+>
+> **Converting a response-trigger workflow to manual.** Swapping `action.type` to `manual_trigger`
+> while keeping the trigger's `data.name` activates (`204`). Renaming the trigger breaks every
+> `{{singularity-response-trigger.*}}` reference and activation fails with `400 "Some actions in
+> this workflow have invalid references"` (`type: invalid_references`, `actions_ids`). A manual
+> trigger's `dynamic_properties` is a schema, not values: passing values returns `422` ("Input
+> should be a valid dictionary ..." / "dynamic_properties.data.title: Field required"). Even when it
+> activates, the swapped trigger does not supply the alert: the first step reading it fails at run
+> time with "Attribute id not found in Action singularity-response-trigger. Check
+> singularity-response-trigger test data for available attributes." Converting means rewriting every
+> `{{singularity-response-trigger.*}}` reference to the manual trigger's own input.
 >
 > **Run-now also works on a SCHEDULED-trigger workflow (validated 2026-06-22).** Despite the name
 > "manual", `POST .../workflow-execution/manual/{id}/{version_id}?accountIds=<acct>` triggers an
@@ -499,7 +551,26 @@ found"` means the id is not under that scope (or already deleted).
 
 ---
 
-**Response** includes `data` (array) and `pagination: { nextCursor, totalItems }`.
+**Response** includes `data` (array) and `pagination: { nextCursor, totalItems }`. List rows carry
+`state` (not `status`) and no `error_actions`; only `GET /workflow-execution/{id}` (section 11)
+returns `error_actions` (measured 2026-10-09). `GET /v1/workflow-execution/{id}` returns the same
+object. There is no route for action outputs (`/workflow-execution/{id}/output` and `/actions` are
+404 on both bases): one step's result is not readable on its own. Prove a run by its `state`,
+`error_actions` and side effects, or by the workflow's own output (next section).
+
+#### Reading a run's output
+
+Mark the variables a test should read with `"should_use_as_output": true` (a field on each entry
+in a `variable` action's `variables`). After the run, the execution's `has_execution_output` is
+`true` and
+
+`GET /hyper-automate/api/public/workflow-execution/output/{execution_id}/raw`
+
+returns them as `{"ExecutionOutput": {"<variable name>": <value>, ...}}`, with objects and arrays
+kept as JSON. It returns `404 "Object not found"` when nothing was marked. This is how to check an
+`llm` step's answer from a script: copy `{{<llm-slug>.data}}`, `{{<llm-slug>.status}}` or single
+fields into output variables, run the workflow, then read this route. A strict step's enum,
+integer and array come back with their types intact.
 
 ---
 
@@ -515,6 +586,22 @@ found"` means the id is not under that scope (or already deleted).
 - Optional: `created_at`, `duration`, `error_actions` (array), `executed_actions` (integer),
   `scope_level` (enum), `singularity_response_event_type` (enum), `state` (enum),
   `time_saved` (number), `updated_at`, `workflow_state` (enum)
+
+---
+
+### 11a. LLM model tiers for a scope
+
+`GET /hyper-automate/api/v1/workflow-actions/{workflow_id}/{version_id}/models/available`
+
+**Query params**: `accountIds` or `siteIds` for the scope. Any workflow id and version id in that
+scope works; the list does not depend on the workflow.
+
+Returns `{"data": [...]}`, one entry per model tier the scope can use, with `id` (the value for an
+`llm` action's `data.model`), `model_name` (`quick`, `balanced`, `max`), `model_display_name`, the
+provider fields and `deprecation_date`. Read the ids here before writing an `llm` action; do not
+carry them between consoles. An `llm` action whose `model` the console does not offer still
+imports and activates, then fails at run time with `"Provided model is not authorized for this
+client."` in the execution's `error_actions`.
 
 ---
 
@@ -565,16 +652,60 @@ Same body as Evaluate Expression. Returns a parsed breakdown of expression compo
 
 ---
 
+### 16. Integrations and connections (measured 2026-10-09)
+
+Base `/hyper-automate/api/v1`. `GET /integrations/{integration_id}` returns the integration,
+including `default_connection_data`. `GET /connections` and `GET /integrations` return `405`;
+`GET /integrations/connections` returns `422` (the path segment is parsed as a UUID).
+`GET /connections/{id}` reads one connection; there is no plain list route at `/connections`.
+
+Connections CAN be created by API: `POST /connections?siteIds=<site>` returned `201` with the
+connection (`id`, `scope_level`, `site_name`) for this body:
+
+```json
+{ "data": { "name": "<name>", "description": "<text>", "integration_id": "<integration id>",
+  "scope_id": "<site id>", "scope_level": "site", "is_default": false, "is_pna": false,
+  "protocol": "https://", "url": "<host, no scheme>", "authentication_type": "api_key",
+  "authentication_data": { "authentication_type": "api_key", "way_to_pass": "header",
+    "way_to_pass_input": "Authorization", "way_to_pass_prefix": "Bearer",
+    "api_key": "<key, operator supplies>" } } }
+```
+
+| Mistake | Response |
+|---|---|
+| No `data` wrapper | `400 "Request body must include 'data'."` |
+| `url` / `protocol` missing, or nested | `422 "url and protocol are required for non-webhook connections"` |
+| Same `name` again at that scope | `409 "Connection name already exists"` |
+| `DELETE /connections/{id}` while a workflow references it | `409 "Connection which is in use cannot be deleted"` |
+
+`DELETE /connections/{id}` exists; it refuses a connection that a workflow still references (the
+`409` above). See `connections.md` for the per-integration body variants.
+
+---
+
+### Moving agents between groups and sites
+
+- Group: `PUT /web/api/v2.1/groups/{groupId}/move-agents`, body `{"filter":{"ids":["<agentId>"]}}`. Needs the `Groups.moveToGroup` permission and moves only agents already in the group's site. Success is HTTP **200** with `{"data":{"agentsMoved":1}}` (the API spec says 204). Check `status_code equals 200` AND `body.data.agentsMoved equals 1`; both inputs are numbers, so the literals compare normally.
+- `POST /agents/actions/move-to-group` does not exist (404, HTML error page).
+- Site: `POST /web/api/v2.1/agents/actions/move-to-site`, body `{"filter":{"ids":["<agentId>"]},"data":{"targetSiteId":"<siteId>"}}`. Needs Account or Global scope and the `Endpoints.moveToAnotherSite` permission. Wait briefly before a following group move, and make sure the target group belongs to the target site. The API spec documents HTTP 200; the response body has not been observed yet, so check the status code only.
+- A `401 Authentication Failed` on a move is a connection credential problem (token or auth type), not a flow problem.
+
+---
+
 ## Common Integration Flow
 
 ### Deploy a new workflow end-to-end
 
-Uses the `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` environment variables. Always call `validateCredentials()`
+From an MCP client, run the same sequence as tool calls: `s1_api_get` for the validation
+checks, `ha_import_workflow` (or `s1_api_post` on the site-scoped import path), then
+`s1_api_post` for publish / activate / run-now. The host-only script below reads
+`S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` from the environment (export them from the
+keychain for the session; never hard-code them). Always call `validateCredentials()`
 (defined above) before any workflow operation.
 
 ```javascript
 const apiUrl   = process.env.S1_CONSOLE_URL;    // e.g. https://usea1-acme.sentinelone.net
-const apiToken = process.env.S1_CONSOLE_API_TOKEN;  // Service User API token
+const apiToken = process.env.S1_CONSOLE_API_TOKEN;  // personal Console User API token
 const siteId   = process.env.SITE_ID;    // optional, scope to a specific site
 
 const base = `${apiUrl}/web/api/v2.1/hyper-automate/api/public`;
@@ -686,19 +817,60 @@ the rest of the write-back actions, pass a different `id` in `actions[]`:
 
 ---
 
+## Case write-backs: the Case Management GraphQL API
+
+When the triggering alert belongs to a case (or the workflow should open one), write the playbook's
+results to the case: a note, a collaboration-space message, linked IOCs, a status. Full reference:
+`mgmt-console-api/references/CASE_MANAGEMENT.md`.
+
+**Endpoint**: `POST {console}/web/api/v2.1/cases/graphql`, through the same SentinelOne GraphQL
+connection as the alert write-backs (`Bearer` and `ApiToken` both work). Payload:
+`{"query": "<operation>", "variables": { ... }}`.
+
+**Variable types** (verified live): every id is `ID!` (case, alert, scope, IOC, task, message ids),
+text is `String!`. A `String!` variable in an `ID!` position fails with `VariableTypeMismatch`.
+Variables work inside object literals, so pass workflow values as variables rather than splicing
+them into the query text:
+
+| Step | Query | Variables |
+|---|---|---|
+| Find the alert's case | `query q($a: ID!) { caseForAlert(alertId: $a) { id publicId status } }` | `{"a": "{{singularity-response-trigger.data.id}}"}`; `caseForAlert` is `null` when the alert is in no case |
+| Open a case from the alert | `mutation c($site: ID!, $name: String!, $alert: String!) { createCase(scope: { scopeIds: [$site], scopeType: SITE }, name: $name, severity: HIGH, alertFilterSelection: { alertFilters: { or: [{ and: [{ fieldId: "id", stringEqual: { value: $alert } }] }] } }) { id publicId } }` | `site` is the alert's site id; `alert` is a `String!` because it sits in a filter value |
+| Add a note | `mutation n($c: ID!, $t: String!, $h: String!) { createNote(caseId: $c, contentPlainText: $t, contentHtml: $h) }` | `contentHtml` is required; wrap plain text as `<p>…</p>` and keep `<`, `>`, `&` out of it or escape them |
+| Post a status message | `mutation m($c: ID!, $t: String!) { createSimpleCollaborationSpaceMessage(caseId: $c, content: $t) { message { id } errors { message } } }` | |
+| Link an IOC | `mutation k($c: ID!, $i: ID!, $v: String!, $t: String!) { linkIoCsToCase(caseId: $c, ioCs: [{ ioCId: $i, value: $v, type: $t }]) { linkedIoCIds } }` | `ioCId` is the Threat Intelligence IOC `uuid` (create it first with `POST /web/api/v2.1/threat-intelligence/iocs`) |
+| Close the case | `mutation s($c: String!, $acct: ID!, $r: String!) { updateCaseStatus(filter: { or: [{ and: [{ fieldId: "id", stringEqual: { value: $c } }] }] }, scope: { scopeIds: [$acct], scopeType: ACCOUNT }, status: CLOSED, closingInfo: { reason: $r }) { updatedCaseIds } }` | `closingInfo` is required for CLOSED; enums (`CLOSED`, `HIGH`, `SITE`) are unquoted literals |
+
+**Gotchas:**
+
+- **Case state and alert state are independent.** Closing the case does not resolve its alerts;
+  add the alert write-backs (above) when both should change.
+- **An alert is in at most one case.** Check `caseForAlert` before `createCase`: an alert already
+  in a case stays there and the new case is created without it.
+- **Mutation payload errors are data, not HTTP errors.** `createSimpleCollaborationSpaceMessage`,
+  `addAlertsToCase` and the rule mutations return HTTP 200 with an `errors` list; branch on it.
+- Cases are opened asynchronously (`processingState` `CREATING_FROM_ALERTS` then `READY`, a few
+  seconds); a note posted immediately after `createCase` can race it, so wait a few seconds first.
+- Creation rules open cases automatically from incoming alerts. Prefer a rule to a workflow when
+  the only goal is "one case per matching alert"; use the workflow to enrich and write back.
+
+---
+
 ## Native integration actions vs generic `http_request`
 
 An action is a **native integration action** when it carries `tag: "integration"` plus a
 `public_action_id` (the catalog identity of a specific action inside an installed integration) and, to
 render as native on the canvas, the vendor's `integration_id`.
 
-- **Live-fetch the action catalog** rather than guessing ids or field names, then **copy the catalog
-  action's `data` verbatim**, substituting only the input placeholders (catalog tokens like `<<ip>>`)
-  with workflow expressions; reconstructing `data` by hand tends to drop required shape (e.g. params
-  must be `{parameter_name, parameter_value}`, not `{key, value}`). NOTE: the exact catalog path is
-  unconfirmed on S-26.x. `GET {base}/public-actions` returns 404 (as do `/actions` and
-  `/integration-actions`); capture the current path from a browser DevTools network trace of the
-  Hyperautomation > Integrations page before relying on it. (Path 404 verified live 2026-07-24.)
+- **Take the action from the action library** rather than guessing ids or field names, then **copy
+  the library action's `data` verbatim**, substituting only the input placeholders (tokens like
+  `<<ip>>`) with workflow expressions; reconstructing `data` by hand tends to drop required shape
+  (e.g. params must be `{parameter_name, parameter_value}`, not `{key, value}`). The shipped
+  library (`scripts/find_action.py`) gives each action's id, method, path, `url` and `payload`. For
+  the complete `data` block (headers, parameters, timeouts), read the action from
+  `GET /web/api/v2.1/hyper-automate/api/v1/public-actions` (every packaged action in one response,
+  several MB, so save it with `outputFile`); the full API is in `integration-catalog.md`, section
+  "The action library API".
 - **`url` / `url_path` / `payload` overrides on an integration action ARE honored**: the action then
   executes as a generic HTTP request through the bound connection. To make a node *unambiguously* a
   generic request, set `public_action_id: null`.

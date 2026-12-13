@@ -34,11 +34,15 @@ const TOOL_SKILL = {
   s1_api_put:                    'mgmt-console-api',
   s1_api_delete:                 'mgmt-console-api',
   s1_api_patch:                  'mgmt-console-api',
+  s1_api_download:               'mgmt-console-api',
   purple_ai_alert_summary:       'mgmt-console-api',
-  uam_list_alerts:               'mgmt-console-api',
+  purple_ai_query:               'mgmt-console-api / powerquery / soc-investigator',
+  uam_list_alerts:              'mgmt-console-api',
   uam_get_alert:                 'mgmt-console-api',
   uam_add_note:                  'mgmt-console-api',
   uam_set_status:                'mgmt-console-api',
+  uam_set_verdict:               'mgmt-console-api',
+  uam_assign_alert:              'mgmt-console-api',
   uam_available_actions:         'mgmt-console-api',
   // SDL API
   sdl_list_files:                'sdl-api / sdl-dashboard / sdl-log-parser',
@@ -62,14 +66,48 @@ const TOOL_SKILL = {
   // UAM Ingest
   uam_ingest_alert:              'mgmt-console-api (UAM Alert Interface)',
   uam_post_alert:                'mgmt-console-api (UAM Alert Interface)',
+  // Detection as Code (1.6.1)
+  dac_export:                    'sdl-solutions (Detection as Code)',
+  dac_diff:                      'sdl-solutions (Detection as Code)',
+  dac_apply:                     'sdl-solutions (Detection as Code)',
+  // Asset Inventory (1.6.1)
+  asset_inventory_counts:        'mgmt-console-api / sdl-solutions',
+  asset_inventory_search:        'mgmt-console-api / sdl-solutions',
+  asset_inventory_get:           'mgmt-console-api / soc-investigator',
+  asset_inventory_filter_values: 'mgmt-console-api / sdl-solutions',
+  // Case Management (1.6.4)
+  case_list:                     'mgmt-console-api / soc-investigator',
+  case_get:                      'mgmt-console-api / soc-investigator',
+  case_for_alert:                'mgmt-console-api / soc-investigator',
+  case_metadata:                 'mgmt-console-api',
+  case_rules:                    'mgmt-console-api / sdl-solutions',
+  case_create:                   'mgmt-console-api / soc-investigator',
+  case_update:                   'mgmt-console-api',
+  case_triage:                   'mgmt-console-api / soc-investigator',
+  case_add_note:                 'mgmt-console-api / soc-investigator',
+  case_task:                     'mgmt-console-api / soc-investigator',
+  case_iocs:                     'mgmt-console-api / soc-investigator',
+  case_post_message:             'mgmt-console-api / soc-investigator',
+  case_alerts:                   'mgmt-console-api',
+  case_rule_apply:               'mgmt-console-api / sdl-solutions',
+  case_rules_scope:              'mgmt-console-api / sdl-solutions',
+  // Threat intelligence (1.6.0; listed only when the key is stored)
+  ti_vt_lookup:                  'soc-investigator (VIRUSTOTAL_API_KEY)',
+  ti_vt_relationship:            'soc-investigator (VIRUSTOTAL_API_KEY)',
+  ti_shodan_host:                'soc-investigator (SHODAN_API_KEY)',
+  ti_shodan_dns:                 'soc-investigator (SHODAN_API_KEY)',
 };
 
 const GROUPS = [
   { label: 'PowerQuery',       prefix: 'powerquery_' },
-  { label: 'Mgmt Console',     test: n => /^(s1_api_|purple_ai_|uam_(list|get|add|set|available))/.test(n) },
+  { label: 'Mgmt Console',     test: n => /^(s1_api_|purple_ai_|uam_(list|get|add|set|assign|available))/.test(n) },
   { label: 'SDL API',          test: n => n.startsWith('sdl_') || n === 'hec_ingest' },
   { label: 'Hyperautomation',  prefix: 'ha_' },
   { label: 'UAM Ingest',       test: n => /^(uam_ingest_|uam_post_)/.test(n) },
+  { label: 'Detection as Code', prefix: 'dac_' },
+  { label: 'Asset Inventory',  prefix: 'asset_inventory_' },
+  { label: 'Case Management',  prefix: 'case_' },
+  { label: 'Threat Intel',     prefix: 'ti_' },
 ];
 
 function groupOf(name) {
@@ -93,7 +131,7 @@ function buildTable() {
     });
 
   const lines = [];
-  lines.push(`**${ALL_TOOLS.length} tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, and UAM Ingest:`);
+  lines.push(`**${ALL_TOOLS.length} tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and Threat Intel (the Threat Intel tools are listed only when their key is stored):`);
   lines.push('');
   lines.push('| Group | Tool | Skill |');
   lines.push('|-------|------|-------|');

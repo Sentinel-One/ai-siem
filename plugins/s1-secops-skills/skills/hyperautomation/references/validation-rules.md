@@ -19,6 +19,17 @@ Run this checklist before outputting any workflow JSON.
 - [ ] `"tag"` is `"core_action"` for built-in actions, `"integration"` for integration-backed
 - [ ] `"state"` is `"active"` (not `"draft"` or `"inactive"`)
 - [ ] `"snippet_workflow_id"` and `"snippet_version_id"` are `null` unless action is a snippet referencing another workflow
+- [ ] `llm`: `json_schema` is a string (`json.dumps`), not an object; `""` when `response_format` is `"off"`
+- [ ] `llm`: later steps read the output at `<slug>.data`, not `<slug>.body`
+- [ ] `llm`: `model` is a tier id read from the target console (`models/available`, see `api-integration.md`), not one copied from another console
+- [ ] `llm`: `"strict"` carries a non-empty schema with every field in `required`, `additionalProperties: false`, and an `enum` for each value a Condition tests
+- [ ] `llm`: an `"auto"` prompt contains the word "JSON"
+- [ ] `llm`: a decision feeds a Condition that tests `equals` against an enum member, with a safe default for anything else; destructive or irreversible actions also pass a human approval
+- [ ] `llm`: no secret variable (`is_secret: true`, connection secrets) appears in a prompt
+- [ ] `llm`: the step has an error branch or a later check of `<slug>.status`, so a failed run (for example no credits) does not pass silently
+- [ ] No `data_formation` action: it never reached GA. Rewrite it as a `variable` action
+- [ ] `switch`: 1 to 20 cases; case names unique, at most 20 characters, letters, numbers and spaces only
+- [ ] `switch`: downstream references use `switch_cases_matches` keys derived from the case name (lowercase, spaces to hyphens)
 
 ## Trigger rules
 
@@ -27,6 +38,7 @@ Run this checklist before outputting any workflow JSON.
 - [ ] Trigger's `connected_to` points to the first action in the flow
 - [ ] `singularity_response_trigger`: `filter_groups` is a non-empty array
 - [ ] `singularity_response_trigger`: each filter_group has `event_type`, `event_subtypes`, `condition`, `is_disabled`, `run_automatically`
+- [ ] `singularity_response_trigger`: a group with `"event_type": "activity"` has `"run_automatically": true` (on-demand activity triggers import but never run)
 - [ ] `manual_trigger`: `trigger_type` is `"static"` or `"dynamic"`; if dynamic, `dynamic_properties` is a non-empty object
 
 ## Loop rules
@@ -43,9 +55,9 @@ Run this checklist before outputting any workflow JSON.
 
 ## Condition rules
 
-- [ ] Condition uses either `"condition_type": "simple"` (with nested `condition` object) or `"condition_type": "multi"` (with flat `conditions` array): not both
-- [ ] For `"simple"`: `"condition"` is non-null, `"conditions"` is `null`
-- [ ] For `"multi"`: `"conditions"` is a non-empty array, `"condition"` is `null`
+- [ ] `"condition_type"` is `"multi"` with a non-empty flat `conditions` array and `"condition": null`. Never emit `"simple"` (unused in the active corpus)
+- [ ] **When the input is a string, the compared value must not look like a number or boolean.** The console coerces literals such as `"1"`, `"true"` and plain digit IDs to numbers/booleans, so a string variable (a local variable or `Function.JQ` output) never equals them (`deviceCount equals 1` and `singleDevice equals true` both returned false). Have `Function.JQ` emit `yes`/`no` instead, and for ID membership wrap both sides: `,{{local_var.ids}},` `contains` `,{{local_var.id}},`. Numeric inputs such as `status_code` compare normally against `"200"`, the pattern the active corpus uses
+- [ ] **The compared value must not be empty, and avoid `exists`.** The console UI marks an empty "value b" invalid and rejects `exists`, even though both import. Test non-empty with `not_equals "NONE"`, and have the `Function.JQ` that sets the variable map empty to the sentinel: `(<value> // "") | if . == "" then "NONE" else . end`. Pick a sentinel the real data cannot contain
 - [ ] Condition branches use `"custom_handle": "true"` and `"custom_handle": "false"`
 - [ ] A condition with only one branch (e.g., only `"true"`) is valid: the other is simply absent from `connected_to`
 - [ ] **Approval / human-in-the-loop gates FAIL CLOSED.** A condition that guards a destructive action
@@ -114,6 +126,7 @@ Full detail in `interaction-forms.md`.
 
 - [ ] Each variable in `variables` array has `"name"`, `"value"`, `"is_secret"`
 - [ ] Empty array initialization: value is `"[]"` (two brackets, no spaces)
+- [ ] Do not emit a scalar variable with an empty `value`: the console flags it as required. Use a `REPLACE_WITH_...` placeholder, or set it in a later action
 - [ ] `variables_scope` is `"local"` or `"global"`
 - [ ] Dynamic references use `{{...}}` double curly braces
 - [ ] **HARD RULE**: if a variable's value contains `{{local_var.*}}`, that variable must be in

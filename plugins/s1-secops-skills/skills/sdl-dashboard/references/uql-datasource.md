@@ -37,6 +37,41 @@ from `where` and handle it after the pipe.
 | `createdAt != null` | **rejected** | `detectedAt != null` works |
 | `mitreTactics != null` | **rejected** | not tested |
 
+**`assets`: do not use `where (...)`.** Any `where` clause on the `assets` adapter, with or without a
+subset selector, returns at most 20 rows. `assetStatus = 'Active'`, `assetStatus = 'Inactive'`,
+`==` with double quotes and `in ('Active')` all returned 20, both listed and counted. The same predicates
+after a pipe (`| filter assetStatus = 'Active'`) returned the full 249. No error is raised. Put every
+`assets` predicate after the pipe.
+
+## Hidden-by-default rows (measured 2026-10-05, S-26.3.4)
+
+Two adapters return a subset unless you filter for the rest explicitly. Panels that look complete
+can be silently short.
+
+| Adapter | Hidden unless filtered | Filter that shows them |
+|---|---|---|
+| `alert_aggregated_snapshots` | weekly rows (up to 1 year); unfiltered returns only the last-30-day daily rows | `filter timeRangeType = 'WEEKLY'` (never sum DAILY and WEEKLY together, they overlap) |
+| `alerts` | `confidenceLevel = 'INFORMATIONAL'` alerts (new in S-26.2.6) | `filter confidenceLevel = 'INFORMATIONAL'` |
+
+The UAM GraphQL `alerts` query behaves the same way for Informational alerts: an unfiltered list
+omits them and a `confidenceLevel` filter returns them.
+
+New snapshot fields for trend panels (S-26.3.4): `analystVerdict`, `mitigationResult`,
+`confidenceLevel`, `analyticsCategory`, `detectionProduct`, `classification`, `analyticsName`,
+`snapshotDateTo`. Weekly trend panel body:
+
+```text
+| datasource alert_aggregated_snapshots
+| filter timeRangeType = 'WEEKLY'
+| group count=sum(findingCount) by detectionProduct, timestamp=snapshotDate
+| transpose detectionProduct
+```
+
+`mitreTactics` / `mitreTechniques` on `alerts` are populated for library-rule alerts and for
+ingested alerts that carry `attacks[]` on their indicators, and are empty for every Custom
+Detection (STAR) alert. A MITRE panel undercounts custom detections unless they are deployed with
+the sdl-solutions "Custom detections with MITRE mapping" solution.
+
 ## Pushdown, the documented floor
 
 PowerQuery pushdown relays commands to the adapter up to the first `group`, or the first command
@@ -49,6 +84,14 @@ that cannot be pushed. Adapters must minimally support:
 
 One tenant's `alerts` adapter exceeded this comfortably: 5 group keys, plus `percent_of_total` and
 `max_by`. Treat the list as a floor and test the specific thing you need.
+
+### List queries on the assets adapter
+
+A query that returns one row per asset (no `group`) must start with `| sort id | let …` before
+`columns`. With no `let`, `columns`, `sort` and `limit` are pushed down and the adapter returns one
+page (55 of 610 devices on one console). Without a unique sort first, its paging skips assets that
+share a name (665 of 675). With both, a 10,000-row device list matched Asset Inventory GraphQL asset
+by asset on nine consoles. Grouped panels aggregate on the server and match exactly without it.
 
 ## Aggregations that work
 

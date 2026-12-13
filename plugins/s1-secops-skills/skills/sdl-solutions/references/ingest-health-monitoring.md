@@ -4,7 +4,14 @@ Deploy ingest health for an SDL tenant at per-device granularity (per firewall, 
 anomaly detection on a 7-day hour-of-day seasonal baseline refreshed daily, plus dashboard,
 detections, and email on every failure. Triggers: "deploy ingest health", "monitor ingest per
 device/firewall/endpoint", "ingest loss/lag", "parser drift". Orchestration only; drives powerquery,
-sdl-dashboard, hyperautomation, sdl-api, mgmt-console-api. Full queries + deploy record: `SOLUTION.md`.
+sdl-dashboard, hyperautomation, sdl-api, mgmt-console-api. Full queries: the ingest-health templates in
+`assets/`: `assets/ingesthealth_detections.template.json` (plus the optional
+`assets/ingesthealth_detections_parser_drift_optional.template.json`),
+`assets/ingesthealth_dashboard.template.json`, the workflows
+`assets/ingesthealth_baseline_builder.workflow.template.json`,
+`assets/ingesthealth_watchdog.workflow.template.json` and
+`assets/ingesthealth_alert_notifier.workflow.template.json`, and the CSV lookups
+`assets/ingesthealth_devicelevel.csv.template` and `assets/ingesthealth_exclusions.csv.template`.
 
 ## Model
 
@@ -105,7 +112,7 @@ Mechanics:
    ships separately in `assets/ingesthealth_detections_parser_drift_optional.template.json` and is OPTIONAL:
    it is environment-specific, do NOT deploy by default, tune the drift_ratio threshold first.
 4. Ingest loss: per device via `assets/ingesthealth_watchdog.workflow.template.json` (anti-join LRQ in a
-   POLL LOOP; the scheduled engine rejects `left join`, so this runs as an HA LRQ, not a STAR rule).
+   POLL LOOP; its baseline side reads a `| dataset` table, which a scheduled body cannot, so this runs as an HA LRQ, not a STAR rule).
 5. Notifier: `assets/ingesthealth_alert_notifier.workflow.template.json` (trigger `name contains 'Ingest
    Health'` -> send_email). Core actions only; activate directly.
 6. Dashboard: put_file `assets/ingesthealth_dashboard.template.json` -> `/dashboards/Ingest Health Monitoring`.
@@ -119,7 +126,12 @@ Mechanics:
 
 ## Gotchas (tenant-validated)
 
-- Lookup datatables: 150MB storage limit (extensible via S1), NOT a small row cap. A scheduled-rule
+- A Linux or Container endpoint whose EDR event volume drops without the agent going offline may be
+  matched by an event collection filter (console: Policies and settings > Event control), which drops
+  events at the agent. Check the filter list and its filtered-event counts before treating the drop
+  as an ingest fault.
+- Lookup datatables: 100,000 rows and 1.5 MB per table documented, 144.6 MB measured (see
+  `powerquery/references/commands-reference.md`, `lookup`). A scheduled-rule
   `lookup` is additionally validated for load size; keep it small with hour-of-day + a device floor,
   or request an increase. Name the join expression differently from the table key (`by devkey = dk`,
   not `by devkey = devkey`) or the rule parser errors "Expected ')'".

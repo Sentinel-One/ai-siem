@@ -9,14 +9,15 @@ on:
       - main
 
 permissions:
-  contents: write        # needed for tags + releases
-  id-token: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 jobs:
   trufflehog:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write          # open an issue when a push to main fails the scan
+      pull-requests: write   # comment on PRs when the scan fails
     env:
       TRUFFLEHOG_VERSION: v3.76.0
     defaults:
@@ -25,25 +26,28 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: TruffleHog OSS
         id: trufflehog
-        uses: trufflesecurity/trufflehog@v3.76.0
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         continue-on-error: true
         with:
           path: ./
-          base: ${{ github.event.before }}
+          # PRs: scan only the PR's own commits (their base). github.event.before is
+          # empty on a branch's first run, which made the action scan the whole history.
+          # Pushes to main: scan the commits in the push.
+          base: ${{ github.event.pull_request.base.sha || github.event.before }}
           head: ${{ github.event.after || 'HEAD' }}
-          extra_args: --debug --only-verified
+          extra_args: --debug --exclude-paths .github/trufflehog-exclude.txt
 
       # --- Notifications on failure ---
 
       - name: Notify on PR (comment)
         if: steps.trufflehog.outcome == 'failure' && github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -54,7 +58,7 @@ jobs:
               `- Scanner version: ${process.env.TRUFFLEHOG_VERSION}`,
               `- Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               '',
-              'TruffleHog detected one or more **verified** secrets in this PR diff.',
+              'TruffleHog detected one or more potential secrets (verified or unverified) in this PR diff. If it is a false positive, add an inline `trufflehog:ignore` comment on that line or, for a whole file, an entry with a reason in `.github/trufflehog-exclude.txt`.',
               '',
               'Please rotate affected credentials and remove them from the code and git history.',
             ].join('\n');
@@ -68,7 +72,7 @@ jobs:
 
       - name: Notify via issue (push to main)
         if: steps.trufflehog.outcome == 'failure' && github.event_name == 'push'
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -80,7 +84,7 @@ jobs:
               `- Commit: ${context.sha}`,
               `- Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               '',
-              'TruffleHog detected one or more **verified** secrets in the changes.',
+              'TruffleHog detected one or more potential secrets (verified or unverified) in the changes.',
               '',
               'Watchers of this repository will receive notifications for this issue based on their GitHub notification settings.',
             ].join('\n');
@@ -96,7 +100,7 @@ jobs:
       - name: Fail if secrets found
         if: steps.trufflehog.outcome == 'failure'
         run: |
-          echo "TruffleHog ${TRUFFLEHOG_VERSION} found verified secrets."
+          echo "TruffleHog ${TRUFFLEHOG_VERSION} found potential secrets (verified or unverified)."
           exit 1
 
   release:
@@ -107,13 +111,15 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.trufflehog.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write        # create tag and GitHub Release
     defaults:
       run:
         shell: bash
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -164,7 +170,7 @@ jobs:
           git push origin "$NEW_TAG"
 
       - name: Create GitHub Release with asset
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ env.NEW_TAG }}          # e.g. v_1_7_0
           name: v${{ env.NEW_VERSION }}         # e.g. v1.7.0 (matches existing releases)

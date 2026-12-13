@@ -4,8 +4,9 @@ This catalog is mined from **1,205 production workflows** (17,899 action steps) 
 SentinelOne tenant, re-mined 2026-08-06. Every building block here was observed in real flows,
 with usage counts so you know what's load-bearing and what's a one-off.
 
-For **which integrations exist and what actions each offers**, see `integration-catalog.md`:
-all 266 packaged actions (`public_action_id`, method, path) across 45 integrations, plus the
+For **which integrations exist and what actions each offers**, search the action library with
+`scripts/find_action.py` (3,690 packaged actions across 226 integrations, index in
+`action-library-index.md`); `integration-catalog.md` shows which of them workflows use most, plus the
 ad-hoc calls and the 52 custom integrations.
 
 Read this when you need to:
@@ -38,7 +39,7 @@ below before concluding a type does not exist at all.
 | 5 | `singularity_response_trigger` | 706 | Trigger | core |
 | 6 | `send_email` | 602 | I/O | core |
 | 7 | `break_loop` | 347 | Control | core |
-| 8 | `data_formation` | 328 | State | core |
+| 8 | `data_formation` (not GA: never emit, use `variable`) | 328 | State | core |
 | 9 | `manual_trigger` | 267 | Trigger | core |
 | 10 | `snippet` | 259 | Composition | core |
 | 11 | `delay` | 227 | Control | core |
@@ -70,7 +71,17 @@ workflow, and read the `type` off the exported action; then document it here.
 
 Every other action described in the S-26.2 docs (HTTP Request, Loop, Break, Condition, Send
 Email, Delay, Create Interaction, Wait for Interaction, Variables, and all five trigger types) is
-covered by the table above, so SQL is the single known blind spot.
+covered by the table above.
+
+### Released after the corpus: Switch (26.3.6)
+
+The **Switch** action (`"type": "switch"`) shipped in release 26.3.6, after the corpus was mined,
+so it has no count above. It is a real product type, not an invention; see **A18** below and
+`building-blocks.md` → **Switch**. Three of its fields are still unconfirmed from an export.
+
+### In the table but not GA: `data_formation`
+
+`data_formation` is in old workflows (rank 8) but never reached GA. Never emit it; see **A11**.
 
 ---
 
@@ -490,29 +501,13 @@ job (RemoteOps, scan) finish before polling its status; staging notifications.
 
 ---
 
-### A11. Data Formation
+### A11. Data Formation: not GA, never emit
 
-**Purpose**: build a structured object on the fly without using a Variable. Most often used as a
-scratchpad to assemble payloads from multiple sources.
-
-**Real shape (most-cloned: "Generate UUID", 75 occurrences)**:
-
-```json
-{
-  "type": "data_formation",
-  "tag": "core_action",
-  "data": {
-    "name": "Generate UUID",
-    "action_type": "data_formation",
-    "data": { "uuid": "{{Function.SUBSTRING(Function.GENERATE_UUID4(), 6)}}" }
-  }
-}
-```
-
-Reference: `{{generate-uuid.data.uuid}}`.
-
-Other real uses observed: `Channel Info` (build a Slack channel-config dict from alert fields),
-custom note bodies, normalized event objects for SDL ingest.
+`data_formation` appears in older workflows (328 actions in the corpus) but never reached general
+availability. Do not generate it or copy it from an export. Rewrite it as a Variable action
+(**A6**): put the value or JSON object in a variable's `value` and read it as
+`{{local_var.<name>}}`. The Variable form of the "Generate UUID" idiom is in `building-blocks.md`
+under **Data Formation: not GA, never emit**, and in **B13** below.
 
 ---
 
@@ -571,7 +566,7 @@ you want to inline-template the URL with `{{...}}`.
 **Purpose**: same shape, but the URL, base, and authentication come from a connection
 pre-configured in `Hyperautomation → Integrations`. 90% of HTTP requests in active flows.
 
-**Real shape, SentinelOne integration (Create Device Control Rule)**:
+**Real shape, SentinelOne integration (Create Firewall Rule)**:
 
 ```json
 {
@@ -582,11 +577,11 @@ pre-configured in `Hyperautomation → Integrations`. 90% of HTTP requests in ac
   "use_connection_name": false,
   "integration_id": null,
   "data": {
-    "name": "Create Device Control Rule",
+    "name": "Create Firewall Rule",
     "action_type": "http_request",
-    "public_action_id": "fecff713-56be-4f9b-8e64-0af3d46ad8aa",
+    "public_action_id": "20f22230-09df-4708-8b7d-0c1be1901bf5",
     "method": "post",
-    "url": "{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/device-control",
+    "url": "{{Connection.protocol}}{{Connection.url}}<@/web/api/v2.1/firewall-control@>",
     "url_path": "/web/api/v2.1/firewall-control",
     "url_prefix": null,
     "payload": "{ \"data\": { ... }, \"filter\": { \"siteIds\": [ \"{{http-trigger.query_params.site}}\" ] } }",
@@ -604,10 +599,11 @@ pre-configured in `Hyperautomation → Integrations`. 90% of HTTP requests in ac
 **Hard rule for generation**: when emitting integration actions for import, set
 `connection_id: null`, `connection_name: ""`, `use_connection_name: false`,
 `integration_id: null`. The console resolves them post-import from the user's connections.
-**Keep `public_action_id`**, it identifies which action in the integration's catalog this is.
-Look the right one up in `integration-catalog.md`: it lists all 266 packaged actions with their
-`public_action_id`, method and path, grouped by integration. 71% of production `http_request`
-steps use a packaged action, so reach for one before hand-rolling a URL.
+**Keep `public_action_id`**, it identifies which packaged action this is. Look the right one up
+in the action library with `python3 scripts/find_action.py <terms>`: it returns the
+`public_action_id`, method, path, `url` and `payload` of every packaged action (3,690 across 226
+integrations; see `action-library-index.md`). 71% of `http_request` steps in the usage corpus use
+a packaged action, so reach for one before hand-rolling a URL.
 
 **Reach for it when**: hitting any of S1, M365, Slack, Okta, Jira, ServiceNow, etc. via their
 official integrations.
@@ -775,6 +771,49 @@ investigation) is in `autonomous-soc-template.md`.
 
 ---
 
+### A18. Switch (multi-way branch, release 26.3.6)
+
+**Purpose**: route one step into up to 20 named cases plus a Default branch, instead of chaining
+Condition actions (A7). Typical use: handle alerts differently by severity, source or alert name.
+
+**Rules that matter when composing**:
+
+- Each case has its own condition (grouped form, same builder as Condition).
+- Case names: at most 20 characters, unique, letters, numbers and spaces only.
+- Evaluation: *First matching branch* or *All matching branches*. With all-match, several branches
+  run, so do not put mutually destructive actions on overlapping cases.
+- Default runs when no case matches. Point it at the safe route (escalate or note), never a
+  destructive action.
+- Downstream steps read `{{<switch-slug>.data.switch_cases_matches.<case-key>}}`, where the key is
+  the case name in lowercase with spaces as hyphens (`High Sev` becomes `high-sev`). Renaming a case
+  changes its key, so treat case names like variable names.
+
+**Shape**: the confirmed part, and the three fields to copy from a console export, are in
+`building-blocks.md` → **Switch**. Do not hand-write the evaluation-mode field, the Default branch
+or the per-case `custom_handle`.
+
+---
+
+### A19. LLM (native AI step)
+
+**Purpose**: summarise, classify, extract or choose inside the workflow, with no API key or
+connection. It needs the Hyperautomation license, a positive Singularity Credits balance (every
+run, including editor test runs, costs at least 1 credit) and LLM actions turned on for the
+scope: they are off by default, an admin enables them per scope under Policy & Settings > AI
+Management, and enablement does not inherit from account to site.
+
+**Shape**: `type` and `action_type` `"llm"`; `data` holds `model` (a tier id read from the target
+console), `prompt`, `response_format` (`off`, `auto` or `strict`) and `json_schema`. Full field
+rules, tiers, output and limits are in `building-blocks.md` → **LLM**.
+
+**Reach for it when**: a later step needs a decision (`strict` with an enum schema, then a
+Condition with a safe default), structured fields pulled from free text (`strict` with an array),
+or a human-readable summary for a note, email or ticket (`off`). Start on the Quick tier. Do not
+loop it over a large collection, and chain two LLM steps only when the second needs data the
+first could not see. Wire an error branch for a failed step (for example when credits run out).
+
+---
+
 ## Section B, Composite Patterns (multi-action idioms)
 
 These are the recurring sub-graphs that show up across many flows. Use them as ready-made
@@ -937,10 +976,12 @@ holding an **SDL Log Write Key**:
 Set `use_authentication_data: true` and bind a connection whose Bearer credential is an **SDL Log
 Write Key** for the target account or site. A Hyperautomation connection sends its credential
 verbatim as `Authorization: Bearer <value>`, so this is a separate connection from the console-token
-"SentinelOne SDL" one, not the same one reused. The console token is refused here with `HTTP 400
-{"text":"Missing S1-Scope header","code":5}` where the write key returns `HTTP 200
-{"text":"Success","code":0}`, and adding an `S1-Scope` header does not fix it. Send **no**
-`S1-Scope` header: the key's scope is fixed at mint time and the collector does not read it.
+"SentinelOne SDL" one, not the same one reused. The write key returns `HTTP 200
+{"text":"Success","code":0}`. The console token is not a reliable substitute: on some consoles it
+returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is
+accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this
+endpoint","code":4}` either way. Use the write key in both cases. Send **no** `S1-Scope` header:
+the key's scope is fixed at mint time and the header does not change where its events land.
 (`/v1/alerts` on the same host is the opposite case: console token plus `S1-Scope`.)
 
 The four `dataSource.*` / `event.type` / `site_id` fields are not optional decoration:
@@ -1050,16 +1091,68 @@ Then assign `{{open-ai.body.choices[0].message.content}}` to a Variable and feed
 
 ```json
 {
-  "type": "data_formation",
+  "type": "variable",
+  "tag": "core_action",
   "data": {
     "name": "Generate UUID",
-    "data": { "uuid": "{{Function.SUBSTRING(Function.GENERATE_UUID4(), 6)}}" }
+    "action_type": "variable",
+    "variables": [
+      {"name": "uuid", "value": "{{Function.SUBSTRING(Function.GENERATE_UUID4(), 6)}}", "should_use_as_output": false, "is_secret": false}
+    ],
+    "variables_scope": "local"
   }
 }
 ```
 
+Reference: `{{local_var.uuid}}`. Older flows did this with `data_formation`, which never reached
+GA; use the Variable form.
+
 The `SUBSTRING(..., 6)` is a corpus convention, it trims the first 5 chars to keep the ID
 shorter for human-readable channel names (Slack channel-name length cap).
+
+---
+
+### B14. Trigger an Agentic Investigation and act on the verdict
+
+Purple AI Agentic Investigations are driven through the **SentinelOne GraphQL** integration's
+packaged actions (`scripts/find_action.py agentic investigation`): **Trigger Agentic
+Investigation** and **Get Agentic Investigation Summary** (status, verdict and report). Both POST
+to `{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/unifiedalerts/graphql`.
+
+```text
+Singularity Response Trigger (alert)                        [A1]
+  → Trigger Agentic Investigation (SentinelOne GraphQL)     [A13]
+  → Loop (while) + Delay → Get Agentic Investigation Summary [A8, A10, A13]
+       → Condition: status complete → Break Loop            [A7, A9]
+  → Switch on the verdict (malicious / benign / Default)    [A18]
+```
+
+Requires Agentic Investigations enabled on the account and a SentinelOne GraphQL connection. The
+full investigate, decide and respond shape is in `autonomous-soc-template.md`.
+
+### B15. Run a RemoteOps Data Collection script into the Data Lake
+
+The packaged **Run Remote Script** action (`scripts/find_action.py run remote script`) posts to
+`/web/api/v2.1/remote-scripts/execute` and its template defaults to
+`"outputDestination": "SentinelCloud"`. For results the Data Lake can query, set
+`"outputDestination": "SingularityXDR"`, `destinationProfileId` (a Data Export Profile the run's
+account or site may use) and `singularityxdrKeyword`. `filter` is required next to `data`; pin each
+batch with `filter.ids` and `filter.osTypes`.
+
+```text
+Manual or scheduled trigger                                  [A2/A3]
+  → POST remote-scripts/guardrails/check {data:{scriptId, agentIds}}   [A13]
+  → Condition: data.requiresApproval false, else stop for review       [A7]
+  → Loop over batches of at most 25 agent ids                         [A8]
+       → Run Remote Script (SingularityXDR + profile + keyword)        [A13]
+  → Delay, then GET remote-scripts/status?parentTaskId=<id>          [A10, A13]
+  → PowerQuery: records per agent for task.parentId                  [B8]
+```
+
+Bind these HTTP actions to the **SentinelOne** (management API) connection, not the SentinelOne SDL
+connection. Do not retry a timed-out execute: read the task status first. Task status does not prove
+delivery, so close the loop with the PowerQuery check. Keep a scheduled version disabled until a
+manual run passes. Delivery details and troubleshooting: `sdl-solutions/references/remoteops-to-sdl.md`.
 
 ---
 
@@ -1122,7 +1215,7 @@ Manual Trigger (dynamic, Hostname text input)               [A2]
   → HTTP POST PowerQuery (filter src.endpoint.name = ...)    [B8]
   → Variable (rows = body.matches)
   → Loop over local_var.rows                                  [A8]
-       (inner) Data Formation (build summary row)             [A11]
+       (inner) Variable (build summary row)                   [A6]
                  → Variable (results = APPEND)                [B4]
   → (after loop) Send Email with HTML table                   [A14]
 ```
@@ -1172,7 +1265,10 @@ This is the shape of the "UEBA - User Baselines" active flow.
 | Phishing inbox triage | A5 | A12 (URL defang) + B6 | rare |
 | Backstop for failing API call | any | A12 + A7 (status_code) + A6 + B6 | B2 |
 | Page through paginated API | any | A6 + A8 (while) + A7 + A9 | B3 |
-| Free-text summary of evidence | any | B12 + B6 | adds analyst-friendly note |
+| Free-text summary of evidence | any | A19 (`llm`, `off`) + B6 | prefer the native LLM step over B12 |
+| Route by severity, source or alert name | any | A18 (Switch) | replaces chained A7 conditions |
+| AI verdict, then automated response | A1 | B14 + A18 | Agentic Investigation via GraphQL |
+| Fleet inventory script to the Data Lake | A2 / A3 | B15 + A8 + B8 | guardrail check first; batches of 25 or fewer |
 
 ---
 
@@ -1231,6 +1327,22 @@ The Hyperautomation API has no endpoint to transfer or share workflow ownership.
 imported with a Service User token is invisible to humans in the UI. Always use a personal
 Console User API token for `S1_CONSOLE_API_TOKEN`. (Repeated here because it's the #1 cause
 of "where did my workflow go?" support tickets.)
+
+### E9. Emitting `data_formation`
+
+It never reached GA, even though old flows carry it and some consoles still import it. Use a
+Variable action (A6, B13).
+
+### E10. On-demand activity trigger
+
+`"event_type": "activity"` with `run_automatically: false` imports but never runs: on-demand runs
+start from an alert or vulnerability page, and activities have none. Activity groups are always
+`run_automatically: true`.
+
+### E11. Chaining Condition actions for a multi-way choice
+
+Three or four nested Conditions to route by severity or source are hard to read and easy to
+mis-wire. Use one Switch (A18) with a Default branch.
 
 ---
 

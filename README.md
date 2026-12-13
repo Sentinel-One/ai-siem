@@ -17,13 +17,13 @@ Sentinel-One AI-SIEM repository is a community-driven, open source project desig
 
 ## Repository layout
 ```
-ai-siem/                # AI SIEM core structure (260+ components)
-  ├── dashboards/      # Visualizations (79 dashboards with metadata)
+ai-siem/                # AI SIEM core structure (400+ components)
+  ├── dashboards/      # Visualizations (89 dashboards with metadata)
   │   └── community/   # Community-contributed dashboards
-  ├── detections/      # Detection rules (8 detections with metadata)
+  ├── detections/      # Detection rules (11 detections with metadata)
   │   └── community/   # Community-contributed detection rules
   ├── monitors/        # Python monitoring scripts for Dataset Agent (log_gen, maxmind, powerquery)
-  ├── pipelines/       # Observo pipeline templates
+  ├── pipelines/       # Data Pipelines templates
   │   ├── push/        # Vendor pushes to us (syslog/CEF/LEEF/KV or direct HEC)
   │   │   ├── syslog/<vendor>/<product>/
   │   │   └── hec/<vendor>/<product>/
@@ -32,10 +32,10 @@ ai-siem/                # AI SIEM core structure (260+ components)
   │   │   └── object_store/<vendor>/<product>/
   │   └── community/
   │       └── transform_ocsf/<vendor>/<product>/  # OCSF normalization overlays
-  ├── parsers/         # Parsing logic and configurations (165 parsers)
-  │   ├── community/   # 148 community parsers (*.conf + metadata)
-  │   └── sentinelone/ # 17 official marketplace parsers (*.conf + metadata)
-  ├── workflows/       # Automated playbooks and responses (3 workflows with metadata)
+  ├── parsers/         # Parsing logic and configurations (171 parsers)
+  │   ├── community/   # 153 community parsers (*.conf + metadata)
+  │   └── sentinelone/ # 18 official marketplace parsers (*.conf + metadata)
+  ├── workflows/       # Automated playbooks and responses (25+ workflows with metadata)
   ├── plugins/         # Claude plugins (skills bundled for Cowork / Claude Code)
   │   └── s1-secops-skills/  # 8 SentinelOne SecOps skills + built .plugin/.skill bundles
   └── mcp/             # SentinelOne MCP server (Node.js) + container build
@@ -45,34 +45,41 @@ ai-siem/                # AI SIEM core structure (260+ components)
 
 ## Quick start
 1. **Clone** the repo and select the folder that matches your use‑case.  
-2. **Import** dashboards (`*.conf`) or rules (`*.conf`) into your Singularity console.  
+2. **Import** dashboards (`*.conf` or `*.json`) or rules (`*.conf`) into your Singularity console.  
 3. **Choose** between community parsers or official SentinelOne marketplace parsers.  
 4. **Deploy** parsers using the included metadata.yaml for proper configuration.  
-5. *(Optional)* run `make install` or `make validate` to lint and prep local changes.
 
 
 ---
 
 ## Contribution guide ##
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide. In short:
+
 1. Fork the repo and create a feature branch.  
 2. Name files `vendor-usecase-vX.Y.<ext>` (e.g., `zscaler_http_access-v1.0.s1ql`) and add a matching `metadata.yaml`.  
 3. Include or update sample logs under `tests/fixtures`.  
-4. Open a Pull Request – CI will run secret scanning and CodeReview.  
+4. Open a Pull Request. CI runs TruffleHog secret scanning, and any finding, verified or unverified, fails the check. For a false positive, add an inline `trufflehog:ignore` comment on that line, or, for a whole file, an entry with a reason in `.github/trufflehog-exclude.txt`.  
 5. At least one owner review is required before merge.
+
+Participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately per [SECURITY.md](SECURITY.md).
 
 
 ---
 
 ## Automation & quality gates
-| Stage        | What it does                                                                        |
-|--------------|-------------------------------------------------------------------------------------|
-| Security     | Secret scanning & CodeQL                                                            |
-| Release      | Semantic‑release tags `vX.Y.Z` and publishes artifacts to GitHub Releases & S3      |
+| Stage        | What it does |
+|--------------|--------------|
+| Secret scan  | TruffleHog scans every push and pull request to `main` for secrets, verified or unverified. A hit fails the check, comments on the PR, and on `main` opens a `secret-scan` issue. |
+| Review       | At least one code owner (see `.github/CODEOWNERS`) must approve before merge. |
+| Dependencies | Dependabot proposes weekly updates for GitHub Actions and the `monitors/` Python requirements. |
+| Release      | Each clean push to `main` creates the next `v_1_N_0` git tag and a GitHub Release (`v1.N.0`) with auto-generated notes and a zip of the repository. |
 
 ---
 
 ## Community recognition
 Quarterly awards for **Top Contributor**, **Most Interesting Use‑Case**, and **Best Dashboard** keep momentum high. All merged PRs count toward the public leaderboard—watch the PartnerOne newsletter for shout‑outs!
+
+See everyone who has contributed in [CONTRIBUTORS.md](CONTRIBUTORS.md). Thank you!
 
 ---
 
@@ -98,8 +105,8 @@ The monitors directory contains Python scripts for use with the Dataset Agent:
 
 ### Installation Steps
 1. Install the monitor Python dependencies once, before enabling any monitor.
-   The monitors no longer install packages at runtime (that would run `pip
-   install` as root on every agent restart), so the operator must install them
+   The monitors do not install packages at runtime (that would run `pip
+   install` as root on every agent restart), so the operator installs them
    out of band into the agent's Python environment:
    ```bash
    pip install --require-hashes -r monitors/requirements.txt
@@ -113,7 +120,7 @@ The monitors directory contains Python scripts for use with the Dataset Agent:
    cp monitors/*.py /usr/share/scalyr-agent-2/py/scalyr_agent/builtin_monitors/
    ```
 
-3. Configure the agent by editing `/etc/scalyr-agent-2/agent.log`:
+3. Configure the agent by editing `/etc/scalyr-agent-2/agent.json`:
    ```json
    monitors: [
      {
@@ -136,7 +143,7 @@ The monitors directory contains Python scripts for use with the Dataset Agent:
 
 ## Pipelines
 
-The `pipelines/` directory holds Observo pipeline templates for SentinelOne
+The `pipelines/` directory holds Data Pipelines templates for SentinelOne
 AI SIEM, organized by ingest mode:
 
 - `pipelines/push/{syslog,hec}/<vendor>/<product>/` — vendor pushes events to us
@@ -151,7 +158,7 @@ conventions are documented in [`pipelines/community/README.md`](pipelines/commun
 
 1. Navigate to the relevant `pipelines/{push,pull}/<mode>/<vendor>/<product>/`
    or `pipelines/community/transform_ocsf/<vendor>/<product>/` directory.
-2. Import the JSON template into your Observo instance, or apply the Lua
+2. Import the JSON template into your Data Pipelines instance, or apply the Lua
    serializer to the appropriate transform stage.
 3. Update authentication credentials per the `metadata.yaml` `dependencies`
    block.
@@ -167,7 +174,7 @@ conventions are documented in [`pipelines/community/README.md`](pipelines/commun
 
 Community response playbooks and Hyperautomation workflows are located in [`workflows/community/`](workflows/community/).
 
-We have introduced a standardized documentation approach:
+Workflows follow a standard documentation approach:
 - Vendor-first folder structure with per-workflow subfolders
 - Consistent `metadata.yaml`
 - **Mermaid.js** diagrams for clear visualization of logic, decisions, and orchestration steps
@@ -183,15 +190,32 @@ See [`workflows/community/README.md`](workflows/community/README.md) for the ful
 Eight Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills/` for Cowork and Claude Code:
 
 - **powerquery**: author, debug, and run PowerQuery (Deep Visibility / SDL hunts, STAR rule bodies).
-- **mgmt-console-api**: query and act on the S1 Management Console API (threats, alerts, agents, IOCs, RemoteOps, UAM).
+- **mgmt-console-api**: query and act on the S1 Management Console API (threats, alerts, cases, agents, IOCs, RemoteOps, UAM).
 - **sdl-api**: read data and manage SDL configuration files (parsers, dashboards, lookups) via the SDL API.
 - **sdl-dashboard**: create, edit, and deploy SDL dashboard JSON.
 - **sdl-log-parser**: author and validate SDL log parsers.
-- **sdl-solutions**: deploy packaged SDL solutions (source onboarding, UEBA, RBA, detection-as-code, alert-noise reduction).
-- **hyperautomation**: build and export Hyperautomation (SOAR) workflow JSON.
-- **soc-investigator**: autonomous DFIR investigation over S1 alerts and third-party sources.
+- **sdl-solutions**: deploy packaged SDL solutions from one prompt. Fifteen solutions, each with a guide in [`docs/solutions/`](plugins/s1-secops-skills/docs/solutions/):
+  - [Data source onboarding](plugins/s1-secops-skills/docs/solutions/data-source-onboarding.md): raw stream to OCSF, enrichment, dashboard, MITRE detections, threat response.
+  - [Asset enrichment](plugins/s1-secops-skills/docs/solutions/asset-enrichment.md): device and user context from the Asset Inventory.
+  - [UEBA anomaly detection](plugins/s1-secops-skills/docs/solutions/ueba-anomaly-detection.md): behavioural baselines with SPIKE, DROP, SILENT and NEW-BEHAVIOR detections.
+  - [Ingest health monitoring](plugins/s1-secops-skills/docs/solutions/ingest-health-monitoring.md): per-device volume, lag, loss and parser drift.
+  - [Custom detection exclusions](plugins/s1-secops-skills/docs/solutions/custom-detection-exclusions.md): suppress known-good noise in all three STAR rule types.
+  - [Risk-Based Alerting](plugins/s1-secops-skills/docs/solutions/risk-based-alerting.md): accumulate risk per user or host and alert on thresholds.
+  - [Detection as Code](plugins/s1-secops-skills/docs/solutions/detection-as-code.md): Custom Detection rules as YAML in Git, previewed and applied by the console's native Detection as Code engine.
+  - [Alert noise reduction](plugins/s1-secops-skills/docs/solutions/alert-noise-reduction.md): find noisy sources, filter ingestion, auto-resolve actioned noise.
+  - [Custom detections with MITRE mapping](plugins/s1-secops-skills/docs/solutions/custom-detection-mitre-mapping.md): STAR rules cannot carry ATT&CK, so an HA watchdog raises the alert with tactics and techniques attached.
+  - [Query slicing](plugins/s1-secops-skills/docs/solutions/query-slicing.md): run a long-window PowerQuery as parallel time slices (a 30-day aggregate in about 5 s instead of 21 to 40 s).
+  - [Unprotected endpoints report](plugins/s1-secops-skills/docs/solutions/unprotected-endpoints.md): Network Discovery devices with no SentinelOne agent, split into deploy-ready, agent support unknown and cannot take an agent, with an optional dashboard.
+  - [Case Management onboarding](plugins/s1-secops-skills/docs/solutions/case-management-onboarding.md): starter case creation rules mapped to MITRE ATT&CK tactics, with grouping and default tasks, proven end to end with a test alert.
+  - [Detection testing](plugins/s1-secops-skills/docs/solutions/detection-testing.md): prove a detection before it goes live: platform coverage, real-data validation, synthetic and real-telemetry proof, alert proof and A/B against the current rule.
+  - [PQC readiness](plugins/s1-secops-skills/docs/solutions/pqc-readiness.md): where quantum-vulnerable cryptography sits, from native EDR runtime signals and a RemoteOps crypto inventory in the Data Lake, with migration guidance.
+  - [RemoteOps results to SDL](plugins/s1-secops-skills/docs/solutions/remoteops-to-sdl.md): run a Data Collection script on explicit endpoints and land its results in the Data Lake as structured events, with no parser.
+- **hyperautomation**: build and export Hyperautomation (SOAR) workflow JSON, using the packaged action library (3,690 actions across 226 integrations) and the 156 marketplace templates, searched locally.
+- **soc-investigator**: autonomous DFIR investigation over S1 alerts, cases and third-party sources.
 
-See `plugins/s1-secops-skills/docs/skills.md` for details.
+**Current release:** plugin **1.4.10** (PowerQuery cost and slicing guidance, Summary Service rules, a query linter, detection testing for every rule type, custom correlation grouping across data sources, and raising alerts from hunt findings; [what changed](plugins/s1-secops-skills/docs/upgrading.md#164-to-165-plugin-1410)), Docker image **`sentinelone/secops-mcps:1.6.5`** (runs `s1-secops-mcp` 1.6.5: PowerQuery timing, completeness flags, export controls and clearer failures, plus 15 Case Management tools next to the UAM, Detection as Code, Asset Inventory and built-in Purple AI, VirusTotal and Shodan tools). Credentials live in the OS keychain; coming from 1.5.x, re-run `install` and follow the [1.5.7 to 1.6.0 upgrade guide](plugins/s1-secops-skills/docs/upgrading.md#157-to-160). What changed: [release notes 1.6.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.5.md). Install and upgrade: [plugin README](plugins/s1-secops-skills/README.md), [docs/installation.md](plugins/s1-secops-skills/docs/installation.md), [docs/upgrading.md](plugins/s1-secops-skills/docs/upgrading.md).
+
+See [`plugins/s1-secops-skills/docs/skills.md`](plugins/s1-secops-skills/docs/skills.md) for details.
 
 ## Getting help
 Open an issue. Office hours TBD based on requests.

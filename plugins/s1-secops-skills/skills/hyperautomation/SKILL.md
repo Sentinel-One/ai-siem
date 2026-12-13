@@ -32,7 +32,7 @@ description: >-
 This skill enables Claude to design and generate valid SentinelOne Hyperautomation workflow
 JSON, explain the logic behind workflows, and optionally submit them to a live console via API.
 
-> **Sandbox proxy blocked?** If import/export API calls to `*.sentinelone.net` fail with a connection or proxy error inside the Claude sandbox, use the `s1-secops-mcp` server instead. It runs locally via `node` and bypasses the sandbox proxy entirely. Setup: add it to `claude_desktop_config.json` (see `s1-secops-mcp/README.md`). The MCP server exposes `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, and `ha_export_workflow`, all running from your machine against the Hyperautomation API.
+> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
 ## Minimum viable workflow JSON (smoke test)
 
@@ -158,7 +158,7 @@ Ask (or infer from context):
 ### Step 2: Warn about integrations
 
 **CRITICAL**: Before generating JSON, identify any integration-backed actions (tag = "integration").
-These require pre-configured connections in the console that CANNOT be *created* via API. (An EXISTING connection CAN be pre-bound programmatically: set `integration_id` = the connection's id on each `http_request` action in the import JSON with `use_authentication_data: true`, then activate via `POST .../workflows/{id}/{version_id}/activation`; no manual UI binding needed. One connection also serves actions that hit different hosts, e.g. the LRQ console host and the `/v1/alerts` ingest host, since auth is header-injected regardless of the URL, PROVIDED both endpoints take the same credential. HEC event-collector actions (`/services/collector/*`) do not: they need their own connection holding an SDL Log Write Key, see "Connection requirement" below.)
+These require a connection under their integration. A connection CAN be created via API (`POST /hyper-automate/api/v1/connections?siteIds=<site>` with a `data` wrapper, returns 201; the operator supplies the secret; see `references/api-integration.md` section 16). (An EXISTING connection CAN be pre-bound programmatically: set `integration_id` = the connection's id on each `http_request` action in the import JSON with `use_authentication_data: true`, then activate via `POST .../workflows/{id}/{version_id}/activation`; no manual UI binding needed. One connection also serves actions that hit different hosts, e.g. the LRQ console host and the `/v1/alerts` ingest host, since auth is header-injected regardless of the URL, PROVIDED both endpoints take the same credential. HEC event-collector actions (`/services/collector/*`) do not: they need their own connection holding an SDL Log Write Key, see "Connection requirement" below.)
 Always tell the user: *"This workflow uses the [X, Y, Z] integrations. Before importing, you must
 configure connections for these in your Hyperautomation → Integrations section."*
 
@@ -168,16 +168,30 @@ Break Loop, Snippet, Wait for Slack, Create Interaction, LLM) have `"tag": "core
 
 **Packaged vs ad-hoc integration actions.** Every built-in integration ships an action pack. A
 packaged action carries `data.public_action_id` (a pack UUID) and a pre-filled `data.url_path`;
-an ad-hoc action has `public_action_id: null` and a URL you write yourself. In production, 71%
-of `http_request` steps (3,822 of 5,418) use a packaged action. **Prefer a packaged action when
-one exists** and keep `url`, `url_path` and `public_action_id` consistent.
+an ad-hoc action has `public_action_id: null` and a URL you write yourself. In the usage corpus,
+71% of `http_request` steps (3,822 of 5,418) use a packaged action. **Prefer a packaged action
+when one exists** and keep `url`, `url_path` and `public_action_id` consistent.
 
-The action packs are not queryable: `GET /integrations/{id}` returns connection and auth metadata
-only, `/integrations/{id}/actions` is 404, and there is no `GET /integrations` list endpoint (405).
-So use `references/integration-catalog.md`, which records all 266 packaged actions across 45
-integrations plus the ad-hoc calls, mined from a live tenant. To see what a specific console has,
-enumerate with `GET /hyper-automate/api/v1/connections/scope` and resolve each distinct
-`integration_id` via `GET /hyper-automate/api/v1/integrations/{id}`.
+**Take every `public_action_id` from the action library, never from memory.** The skill ships all
+3,690 packaged actions across 226 integrations. Search them locally:
+
+```bash
+python3 scripts/find_action.py slack post message          # every term must match
+python3 scripts/find_action.py --integration jira create issue
+python3 scripts/find_action.py --id <public_action_id>     # also resolves an older id
+```
+
+Each hit gives the `public_action_id`, `integration_id`, method, `url_path`, and the `url` and
+`payload` templates. `references/action-library-index.md` lists the integrations, and
+`references/integration-catalog.md` shows which actions workflows use most and documents the
+live API (`GET /web/api/v2.1/hyper-automate/api/v1/public-actions`). To see which integrations a
+console has set up, enumerate `GET /hyper-automate/api/v1/connections/scope` and resolve each
+distinct `integration_id` via `GET /hyper-automate/api/v1/integrations/{id}`.
+
+**Check the marketplace templates before building from scratch.** The console ships 156
+ready-made workflows (`references/marketplace-templates.md`; search with
+`python3 scripts/find_action.py --templates <terms>`). When one already does the job, tell the
+user its name so they can start from it in Hyperautomation > Templates.
 
 ### Step 3: Generate the JSON
 
@@ -195,36 +209,24 @@ If the workflow chains `Function.JQ` steps, builds a time window, or fails a run
 
 If the user wants to submit to a live console, read `references/api-integration.md`.
 
-**Credentials**: The plugin's SessionStart hook auto-discovers a `credentials.json`
-dropped directly into the user's Cowork project folder at the start of every session.
-If the file is missing, ask the user to drop a `credentials.json` into their project folder.
+**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+- If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Offer the workflow JSON as a local file via the Write tool so the user can import it in the console or retry later.
+- Never enable write on the user's behalf by editing their MCP client config.
 
-Resolution priority (highest wins):
+**Credentials**: never read, paste or write a token yourself. The `s1-secops-mcp` server
+resolves `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` per value from environment variables
+first, then the OS keychain (service `sentinelone-mcp`, account `<profile>:<NAME>`, profile
+from `S1_PROFILE`). There is no credentials file. If a tool reports a missing credential,
+ask the user to run `s1-secops-mcp setup` on their machine (prompts without echo) and
+`s1-secops-mcp status` to confirm. Host-only Python scripts (Claude Code or a terminal) read
+the same environment variables or keychain entries.
 
-1. Environment variables `S1_CONSOLE_URL` / `S1_CONSOLE_API_TOKEN`
-2. `<project folder>/credentials.json` (auto-discovered)
-3. Ask the user to provide their console URL and personal Console User API token
-
-To read credentials in Python:
-
-```python
-import json, os
-from pathlib import Path
-_creds = {}
-for candidate in (
-    Path.home() / ".claude" / "sentinelone" / "credentials.json",
-    Path(os.environ.get("COWORK_WORKSPACE", "")) / ".sentinelone" / "credentials.json"
-        if os.environ.get("COWORK_WORKSPACE") else None,
-    Path(os.environ.get("CLAUDE_CONFIG_DIR", "")) / "sentinelone" / "credentials.json"
-        if os.environ.get("CLAUDE_CONFIG_DIR") else None,
-    Path.home() / ".config" / "sentinelone" / "credentials.json",
-):
-    if candidate and candidate.is_file():
-        _creds = json.loads(candidate.read_text())
-        break
-S1_CONSOLE_URL  = os.environ.get("S1_CONSOLE_URL")  or _creds.get("S1_CONSOLE_URL")  or None
-S1_CONSOLE_API_TOKEN = os.environ.get("S1_CONSOLE_API_TOKEN") or _creds.get("S1_CONSOLE_API_TOKEN") or None
-```
+Because imports should use a personal Console User API token (see below), a user who also
+keeps a service-user token can store the personal one under its own profile
+(`s1-secops-mcp setup --profile personal`) and run the MCP server with `S1_PROFILE=personal`
+for Hyperautomation work.
 
 Once resolved, validate them using the two-step test in `references/api-integration.md`
 (system health check + token permission check). Only proceed with import/trigger/activate
@@ -238,6 +240,25 @@ A workflow imported or created via the API is a **Private Draft owned by the tok
 
 - **Deactivate + delete (removal lifecycle).** To remove a workflow: if it is active, deactivate it first with `POST /hyper-automate/api/public/workflows/{workflow_id}/deactivate?siteIds=<id>` (bodyless, returns 204; no `version_id` needed), then `DELETE /hyper-automate/api/v1/workflows/{workflow_id}?siteIds=<id>` (returns 204, soft/recoverable). Deleting a still-active workflow returns `400 "Active workflows cannot be archived"`, so deactivate-then-delete is the required order. See `references/api-integration.md` sections 8 and 8b.
 
+### Step 7: Build to an outcome, then prove it (when the user asks for a tested workflow)
+
+When the user describes the result they want ("close the benign ones with a note", "pull the
+IOCs out of this advisory") rather than the steps, build the workflow and test it before handing
+it over. Only on a scope the user named, with write enabled:
+
+1. Write down the expected result for one positive and one negative input before building.
+2. Build, validate (Step 4), import, activate. Mark the values that prove the result (an `llm`
+   step's `.data` fields, a branch marker, a count) as workflow outputs with
+   `"should_use_as_output": true`.
+3. Run it: run-now for a manual or scheduled trigger; for an alert trigger, an alert that matches
+   its filter.
+4. Read `error_actions` and the run's output (`references/api-integration.md` → "Reading a run's
+   output"), compare with the expected result, fix and run again. An `llm` answer can vary between
+   runs, so check both cases, not one lucky run. Every run of an `llm` step costs credits.
+5. Hand over: leave it active, or deactivate it as a Shared Draft for review, and say which. Delete
+   anything that was only a test with the removal lifecycle in Step 6 (deactivate, then delete;
+   `references/api-integration.md` sections 8 and 8b) and confirm it is gone from the list.
+
 ---
 
 ## Reference files: when to read each
@@ -247,12 +268,15 @@ A workflow imported or created via the API is a **Private Draft owned by the tok
 | `references/workflow-schema.md` | Always when generating JSON: defines the envelope and action structure |
 | `references/building-blocks.md` | Need the exact shape of a specific action type (trigger, loop, condition, etc.) |
 | `references/building-blocks-catalog.md` | **Picking what to use** for a given step / composing multi-action idioms / bootstrapping a SOAR recipe. Mined from 1,205 production workflows (17,899 action steps). Read FIRST when designing a new workflow. |
-| `references/integration-catalog.md` | **Which integrations exist and what actions each one offers.** 62 built-in + 52 custom integrations resolved live, with all 266 packaged actions (`public_action_id`, method, path) plus observed ad-hoc calls. Read when the user names a third-party product ("open a Jira ticket", "block on the Palo Alto", "post to Teams") and you need the real action or endpoint shape. Also documents the integration-enumeration API. |
+| `references/action-library-index.md` | **Every integration with a packaged action pack** (226), with its `integration_id` and action count. Search the actions themselves with `scripts/find_action.py`; the data is `assets/action-library.json` (too large to read whole) |
+| `references/marketplace-templates.md` | **The 156 marketplace templates**: name, integrations used and what each does. Read before designing a workflow from scratch; full steps via `scripts/find_action.py --templates` |
+| `references/integration-catalog.md` | **Which integrations and actions workflows use most** (usage corpus of 1,205 workflows), packaged vs ad-hoc actions, and the action library API. Read when the user names a third-party product ("open a Jira ticket", "block on the Palo Alto", "post to Teams") and you want the action people actually use. Take ids from `scripts/find_action.py`, not from this file. Also documents the integration-enumeration API. |
 | `references/functions-reference.md` | Using `{{Function.X()}}` syntax or PowerQuery patterns |
 | `references/validation-rules.md` | Before outputting any workflow: run the checklist |
 | `references/api-integration.md` | User wants to import/export/submit to a live console |
 | `references/snippets.md` | Building or calling a **snippet** (reusable sub-workflow): authoring rules, static vs dynamic `snippet_20` calls, and the snippet lifecycle API |
 | `references/autonomous-soc-template.md` | Building an **autonomous SOC** / auto-response workflow: canonical alert→investigate→triage→decide→respond shape, the analyst-approved-remediation variant, the Purple AI agentic investigation calls, converting a markdown investigation report into email or Slack, the reusable response-snippet library, dynamic-snippet dispatch, and a branded SOC-email snippet example |
+| `references/l1-triage-template.md` | Building an **L1 triage** pass over the alert queue: indicators re-derived from the account's own data, guardrails before and after the AI, a strict `llm` close-or-keep decision, guarded close with note + verdict + status, and a start-here handover note |
 | `references/interaction-forms.md` | Building a **form-based interaction** (S-26.2.6+): collect structured input from a person mid-run. Product behaviour and limits, the `form_schema` shape, the response schema, and the mandatory `Function.DEFAULT` guard on optional fields |
 | `references/connections.md` | Creating an integration **connection** via API (endpoint + body), cloning a connection across sites, and the integration-vs-connection binding rule |
 
@@ -272,10 +296,12 @@ table to jump straight to the right starting point:
 | "AI investigates, human approves the action" | `references/autonomous-soc-template.md` → analyst-approved remediation variant | agentic investigation, poll snippet, `llm` brief, approval form |
 | "Periodic posture / UEBA report" | A3 + recipe C6 | B8 PowerQuery, B7 SDL ingest |
 | "Page through a paginated API" | B3 (cursor + break_loop) | B4 APPEND accumulator |
-| "Summarize this evidence with an LLM" | B12 (OpenAI) | B6 add-note |
+| "Summarize this evidence with an LLM" | A19 native `llm` step, `off` (B12 OpenAI only when LLM actions are not available) | B6 add-note |
+| "Classify / decide / extract IOCs with an LLM" | A19 native `llm` step, `strict` with an enum schema, then a Condition; base it on LLM Cookbook 6 to 10, or convert 1 to 5 to strict (`building-blocks.md` → LLM) | safe-default JQ read, human approval for destructive actions |
 | "Create a Threat Intelligence indicator" | B9 (TI IOC create) | B4 accumulator inside loop |
 | "Add a note on the alert" | B6 (UAM GraphQL addAlertNote) | always wrap text in `Function.HTML_ENCODE` |
 | "Auto-investigate and respond to alerts end to end" | `references/autonomous-soc-template.md` | reusable response snippets + dynamic `snippet_20` dispatch, poll-until-complete loop |
+| "Close benign alerts in the queue with evidence, hand the rest to a human" / "L1 triage" | `references/l1-triage-template.md` | indicator PowerQueries, UAM alertsRawData, strict `llm` decision, guarded `alertTriggerActions` close |
 | "Reuse this step across several flows" / "stop copy-pasting this logic" | `references/snippets.md` (author a snippet, call it with `snippet_20`) | `use_latest_snippet_version` to auto-track edits |
 
 **Reuse via snippets is the default for shared logic.** Whenever the same action graph would appear in more than one workflow (a response action, a notification, a poll loop), build it once as a snippet and call it with a `snippet_20` node instead of duplicating it. See `references/snippets.md`.
@@ -292,6 +318,10 @@ MSSQL) that appears in zero workflows in the corpus, so its JSON `type` string i
 Before emitting an action type outside the 19, confirm it by building one in the console UI and
 exporting the workflow to read its `type`. Do not guess the string.
 
+Correction: `data_formation` never reached GA; it survives in old workflows, never emit it, use a
+`variable`. Action types **documented in release notes** but not yet in the corpus are:
+`switch` (26.3.6: up to 20 cases plus Default; see `references/building-blocks.md` → **Switch**).
+
 > **Snippet node types.** *Calling* a snippet from a workflow uses a `snippet_20` node (not `snippet`). *Authoring* a snippet uses a `snippet_trigger` (inputs) + `snippet_output` (returns) in place of a normal trigger. See `references/snippets.md`.
 
 ## Example patterns (in references/)
@@ -301,6 +331,7 @@ Annotated real examples to use as structural references:
 - `references/building-blocks-catalog.md`: patterns mined from 1,205 production workflows. Atomic node shapes (Section A), composite idioms such as condition branches with success/fail notes, loops with APPEND and BREAK logic, and integration-backed HTTP requests with connection placeholders (Section B), plus full use-case recipes (Section C) and anti-patterns (Section E).
 - `references/snippets.md`: authoring and calling reusable snippets, with worked `snippet_trigger`, `snippet_output`, and `snippet_20` node shapes.
 - `references/autonomous-soc-template.md`: the canonical end-to-end investigate-decide-respond workflow template, plus the analyst-approved-remediation variant and the Purple AI agentic investigation call shapes.
+- `references/l1-triage-template.md`: the L1 triage pass over the alert queue (close benign alerts with the evidence attached, hand the rest to a human).
 - `references/interaction-forms.md`: form-based interactions end to end, product behaviour plus the tenant-validated JSON layer.
 
 ---
@@ -417,6 +448,7 @@ Use this when the workflow contains integration-backed actions:
   ✅ `parent_action: null` on every node that is not inside a loop; wire flow order strictly via `connected_to.target` (see `references/validation-rules.md` → Import / `parent_action` rules).
 - ❌ Writing back to an alert (note / analyst verdict / status) via the old `/web/api/v2.0/threats` REST endpoints: they are decommissioned and return HTTP 405.
   ✅ Use the Unified Alerts GraphQL API (`POST /web/api/v2.1/unifiedalerts/graphql`) for every write-back, not just notes (see `references/api-integration.md` → SentinelOne alert write-backs).
+- ❌ Writing playbook results only to the alert when it belongs to a case, or splicing workflow values into a Case Management query. ✅ Look up the case with `caseForAlert` and write the note, message, IOCs or status to it through `POST /web/api/v2.1/cases/graphql`, passing values as variables (`ID!` for ids, `String!` for text). Case and alert state are independent (see `references/api-integration.md` → Case write-backs).
 
 ## Running an SDL LRQ from an HA flow (async launch + poll): tenant-validated 2026-06-22
 
@@ -426,15 +458,15 @@ Moved to a reference to keep SKILL.md under the 500-line limit. See [`references
 
 Moved to a reference to keep SKILL.md under the 500-line limit. See [`references/ha-flow-recipes.md`](references/ha-flow-recipes.md).
 
-**The credential split matters and is the usual cause of a silent failure.** The event collector needs its OWN connection carrying an SDL **Log Write Key**; the Management Console API token is refused there and returns `Missing S1-Scope header`. UAM alert ingest via `/v1/alerts` is the opposite case: it uses the console token and does require `S1-Scope`. One connection cannot serve both.
+**The credential split matters and is the usual cause of a silent failure.** The event collector needs its OWN connection carrying an SDL **Log Write Key**. A connection sends its credential as `Authorization: Bearer <value>`, so one holding the console token behaves like the console token: `400 Missing S1-Scope header` without a scope header, accepted with one on some consoles, `403 "User token not allowed for this endpoint"` either way on others. Use the write key in both cases. UAM alert ingest via `/v1/alerts` is the opposite case: it uses the console token and does require `S1-Scope`. Do not reuse one connection for both.
 
 ## Detection watchdog pattern (the alternate to a scheduled rule)
 
 Some detection logic cannot run as a PowerQuery **scheduled** Custom Detection rule, because scheduled
-rules run on a pre-aggregated data layer where functions like `dataset`, `datasource`, `now`,
-`querystart` / `queryend` / `queryspan`, `topK`, `savelookup`, CIDR/wildcard `lookup`, `lookup` over a
->10,000-row table, time-shifted `timebucket`, and `timebucket` < 30s are unavailable (full list in the
-`powerquery` skill). The classic case is enumerating **absent** rows, a pair present in a
+rules run on a pre-aggregated data layer: `dataset` and `datasource` as the source and `savelookup`
+are rejected, and before the first `| group` so are `now`, `querystart` / `queryend` / `queryspan`,
+CIDR/wildcard `lookup` and `lookup` over a >10,000-row table (measured table in the `powerquery`
+skill). The classic case is enumerating **absent** rows, a pair present in a
 baseline but with zero events in the live window, which needs a `left join` + `dataset` anti-join.
 
 The **alternate is an HA watchdog**: a scheduled (or manual / run-now) workflow that
@@ -456,11 +488,18 @@ at a time.
 
 ## Workflow import via s1-secops-mcp
 
-Workflow import, export, and listing use the `s1-secops-mcp` MCP server, which bypasses the
-Cowork sandbox proxy entirely. Use `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`,
-and `ha_export_workflow` directly instead of falling back to the `mgmt-console-api`
-skill scripts. The MCP server runs locally on your machine and makes direct HTTPS calls to
-`*.sentinelone.net` without proxy interference.
+Workflow import, export, and listing use the `s1-secops-mcp` MCP server, which runs on the
+user's machine and reaches `*.sentinelone.net` where the Cowork sandbox cannot. Use
+`ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (with
+`outputFile` to save the ZIP) and `ha_delete_workflow` directly. `ha_get_workflow` returns a
+workflow's metadata and action stubs (`id`, `integration_id`, `type`) without each action's
+`data`; to read or diff one workflow's full definition, call `s1_api_get` on
+`/web/api/v2.1/hyper-automate/api/public/workflow-import-export/export/{workflow_id}/{version_id}` (`version_id` is the
+`revisionId` from `ha_list_workflows`), which returns importable JSON (`name`, `description`,
+`actions`, `notes`); the `mgmt-console-api` skill
+scripts are host-only. On a global or multi-account token, pass the account the user named as
+`accountIds` (or `siteIds`) on list, export, import and delete: unscoped list and export cover
+every account the token can reach, and `siteIds` alone misses account-level workflows.
 
 ### Deployment gotchas (confirmed 2026-06-11 on `<console>`)
 
@@ -474,9 +513,20 @@ skill scripts. The MCP server runs locally on your machine and makes direct HTTP
   scope rule applies to `activation`, `deactivate`, `publish`, and `DELETE`, append
   `?siteIds=<id>` or `?accountIds=<acct>` to match where the workflow lives.
 - **There is no in-place update.** Import always creates a NEW workflow. Re-importing a name that
-  already exists succeeds but the console auto-appends `(1)`, `(2)`, … to the name. To "edit" a
-  deployed workflow you must delete the old one (REST `DELETE`, see below) and re-import (or edit it
-  in the UI).
+  already exists succeeds and creates `Name (1)`, `Name (2)`, … (re-confirmed 2026-10-09). To edit a
+  deployed workflow from code: (1) export it; (2) patch only the JSON values, never renaming an
+  action or variable; (3) deactivate, then delete the old flow; (4) import; (5) re-bind the
+  integration connections on its `http_request` actions; (6) activate. The workflow id changes, so
+  anything that stored the old id (run-now scripts, docs) must look it up again by name. Skipping
+  step 5 can still return `204` on activation and then fail at run time. Or edit it in the UI.
+- **A console that does not accept the `llm` action** has LLM actions off for that scope. An admin
+  turns them on per scope under Policy & Settings > AI Management (sites do not inherit the
+  account's setting). If the option is not there, tell the user to contact their SentinelOne
+  account team to turn it on, and offer the flow without the `llm` step meanwhile (see
+  `references/building-blocks.md`).
+- **An account-scope list includes other sites' workflows.** `accountIds=<acct>` also returns the
+  site-level workflows of every site in the account. Before any delete-by-name, skip a workflow
+  whose `scope_level == "site"` and whose `scope_id` is not the target site.
 - **Delete a workflow with a REST `DELETE`.** `DELETE /hyper-automate/api/v1/workflows/{id}?accountIds=<acct>`
   returns `204` (soft, recoverable delete). Validated end to end (import → publish → delete → gone
   from list). A `404 "Object not found"` on delete means the id is not under that scope (or already

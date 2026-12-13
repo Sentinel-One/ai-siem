@@ -91,34 +91,37 @@ This is the supported way to turn inventory into an enrichment source that a par
 `| lookup ... from <name> by <tableCol> = <eventField>`. See `automatic-lookups.md` for the
 query-time/automatic-lookup side, and `commands-reference.md` for `lookup`/`savelookup`.
 
-A saved lookup datatable can be up to **150 MB per table**, so a `savelookup` builder can carry a
-high `| limit` for large inventories. The much smaller 100,000-row (unvalidated) / 5 MB / 50-column cap applies only
-to tables registered as automatic lookups, not to explicit `| lookup` or `dataset` reads.
+A saved lookup datatable is documented at **100,000 rows and 1.5 MB** (390 KB compressed;
+[savelookup KB](https://community.sentinelone.com/s/article/000010763)). Measured, `savelookup` wrote and `| lookup` read tables of 300,000 rows
+and of 144.6 MB in full; above about 1.6 MB the table is stored as a large datatable. A builder
+can carry a higher `| limit` than the documented bound; keep only the columns the enrichment
+needs. A parser `computeFields | lookup` read a 144 MB large datatable at ingest. Tables
+registered as automatic lookups have far smaller limits (see `automatic-lookups.md`). Limits in
+full: `commands-reference.md`, `lookup`.
 
 ```text
 // Identity enrichment table, keyed on samAccountName, empties suppressed
+// (starts with | sort id | let ... before columns to bypass single-page adapter truncation)
 | datasource assets from 'surface/identity'
+| sort id
+| let user_riskfactors = (riskFactors == '[]' ? null : riskFactors)
 | filter resourceType = 'AD User'
 | filter objectSid = *
 | columns username=samAccountName, user_principal=principalName, user_sid=objectSid,
           user_domain=domain, user_dn=distinguishedName, user_groups=memberOf,
-          user_privileged=privileged, user_criticality=assetCriticality, _rf=riskFactors
-| let user_riskfactors = (_rf == '[]' ? null : _rf)
-| columns username, user_principal, user_sid, user_domain, user_dn, user_groups,
-          user_privileged, user_criticality, user_riskfactors
+          user_privileged=privileged, user_criticality=assetCriticality, user_riskfactors
 | limit 1000
 | savelookup 'assetIdentityLookup'
 
 // Endpoint enrichment table, keyed on hostname
 | datasource assets from 'surface/endpoint'
+| sort id
+| let device_riskfactors = (riskFactors == '[]' ? null : riskFactors)
 | filter name = *
 | filter agentUuid = *
 | columns hostname=name, device_os=os, device_ip=agentLastReportedIp,
           device_agentuuid=agentUuid, device_lastuser=agentLastLoggedInUser,
-          device_site=s1SiteName, device_criticality=assetCriticality, _rf=riskFactors
-| let device_riskfactors = (_rf == '[]' ? null : _rf)
-| columns hostname, device_os, device_ip, device_agentuuid, device_lastuser,
-          device_site, device_criticality, device_riskfactors
+          device_site=s1SiteName, device_criticality=assetCriticality, device_riskfactors
 | limit 2000
 | savelookup 'assetEndpointLookup'
 ```
@@ -138,6 +141,29 @@ Use the aggregated-snapshot datasources, which carry a `snapshotDate`:
 
 ```text
 | datasource alert_aggregated_snapshots
+| group count=sum(findingCount) by severity, timestamp=snapshotDate
+| transpose severity
+```
+
+**Daily and weekly alert snapshots (platform S-26.3.4).** `alert_aggregated_snapshots` now keeps
+daily rows for the last 30 days and weekly rows for up to 1 year, told apart by `timeRangeType`
+(`DAILY` / `WEEKLY`). A weekly row covers `snapshotDate` to `snapshotDateTo`.
+
+- **An unfiltered query returns only the daily rows.** Measured 2026-10-05: `group ... by
+  timeRangeType` with no filter returned 970 `DAILY` rows; the same source held 31 `WEEKLY` rows
+  that appeared only with an explicit `filter timeRangeType='WEEKLY'` (or `in ('DAILY','WEEKLY')`).
+  Filter explicitly whenever you need more than 30 days, and never sum daily and weekly rows
+  together (they overlap).
+- Fields per row: `snapshotDate`, `snapshotDateTo`, `timeRangeType`, `accountId`, `siteId`,
+  `groupId`, `alertType`, `severity`, `status`, `resolutionSloStatus`, `resolutionSumSec`,
+  `findingCount`, plus the S-26.3.4 additions `analystVerdict`, `mitigationResult`,
+  `confidenceLevel`, `analyticsCategory`, `detectionProduct`, `classification`, `analyticsName`.
+
+One-year weekly trend by severity:
+
+```text
+| datasource alert_aggregated_snapshots
+| filter timeRangeType = 'WEEKLY'
 | group count=sum(findingCount) by severity, timestamp=snapshotDate
 | transpose severity
 ```
@@ -175,8 +201,8 @@ The `metering` datasource exposes Usage Metering reports for cost, usage, and (f
 // Active endpoints missing a protection surface
 | datasource assets
 | filter assetStatus = 'Active'
-| columns missingCoverage
-| group count() by missingCoverage
+| group count=count() by missingCoverage
+| sort -count
 
 // Vulnerability count by severity
 | datasource vulnerabilities
@@ -195,11 +221,31 @@ The `metering` datasource exposes Usage Metering reports for cost, usage, and (f
 
 ## Gotchas (quick list)
 
+- Avoid `| top` on `| datasource assets` (much slower: 64 s vs 3.7 s measured on about 20,000 assets); use `| group n=count() by <field> | sort -n, +<field> | limit 20` instead.
 - Single-quote any dataset name containing a slash: `from 'surface/identity'`.
+- On `| datasource assets`, put predicates after the pipe with `| filter`. `where (<predicate>)` returns
+  at most 20 rows whatever the predicate, with no error (measured: Active 20 vs 249 with `| filter`;
+  Missing EPP 5 vs 20).
+- A list query (one row per asset, no `group`) must start with `| sort id | let …` before `columns`.
+  With no `let` before `columns`, the adapter runs `columns`, `sort` and `limit` itself and returns
+  one page: 55 of 610 devices on one console, a different size on each run. Without a unique sort
+  first, its paging skips assets that share a name: 665 of 675 on another console. With both, the
+  list matched Asset Inventory GraphQL asset by asset on nine consoles. Grouped queries aggregate on
+  the server and are not affected.
+- On Network Discovery assets, `internalIps` is the device's own address (a JSON array as a string,
+  such as `["192.168.1.25"]`), and `subnets` is the networks it was found on. `ipAddress` is the public
+  address the site's traffic leaves from, usually the same for every device behind one gateway.
+  Never show `ipAddress` as the device's IP.
+- `from 'surface/networkDiscovery'` includes Inactive devices. Add `| filter assetStatus = 'Active'` to
+  match the console Network Discovery page and the GraphQL `surface: NETWORK_DISCOVERY` view.
+- At very large inventories, filters on `missingCoverage` are slow (about 3 minutes per query at
+  about 95,000 Network Discovery assets, against about 2 s for an `assetStatus` count). Use the
+  `asset_inventory_*` tools for counts there.
 - `from identity` / `from device` are sparse; use `from 'surface/identity'` / `from 'surface/endpoint'` for full attributes.
 - Only `assets` and `metering` accept `from`; other datasources reject it.
 - `riskFactors` empty is the string `"[]"`, not null. Suppress with `(field == '[]' ? null : field)`.
 - The assets snapshot ignores the time range.
 - No `compare`/`timebucket` on raw datasource queries; use the `*_aggregated_snapshots` variants.
 - Subject to memory limits: project narrow columns and add `| limit N`.
+- **Inventories carry the site in their own column, not `site.id`.** `vulnerabilities` and `misconfigurations` use `siteId`: `| filter siteId='<siteId>'` matched the `S1-Scope` site count exactly (481 = 481, 662 = 662; live 2026-10-09). `alerts` has no site column at all; use UAM with a SITE scope. `assets` exposes `s1OnboardedSiteId` and `s1ScopeId`, not yet validated against a site count.
 - `metering` needs the `Metering Reports - View` permission and is rate-limited to 50 rps / 100 burst; list report names via `from 'reports'` before querying `from '<report_name>'`.

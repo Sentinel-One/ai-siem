@@ -77,7 +77,7 @@ Best for: category breakdowns over time, per-group counts.
   "graphStyle": "stacked_bar",
   "xAxis": "time",
   "yScale": "linear",
-  "query": "index='activities' activity_type in ('18','19','20') | group count=count() by timestamp=timebucket('1 day'), data.confidence_level | transpose data.confidence_level on timestamp"
+  "query": "dataSource.name='ActivityFeed' activity_type in ('18','19','20') | group count=count() by timestamp=timebucket('1 day'), data.confidence_level | transpose data.confidence_level on timestamp"
 }
 ```
 
@@ -121,7 +121,7 @@ Best for: raw event lists, top-N tables, IOC lookups.
 {
   "title": "Outbound PowerShell connections",
   "graphStyle": "table",
-  "query": "src.process.name contains 'powershell' dst.ip.address=* | let rfc1918 = not (dst.ip.address matches '((127\\..*)|(192\\.168\\..*)|(10\\..*)|(172\\.1[6-9]\\..*)|(172\\.2[0-9]\\..*)|(172\\.3[0-1]\\..*)).*') | filter rfc1918=true | group hits=count() by IP=dst.ip.address | sort -hits"
+  "query": "src.process.name contains 'powershell' dst.ip.address=* | let rfc1918 = not (dst.ip.address matches '((127\\\\..*)|(192\\\\.168\\\\..*)|(10\\\\..*)|(172\\\\.1[6-9]\\\\..*)|(172\\\\.2[0-9]\\\\..*)|(172\\\\.3[0-1]\\\\..*)).*') | filter rfc1918=true | group hits=count() by IP=dst.ip.address | sort -hits"
 }
 ```
 
@@ -180,7 +180,7 @@ Query must return at least one text column and one numeric column. Good for per-
 {
   "title": "File creation activity by endpoint",
   "graphStyle": "honeycomb",
-  "query": "src.process.tgtFileCreationCount=* | group total=sum(src.process.tgtFileCreationCount) by site=site.id, endpoint=agent.uuid | let max=overall_max(total), min=overall_min(total) | let normalized=((total-min)/(max-min))*100 | columns Site=site, Endpoint=endpoint, Normalized=normalized",
+  "query": "src.process.tgtFileCreationCount=* | group total=sum(src.process.tgtFileCreationCount) by site=site.id, endpoint=agent.uuid | let max=overall_max(total), min=overall_min(total) | let normalized=(max > min ? ((total - min) / (max - min)) * 100 : 0) | columns Site=site, Endpoint=endpoint, Normalized=normalized",
   "honeyCombColor": { "hover": "#8ED4FB", "label": "Blue", "value": "#0998E7" },
   "honeyCombThresholds": ["0","25","50","75"],
   "honeyCombGroupBy": "Site",

@@ -94,7 +94,7 @@ dataSource.category = 'security' event.category = *
 | group count=count() by timestamp=timebucket("1 day"), event.category
 ```
 
-### 5. Match `timebucket` granularity to your dashboard duration
+### 8. Match `timebucket` granularity to your dashboard duration
 
 Too-fine granularity creates thousands of data points per series, slowing both query and render:
 
@@ -111,7 +111,7 @@ For a 24h dashboard, `'10m'` (144 points) can work for low-cardinality single-se
 
 **Never use `timebucket('10m')` on a 7-day dashboard**; that's 1,008 points per series.
 
-### 6. Push filters early: before the first pipe
+### 9. Push filters early: before the first pipe
 
 The initial filter (before the first `|`) is evaluated as an index predicate. Conditions placed there are far cheaper than `| filter` commands applied after a full scan:
 
@@ -126,15 +126,15 @@ dataSource.category = 'security'
 | group count=count() by dst.ip.address | sort -count | limit 20
 ```
 
-### 7. Use `estimate_distinct()` for cardinality: not `count(distinct …)`
+### 10. Use `estimate_distinct()` for cardinality: not `count(distinct …)`
 
 `estimate_distinct()` uses HyperLogLog and is orders of magnitude faster on high-cardinality fields like `agent.uuid`, `threat_id`, `src.process.storyline.id`.
 
-### 8. Avoid `nolimit` in dashboard panels
+### 11. Avoid `nolimit` in dashboard panels
 
 `nolimit` raises the row cap to 3 GB and blocks concurrent queries. It is never appropriate in a dashboard panel; always use an explicit `| limit N` instead.
 
-### 9. Wrap string-prone numeric fields with `number()` before arithmetic
+### 12. Wrap string-prone numeric fields with `number()` before arithmetic
 
 SDL/Scalyr column types are locked at first ingest. A field that *should* be numeric, `severity_id`, `traffic.bytes_in/out`, `traffic.packets_in/out`, `unmapped.duration`, can be string-typed at the index level (because a parser declared `type: "string"` for many tenant generations, or the field was first-written before the type was set). When that happens, `sum()` / `avg()` / `max()` / `>=` predicates return NaN or fail silently *even though the values are populated and visible in Event Search*.
 
@@ -165,6 +165,132 @@ See `powerquery/references/pitfalls.md` for the full discussion of column-type l
 
 ---
 
+## Summary Service: let panels pre-aggregate
+
+These rules follow SentinelOne's query engine guidance. Dashboard queries are answered from the
+Summary Service when they are eligible: it pre-aggregates
+events at ingest, keyed on the query's **first `group`**, so a panel reads the summary instead of
+scanning raw events. An eligible panel loads almost instantly on repeat; an ineligible one scans
+the lake on every load. Everything before and in the first `group` decides eligibility.
+
+**Keep a panel eligible:**
+
+- A static query shape: avoid wildcard filtering (an all-field `* contains 'x'` search is the clear
+  case) and filter values that change per load. For a
+  dashboard-wide filter use `parameters` with `#name#` injected into each panel's query, not
+  `filters`.
+- A `timebucket` is optional. A first `group` with no time key (a count by host) is eligible. If
+  the first `group` has one, keep it fixed and no finer than 30 s. Never group by raw `timestamp`.
+- An explicit `group`, not a raw-row listing. A table built from `| sort -timestamp | limit N |
+  columns ...` scans events on every load. Group by the columns the table shows, with `count()`
+  and `max(timestamp)` for the last time each row was seen (example below).
+- No `now()`, `querystart()`, `queryend()` or `queryspan()` before or in the first `group` (after
+  it they are fine).
+- A `lookup` before the first `group` only with `=`, `=:anycase` or `=:anyof`, on a table of at
+  most 10,000 rows.
+- `| parse` only after a selective initial filter, never as the first command over a whole source.
+- No unnecessary `| union`: one `group` by the series key, then `transpose`, usually replaces it.
+- Prefer timeseries panels with `plots` and no `breakdownFacet`.
+
+**Re-bucket with a second `group`.** Group finely first, then re-bucket the first group's
+`bucket` column with a `#Timebucket#` parameter, so one pre-aggregated panel serves every bucket
+size. After the first `group` there is no `timestamp` in scope, so the second `timebucket` must name
+the column: `timebucket(bucket, '#Timebucket#')`. A bare `timebucket('#Timebucket#')` there is
+rejected with HTTP 400.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+| group n = count() by bucket = timebucket('1m'), endpoint.name
+| group n = sum(n) by bucket = timebucket(bucket, '1h'), endpoint.name
+| limit 100
+```
+
+**Double grouping must re-aggregate correctly.** The second `group` sees the first one's results,
+not the events. A mean of means, or a median of medians, is wrong whenever the groups differ in size.
+Carry the parts through and divide at the end: `total = sum(x), n = count()` in the first `group`,
+`total = sum(total), n = sum(n)` in the second, then `| let mean = total / n`. Counts and sums add;
+`estimate_distinct`, percentiles and medians do not.
+
+**Aggregate a listing.** The same 24 h of PowerShell process creations, first as a raw listing
+(62 rows, one per event), then as an aggregate (31 rows whose `Count` column sums to the same 62
+events):
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation' src.process.name = 'powershell.exe'
+| sort -timestamp
+| limit 200
+| columns timestamp, endpoint.name, src.process.user, tgt.process.name
+```
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation' src.process.name = 'powershell.exe'
+| group Count = count(), last = max(timestamp) by endpoint.name, src.process.user, tgt.process.name
+| sort -last
+| limit 200
+| let last_seen = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss z', 'UTC')
+| columns last_seen, endpoint.name, src.process.user, tgt.process.name, Count
+```
+
+Format after the `group`: `max(timestamp)` is nanoseconds, and `simpledateformat` turns it into a
+readable time. Give the formatted value a new name; redefining `last` in the `let` is rejected with
+HTTP 400 (duplicate definition).
+
+**Classify after the first `group`.** A `let` that maps values to labels (a process name to a
+kill-chain stage) works the same after the first `group` as before it, and after it the first
+`group` stays a plain, summarisable `group ... by` on a raw field. Group on the raw field, label the
+grouped rows, then re-group by the label:
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+| group n = count() by proc = tgt.process.name
+| let stage = proc in ('whoami.exe', 'net.exe', 'nltest.exe') ? 'Discovery' : proc in ('powershell.exe', 'cmd.exe') ? 'Execution' : 'Other'
+| group n = sum(n) by stage
+| sort -n
+```
+
+Both placements returned the same three stages with the same counts on a live tenant (to within
+events that arrived between the two runs).
+
+**Use additive aggregates in the first `group`.** `count`, `sum`, `min` and `max` combine across
+summary buckets and across a second `group`. `avg`, `estimate_distinct`, percentiles and medians do
+not: carry `sum` and `count` and divide at the end (see double grouping above).
+
+**Count conditions instead of unioning.** One `group` with conditional counts replaces a `| union`
+of one query per condition. `count(<predicate>)` counts the rows that match:
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+| group ps = count(src.process.name = 'powershell.exe'), who = count(tgt.process.name = 'whoami.exe') by host = endpoint.name
+| filter ps > 0 or who > 0
+| sort -ps
+```
+
+On a live tenant it returned the same 8 hosts and the same totals for each condition as the two-query union it replaced.
+
+**Order predicates by cost.** `=`, `starts_with` and `ends_with` are cheaper than `contains`, and
+`contains` is cheaper than `matches`. For exact values use `in ('a', 'b')` (or `in:anycase`). For
+substrings use one multi-value `contains ('a', 'b')` instead of a chain of `or ... contains`: on a
+live tenant both returned 165 rows. They are not interchangeable with `in`: the same three names as
+an exact `in:anycase` list returned 150, because `contains` also matches longer names.
+
+**Exception: a very selective listing.** A raw-row table may skip the Summary Service only when its
+initial filter leaves very few events (fewer than about 100 a day) and it is a drill-down, not a
+panel that loads with the dashboard. Any listing over a broad source, or one that loads with the
+dashboard, should be an aggregate.
+
+### Check a panel
+
+From the tenant, the visible sign is load time: open the dashboard, wait a minute, and open it again
+over the same window. A panel the Summary Service answers is fast on the repeat load; a panel that is
+just as slow the second time is most likely scanning raw events, so walk the list above against everything before
+its first `group`.
+
+Check it in the console, not through the API. A query run through the LRQ API (`powerquery_run`)
+returns no sign of whether the Summary Service answered it, so a fast API run says nothing about how
+the panel loads.
+
+---
+
 ## Panel cost: pick the right SOURCE before tuning the query
 
 Tips 1-9 above make a given query cheaper. This section is about not running it against the
@@ -178,7 +304,10 @@ Measured on one tenant, same 24-hour window, same day:
 | An entity datasource with `count_by` pushdown | 10^1 pre-aggregated | ~1.3 s |
 | `datasource metering` | 10^2 | ~6 s |
 | Raw event lake, one day | ~9x10^8 | 5-18 s |
-| Raw event lake, 15-30 days | ~10^10 | does not complete |
+| Raw event lake, 15-30 days, one query | ~10^10 (documented, high-volume tenant) | documented as not completing; not reproduced |
+| Raw event lake, 90 days, `\| group count()`, 15 slices | ~4.4x10^7 (measured) | 12 s (one query: 18 s) |
+
+The 15-30 day row was inferred from row counts on a high-volume tenant and never measured end to end. Re-measured 2026-10-05 on S-26.3.4 with a broad count and no source filter: 15, 30 and 90 days all completed, 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Slice mergeable aggregates (see sdl-solutions `references/query-slicing.md`); never slice a `savelookup`.
 
 **Before tuning a lake panel, check whether the answer already exists pre-aggregated.** Worked
 example from a live board: an ingest-health Overview tab was scanning ~9x10^8 events *five times per

@@ -21,6 +21,10 @@ Query: GET /threats (filtered by user input)
 Output: alerts.jsonl
 ```
 
+For each alert, `case_for_alert`. When alerts share a case, fetch it once with `case_get`
+(`includeAlerts: true`), add its other alerts to the set, and record the case id, status, verdict,
+notes and tasks in `case.json`. Investigate the case as one incident.
+
 #### 1.2 Single-pass entity extraction
 
 ```json
@@ -34,6 +38,23 @@ Output: alerts.jsonl
   }
 }
 ```
+
+#### 1.2a Asset context per endpoint
+
+```text
+Use: s1-secops-mcp asset_inventory_get (Asset Inventory GraphQL, read-only)
+For each endpoint with an agent UUID (uam_get_alert assets[].agentUuid):
+  asset_inventory_get(agentUuid: "<agentUuid>")
+  Record: assetCriticality (critical | high | medium | low | "" = unassigned),
+    tags (key/value, e.g. S1_Asset_criticality), infectionStatus,
+    riskFactors, alertsCount per severity, agent.operationalState
+Not found / errors in an HTTP 200 body = a finding: record it, do not guess criticality
+No agentUuid (alert ingested via the UAM Alert Interface): no inventory lookup by UUID;
+  mark criticality unknown and say why
+```
+
+Store it per endpoint in `entities.json`. Criticality raises priority for further collection; it is
+never a verdict gate. Field and error detail: `mgmt-console-api/references/ASSET_INVENTORY_GRAPHQL.md`.
 
 #### 1.3 Draft timeline (alert order, not forensic)
 
@@ -85,11 +106,13 @@ Includes SHORT, plus:
 #### 2.1 Batch IOC lookups
 
 ```text
-Use: Purple MCP (VirusTotal) + mgmt-console-api (S1 IOC API)
+Use: s1-secops-mcp ti_vt_lookup (VirusTotal) + mgmt-console-api (S1 IOC API)
 
-For each IOC in entities.json:
-  - VirusTotal: GET /files/{hash}, /domains/{domain}, /ip_addresses/{ip}
-    Extract: detections, verdict, prevalence, last_analysis_date
+For each external IOC in entities.json:
+  - VirusTotal: ti_vt_lookup(<hash | domain | ip | url>)
+    Extract: lastAnalysisStats (detection ratio), detections, threatLabel,
+    reputation, lastAnalysisDate; found:false = no record (not benign)
+    Free key: 4 lookups/min, 500/day, so enrich the verdict-deciding IOCs first
   - S1 IOC API: GET /iocs (match by hash/domain/ip)
     Extract: verdict, threat_type, confidence
 ```
@@ -228,7 +251,7 @@ For each IOC in entities.json:
 
 #### 6.2 Expand IOC lookups (all IOCs, not sampled)
 
-VirusTotal: Full report for all hashes, domains, IPs + S1 IOC API: All IOCs
+VirusTotal: `ti_vt_lookup` for all external hashes, domains, IPs and URLs, plus `ti_vt_relationship` pivots on the malicious ones (one relationship per call) + S1 IOC API: All IOCs. Optional exposure context: `ti_shodan_host` for external IPs.
 
 **Store results**: `threat_intel_complete.json`
 

@@ -111,17 +111,7 @@ src.process.cmdline contains ('http://', 'https://', '\\\\', '-encodedcommand', 
 | limit 100
 ```
 
-`contains_any` does not exist in PowerQuery and returns "Unknown function" (live-verified 2026-07-29 via LRQ v2). Multi-value `contains ('a', 'b', ...)` as used above is the correct form. An explicit `or` chain is equivalent if you prefer it spelled out:
-
-```text
-... and (
-  src.process.cmdline contains 'http://' or
-  src.process.cmdline contains 'https://' or
-  src.process.cmdline contains '\\\\' or
-  src.process.cmdline contains '-encodedcommand' or
-  src.process.cmdline contains 'frombase64string'
-)
-```
+`contains_any` does not exist in PowerQuery and returns "Unknown function" (live-verified 2026-07-29 via LRQ v2). Multi-value `contains ('a', 'b', ...)` as used above is the canonical, faster single-field OR form; prefer it over chaining `or field contains '...'`.
 
 ### Encoded PowerShell
 
@@ -295,7 +285,7 @@ src.process.cmdline matches '(?i)(schtasks\\s+/create|new-scheduledtask|register
 **Use it when** persistence hunt with registry data.
 
 ```text
-event.type = 'Registry Value Modified'
+event.type in ('Registry Value Create', 'Registry Value Modified')
 registry.keyPath matches '(?i)(\\\\Run\\\\|\\\\RunOnce\\\\|\\\\RunServices\\\\)'
 | group
     last_seen = newest(timestamp),
@@ -318,14 +308,14 @@ registry.keyPath matches '(?i)(\\\\Run\\\\|\\\\RunOnce\\\\|\\\\RunServices\\\\)'
 **Use it when** sweeping for low-reputation DGA-style domains.
 
 ```text
-event.category = 'network'
+event.category = 'dns'
 event.type = 'DNS Resolved'
-dns.request matches '(?i)\\.(top|xyz|tk|ml|cf|gq|ga|cn)$'
+event.dns.request matches '(?i)\\.(top|xyz|tk|ml|cf|gq|ga|cn)\\.?$'
 | group
     queries   = count(),
     last_seen = newest(timestamp),
     process   = any(src.process.name)
-  by endpoint.name, dns.request
+  by endpoint.name, event.dns.request
 | sort -queries
 | limit 100
 ```
@@ -351,7 +341,7 @@ endpoint.name = 'EC2AMAZ-4158GRS'
 
 **Note**, `net.bytes.tx` is a tenant-specific placeholder: it is not documented in `references/fields-and-schema.md` and silently returns null if the field does not exist on this tenant. Confirm the byte-counter field via schema discovery before trusting the `bytes` column.
 **Tune**, replace `endpoint.name = '…'` with a broader filter for tenant-wide; that may need a longer window or tighter port filter.
-**Pivot**, the heavy-hitter destination IPs go straight into the configured threat-intel MCP for an IP reputation lookup (in the default bundle that's `mcp__virustotal__get_ip_report`; substitute the equivalent tool if you've connected a different provider).
+**Pivot**, the heavy-hitter external destination IPs go straight into threat intel for an IP reputation lookup (by default the built-in `ti_vt_lookup`, listed when `VIRUSTOTAL_API_KEY` is stored; substitute the equivalent tool if you've connected a different provider). `ti_shodan_host` adds what each IP exposes.
 
 ### Persistent traffic to the same destination
 
@@ -498,6 +488,75 @@ event.login.loginIsSuccessful = true
 | sort -logons
 | limit 100
 ```
+
+---
+
+## Cryptography
+
+Runtime signals for post-quantum readiness from native EDR telemetry. They need no collector; the
+RemoteOps inventory is in sdl-solutions `references/pqc-readiness.md`.
+
+### End-of-life OpenSSL 1.x loaded
+
+**Use it when** finding processes with no upgrade path to post-quantum TLS.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Module Load'
+  module.path contains ('libcrypto-1_1', 'libssl-1_1', 'libcrypto-1_0', 'libeay32.dll', 'ssleay32.dll')
+| group hosts = estimate_distinct(agent.uuid), loads = count() by src.process.name
+| sort -hosts
+| limit 20
+```
+
+### Private key export
+
+**Use it when** checking for certificate private keys being exported. Few or no rows is normal.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+  tgt.process.name in:anycase ('certutil.exe','powershell.exe','pwsh','pwsh.exe','openssl','openssl.exe','mimikatz.exe')
+  tgt.process.cmdline contains ('exportPFX', 'Export-PfxCertificate', 'pkcs12 -export', 'crypto::capi', 'crypto::certificates', 'crypto::cng')
+| group executions = count(), hosts = estimate_distinct(agent.uuid),
+        last_seen = newest(timestamp), sample_host = any(endpoint.name)
+  by tgt.process.name, src.process.name
+| sort -executions
+| limit 20
+```
+
+### Legacy algorithms or protocol versions forced on the command line
+
+**Use it when** finding tools that re-enable SHA-1 RSA, weak Diffie-Hellman or TLS 1.0/1.1.
+
+```text
+dataSource.name = 'SentinelOne' event.type = 'Process Creation'
+  tgt.process.name in:anycase ('ssh','ssh.exe','scp','scp.exe','sftp','sftp.exe','curl','curl.exe','wget','openssl','openssl.exe','java','java.exe','javaw.exe','powershell.exe','pwsh','pwsh.exe','git','git.exe')
+  tgt.process.cmdline contains ('HostKeyAlgorithms=+ssh-rsa', 'PubkeyAcceptedAlgorithms=+ssh-rsa', 'KexAlgorithms=+diffie-hellman', 'diffie-hellman-group1-sha1', '-tls1_1', '-ssl3', '--tlsv1.0', '--tlsv1.1', 'jdk.tls.disabledAlgorithms')
+| group executions = count(), hosts = estimate_distinct(agent.uuid) by tgt.process.name, src.process.name
+| sort -hosts
+| limit 20
+```
+
+### Rare writers of crypto configuration (fleet prevalence)
+
+**Use it when** looking for an unusual process changing SSH or OpenSSL settings. The pattern
+generalises: group by the actor, count the hosts it acts on, keep the rare ones.
+
+```text
+dataSource.name = 'SentinelOne' event.type in ('File Creation','File Modification','File Rename')
+  (tgt.file.name in:anycase ('sshd_config','ssh_config','openssl.cnf','ssl.conf') or tgt.file.path contains '/etc/crypto-policies/')
+  !(src.process.name in:anycase ('dpkg','rpm','yum','dnf','apt','apt-get','unattended-upgrade','packagekitd','zypper','brew','installer','softwareupdated','msiexec.exe','trustedinstaller.exe','tiworker.exe','puppet','chef-client','ansible-playbook','salt-minion'))
+| group fleet_hosts = estimate_distinct(agent.uuid), changes = count(), first_ts = min(timestamp),
+        sample_host = any(endpoint.name), sample_file = any(tgt.file.path)
+  by writer = src.process.name
+| filter fleet_hosts <= 2
+| let first_seen = simpledateformat(first_ts, 'yyyy-MM-dd HH:mm:ss z', 'UTC')
+| columns writer, fleet_hosts, changes, sample_host, sample_file, first_seen
+| sort fleet_hosts
+| limit 20
+```
+
+**Tune**: extend the package and configuration manager list for the fleet; raise `fleet_hosts <= 2`
+on a large fleet.
 
 ---
 

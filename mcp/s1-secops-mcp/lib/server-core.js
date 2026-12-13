@@ -7,9 +7,8 @@
  *   - TOOL_DEFS:                        for diagnostics / introspection
  *   - ALL_TOOLS:                        for tests
  *
- * Both stdio-transport and http-transport import dispatch() and feed it
- * parsed JSON-RPC envelopes. They are responsible for serialization,
- * framing, and any transport-specific concerns (auth, sessions, headers).
+ * stdio-transport imports dispatch() and feeds it parsed JSON-RPC envelopes;
+ * it owns serialization and framing. (The HTTP transport was removed in 1.5.0.)
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -21,8 +20,14 @@ import { tools as mgmtTools }       from '../tools/mgmt-console.js';
 import { tools as sdlTools }        from '../tools/sdl-api.js';
 import { tools as haTools }         from '../tools/hyperautomation.js';
 import { tools as uamIngestTools }  from '../tools/uam-ingest.js';
-import { getCreds, hasS1Creds, hasSdlCreds } from './credentials.js';
+import { tools as tiTools }         from '../tools/threat-intel.js';
+import { tools as dacTools }        from '../tools/dac.js';
+import { tools as assetTools }      from '../tools/asset-inventory.js';
+import { tools as caseTools }       from '../tools/cases.js';
+import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials } from './credentials.js';
 import { hasHecCreds } from './uam-ingest.js';
+import { redact } from './redact.js';
+import { gate, describe, annotationsFor, modeSummary, readOnlyMode, accessOf, ReadOnlyError } from './access.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
@@ -48,13 +53,32 @@ const SOC_CONTEXT = loadSocContext();
 
 // ─── Tool registry ────────────────────────────────────────────────────────────
 
-export const ALL_TOOLS = [...pqTools, ...mgmtTools, ...sdlTools, ...haTools, ...uamIngestTools];
+export const ALL_TOOLS = [...pqTools, ...mgmtTools, ...sdlTools, ...haTools, ...uamIngestTools, ...tiTools, ...dacTools, ...assetTools, ...caseTools];
 
-export const TOOL_DEFS = ALL_TOOLS.map(t => ({
-  name: t.name,
-  description: t.description,
-  inputSchema: t.inputSchema,
-}));
+/** A tool with an `available()` check (the threat-intel tools) is listed only when it returns true. */
+export function isListed(t) {
+  try { return typeof t.available === 'function' ? !!t.available() : true; } catch { return false; }
+}
+
+// Read-only gate (lib/access.js). Wrapped here, once, so it applies to every caller of a handler
+// (the MCP dispatcher and direct calls alike) and always runs before the handler's first request.
+for (const t of ALL_TOOLS) {
+  if (t.__gated) continue;
+  const inner = t.handler;
+  t.handler = async (args = {}) => { gate(t.name, args); return inner(args); };
+  t.__gated = true;
+}
+
+// Built per tools/list call: the description reflects the current read-only mode.
+export function toolDefs() {
+  return ALL_TOOLS.filter(isListed).map(t => ({
+    name: t.name,
+    description: describe(t),
+    inputSchema: t.inputSchema,
+    annotations: annotationsFor(t.name),
+  }));
+}
+export const TOOL_DEFS = toolDefs();
 
 const HANDLERS = Object.fromEntries(ALL_TOOLS.map(t => [t.name, t.handler]));
 
@@ -94,7 +118,7 @@ const PROMPTS = [
 
 export const SERVER_INFO = {
   name: 's1-secops-mcp-server',
-  version: '1.3.9',
+  version: '1.6.5',
 };
 
 export const PROTOCOL_VERSION = '2024-11-05';
@@ -108,7 +132,7 @@ export function err(id, code, message, data) {
 }
 
 function log(...args) {
-  process.stderr.write('[s1-secops-mcp] ' + args.join(' ') + '\n');
+  process.stderr.write(redact('[s1-secops-mcp] ' + args.join(' ')) + '\n');
 }
 
 // ─── dispatch ────────────────────────────────────────────────────────────────
@@ -125,7 +149,10 @@ export async function dispatch(method, params, id) {
           prompts: { listChanged: false },
         },
         serverInfo: SERVER_INFO,
-        instructions: 'SentinelOne MCP server providing PowerQuery, Mgmt Console API, SDL API, and Hyperautomation tools. Load the "soc_analyst" prompt at session start for full operating context.',
+        instructions: 'SentinelOne MCP server providing PowerQuery, Mgmt Console API, SDL API, and Hyperautomation tools. Load the "soc_analyst" prompt at session start for full operating context. '
+          + (readOnlyMode()
+            ? 'This server is in READ-ONLY mode (S1_READ_ONLY): tools that change the tenant are refused. When a refusal says so, tell the user how to enable write (s1-secops-mcp-launch.sh install --read-write, then restart Claude Desktop) and do not look for another way to make the change.'
+            : 'WRITE IS ENABLED: tools can change the SentinelOne tenant. Confirm intent with the user before any action that creates, changes or deletes tenant objects.'),
       });
     }
 
@@ -146,7 +173,9 @@ export async function dispatch(method, params, id) {
       }
       if (uri === 'sentinelone://credentials-status') {
         const c = getCreds();
+        const { sources, keychain } = loadCredentials();
         const status = {
+          mode: modeSummary(),
           s1MgmtApi: {
             configured: hasS1Creds(),
             consoleUrl: c.S1_CONSOLE_URL ? c.S1_CONSOLE_URL.replace(/https?:\/\//, '').split('.')[0] + '...' : 'NOT SET',
@@ -158,9 +187,19 @@ export async function dispatch(method, params, id) {
           },
           uamIngestApi: {
             configured: hasHecCreds(),
-            hecUrl: c.S1_HEC_INGEST_URL || 'NOT SET (add S1_HEC_INGEST_URL to credentials.json)',
+            hecUrl: c.S1_HEC_INGEST_URL || 'NOT SET (run `s1-secops-mcp setup` or set S1_HEC_INGEST_URL)',
             tokenPresent: !!c.S1_CONSOLE_API_TOKEN,
           },
+          hecTokenPresent: !!c.S1_HEC_TOKEN,
+          // Built-in threat intelligence (1.6.0): each ti_* tool is listed only when its key is set.
+          threatIntel: {
+            virustotal: !!c.VIRUSTOTAL_API_KEY,
+            shodan: !!c.SHODAN_API_KEY,
+            purpleAi: hasS1Creds(),
+          },
+          // Where each value came from (env:<VAR> or keychain:<backend>). Never the value.
+          sources,
+          keychain: { backend: keychain.backend, available: !keychain.error, note: keychain.error || undefined },
         };
         return ok(id, {
           contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(status, null, 2) }],
@@ -217,7 +256,7 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
     }
 
     case 'tools/list': {
-      return ok(id, { tools: TOOL_DEFS });
+      return ok(id, { tools: toolDefs() });
     }
 
     case 'tools/call': {
@@ -237,13 +276,15 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
         const output = await handler(args);
         const text = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
         return ok(id, {
-          content: [{ type: 'text', text }],
+          // Success output: exact configured secrets only, never pattern masking
+          // (see lib/redact.js: patterns would corrupt legitimate file content).
+          content: [{ type: 'text', text: redact(text, { patterns: false }) }],
           isError: false,
         });
       } catch (e) {
-        log(`Tool error [${toolName}]:`, e.message);
+        log(e instanceof ReadOnlyError ? `Refused (read-only) [${toolName}]` : `Tool error [${toolName}]:`, e.message);
         return ok(id, {
-          content: [{ type: 'text', text: `Error: ${e.message}` }],
+          content: [{ type: 'text', text: redact(`Error: ${e.message}`) }],
           isError: true,
         });
       }

@@ -38,7 +38,8 @@ These are element-wise; don't confuse with the `min()` / `max()` aggregation fun
 | `isempty(x)` | True if null or `""` |
 | `isblank(x)` | True if null, `""`, or only whitespace |
 | `bool(x)` | Coerce to boolean. `0`, `null`, `""` → false |
-| `string(x)` | Stringify (useful for large numbers) |
+| `string(x)` | Stringify (useful for large numbers). Use this, not `.to_string()`, on scalars: `n.to_string()` returns null for a number (`to_string` is the array method) |
+| `type(x)` | Type name of a value: `int`, `string`, `array`, `bool`, `none`. Use it to probe a field whose shape you are unsure of before writing accessors (regression case `type-and-to-string`) |
 | `number(x)` | Parse to number. Null / missing → 0; unparseable → NaN |
 | `pad_version(x)` | Zero-pad each dotted segment to 5 digits: enables lexicographic version sort |
 | `replace(x, y, z)` | Regex replace in `x`. `y` is a regex (case-insensitive). Use `$1` / `$2` for capture references, `\$` for a literal `$` |
@@ -62,7 +63,11 @@ Strings support `.method()` chaining: `len(x)` → `x.len()`, `substr(x, y, z)` 
 Printf-style; up to 50 values.
 
 ```text
-| let line = format("%,d events for %s (%.2f%%)", ct, endpoint, ratio * 100)
+dataSource.name='SentinelOne' event.type='Process Creation'
+| group ct = count() by endpoint = endpoint.name
+| sort -ct
+| limit 20
+| let line = format("%,d events for %s", ct, endpoint)
 ```
 
 Specifiers:
@@ -84,7 +89,8 @@ Flags (between `%` and the letter): `-` left-justify, `+` force sign, ` ` (space
 
 `json_object_value(obj, "field")`, parse a JSON string, return the named field's value. Returns a primitive or an array of strings.
 
-```json
+```pq
+| limit 1
 | columns obj = '{"users":[{"name":"A"},{"name":"B"}]}'
 | let users = json_object_value(obj, "users")
 | let first_user = array_get(users, 0)
@@ -120,12 +126,23 @@ See [commands-reference §4](commands-reference.md#4-group) for the full list. T
 
 **Confirmed working** (tested live): `count()`, `sum(x)`, `avg(x)`, `stddev(x)`, `min(x)`, `max(x)`, `any(x)`, `estimate_distinct(x)`, `median(x)`, `p10(x)` / `p50(x)` / `p90(x)` / `p95(x)` / `p99(x)` / `p999(x)`, `pct(N, x)`, `array_agg(x[, N])`, `array_agg_distinct(x[, N])`, `oldest(ts)`, `newest(ts)`, `min_by(x, ord)`, `max_by(x, ord)`.
 
+`intersect_estimate_distinct(a, b[, c ...])` (used after the `group`, in `let`) estimates how many distinct keys two or more `estimate_distinct` sketches share. Build each sketch with a `where` clause in one `group`, then intersect: the cheap alternative to joining two key sets just to count the overlap.
+
+```text
+event.type in ('Process Creation','DNS Resolved')
+| group a = estimate_distinct(src.process.name where event.type='Process Creation'),
+        b = estimate_distinct(src.process.name where event.type='DNS Resolved')
+| let shared = intersect_estimate_distinct(a, b)
+```
+
+The result is an estimate that never exceeds either input (regression case `intersect-estimate-distinct`).
+
 `avg(x)` is the group mean and `stddev(x)` is the sample standard deviation; percentiles support `p10/p50/p90/p95/p99/p999` and the general `pct(N, x)`. Tenant-validated.
 
 **Avoid** on general tenants (return 500 error on this deployment even though docs list them):
 
 - `percentile(x, N)`: use `p50` / `p95` / `p99` instead.
-- `first(x)` / `last(x)`: use `min_by(x, timestamp)` / `max_by(x, timestamp)`. These are more explicit and always work.
+- `first(x)` / `last(x)` without a `sort` earlier in the pipeline: they fail with `grouping function "first" requires a previous sort command`. Add `| sort timestamp` before the `group`, or use `min_by(x, timestamp)` / `max_by(x, timestamp)`, which need no sort and state the ordering explicitly.
 
 ### Row-level / overall (no `group` needed)
 
@@ -165,7 +182,7 @@ Array functions are only in PowerQueries (not alerts). Arrays cap at 8 MB. Creat
 |---|---|
 | `concat(arr)` | Append elements |
 | `distinct()` | Unique (numbers and strings are distinct: `5 != "5"`) |
-| `expand()` | Explode: one row per element |
+| `expand()` | Explode: one row per element. It is a method used in `let` (`let e = arr.expand()`). Every later `count()` counts the multiplied rows (a 3-element array triples it), and an empty array drops the row entirely (regression cases `expand-*`) |
 | `filter(func)` | Keep elements where lambda returns truthy |
 | `intersect(arr)` | Elements present in both |
 | `map(func)` | Transform each element |
@@ -184,9 +201,10 @@ Array functions are only in PowerQueries (not alerts). Arrays cap at 8 MB. Creat
 
 ```text
 tgt.file.size = *
-| group sizes = array_agg(tgt.file.size) by endpoint.name
-| let big_files = sizes.filter(func(x) -> x > 1_000_000)
-| let avg_big = big_files.mean()
+| group avg_big = avg(tgt.file.size where tgt.file.size > 1_000_000),
+        sample_sizes = array_agg(tgt.file.size, 20)
+  by endpoint.name
+| let big_sample = sample_sizes.filter(func(x) -> x > 1_000_000)
 ```
 
 ---

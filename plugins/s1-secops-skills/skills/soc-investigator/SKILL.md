@@ -18,7 +18,7 @@ description: >-
 
 Autonomous investigation orchestrator with user intake, three investigation modes (SHORT/MEDIUM/LONG) focused on SentinelOne alerts, then optional iterative deep-dive into third-party data sources for correlation and anomaly detection.
 
-Compatibility: requires the `powerquery`, `mgmt-console-api`, `sdl-api`, `sdl-log-parser`, `hyperautomation`, and `sdl-dashboard` skills, plus the purple MCP (VirusTotal / threat intel). Works with Claude Cowork.
+Compatibility: requires the `powerquery`, `mgmt-console-api`, `sdl-api`, `sdl-log-parser`, `hyperautomation`, and `sdl-dashboard` skills, and the s1-secops-mcp server (threat intel: its built-in `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, optional `ti_shodan_*` when `SHODAN_API_KEY` is stored, or another provider the user has connected). Works with Claude Cowork.
 
 ---
 
@@ -28,8 +28,8 @@ Inherited from the Purple SOC Analyst operating standard and the SDL threat-hunt
 
 - Reconcile to ground truth. An alert, an offence, or a rule "firing" is a lead, not a finding. A claim becomes a finding only when traceable to specific raw log lines or a tool result from this session. If raw evidence is absent, say "unconfirmed"; never upgrade a lead to a conclusion.
 - No fabrication. Every count, IOC total, affected-asset number, hostname, CVE, or actor name must come from a query or tool call run this session. If you do not have it, run the query or say so. Empty, null, zero, and tool-error results are findings; report them, do not smooth over them.
-- Enrich before you decide, when third-party enrichment is enabled. External IPs, domains, URLs, and hashes are enriched through the configured threat-intel MCP (VirusTotal by default) before any verdict, then pivoted for related infrastructure and actors. Because this sends indicators to a third-party service, it is opt-in: if the user asks for SentinelOne-only / local analysis, or no threat-intel MCP is configured, skip external enrichment, say so, and cap the verdict at SUSPICIOUS - Pending Confirmation (per the verdict gate below). Internal, RFC1918, or no-external-indicator events are enrichment-N/A; state that, never fabricate a lookup.
-- Verdict gate. No finding is CRITICAL or TRUE POSITIVE on a detection-engine severity alone. Require at least one of: a threat-intel malicious verdict; MDR or analyst confirmation (check `get_alert_notes` and `get_alert_history` first, an MDR False Positive or Benign verdict takes precedence); or the same IOC or behaviour corroborated across 2+ independent sources. Otherwise the ceiling is SUSPICIOUS - Pending Confirmation.
+- Enrich before you decide, when third-party enrichment is enabled. External IPs, domains, URLs, and hashes are enriched through threat intel (by default the built-in `ti_vt_lookup`, pivoted with `ti_vt_relationship`; any provider the user has connected also qualifies) before any verdict, then pivoted for related infrastructure and actors. Because this sends indicators to a third-party service, it is opt-in: if the user asks for SentinelOne-only / local analysis, or no threat-intel tool is listed (the `ti_vt_*` tools are absent when no VirusTotal key is stored), skip external enrichment, say so, and cap the verdict at SUSPICIOUS - Pending Confirmation (per the verdict gate below). Internal, RFC1918, or no-external-indicator events are enrichment-N/A; state that, never fabricate a lookup.
+- Verdict gate. No finding is CRITICAL or TRUE POSITIVE on a detection-engine severity alone. Require at least one of: a threat-intel malicious verdict; MDR or analyst confirmation (check the alert's notes and history first, both returned by `uam_get_alert`; an MDR False Positive or Benign verdict takes precedence); or the same IOC or behaviour corroborated across 2+ independent sources. Otherwise the ceiling is SUSPICIOUS - Pending Confirmation.
 - Mark assumptions. Prefix any inference needed to proceed with "Assumption:" and state what would falsify it.
 - Calibrated confidence. Use confirmed, consistent with, suggests, possible, or no evidence of, matched to evidence weight. "No evidence of" is a real, valuable result; record negatives explicitly.
 - Session init first. Enumerate `dataSource.name` live and discover each source's schema before querying it; never assume a field namespace. Reuse the project schema cache if present.
@@ -38,10 +38,38 @@ Inherited from the Purple SOC Analyst operating standard and the SDL threat-hunt
   bucket before reporting a technique count; never silently drop them, and never report their output
   as adversary activity.
 - Apply the anomaly checklist to every log result: frequency, timing, geolocation, baseline deviation, volume, new entity, privilege, chain.
+- See Informational alerts on purpose. UAM `confidenceLevel` can be `INFORMATIONAL` (S-26.2.6): detections from pre-production or suppressed logic that never auto-mitigate. They are hidden from unfiltered alert lists and `| datasource alerts`, so when correlating alerts around a host, user or storyline, run one extra query filtered to `confidenceLevel = INFORMATIONAL` and report what it returned (including zero). Treat them as leads, like any other alert.
 - Hold findings until the end and do not over-correlate: a shared time window is not causation; assert a link only when an entity or artifact bridges the clusters. Map every finding to MITRE ATT&CK and lead each conclusion with verdict, confidence, and evidence count.
 - Query appendix, mandatory in every report. Always append an appendix listing every PowerQuery run during the investigation, each with its evidence (see the "Query appendix" section below). Never present a query result without also showing the query and a raw-telemetry excerpt.
 
 ---
+
+## Cases: investigate the incident, write back to it
+
+A case groups related alerts into one incident (`case_*` tools; reference:
+`mgmt-console-api/references/CASE_MANAGEMENT.md`).
+
+- **Check for a case first.** After `uam_get_alert`, call `case_for_alert`. When the alert is in a
+  case, `case_get` (with `includeAlerts: true`) and treat every alert in `alertIds` as one
+  incident: extract entities, build the timeline and reach the verdict across all of them.
+- **Read the case before the verdict.** Its notes, tasks, linked IOCs and collaboration messages
+  come back from `case_get`. An analyst verdict or closing note there takes precedence like an MDR
+  verdict on the alert; treat earlier AI-written notes as claims to verify, not as evidence.
+- **No case yet.** When the investigation links several alerts (same host, user, storyline or
+  IOC), offer to open one with `case_create` instead of writing a note on each alert. An alert can
+  be in only one case: the result lists any that stayed in another case.
+- **Write back only on the user's yes.** Offer, then do what they accept: the summary as a note
+  (`case_add_note`, cite the evidence, no secrets), the enriched IOCs (`case_iocs`), follow-up
+  actions as tasks (`case_task`), a one-line status in the collaboration space
+  (`case_post_message`), and the verdict and status (`case_triage`; CLOSED needs a closing
+  reason). The case is shared with other analysts and cannot be deleted.
+- **Case and alert state are independent.** Setting the case verdict or closing the case does not
+  touch its alerts. Ask whether the alerts should follow; if yes, pass `alsoAlerts: true` to
+  `case_triage`.
+- **Verdict values.** Case and alert verdicts use the same values (`TRUE_POSITIVE_*`,
+  `FALSE_POSITIVE_*`, `UNDEFINED`): map the investigation verdict to the closest one, for example
+  benign activity that fired a real detection to `TRUE_POSITIVE_BENIGN`, and a detection that was
+  wrong to a `FALSE_POSITIVE_*` value.
 
 ## Query appendix (mandatory in every report)
 
@@ -72,15 +100,18 @@ Rules:
 Required skills for full investigation capability:
 
   Core (SentinelOne telemetry & console)
-  ├── mgmt-console-api   - alert fetch, IOC lookup, agent/threat queries
+  ├── mgmt-console-api   - alert fetch, IOC lookup, agent/threat queries,
+  │                        asset context (asset_inventory_get: criticality, tags, alert counts)
   ├── powerquery          - Deep Visibility / SDL PowerQuery execution
   ├── sdl-api             - SDL file and log management
   │   └── sdl-log-parser  - log parser authoring/validation
   ├── sdl-dashboard       - SDL dashboard creation
   └── hyperautomation     - workflow/SOAR automation
 
-  Threat Intelligence
-  └── purple MCP (VirusTotal)         - IOC enrichment
+  Threat Intelligence (s1-secops-mcp built-ins, listed only when the key is stored)
+  ├── ti_vt_lookup / ti_vt_relationship   - IOC enrichment and pivots (VIRUSTOTAL_API_KEY)
+  └── ti_shodan_host / ti_shodan_dns      - optional exposure context (SHODAN_API_KEY)
+  Another connected threat-intel provider also counts.
 ```
 
 For each skill, mark it as **✓ available** or **✗ missing**.
@@ -99,7 +130,8 @@ Core skills:
   ✓ hyperautomation
 
 Threat intelligence:
-  ✓ purple MCP (VirusTotal)
+  ✓ ti_vt_lookup / ti_vt_relationship
+  ✗ ti_shodan_host / ti_shodan_dns   [no SHODAN_API_KEY - exposure context skipped]
 
 Impact of missing skills:
   - LONG mode SDL correlation will be skipped
@@ -192,7 +224,7 @@ Output: ./investigation_2025-06-16T10-00-00/
     → APPROVAL GATE
 
   PHASE 2 - IOC Enrichment                            [~5 min]
-    2.1  Batch IOC lookups: VirusTotal (purple MCP) + S1 IOC API
+    2.1  Batch IOC lookups: VirusTotal (ti_vt_lookup) + S1 IOC API
     2.2  Sample top 20 IOCs by frequency if >20 total
     → Output: threat_intel.json
     → APPROVAL GATE
@@ -284,3 +316,9 @@ All phases write their artifacts into a single `investigation_<timestamp>/` dire
 8. **Deep-Dive (optional)**: User-driven interrogation of specific findings
 9. **Output**: All files saved to `investigation_<timestamp>/`
 10. **Review**: User reviews outputs for containment/hunting/reporting
+
+**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). The investigation itself is read-only and unaffected: PowerQuery, schema discovery, `uam_list_alerts`, `uam_get_alert`, `s1_api_get` and local output files all run. Only optional write-back steps need write: `uam_add_note`, `uam_set_verdict`, `uam_set_status`, `uam_assign_alert` and the case writes (`case_create`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_triage`). Before offering a write-back, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
+- If a write-back returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation, another MCP server).
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Save the note text, proposed verdict and status into `investigation_<timestamp>/` so the analyst can apply them in the console.
+- Never enable write on the user's behalf by editing their MCP client config.

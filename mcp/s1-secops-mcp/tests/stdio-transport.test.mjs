@@ -4,7 +4,7 @@
  * Spawns `node index.js` with default stdio transport, sends JSON-RPC
  * over stdin, reads JSON-RPC over stdout. Verifies:
  *   - initialize returns the expected protocol version and server info
- *   - tools/list returns 32 tools
+ *   - tools/list returns every registered tool except the 4 that need threat-intel keys
  *   - resources/list returns 2 resources
  *   - prompts/list returns 2 prompts
  */
@@ -12,6 +12,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -21,11 +23,11 @@ const SERVER = resolve(__dir, '..', 'index.js');
 // Expected version comes from package.json so release bumps cannot go stale here.
 const PKG_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 
-function runOnce(messages, { timeoutMs = 10000 } = {}) {
+function runOnce(messages, { timeoutMs = 10000, env = {} } = {}) {
   return new Promise((resolveP, rejectP) => {
     const child = spawn(process.execPath, [SERVER], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, MCP_TRANSPORT: 'stdio' },
+      env: { ...process.env, ...env, MCP_TRANSPORT: 'stdio' },
     });
 
     const replies = [];
@@ -85,7 +87,8 @@ test('stdio: initialize returns expected envelope', async () => {
   assert.ok(r.result.capabilities.tools);
 });
 
-test('stdio: tools/list returns 32 tools', async () => {
+test('stdio: tools/list returns every registered tool except the 4 key-gated ones (no threat-intel keys set)', async () => {
+  const { ALL_TOOLS } = await import('../lib/server-core.js');
   const { replies } = await runOnce([
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: {
       protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' },
@@ -95,7 +98,7 @@ test('stdio: tools/list returns 32 tools', async () => {
   const toolsReply = replies.find(r => r.id === 2);
   assert.ok(toolsReply, `no reply with id=2 in: ${JSON.stringify(replies)}`);
   assert.ok(toolsReply.result.tools);
-  assert.equal(toolsReply.result.tools.length, 32);
+  assert.equal(toolsReply.result.tools.length, ALL_TOOLS.length - 4);
 });
 
 test('stdio: resources/list returns 2 resources', async () => {
@@ -134,4 +137,30 @@ test('stdio: unknown method returns -32601', async () => {
   const r = replies.find(x => x.id === 2);
   assert.ok(r.error);
   assert.equal(r.error.code, -32601);
+});
+
+test('stdio: a refused LRQ poll returns isError and the HTTP status', async t => {
+  const api = createServer((req, res) => {
+    if (req.method === 'POST') return res.end('{"id":"synthetic-query"}');
+    if (req.method === 'DELETE') return res.end('{}');
+    res.writeHead(403, { 'Retry-After': '120' });
+    res.end();
+  });
+  api.listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  t.after(() => new Promise(resolve => api.close(resolve)));
+  const { replies } = await runOnce([
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+      protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'lrq-test', version: '1' },
+    } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: {
+      name: 'powerquery_run', arguments: { query: '| group n=count()', hours: 1 },
+    } },
+  ], { env: {
+    S1_CONSOLE_URL: `http://127.0.0.1:${api.address().port}`, S1_CONSOLE_API_TOKEN: 'synthetic-token',
+    S1_SCOPE: '', SDL_S1_SCOPE: '',
+  } });
+  const reply = replies.find(message => message.id === 2);
+  assert.equal(reply.result.isError, true);
+  assert.match(reply.result.content[0].text, /^Error: LRQ poll failed \(403\): \(empty response body\)/);
 });

@@ -10,8 +10,10 @@ Before any M365 hunt, confirm the source string, the actor / operation field nam
 // Confirm the source name.
 | group ct=count() by dataSource.name | sort -ct | limit 50
 
-// Inspect one event end-to-end.
-dataSource.name='<m365_source>' | limit 1 | columns *
+// Inspect one event end-to-end: run this filter as a raw-event query,
+// powerquery_run with queryType "LOG" and logLimit 1, which returns every
+// parsed field (| columns * is rejected with "Don't understand [*]").
+dataSource.name='<m365_source>'
 
 // Confirm the actor and operation fields are populated and which form
 // (OCSF or unmapped.*) carries the data on this tenant.
@@ -20,7 +22,7 @@ dataSource.name='<m365_source>'
 | sort -ct | limit 30
 ```
 
-The `<candidate_*_field>` placeholders below should be replaced with the field names that the discovery step confirmed are populated. The mgmt-console-api skill's `inspect_source.py` automates this and returns the right keys; use it when scripting.
+The `<candidate_*_field>` placeholders below should be replaced with the field names that the discovery step confirmed are populated. `powerquery_schema_discover` (s1-secops-mcp) shows which fields are populated; on the user's host, the mgmt-console-api skill's `inspect_source.py` automates this and returns the right keys.
 
 ## Recipe 1: "did user X send any mail in the last N days"
 
@@ -164,23 +166,23 @@ When the search predicate is an identity string (email, user id, IP), partition 
 
 ```text
 * contains 'user@example.com'
-| let category = (dataSource.name = *) ? 'subject_activity' : 'investigation_noise'
+| let category = dataSource.name ? 'subject_activity' : 'investigation_noise'
 | group ct=count(), first_seen=min(timestamp), last_seen=max(timestamp) by category
 ```
 
-To inspect what the investigation-noise records carry on this tenant:
+Use the bare-field ternary: `(dataSource.name = *) ? ... : ...` fails with `Don't understand [*]` (SKILL.md rule 16; regression case `bare-field-ternary-category`). `| group ct=count() by has_source = dataSource.name != null` also works.
+
+To inspect what the investigation-noise records carry on this tenant, run this filter as a raw-event query (`powerquery_run` with `queryType: "LOG"` and a small `logLimit`), which returns every parsed field:
 
 ```text
-* contains 'user@example.com'
-| filter !(dataSource.name = *)
-| limit 5 | columns *
+* contains 'user@example.com' !(dataSource.name = *)
 ```
 
-The exact field names on the platform-audit records are themselves discoverable via `| columns *`; do not assume them.
+The exact field names on the platform-audit records are discoverable with a `queryType: "LOG"` query; do not assume them.
 
 ## Performance notes specific to M365 hunts
 
 1. Always pre-filter on `dataSource.name`. M365 sources can be very high-volume; an initial filter without a source pin pulls in unrelated traffic and pushes the query past timeout.
 2. Prefer `<recordtype_field> = N` over `<operation_field> in (long_list)` for coarse category pre-filtering. The numeric form is cheaper.
 3. For value-anywhere identity hunts, `* contains 'value'` in the initial filter beats `message contains 'value'` by a wide margin. See `references/pitfalls.md` → "Reaching for `message contains` on a JSON-blob source".
-4. Long-window hunts over M365 sources should run via the LRQ API with daily slices, not via interactive PQ. The Purple MCP path will time out on anything over a few days against high-volume M365 sources.
+4. Long-window hunts over M365 sources should run via the LRQ API with daily slices (`powerquery_run` with `slices`), not as one unsliced query, which can time out on anything over a few days against high-volume M365 sources.

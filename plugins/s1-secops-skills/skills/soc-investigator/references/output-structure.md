@@ -27,3 +27,7 @@ investigation_<timestamp>/
 ├── deep_dive_*.json                # User-selected deep-dives
 └── third_party_report.md           # Third-party synthesis
 ```
+
+## HTML export
+
+MEDIUM, LONG and SWEEP reports can be published as a neutral, customer-owned, self-contained HTML file with the `sdl-solutions` skill's incident post-mortem report: run its `sdl-solutions/scripts/postmortem/build_report.py --standalone-md <report.md> --org <organization> --team <team>` on a Markdown report that ends with its query appendix. Open the HTML locally, and use the browser's Print, Save as PDF for a PDF.

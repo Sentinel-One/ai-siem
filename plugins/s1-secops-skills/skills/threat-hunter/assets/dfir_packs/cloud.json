@@ -1,0 +1,174 @@
+{
+  "family": "cloud",
+  "queries": [
+    {
+      "id": "cloud_ops",
+      "family": "cloud",
+      "title": "Cloud and SaaS operations by the principal or from the IP",
+      "tactic": "TA0001",
+      "techniques": ["T1078.004"],
+      "pivots": ["user", "ip"],
+      "families": ["cloud", "saas"],
+      "leg": {
+        "name": "ops",
+        "kinds": ["any"],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip", "cloud_operation"]
+      }
+    },
+    {
+      "id": "cld_high_risk_api",
+      "family": "cloud",
+      "title": "High-risk cloud API calls (keys, policies, roles, logging, bucket policy, object reads)",
+      "tactic": "TA0003",
+      "techniques": ["T1098.001", "T1685.002", "T1530"],
+      "pivots": ["user", "ip"],
+      "families": ["cloud"],
+      "leg": {
+        "name": "api",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "cloud_operation",
+            "op": "equals_any",
+            "values": [
+              "CreateAccessKey",
+              "AttachUserPolicy",
+              "PutUserPolicy",
+              "CreatePolicyVersion",
+              "AddUserToGroup",
+              "AssumeRole",
+              "PassRole",
+              "StopLogging",
+              "DeleteTrail",
+              "PutEventSelectors",
+              "GetObject",
+              "ListBucket",
+              "PutBucketPolicy"
+            ]
+          }
+        ],
+        "keys": ["cloud_operation"],
+        "optionalKeys": ["src_ip"]
+      }
+    },
+    {
+      "id": "cld_resource_deletion",
+      "family": "cloud",
+      "title": "Cloud resources deleted (buckets, databases, instances)",
+      "tactic": "TA0040",
+      "techniques": ["T1485"],
+      "pivots": ["user", "ip"],
+      "families": ["cloud"],
+      "leg": {
+        "name": "delete",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "cloud_operation",
+            "op": "equals_any",
+            "values": [
+              "DeleteBucket",
+              "DeleteDBInstance",
+              "TerminateInstances",
+              "storage.buckets.delete",
+              "v1.compute.instances.delete"
+            ]
+          }
+        ],
+        "keys": ["cloud_operation"],
+        "optionalKeys": ["src_ip"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "cld_resource_create",
+      "family": "cloud",
+      "title": "Cloud compute, storage and function resources created",
+      "tactic": "TA0112",
+      "techniques": ["T1578.002"],
+      "pivots": ["user", "ip"],
+      "families": ["cloud"],
+      "leg": {
+        "name": "create",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "cloud_operation",
+            "op": "equals_any",
+            "values": [
+              "RunInstances",
+              "CreateVolume",
+              "CreateBucket",
+              "CreateFunction",
+              "UpdateFunctionCode",
+              "CreateCluster",
+              "compute.instances.insert",
+              "storage.buckets.create",
+              "compute.disks.insert",
+              "iam.serviceAccounts.create",
+              "LaunchInstance",
+              "CreateVcn"
+            ]
+          }
+        ],
+        "keys": ["cloud_operation"],
+        "optionalKeys": ["src_ip"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "mail_forward_rule",
+      "family": "cloud",
+      "title": "Mailbox forwarding or redirect rules created",
+      "tactic": "TA0009",
+      "techniques": ["T1114.003"],
+      "pivots": ["user", "ip"],
+      "families": ["saas"],
+      "leg": {
+        "name": "forward",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {"role": "cloud_operation", "op": "contains_any", "values": ["New-InboxRule"]},
+              {"role": "event_type", "op": "contains_any", "values": ["New-InboxRule"]},
+              {"role": "op_params", "op": "contains_any", "values": ["ForwardingSmtpAddress"]}
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "mail_permission",
+      "family": "cloud",
+      "title": "Mailbox permissions granted to another user",
+      "tactic": "TA0003",
+      "techniques": ["T1098.002"],
+      "pivots": ["user", "ip"],
+      "families": ["saas"],
+      "leg": {
+        "name": "perm",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {"role": "cloud_operation", "op": "contains_any", "values": ["Add-MailboxPermission"]},
+              {"role": "event_type", "op": "contains_any", "values": ["Add-MailboxPermission"]}
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

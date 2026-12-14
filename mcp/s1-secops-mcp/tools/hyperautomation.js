@@ -24,6 +24,7 @@
  */
 
 import { apiGet, apiPost, apiDelete } from '../lib/s1.js';
+import { fetch } from '../lib/http.js';
 
 // Confirmed base path from live network monitor (2026-05-03).
 const HA_BASE = '/web/api/v2.1/hyper-automate/api/v1';

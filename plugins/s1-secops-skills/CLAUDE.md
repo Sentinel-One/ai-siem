@@ -26,6 +26,8 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 | limit 1000
 ```
 
+On a high-volume tenant this can time out. If it does, list the sources as a mergeable count in parallel time slices: `powerquery_run` with `| group n=count() by dataSource.name, dataSource.vendor, dataSource.category | sort -n | limit 1000`, `hours: 24`, `slices: 15` and `merge: {"keys": ["dataSource.name", "dataSource.vendor", "dataSource.category"], "sum": ["n"]}`. Store the names, vendors and categories in the cache as `data_source_enumeration.UniqueDataSourceNames`, `UniqueVendors` and `UniqueCategories`, the shape the cache readers expect.
+
 **Step 2, from the returned list:**
 
 - For EVERY source returned, including S1 internal streams (`alert`, `vulnerability`, `misconfiguration`, `asset`, `finding`, `ActivityFeed`, `Identity`, `indicator`) and every third-party source, use the field schema recorded in the project cache under the Step 0 trust/refresh rules.
@@ -34,7 +36,7 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 
 **Step 2 (schema), per-source schema discovery (ONLY on cache miss/stale, or for a single missing source):**
 
-PowerQuery's default projection only returns `timestamp + message`, so it cannot discover schemas. Use the `powerquery_schema_discover` MCP tool (s1-secops-mcp), which returns sample events as full attribute sets and drops `logVolume` metering rows. Call it for EVERY source from Step 1, not a curated subset, issuing the calls in parallel: `{"dataSourceName": "<dataSource.name>", "maxEvents": 2, "startTime": "24h"}`. For a larger sample use `powerquery_run` with `queryType: "LOG"` and an `outputFile`. The MCP server runs on the user's machine and reads credentials from environment variables or the OS keychain; never run a discovery script from the Cowork sandbox (it cannot reach `*.sentinelone.net`, and a proxy error read as an empty result fabricates a schema). If a credential is missing, ask the user to run `s1-secops-mcp setup`.
+PowerQuery's default projection only returns `timestamp + message`, so it cannot discover schemas. Use the `powerquery_schema_discover` MCP tool (s1-secops-mcp), which returns sample events as full attribute sets and drops `logVolume` metering rows. Call it for EVERY source from Step 1, not a curated subset, issuing the calls in parallel: `{"dataSourceName": "<dataSource.name>", "maxEvents": 2, "startTime": "24h"}`. Two samples miss sparse fields: for a source you will hunt or build a detection on, use `maxEvents` 50. For a larger sample use `powerquery_run` with `queryType: "LOG"` and an `outputFile`. The MCP server runs on the user's machine and reads credentials from environment variables or the OS keychain; never run a discovery script from the Cowork sandbox (it cannot reach `*.sentinelone.net`, and a proxy error read as an empty result fabricates a schema). If a credential is missing, ask the user to run `s1-secops-mcp setup`.
 
 Then write the cache with the Write tool, shaped as `{"schema_cache_version": "<UTC ISO-8601>Z", "ttl_days": 30, "data_source_enumeration": {...}, "schemas": {"<source>": ["field.a", ...]}, "pending_rediscovery": [...]}`.
 
@@ -269,8 +271,8 @@ Every item above is a query to execute against this session's telemetry, not a t
 
 ### 5. Vulnerability & Misconfiguration Correlation
 
-- Vulnerabilities on the affected asset: `powerquery_run` with `| datasource vulnerabilities` filtered to the asset, or `s1_api_get` on `/web/api/v2.1/application-management/risks/cves` (see the mgmt-console-api and powerquery skills), especially active exploits or high EPSS. Prioritize exploited-in-the-wild and KEV-listed CVEs; confirm the field names on this tenant before filtering on them. `ti_shodan_host` `vulns` adds the CVEs Shodan sees on an internet-facing IP.
-- Misconfigurations on the same asset: `powerquery_run` with `| datasource misconfigurations`, for enablers of the attack.
+- Vulnerabilities on the affected asset: `s1_api_post` on the XSPM findings GraphQL (`/web/api/v2.1/xspm/findings/vulnerabilities/graphql`, a read) filtered with `assetName`, per `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`. Prioritize KEV-listed (`cveKevAvailable`, a filter, not a field), exploited-in-the-wild, EPSS 0.75 to 1.0 and HIGH or FUNCTIONAL exploit maturity. For one application's CVEs by name, `s1_api_get` on `/web/api/v2.1/application-management/risks/cves` with `applicationName` and `applicationVendor`. `ti_shodan_host` `vulns` adds the CVEs Shodan sees on an internet-facing IP.
+- Misconfigurations on the same asset: the XSPM misconfigurations GraphQL (`/web/api/v2.1/xspm/findings/misconfigurations/graphql`), for enablers of the attack.
 - Cross-reference: if a threat actor is attributed, check for vulnerabilities that group commonly exploits.
 
 ---
@@ -574,7 +576,7 @@ For a report (or at the conclusion of a significant investigation), produce a st
 | **4th** | Threat-intel report: `ti_vt_lookup` (or a connected provider) | **MANDATORY**: enrich every IOC BEFORE any verdict |
 | **5th** | Threat-intel relationship pivots: `ti_vt_relationship` (one relationship per call); `ti_shodan_host` for exposure | Expand: connected infrastructure, threat actors, exposed services |
 | **6th** | `purple_ai_query` → `powerquery_run` per-source hunting | Hunt each confirmed-present source for IOCs with the correct namespace |
-| **7th** | `powerquery_run` with `\| datasource vulnerabilities` / `\| datasource misconfigurations`, or `s1_api_get` | Attack surface context: was the asset exploitable? |
+| **7th** | `s1_api_post` on the XSPM findings GraphQL (vulnerabilities, misconfigurations) | Attack surface context: was the asset exploitable? |
 | **8th** | `create_scheduled_task` | Automate recurring hunts, IOC sweeps, compliance checks |
 
 ---
@@ -611,8 +613,9 @@ Use installed skills eagerly; do not hand-author SDL config files, Hyperautomati
 - `s1-secops-skills:sdl-dashboard`: building or editing any SDL dashboard JSON. Panel-type cheatsheet, community examples, query performance rules, parameters & filters.
 - `s1-secops-skills:hyperautomation`: authoring SOAR / playbook / alert-response workflow JSON. Workflow envelope, building blocks, action types, integration warnings, examples.
 - `s1-secops-skills:sdl-log-parser`: authoring/debugging an SDL `/logParsers/` parser (CEF, syslog, key=value, multi-line). Parser DSL, end-to-end validation via `putFile → hec_ingest → query`.
-- `s1-secops-skills:sdl-solutions`: deploying one of 15 packaged SDL solutions end to end: data source onboarding, asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping (watchdog alert carrying ATT&CK, since STAR rules cannot), query slicing (long-window PowerQuery as parallel slices, merged), and an unprotected endpoints report (read-only, from the Asset Inventory), Case Management onboarding (starter case creation rules, tested end to end), detection testing (prove a detection on synthetic, real-telemetry and real data before go-live), PQC readiness (crypto exposure from EDR runtime signals and a RemoteOps inventory), and RemoteOps results to SDL (Data Collection script output as structured Data Lake events). Orchestrates the primitives: parser→OCSF + asset enrichment, dashboard, MITRE-mapped detections, scheduled rules, threat-response / refresh HA flows.
+- `s1-secops-skills:sdl-solutions`: deploying one of 16 packaged SDL solutions end to end: data source onboarding, asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping (watchdog alert carrying ATT&CK, since STAR rules cannot), query slicing (long-window PowerQuery as parallel slices, merged), and an unprotected endpoints report (read-only, from the Asset Inventory), Case Management onboarding (starter case creation rules, tested end to end), detection testing (prove a detection on synthetic, real-telemetry and real data before go-live), PQC readiness (crypto exposure from EDR runtime signals and a RemoteOps inventory), RemoteOps results to SDL (Data Collection script output as structured Data Lake events), and an incident post-mortem report (a customer-owned offline HTML report built read-only from the console and the Data Lake). Orchestrates the primitives: parser→OCSF + asset enrichment, dashboard, MITRE-mapped detections, scheduled rules, threat-response / refresh HA flows.
 - `s1-secops-skills:soc-investigator`: investigating or triaging an alert or incident (SHORT triage, MEDIUM correlation, LONG forensic timeline), or a SWEEP of raw logs over a time window for MITRE-mapped TTPs with no alert. Threat-intel enrichment, strict verdict gates, report with a mandatory query appendix.
+- `s1-secops-skills:threat-hunter`: proactive, alert-free hunting across ALL connected sources and ATT&CK tactics (402 role-based hunts, agentic attack frameworks included, compiled against each source's real fields, tiered baseline, targeted and DFIR passes, continuous state with baselines and suppressions), plus threat-led hunting from the tenant's own exploitable CVEs (KEV, exploited, EPSS, maturity) and named threats. Reports through the sdl-solutions post-mortem report as the `hunt` type; hands confirmed findings to soc-investigator.
 - s1-secops-mcp built-ins: `powerquery_run` for hunts and stats, `uam_*` for alert triage, `purple_ai_query` for natural-language questions and draft queries (Purple does not run them), `asset_inventory_*` (counts, search, get, filter_values) for asset context and coverage, `case_*` for Case Management (list, read, triage, notes, tasks, IOCs, creation rules), `dac_export` / `dac_diff` / `dac_apply` for Detection as Code.
 - Threat intel: built-in `ti_vt_lookup` / `ti_vt_relationship` (when `VIRUSTOTAL_API_KEY` is stored) or another provider you have connected: **mandatory** for every IOC enrichment.
 - Exposure intel (optional): built-in `ti_shodan_host` / `ti_shodan_dns` (when `SHODAN_API_KEY` is stored) for external IPs and hostnames (ports, services, TLS, host CVEs). Complements, never replaces, the VirusTotal verdict.
@@ -631,6 +634,7 @@ For any investigation culminating in deliverables:
 7. **Verify:** re-fetch deployed artifacts, confirm versions, run a sample query against each rule's PQ body to confirm it parses.
 
 **Read-only by default (s1-secops-mcp 1.5.5+).** Every s1-secops-mcp call that changes the tenant (step 6 deploys, UAM notes/status/verdict/assignment, case writes, ingest, `| savelookup`) is refused unless the user enabled write. If a tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)`:
+
 - Do not retry it or work around it (no alternate `s1_api_post` route, no other MCP server's query tool with `| savelookup`, no other MCP).
 - Tell the user exactly what was refused and how to enable write per `docs/read-only.md` (Docker launcher `install --read-write`, Windows `-ReadWrite`; `.mcpb` setting; Node `S1_READ_ONLY=false`; then restart Claude Desktop).
 - Offer the deliverable as a file instead (dashboard/parser/workflow JSON, rule body, note text) so the user can apply it themselves.
@@ -702,7 +706,7 @@ Query string goes inside `pq.query`, NOT top level. `queryType` must be uppercas
 
 ### Rate limiting and slicing
 
-Measured 2026-10-05 on S-26.3.4, one service-user token, one egress IP: about 30 calls/s sustained with zero 429s; 429s start around 35 calls/s and hit only launches (POST), never polls or cancels. Use a token bucket at about 25 calls/s and retry launch 429s with backoff. A 30-day aggregate: one query 21 to 40 s; 15 x 2d slices with 15 in flight about 5 s (merged totals match); 30 slices in flight is slower (10 s). Bind each slice to one client for its full launch-poll-cancel lifecycle (the forward tag is session-scoped). A second token is not needed for speed.
+Measured 2026-10-05 on S-26.3.4, one service-user token, one egress IP: about 30 calls/s sustained with zero 429s; 429s start around 35 calls/s and hit only launches (POST), never polls or cancels. Use a token bucket at about 25 calls/s and retry launch 429s with backoff. A 30-day aggregate: one query 21 to 40 s; 15 x 2d slices with 15 in flight about 5 s (merged totals match); 30 slices in flight is slower (10 s). Bind each slice to one client for its full launch-poll-cancel lifecycle (the forward tag is session-scoped). A second token is not needed for speed. Throttling can also come back on a launch as HTTP 500 with `RequestLimitExceededException: Throughput exceeds the current capacity`: treat it like a 429 and retry with backoff (`powerquery_run` does this from 1.6.8). A 500 without that text is a query or server error.
 
 ### LRQ scoping on a global or multi-account token
 
@@ -780,3 +784,4 @@ _Compounded and lean. Promote stable items into formal sections, then prune. New
 - **HEC `fields` promotion:** query-param fields on a HEC POST (e.g. `?dr_customfield=v`) DO land as queryable top-level columns (live-verified 2026-07-29).
 - **events-rule `queryLang` default:** omitting it stores `"1.0"` (live-verified); set `"2.0"` explicitly if the body uses 2.0 operators. `scheduled`/`correlation` are always 2.0.
 - **Delete a custom-detection rule:** `DELETE /web/api/v2.1/cloud-detection/rules` with body `{"filter":{"ids":[...]}}`. DELETE on `/rules/{id}` returns 405.
+- **Cross-hunt chains need an identity field that tells entities apart.** A user, host or IP field that holds one or a few values across a source (for example a shared role or service name) puts unrelated hits on the same entity and fakes a chain. Check the field's distinct count across the whole source before reading an overlap as a chain; threat-hunter records it per source and groups by the field with more distinct values (`threat-hunter/references/field-roles.md`).

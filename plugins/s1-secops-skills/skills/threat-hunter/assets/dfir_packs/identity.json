@@ -1,0 +1,164 @@
+{
+  "family": "identity",
+  "queries": [
+    {
+      "id": "id_auth_fail",
+      "family": "identity",
+      "title": "Failed authentications: sources, status and SubStatus codes, logon types",
+      "tactic": "TA0006",
+      "techniques": ["T1110"],
+      "pivots": ["user", "ip", "host"],
+      "families": ["identity", "endpoint"],
+      "leg": {
+        "name": "fail",
+        "kinds": ["auth_failure"],
+        "keys": [["src_ip", "host"]],
+        "optionalKeys": ["logon_status", "logon_substatus", "logon_type", "event_type"]
+      }
+    },
+    {
+      "id": "id_auth_success",
+      "family": "identity",
+      "title": "Successful authentications: sources, hosts and logon types",
+      "tactic": "TA0001",
+      "techniques": ["T1078"],
+      "pivots": ["user", "ip", "host"],
+      "families": ["identity", "endpoint"],
+      "leg": {
+        "name": "success",
+        "kinds": ["auth_success"],
+        "keys": [["src_ip", "host"]],
+        "optionalKeys": ["logon_type", "event_type"]
+      }
+    },
+    {
+      "id": "id_kerberos",
+      "family": "identity",
+      "title": "Kerberos ticket events and lockouts (4768, 4769, 4771, 4740)",
+      "tactic": "TA0006",
+      "techniques": ["T1558.003"],
+      "pivots": ["user", "ip", "host"],
+      "families": ["endpoint", "identity"],
+      "leg": {
+        "name": "kerberos",
+        "kinds": ["kerberos", "lockout"],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip", "ticket_encryption"]
+      }
+    },
+    {
+      "id": "id_mfa_priv",
+      "family": "identity",
+      "title": "MFA denials, resets and bypass attempts, and privilege grants",
+      "tactic": "TA0006",
+      "techniques": ["T1621", "T1556.006", "T1098"],
+      "pivots": ["user", "ip"],
+      "families": ["identity"],
+      "leg": {
+        "name": "mfa",
+        "kinds": ["mfa_push_denied", "mfa_reset", "mfa_bypass", "privilege_grant"],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip"]
+      }
+    },
+    {
+      "id": "idp_activity",
+      "family": "identity",
+      "title": "Identity provider activity by event type, source IP and country",
+      "tactic": "TA0001",
+      "techniques": ["T1078"],
+      "pivots": ["user", "ip"],
+      "families": ["identity"],
+      "leg": {
+        "name": "activity",
+        "kinds": ["any"],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip", "country"]
+      }
+    },
+    {
+      "id": "id_geo_summary",
+      "family": "identity",
+      "title": "Successful sign-ins by country and city",
+      "tactic": "TA0001",
+      "techniques": ["T1078"],
+      "pivots": ["user", "ip"],
+      "families": ["identity"],
+      "leg": {
+        "name": "geo",
+        "kinds": ["auth_success"],
+        "keys": ["country"],
+        "optionalKeys": ["geo_city", "src_ip"]
+      }
+    },
+    {
+      "id": "id_multi_country",
+      "family": "identity",
+      "title": "Successful sign-ins per hour by country (same-hour multi-country)",
+      "tactic": "TA0001",
+      "techniques": ["T1078"],
+      "pivots": ["user"],
+      "families": ["identity"],
+      "leg": {"name": "hourly", "kinds": ["auth_success"], "keys": ["country"], "bucketMinutes": 60}
+    },
+    {
+      "id": "id_proxy_logins",
+      "family": "identity",
+      "title": "Sign-ins the IdP flagged as coming through a proxy",
+      "tactic": "TA0011",
+      "techniques": ["T1090.003"],
+      "pivots": ["user", "ip"],
+      "families": ["identity"],
+      "leg": {
+        "name": "proxy",
+        "kinds": ["any"],
+        "where": [{"role": "proxy_flag", "op": "is_true"}],
+        "keys": ["src_ip"],
+        "optionalKeys": ["country"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "id_lifecycle",
+      "family": "identity",
+      "title": "Account lifecycle, MFA factor, device and group membership changes",
+      "tactic": "TA0003",
+      "techniques": ["T1098", "T1098.005", "T1556.006"],
+      "pivots": ["user", "ip"],
+      "families": ["identity"],
+      "leg": {
+        "name": "lifecycle",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "idp_event_type",
+                "op": "contains_any",
+                "values": [
+                  "user.lifecycle.deactivate",
+                  "user.session.clear",
+                  "user.account.update_password",
+                  "group.user_membership",
+                  "app.user_membership",
+                  "user.mfa",
+                  "device.lifecycle.activate",
+                  "system.mfa"
+                ]
+              },
+              {
+                "role": "event_type",
+                "op": "contains_any",
+                "values": ["factor", "MFA", "enroll", "reset", "deactivate"]
+              }
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip"]
+      }
+    }
+  ]
+}

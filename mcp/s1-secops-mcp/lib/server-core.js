@@ -27,6 +27,7 @@ import { tools as caseTools }       from '../tools/cases.js';
 import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials } from './credentials.js';
 import { hasHecCreds } from './uam-ingest.js';
 import { redact } from './redact.js';
+import { VERSION } from './version.js';
 import { gate, describe, annotationsFor, modeSummary, readOnlyMode, accessOf, ReadOnlyError } from './access.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -118,7 +119,7 @@ const PROMPTS = [
 
 export const SERVER_INFO = {
   name: 's1-secops-mcp-server',
-  version: '1.6.5',
+  version: VERSION,
 };
 
 export const PROTOCOL_VERSION = '2024-11-05';

@@ -1,0 +1,45 @@
+{
+  "family": "network",
+  "queries": [
+    {
+      "id": "net_dns",
+      "family": "network",
+      "title": "Names resolved from the host, by process",
+      "tactic": "TA0011",
+      "techniques": ["T1071.004"],
+      "pivots": ["host"],
+      "families": ["endpoint", "network"],
+      "leg": {"name": "dns", "kinds": ["dns_query"], "keys": ["domain"], "optionalKeys": ["process"]}
+    },
+    {
+      "id": "net_conn",
+      "family": "network",
+      "title": "Connections from the host, by destination, port and process",
+      "tactic": "TA0011",
+      "techniques": ["T1071", "T1105"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "conn",
+        "kinds": ["network_conn"],
+        "keys": ["dst_ip", "dst_port"],
+        "optionalKeys": ["process"]
+      }
+    },
+    {
+      "id": "proxy_web",
+      "family": "network",
+      "title": "Web and firewall traffic of the entity: destinations, actions and threat names",
+      "tactic": "TA0011",
+      "techniques": ["T1071.001", "T1105"],
+      "pivots": ["user", "ip", "host", "domain"],
+      "families": ["proxy", "network"],
+      "leg": {
+        "name": "web",
+        "kinds": ["web_request", "network_conn"],
+        "keys": [["domain", "dst_ip"]],
+        "optionalKeys": ["action", "threat_name"]
+      }
+    }
+  ]
+}

@@ -29,6 +29,7 @@ primitive skill directly.
 | Detection testing | Prove a detection before it goes live: platform coverage first, real-data validation with field coverage, query proof with tagged synthetic events, alert proof with a temporary rule, real-telemetry proof with harmless lookalikes on Windows and Linux test endpoints, native versus custom, A/B against the current rule, and evidence labelled simulated or real | [`references/detection-testing.md`](references/detection-testing.md) |
 | PQC readiness (cryptographic exposure) | Show where quantum-vulnerable cryptography sits and how far post-quantum migration has gone: runtime signals from native EDR telemetry with no collector, plus a read-only RemoteOps crypto inventory delivered to the Data Lake, a three-tab dashboard (runtime, inventory, migration planning), coverage checks and optional detection drafts | [`references/pqc-readiness.md`](references/pqc-readiness.md) |
 | RemoteOps results to SDL | Run a Data Collection script on explicit endpoints and land its results in the Data Lake as structured events with no parser: prerequisites, the execute call, guardrails and approval, the landing schema, judging delivery by records, troubleshooting | [`references/remoteops-to-sdl.md`](references/remoteops-to-sdl.md) |
+| Incident post-mortem report (offline HTML) | Turn an incident on one or more hosts into a customer-owned, self-contained HTML post-mortem (prints to PDF) plus guarded Markdown, built read-only from the console and the Data Lake with the Python standard library: tenant and read-only verification, console context, application baseline, per-host telemetry with a coverage manifest, isolated per-host analysis, a verbatim query annex, and a guard against vendor branding | [`references/incident-postmortem.md`](references/incident-postmortem.md) |
 
 ## Outcomes
 
@@ -50,6 +51,9 @@ What the solutions deliver, framed as the result rather than the mechanism:
 | Know which devices on the network have no protection | The Unprotected endpoints report lists Active Network Discovery devices with no SentinelOne agent, separates the ones that can take an agent from the ones that cannot, and gives Sentinel Deploy remediation for each group, without changing the tenant. |
 | Every alert that matters lands in a case | Case Management onboarding deploys creation rules that open one case per affected asset or user for critical, ransomware, credential access, lateral movement, command and control and exfiltration or impact alerts, with default tasks, and proves it with a test alert. |
 | Detections that are proven before they alert | Detection testing checks each rule against platform coverage, real data, synthetic positives and near misses, a real UAM alert and real endpoint telemetry, then A/Bs it against the rule it replaces, with every result labelled by the kind of evidence behind it. |
+| See how ready you are for post-quantum cryptography | PQC readiness shows where quantum-vulnerable cryptography sits and how far migration has gone, from EDR runtime signals with no collector and a read-only RemoteOps crypto inventory, on one dashboard |
+| Script output you can query like any other log | RemoteOps results to SDL lands a Data Collection script's output in the Data Lake as structured events with no parser, and judges delivery by the records that arrived |
+| Give the customer a post-mortem they can own | The incident post-mortem report turns an incident across hosts into one offline HTML report with the executed queries printed verbatim, the customer as author and no vendor branding. |
 
 ## Run it with one prompt
 
@@ -69,6 +73,10 @@ What the solutions deliver, framed as the result rather than the mechanism:
 - *"Find our unprotected endpoints"*
 - *"Set up case creation rules for the Acme account and test them"*
 - *"Test these detections before we enable them, and A/B the tuned one against the current rule"*
+- *"Show me our post-quantum exposure"*
+- *"Run this script on these endpoints and send the results to the Data Lake"*
+- *"Build an incident post-mortem for the compromise on web-a and web-b as an HTML report for the customer"*
+- *"Turn this investigation report into a customer-owned HTML report"*
 
 Adding an enrichment is a single multi-select question (Device, User/AD, Vulnerabilities,
 Misconfigurations, Open alerts, Cloud). Everything else is auto-derived and shown in the preview.

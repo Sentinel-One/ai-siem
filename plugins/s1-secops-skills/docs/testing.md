@@ -208,6 +208,35 @@ All tests exit 0 on success. The lifecycle tests listed above accept `--keep` to
 
 The other tests take neither and use the token's default scope.
 
+### Skill evals and A/B tests
+
+Every skill carries `evals/evals.json`. `python3 tools/run_evals.py` checks that every suite is
+gradable (CI runs this); `--artifacts <dir>` grades a real run. `tools/ab_evals.py` A/B tests a skill:
+it runs each case with this tree's plugin (arm A) and with no skills, or with an older plugin build
+via `--b-plugin` (arm B), grades both arms with the same assertions, and reports the pass rate per
+arm and the difference.
+
+- **Clean arms.** Both arms run with no setting sources, so skills and plugins installed for the user
+  load in neither. Sign-in comes from the CLI itself: run `claude auth login` once, and check with
+  `claude auth status`.
+- **Skill use is recorded.** The report shows in how many arm A runs the model invoked a skill. An
+  arm A run that invoked none measured the model alone, not the skill.
+- **No tenant data kept.** Only tool and skill names are recorded, never tool inputs. With
+  `--discard-output`, each run folder is deleted after grading; what is kept is pass or fail per
+  assertion and per-run metadata (turns, seconds, exit code, tool and skill names, a count of files
+  written), so a run that ended early still shows why.
+- **One arm at a time.** `--arms A` reruns only arm A, for example after a fix to the skill.
+
+It is live: it spends model tokens and reads a tenant through the MCP servers in `--mcp-config`,
+which should be read-only. Run it on demand, not in CI:
+
+```bash
+python3 tools/ab_evals.py --skill threat-hunter --mcp-config mcp.json --out ab_runs/ --runs 3 --discard-output
+python3 tools/ab_evals.py --grade-only --skill threat-hunter --out ab_runs/     # re-grade a kept run
+```
+
+Use `--runs 3` or more: model output varies, and one run per arm can show a difference that is noise.
+
 ### Launcher install and config
 
 The host launchers' `install` and `config` commands have hermetic tests: a temp HOME, a fake `docker`, no network and no keychain writes. Run them from the repo root:
@@ -222,7 +251,7 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.6.5` runs 32 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.6.8` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
   - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
   - T12 and T13: `tools/list` returns 58 tools with no threat-intel keys and 62 with both keys;
   - T22: the server names removed in 1.6.0 exit 78 with the update instruction;

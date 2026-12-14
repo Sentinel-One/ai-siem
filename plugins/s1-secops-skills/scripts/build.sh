@@ -5,7 +5,7 @@
 #   ./scripts/build.sh            # build everything into dist/
 #   ./scripts/build.sh --clean    # remove old artifacts from dist/ first, then build
 #
-# Layout (all 8 skills live under <plugin>/skills/, single source of truth):
+# Layout (all 9 skills live under <plugin>/skills/, single source of truth):
 #   plugins/s1-secops-skills/
 #     .claude-plugin/plugin.json
 #     skills/<skill>/SKILL.md ...
@@ -26,6 +26,7 @@ SOURCE_SKILLS=(
     sdl-solutions
     hyperautomation
     soc-investigator
+    threat-hunter
 )
 
 PLUGIN_JSON="$PLUGIN_DIR/.claude-plugin/plugin.json"

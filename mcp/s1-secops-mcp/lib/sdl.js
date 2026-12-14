@@ -9,6 +9,7 @@
 
 import { getCreds, setupHint } from './credentials.js';
 import { parseJsonExact } from './json.js';
+import { fetch } from './http.js';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 

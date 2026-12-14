@@ -1,0 +1,489 @@
+{
+  "tactic": "TA0007",
+  "hunts": [
+    {
+      "id": "disc_recon_burst",
+      "title": "Burst of different recon commands on one host",
+      "tactic": "TA0007",
+      "technique": "T1082",
+      "techniqueName": "System Information Discovery",
+      "description": "At least 4 different built-in recon binaries (whoami, net, nltest, systeminfo, hostname, ipconfig, tasklist, quser, arp, route, netstat, qwinsta, nslookup) start on one host within 30 minutes.",
+      "severity": "medium",
+      "noise": "Help-desk troubleshooting and login scripts run several of these; a burst under a non-IT account, or right after an alert on the host, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["whoami", "net.exe", "net1.exe", "nltest", "systeminfo", "hostname.exe", "ipconfig", "tasklist", "quser", "arp.exe", "route.exe", "netstat", "qwinsta", "nslookup"]}],
+          "keys": ["host", "spawn_child"],
+          "bucketMinutes": 30
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "spawn_child", "min": 4, "perBucket": true},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "disc_domain_trust_enum",
+      "title": "Domain trust enumeration",
+      "tactic": "TA0007",
+      "technique": "T1482",
+      "techniqueName": "Domain Trust Discovery",
+      "description": "nltest /domain_trusts or /trusted_domains, Get-ADTrust, PowerView trust functions, the .NET GetAllTrustRelationships call, or an LDAP filter for trustedDomain objects.",
+      "severity": "high",
+      "noise": "Rare outside AD administration and migration projects.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/domain_trusts", "/trusted_domains", "get-adtrust", "get-domaintrust", "get-foresttrust", "getalltrustrelationships", "objectclass=trusteddomain", "trustdmp"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_domain_group_enum",
+      "title": "Domain or privileged group enumeration",
+      "tactic": "TA0007",
+      "technique": "T1069.002",
+      "techniqueName": "Domain Groups",
+      "description": "net group /domain, a lookup of Domain Admins or Enterprise Admins, net localgroup administrators /domain, Get-ADGroupMember, or PowerView group functions.",
+      "severity": "medium",
+      "noise": "Admins and audit scripts read group membership; a workstation user account running it is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["group /domain", "group \"domain admins\"", "group \"enterprise admins\"", "localgroup administrators /domain", "get-adgroupmember", "get-netgroup", "get-domaingroup"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_domain_account_enum",
+      "title": "Domain account enumeration",
+      "tactic": "TA0007",
+      "technique": "T1087.002",
+      "techniqueName": "Domain Account",
+      "description": "net user /domain, Get-ADUser, PowerView user functions, dsquery user or wmic useraccount.",
+      "severity": "medium",
+      "noise": "Get-ADUser runs in many admin and HR scripts; net user /domain from a regular workstation account is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["user /domain", "get-aduser", "get-netuser", "get-domainuser", "dsquery user", "wmic useraccount"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_ad_recon_tools",
+      "title": "Active Directory recon tool",
+      "tactic": "TA0007",
+      "technique": "T1087.002",
+      "techniqueName": "Domain Account",
+      "description": "AdFind, SharpHound or BloodHound collection, PingCastle, ADRecon, PowerView, ldapdomaindump or AD Explorer, by command line or process name.",
+      "severity": "high",
+      "noise": "Identity teams run PingCastle and BloodHound audits; anything outside a scheduled assessment is the signal. AdFind is common in ransomware pre-deployment.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["adfind", "sharphound", "invoke-bloodhound", "-collectionmethod", "pingcastle", "adrecon", "powerview", "ldapdomaindump", "adexplorer"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["adfind", "sharphound", "pingcastle", "adexplorer", "ldapdomaindump"]}],
+          "keys": ["host", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_user_session_enum",
+      "title": "Current user privilege or session enumeration",
+      "tactic": "TA0007",
+      "technique": "T1033",
+      "techniqueName": "System Owner/User Discovery",
+      "description": "whoami /all, /priv or /groups, quser, qwinsta, query user or query session.",
+      "severity": "low",
+      "noise": "Support staff and login scripts run these; useful mainly for overlap with other hits on the same host.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["whoami /all", "whoami /priv", "whoami /groups", "whoami.exe /all", "whoami.exe /priv", "whoami.exe /groups", "quser", "qwinsta", "query user", "query session"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_share_enum",
+      "title": "Network share enumeration",
+      "tactic": "TA0007",
+      "technique": "T1135",
+      "techniqueName": "Network Share Discovery",
+      "description": "net share, net view against a host or domain, Get-SmbShare, Win32_Share, or PowerView share finders.",
+      "severity": "medium",
+      "noise": "Drive-mapping scripts and admins list shares; Invoke-ShareFinder or net view across many hosts is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["net share", "net view \\\\", "net view /all", "net view /domain", "net1 view", "get-smbshare", "win32_share", "invoke-sharefinder", "find-domainshare"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_security_software_enum",
+      "title": "Security product enumeration",
+      "tactic": "TA0007",
+      "technique": "T1518.001",
+      "techniqueName": "Security Software Discovery",
+      "description": "A query of the SecurityCenter2 AntiVirusProduct class, Get-MpComputerStatus, tasklist /svc, sc query windefend or fltmc filters.",
+      "severity": "low",
+      "noise": "Monitoring and compliance scripts check Defender status on a schedule; an interactive user or a script host spawned from Office is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["securitycenter2", "antivirusproduct", "get-mpcomputerstatus", "tasklist /svc", "sc query windefend", "fltmc filters", "fltmc.exe filters"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "disc_cloud_iam_enum",
+      "title": "Burst of cloud IAM enumeration calls",
+      "tactic": "TA0007",
+      "technique": "T1087.004",
+      "techniqueName": "Cloud Account",
+      "description": "One principal calls at least 6 different IAM listing operations (ListUsers, ListRoles, ListPolicies, ListAccessKeys, GetAccountAuthorizationDetails ...) within an hour.",
+      "severity": "medium",
+      "noise": "Cloud security posture tools and the console's IAM pages make these calls; a principal that does not normally read IAM, or a new source IP, is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_iam_enum"], "keys": [["user", "email"], "cloud_operation"], "optionalKeys": ["src_ip"], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "distinct", "by": "user", "distinctOf": "cloud_operation", "min": 6, "perBucket": true}
+    },
+    {
+      "id": "disc_internal_host_sweep",
+      "title": "One source connects to many hosts on admin ports",
+      "tactic": "TA0007",
+      "technique": "T1046",
+      "techniqueName": "Network Service Discovery",
+      "description": "One source IP reaches at least 30 different destination IPs on SMB, RDP, SSH, RPC, NetBIOS, WinRM, SQL, VNC or LDAP ports within 10 minutes.",
+      "severity": "high",
+      "noise": "Vulnerability scanners, asset discovery, backup and software deployment servers sweep by design; keep their addresses in the exclusion list.",
+      "families": ["network", "endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "dst_port", "op": "equals_any", "values": ["445", "3389", "22", "135", "139", "5985", "5986", "1433", "3306", "5900", "389"]}],
+          "keys": ["src_ip", "dst_port", "dst_ip"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "dst_ip", "min": 30, "perBucket": true},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "ag_artex_console_on_host",
+      "title": "ARTEX console, sandbox or toolchain on a monitored host",
+      "tactic": "TA0007",
+      "technique": "T1046",
+      "techniqueName": "Network Service Discovery",
+      "description": "The ARTEX server or its sandbox running on a host: processes named artex, artex-runner, artex-egress-proxy or artex-nmap, /app/artex or its backdoored build hash, ARTEX and AntiFox images and repositories (including the backdoored tomicdd/artex and congdonglinux/artex) or artex-worker and artex-egress containers on a command line, the api-recon skill scripts, and scanners started with the ARTEX noise-profile flags.",
+      "severity": "high",
+      "noise": "A sanctioned red team or a researcher running ARTEX in a lab. -o bbot-output and the noise-profile flags alone also fit a person running bbot or a slow scan by hand.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "binary",
+          "kinds": ["process_start"],
+          "where": [{"op": "any", "of": [{"role": "process_any", "op": "equals_any", "values": ["artex", "artex-runner", "artex-egress-proxy", "artex-nmap"]}, {"role": "process_path", "op": "contains_any", "values": ["/app/artex"]}, {"role": "child_image_path", "op": "contains_any", "values": ["/app/artex"]}]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "cmdline"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["tomicdd/artex", "congdonglinux/artex", "Autumn-27/ARTEX", "BaaRai/ARTEX", "ghcr.io/antifox-ai/antifox", "AntiFox-AI/antifox", "artex-worker-", "artex-egress-", "artex-mcp-", "harvest_static.py", "spider_mpa.py", "runtime_harvest.js", "-o bbot-output"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process"]
+        },
+        {
+          "name": "noise_profile",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["--max-rate 2 --max-retries 2", "-rate-limit 2 -c 1", "-rl 2 -t 1", "-rl 2 -c 1", "-rate 2 -t 1", "--rate-limit 2 --workers 1", "--delay=0.5", "--delay=0.2", "--delay=0.05"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["nmap", "nuclei", "httpx", "katana", "ffuf", "dalfox", "sqlmap", "python3"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cybermes_scanners",
+      "title": "Scanners started with the Cybermes MCP argument order",
+      "tactic": "TA0007",
+      "technique": "T1046",
+      "techniqueName": "Network Service Discovery",
+      "description": "nmap, nuclei, httpx, katana or ffuf started by cybermes-mcp, or with the exact argument order the Cybermes MCP server builds.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "parent",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_parent", "op": "contains_any", "values": ["cybermes-mcp"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "args",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": [" -silent -jsonl -timeout 10 -duc", " -silent -status-code -title -tech-detect -json -timeout ", " -jc -silent -ct "]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-sT --open -T3 --max-rate "]}, {"role": "cmdline", "op": "contains_any", "values": [" -oN - "]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/FUZZ -w "]}, {"role": "cmdline", "op": "contains_any", "values": [" -timeout 5 -s -json"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hexstrike_tool_lookup_burst",
+      "title": "Burst of which lookups from a Python process",
+      "tactic": "TA0007",
+      "technique": "T1518",
+      "techniqueName": "Software Discovery",
+      "description": "Forty or more different \"sh -c which <tool>\" commands from a Python parent in one minute: the HexStrike server checking which of its security tools are installed.",
+      "severity": "medium",
+      "noise": "Installers and environment checkers also probe for binaries, though rarely this many at once.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "which",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["python"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["-c which "]}
+          ],
+          "keys": ["host", "cmdline"],
+          "bucketMinutes": 1
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "cmdline", "min": 40, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_azure_arm_validate_sweep",
+      "title": "Burst of Azure deployment validate calls",
+      "tactic": "TA0007",
+      "technique": "T1580",
+      "techniqueName": "Cloud Infrastructure Discovery",
+      "description": "At least 5 Azure Resource Manager deployments/validate/action calls by one caller within one minute: an agent dry-running deployments to learn what a stolen identity may create.",
+      "severity": "medium",
+      "noise": "Infrastructure-as-code pipelines validate templates in bursts; a caller that is not a pipeline identity is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "contains_any", "values": ["deployments/validate/action"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"],
+          "bucketMinutes": 1
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 5},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_kerberos_user_enum",
+      "title": "Kerberos user enumeration or spray from one address",
+      "tactic": "TA0007",
+      "technique": "T1087.002",
+      "techniqueName": "Domain Account",
+      "description": "One address gets Kerberos unknown-principal (0x6) or bad-password (0x18) failures for at least 10 different accounts within 10 minutes: kerbrute user enumeration or a Kerberos password spray.",
+      "severity": "high",
+      "noise": "A device with a stale cached account set retries several names; many distinct names from one address is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["kerberos"],
+          "where": [{"role": "logon_status", "op": "equals_any", "values": ["0x6", "0x18"]}],
+          "keys": ["src_ip", ["user", "email"]],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "user", "min": 10, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_graph_scripted_burst",
+      "title": "Scripted Microsoft Graph burst",
+      "tactic": "TA0007",
+      "technique": "T1087.004",
+      "techniqueName": "Cloud Account",
+      "description": "At least 100 Microsoft Graph requests within an hour from one identity or address with a scripted client user agent (urllib, python-requests, curl, azure-toolkit, artex): directory and permission mapping with a stolen application or token.",
+      "severity": "medium",
+      "noise": "Automation and reporting scripts call Graph in volume; the azure-toolkit and artex user agents are framework markers.",
+      "families": ["cloud", "saas", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["graph.microsoft.com"]},
+            {"role": "user_agent", "op": "contains_any", "values": ["urllib", "python-requests", "curl/", "azure-toolkit/", "artex"]}
+          ],
+          "keys": [["user", "email", "src_ip"]],
+          "optionalKeys": ["user_agent", "src_ip"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 100},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_cognito_identity_api_spread",
+      "title": "Cognito-issued identity calling many different APIs",
+      "tactic": "TA0007",
+      "technique": "T1580",
+      "techniqueName": "Cloud Infrastructure Discovery",
+      "description": "A Cognito identity pool credential calls at least 8 different AWS APIs within an hour: an agent testing what a self-registered identity can reach.",
+      "severity": "high",
+      "noise": "Applications that give guest identities broad access; check which calls were denied.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "user", "op": "contains_any", "values": ["CognitoIdentityCredentials"]}],
+          "keys": ["user", "cloud_operation"],
+          "optionalKeys": ["src_ip"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "user", "distinctOf": "cloud_operation", "min": 8, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_iam_permission_mapping",
+      "title": "IAM permission mapping calls",
+      "tactic": "TA0007",
+      "technique": "T1087.004",
+      "techniqueName": "Cloud Account",
+      "description": "SimulatePrincipalPolicy or GetAccountAuthorizationDetails: a full map of who may do what, the first thing an agent pulls with a stolen key.",
+      "severity": "medium",
+      "noise": "Cloud posture tools and access reviews call these; a caller that is not one of them is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["SimulatePrincipalPolicy", "GetAccountAuthorizationDetails"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_remote_tasklist_burst",
+      "title": "Burst of remote tasklist from one host",
+      "tactic": "TA0007",
+      "technique": "T1057",
+      "techniqueName": "Process Discovery",
+      "description": "At least 10 tasklist runs with /s (a remote computer) from one host within 10 minutes: an agent checking many machines for security software or sessions.",
+      "severity": "medium",
+      "noise": "Admin scripts that inventory processes across servers; check the account and the target list.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_child", "op": "contains_any", "values": ["tasklist"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" /s ", " -s "]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["cmdline"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_aws_dryrun_burst",
+      "title": "Burst of EC2 DryRun permission tests from one source",
+      "tactic": "TA0007",
+      "technique": "T1580",
+      "techniqueName": "Cloud Infrastructure Discovery",
+      "description": "At least 10 EC2 calls that fail with Client.DryRunOperation from one source within 5 minutes: an agent testing which actions its credentials allow without making changes.",
+      "severity": "high",
+      "noise": "Infrastructure-as-code plans and permission checkers use DryRun; an identity or source that does not normally run them is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "error_code", "op": "contains_any", "values": ["Client.DryRunOperation"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": [["user", "email"]],
+          "bucketMinutes": 5
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_aws_access_denied_sweep",
+      "title": "Access denied across many cloud APIs from one source",
+      "tactic": "TA0007",
+      "technique": "T1580",
+      "techniqueName": "Cloud Infrastructure Discovery",
+      "description": "One source gets AccessDenied or UnauthorizedOperation on at least 15 different API operations within 10 minutes: an agent sweeping a stolen credential's permissions.",
+      "severity": "high",
+      "noise": "A misconfigured application fails on the same few calls; many different operations denied in minutes is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "error_code", "op": "contains_any", "values": ["AccessDenied", "UnauthorizedOperation"]}],
+          "keys": ["src_ip", "cloud_operation"],
+          "optionalKeys": [["user", "email"]],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "cloud_operation", "min": 15, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "family": "recon",
+  "queries": [
+    {
+      "id": "recon_ad",
+      "family": "recon",
+      "title": "AD reconnaissance and mass-deployment commands on the host",
+      "tactic": "TA0007",
+      "techniques": ["T1087", "T1018", "T1482"],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "cmdline",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "cmdline",
+            "op": "contains_any",
+            "values": [
+              "get-adcomputer",
+              "get-aduser",
+              "get-adgroup",
+              "invoke-gpupdate",
+              "net group",
+              "net user /domain",
+              "nltest",
+              "dsquery",
+              "adfind",
+              "get-domaincontroller",
+              "whoami /all",
+              "net view"
+            ]
+          }
+        ],
+        "keys": ["cmdline"]
+      }
+    },
+    {
+      "id": "rec_cloud_ps",
+      "family": "recon",
+      "title": "PowerShell connecting to Azure AD or Microsoft Graph",
+      "tactic": "TA0007",
+      "techniques": ["T1087.004"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "aadps",
+        "kinds": ["any"],
+        "where": [
+          {"role": "process", "op": "contains_any", "values": ["powershell"]},
+          {"role": "cmdline", "op": "contains_any", "values": ["Connect-AzureAD", "Connect-MgGraph"]}
+        ],
+        "keys": ["cmdline"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "rec_browser_history",
+      "family": "recon",
+      "title": "Browser history and bookmark stores touched (Firefox, Edge, Chrome)",
+      "tactic": "TA0007",
+      "techniques": ["T1217"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "history",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {"role": "file_path", "op": "contains_any", "values": ["Mozilla\\Firefox\\Profiles"]},
+                  {"role": "file_path", "op": "contains_any", "values": ["places.sqlite", "favicons.sqlite"]}
+                ]
+              },
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {"role": "file_path", "op": "contains_any", "values": ["Microsoft\\Edge\\User Data"]},
+                  {"role": "file_path", "op": "contains_any", "values": ["history"]}
+                ]
+              },
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {"role": "file_path", "op": "contains_any", "values": ["Google\\Chrome\\User Data"]},
+                  {"role": "file_path", "op": "contains_any", "values": ["history", "Bookmarks"]}
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": ["process"],
+        "optionalKeys": ["file_path"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

@@ -26,6 +26,16 @@ slicing is the default for any mergeable aggregate over 24 hours.
 - One token sustains about 30 calls/s; only query launches are throttled, from about 35 calls/s.
 - About 15 queries in flight is the sweet spot. More is slower.
 
+## Failures that heal
+
+The Python runner retries a slice that fails for a reason a retry can fix: a busy backend (a 5xx
+on a poll, a gateway error, or a launch 500 that names throttling), a network error, launches still
+throttled, or an expired query (a 404 on a poll). Each such slice is retried up to 3 times with
+backoff, then split in two. SDL also answers some invalid queries with a plain launch 500, so that
+one is retried once and then fails the run, as does a 403 with an empty body on launch. A 400 is
+the query itself and fails the run at once. The run statistics
+report the retries and splits.
+
 ## How to ask for it
 
 - "Count FortiGate events per source IP over the last 30 days, it keeps timing out"

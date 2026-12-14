@@ -58,6 +58,10 @@ import re
 import time
 import uuid
 from urllib.parse import quote
+
+# Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
+# tools/check_user_agent.py keeps the version equal to the plugin version.
+USER_AGENT = "s1-secops-skills/1.4.11"
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Union
 
@@ -194,7 +198,7 @@ class SDLClient:
         self.timeout = timeout or cfg.get("timeout_seconds", 30)
 
         self.session = requests.Session()
-        self.session.headers.update({"Accept": "application/json"})
+        self.session.headers.update({"Accept": "application/json", "User-Agent": USER_AGENT})
 
     # ------------------------------------------------------------------ auth
     def _auth_headers(self, content_type: str = "application/json") -> Dict[str, str]:

@@ -59,8 +59,9 @@ import requests
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from s1_client import S1Client  # noqa: E402
-from pq import list_data_sources, PQError  # noqa: E402
+from s1_client import USER_AGENT, S1Client  # noqa: E402
+from pq import (list_data_sources, lrq_status_transient,  # noqa: E402
+                PQError, run_with_relaunch)
 
 
 # ---- classification -------------------------------------------------------
@@ -183,7 +184,8 @@ def _run_sdl_query(client: Any, log_filter: str, *,
     }
     r = requests.post(f"{base}/sdl/api/query",
                       headers={"Authorization": f"Bearer {jwt}",
-                               "Content-Type": "application/json"},
+                               "Content-Type": "application/json",
+                               "User-Agent": USER_AGENT},
                       json=body, timeout=timeout_s)
     if r.status_code != 200:
         raise PQError(
@@ -226,6 +228,10 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
 
     ``log.limit`` is the server-side cap. Setting it to the sample
     size drops 24s -> 6s on a 7d Example Source window.
+
+    A server error (5xx or 429) on launch or poll, a network error, or a
+    404 on a poll (the query expired) relaunches the query with backoff,
+    up to 4 times (pq.LRQ_RELAUNCHES). A 400 is raised at once.
     """
     base = client.base_url.rstrip("/")
     jwt = client.api_token
@@ -235,7 +241,8 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
     end = datetime.now(timezone.utc).replace(microsecond=0)
     start = end - timedelta(hours=hours)
     headers = {"Authorization": f"Bearer {jwt}",
-               "Content-Type": "application/json"}
+               "Content-Type": "application/json",
+               "User-Agent": USER_AGENT}
 
     # Server-side cap. `log.limit` is the accepted field name; the
     # more obvious `maxCount`/`limit` on the outer body don't exist.
@@ -247,11 +254,35 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
         "queryPriority": "HIGH",
         "log": {"filter": log_filter, "limit": max(sample, 50)},
     }
-    r = requests.post(f"{base}/sdl/v2/api/queries", headers=headers,
-                      json=body, timeout=30)
+
+    def _attempt() -> Dict[str, Any]:
+        return _lrq_log_attempt(base, headers, body, poll_deadline_s)
+
+    data, _relaunches = run_with_relaunch(_attempt)
+    # Truncate matches to the requested sample for the stats pass.
+    matches = (data.get("matches") or [])[:sample]
+    return {
+        "estimatedMatchCount": data.get("estimatedMatchCount"),
+        "matches": matches,
+    }
+
+
+def _lrq_log_attempt(base: str, headers: Dict[str, str], body: Dict[str, Any],
+                     poll_deadline_s: float) -> Dict[str, Any]:
+    """One launch-poll-cancel of a LRQ LOG query. Returns the `data` block."""
+    try:
+        r = requests.post(f"{base}/sdl/v2/api/queries", headers=headers,
+                          json=body, timeout=30)
+    except (requests.ConnectionError, requests.Timeout) as e:
+        if isinstance(e, requests.exceptions.ProxyError):
+            raise PQError(f"LOG launch blocked by a proxy: {e}") from e
+        raise PQError(f"LOG launch failed: {type(e).__name__}: {e}",
+                      transient=True) from e
     if r.status_code != 200:
         raise PQError(
-            f"LOG launch failed: HTTP {r.status_code} {r.text[:200]}")
+            f"LOG launch failed: HTTP {r.status_code} {r.text[:200]}",
+            status=r.status_code,
+            transient=lrq_status_transient(r.status_code, poll=False, body=r.text))
     j = r.json()
     qid = j.get("id")
     ftag = r.headers.get("X-Dataset-Query-Forward-Tag", "")
@@ -272,12 +303,19 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
             wait = poll_schedule[idx] if idx < len(poll_schedule) else 1.0
             time.sleep(wait)
             idx += 1
-            pr = requests.get(
-                f"{base}/sdl/v2/api/queries/{qid}?lastStepSeen={last_seen}",
-                headers=poll_headers, timeout=30)
+            try:
+                pr = requests.get(
+                    f"{base}/sdl/v2/api/queries/{qid}?lastStepSeen={last_seen}",
+                    headers=poll_headers, timeout=30)
+            except (requests.ConnectionError, requests.Timeout) as e:
+                raise PQError(f"LOG poll failed: {type(e).__name__}: {e}",
+                              transient=True) from e
             if pr.status_code != 200:
+                # A 404 on a poll is an expired query, not a bad one: relaunch.
                 raise PQError(
-                    f"LOG poll failed: HTTP {pr.status_code} {pr.text[:200]}")
+                    f"LOG poll failed: HTTP {pr.status_code} {pr.text[:200]}",
+                    status=pr.status_code,
+                    transient=lrq_status_transient(pr.status_code, poll=True))
             jj = pr.json()
             last_seen = int(jj.get("stepsCompleted") or 0)
             total = int(jj.get("stepsTotal") or 0)
@@ -293,13 +331,7 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
         except requests.RequestException:
             pass
 
-    data = jj.get("data") or {}
-    # Truncate matches to the requested sample for the stats pass.
-    matches = (data.get("matches") or [])[:sample]
-    return {
-        "estimatedMatchCount": data.get("estimatedMatchCount"),
-        "matches": matches,
-    }
+    return jj.get("data") or {}
 
 
 # Module-level switch so repeated calls in a single process skip the

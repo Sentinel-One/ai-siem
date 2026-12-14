@@ -390,6 +390,201 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(types, {"traffic", "utm"})
 
 
+class ResplitErrorClassTests(unittest.TestCase):
+    """resplit heals what a relaunch fixes: an expired query (poll 404) and a backend 5xx are retried as
+    often as needed, an empty-body 403 once; a 400 or a 403 with an error body is never split."""
+    HINT = (" SDL can return HTTP 500 for an invalid query. Check the query syntax in references/pitfalls.md of "
+            "the powerquery skill.")
+
+    def test_classes(self):
+        for text, expected in [
+                ('LRQ poll failed (404): {"message":"Requested token=abc not found"} (after one relaunch)', "retry"),
+                ('Slice 3 of 15: poll HTTP 404: {"message": "Requested token=abc not found"}', "retry"),
+                ("HTTP 503 Service Unavailable", "retry"),
+                ('LRQ launch failed (500): {"message":"RequestLimitExceededException"}' + self.HINT, "retry"),
+                ('LRQ launch failed (500): {"message":"internal error"}' + self.HINT, "once"),
+                ('LRQ launch failed (500): {"message":"Unknown field foo"}' + self.HINT, "never"),
+                ('LRQ launch failed (500): {"message":"request timed out"}' + self.HINT, "retry"),
+                ("LRQ poll failed: HTTP 404 Requested token=abc not found", "retry"),
+                ("LRQ poll failed: HTTP 410", "retry"),
+                ("LRQ launch failed (403): (empty response body)", "once"),
+                ("Slice 2 of 15: LRQ launch failed (403): (empty response body)", "once"),
+                ("launch HTTP 403: {}", "once"),
+                ('LRQ launch failed (403): {"errors":[{"code":4030010,"title":"Insufficient permissions"}]}',
+                 "never"),
+                ("HTTP 400: Unknown field foo", "never"),
+                ("HTTP 404: no such endpoint", "never")]:
+            self.assertEqual(hc.error_class(text), expected, text)
+
+
+METERING = "tag != 'logVolume'"
+
+
+def query_heads(query):
+    """The initial filter of a query and of every subquery in it: the text before the first pipe at each
+    parenthesis level that holds a pipeline. Quotes are skipped, so a pipe inside a string is not a stage."""
+    heads, stack, quote = [], [{"text": "", "piped": False}], None
+    for ch in query:
+        top = stack[-1]
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            stack.append({"text": "", "piped": False})
+            continue
+        elif ch == ")" and len(stack) > 1:
+            done = stack.pop()
+            if done["piped"]:
+                heads.append(done["text"].strip())
+            if not stack[-1]["piped"]:
+                stack[-1]["text"] += "(...)"
+            continue
+        elif ch == "|":
+            top["piped"] = True
+            continue
+        if not top["piped"]:
+            top["text"] += ch
+    return [stack[0]["text"].strip()] + heads
+
+
+@unittest.skipUnless(HAVE_POSTMORTEM, "needs the sdl-solutions post-mortem scripts")
+class MeteringExclusionTests(unittest.TestCase):
+    """Every compiled query excludes SDL ingest metering rows (tag='logVolume') first in its initial filter,
+    and so does every subquery: registry probes, Tier 0, 1 and 2 hunts, DFIR packs and CVE playbooks."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        case_dir = Path(self.tmp.name) / "case"
+        proc = subprocess.run([sys.executable, str(hc.POSTMORTEM / "storyline_case.py"), "init", str(case_dir),
+                               "--org", "Example Org", "--start", START, "--end", END, "--unscoped",
+                               "--report-type", "hunt"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.root, self.case = hc.load_case(case_dir)
+        self.lib = hc.load_library(pack_paths=[])
+        self.reg = registry()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def assert_heads(self, items, what):
+        self.assertTrue(items, f"{what}: nothing compiled, so nothing was checked")
+        for item in items:
+            query = item["arguments"]["query"]
+            for head in query_heads(query):
+                self.assertTrue(head.startswith(METERING), f"{what} {item['label']}: initial filter {head[:120]!r}")
+
+    def test_query_heads_finds_subqueries(self):
+        heads = query_heads("tag != 'logVolume' and a='x|y' | join a=(tag != 'logVolume' and b=1 | group n=count()"
+                            " by k), c=(d=2 | limit 1) on k | filter (e=1 or f=2)")
+        self.assertEqual(heads[0], "tag != 'logVolume' and a='x|y'")
+        self.assertIn("tag != 'logVolume' and b=1", heads)
+        self.assertIn("d=2", heads, "a subquery without the exclusion is found, so the lint can fail")
+        self.assertNotIn("e=1 or f=2", heads, "a parenthesised predicate is not a subquery")
+
+    def test_registry_probes(self):
+        fields = sorted({f for t in self.reg["sources"]["SentinelOne"]["types"].values() for f in t["fields"]})
+        items = hc.registry_plan(self.root, self.case, self.lib["roles"], ["SentinelOne"],
+                                 {"schemas": {"SentinelOne": fields}}, ["event.type"])
+        self.assert_heads(items, "registry probe")
+
+    def test_registry_counts_wildcard_arrays_by_length(self):
+        """An absent wildcard array reads as an empty array, which `!= null` counts on every row."""
+        items = hc.registry_plan(self.root, self.case, self.lib["roles"], ["Mail"], None, ["event.type"])
+        queries = " ".join(i["arguments"]["query"] for i in items)
+        self.assertIn("email.to[*]", queries)
+        self.assertNotIn("email.to[*] != null", queries)
+        self.assertRegex(queries, r"\| let [^|]*a\d+ = len\(email\.to\[\*\]\)")
+
+    def test_tier_0_and_full_hunts(self):
+        for tier in ("0", "full"):
+            plan = hc.compile_plan(self.root, self.case, self.lib, self.reg, tier)
+            self.assertGreater(len({i["hunt"] for i in plan["items"]}), 50, f"tier {tier} compiled too few hunts")
+            self.assert_heads(plan["items"], f"tier {tier}")
+
+    def test_tier_1_hunts_and_cve_playbooks(self):
+        playbook_hunts = {h for book in self.lib["playbooks"] for h in book.get("hunts", [])}
+        hunt_ids = {h["id"] for h in self.lib["hunts"]}
+        self.assertTrue(playbook_hunts and playbook_hunts <= hunt_ids, "a CVE playbook names an unknown hunt")
+        targets = [{"hunt": h, "source": "SentinelOne", "role": role, "values": ["val-a", "val-b"]}
+                   for h in sorted(hunt_ids) for role in ("host", "user")]
+        plan = hc.compile_plan(self.root, self.case, self.lib, self.reg, "1", targets=targets)
+        compiled = {i["hunt"] for i in plan["items"]}
+        self.assertGreater(len(compiled), 50, "tier 1 compiled too few hunts")
+        self.assertTrue(compiled & playbook_hunts, "no CVE playbook hunt compiled on the synthetic registry")
+        self.assert_heads(plan["items"], "tier 1")
+
+    def test_tier_2_dfir_packs(self):
+        pivots = self.lib["selection"]["pivotRoles"]
+        targets = [{"query": pack["id"], "entityType": etype, "entity": "val-x", "values": ["val-x"],
+                    "start": START, "end": END}
+                   for pack in self.lib["packs"] for etype in (pack.get("pivots") or list(pivots))]
+        plan = hc.compile_plan(self.root, self.case, self.lib, self.reg, "2", targets=targets)
+        compiled = {i["dfir"] for i in plan["items"]}
+        # The synthetic registry holds one endpoint source, so packs for other families do not compile.
+        self.assertGreaterEqual(len(compiled), 30, "tier 2 compiled too few DFIR packs")
+        self.assert_heads(plan["items"], "tier 2")
+
+
+class LegResolutionTests(unittest.TestCase):
+    """Tier 0 runs every leg a source can resolve and skips the rest per leg; fail_then_success needs both legs."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        case_dir = Path(self.tmp.name) / "case"
+        proc = subprocess.run([sys.executable, str(hc.POSTMORTEM / "storyline_case.py"), "init", str(case_dir),
+                               "--org", "Example Org", "--start", START, "--end", END, "--unscoped",
+                               "--report-type", "hunt"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.root, self.case = hc.load_case(case_dir)
+        self.lib = hc.load_library(pack_paths=[])
+        self.reg = registry()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def hunt(self, hid, kind, legs):
+        return {"id": hid, "title": hid, "tactic": "TA0002", "technique": "T1059", "severity": "high",
+                "families": ["endpoint"], "shape": {"kind": kind, "minFailures": 5}, "legs": legs}
+
+    def test_unresolved_leg_is_skipped_alone(self):
+        self.lib["hunts"] = [
+            self.hunt("t_match", "match", [
+                {"name": "proc", "kinds": ["process_start"], "keys": ["host"],
+                 "where": [{"role": "cmdline", "op": "contains_any", "values": ["x-marker"]}]},
+                {"name": "cloud", "kinds": ["cloud_new_key"], "keys": ["user"],
+                 "where": [{"role": "error_code", "op": "equals_any", "values": ["AccessDenied"]}]}]),
+            self.hunt("t_pair", "fail_then_success", [
+                {"name": "fail", "kinds": ["process_start"], "keys": ["host"]},
+                {"name": "success", "kinds": ["cloud_new_key"], "keys": ["user"]}])]
+        plan = hc.compile_plan(self.root, self.case, self.lib, self.reg, "0")
+        ran = {(i["hunt"], i["leg"]) for i in plan["items"]}
+        self.assertIn(("t_match", "proc"), ran, "the resolvable leg runs")
+        self.assertNotIn(("t_match", "cloud"), ran)
+        skips = {(s["hunt"], s["leg"]) for s in plan["skipped"]}
+        self.assertIn(("t_match", "cloud"), skips, "the unresolved leg is skipped by name")
+        self.assertFalse({h for h, _ in ran} & {"t_pair"}, "a pair with one unresolved leg does not run")
+        self.assertIn(("t_pair", None), skips)
+
+    def test_match_requires_only_the_primary_key(self):
+        leg = {"name": "proc", "kinds": ["process_start"], "keys": ["host", "user"],
+               "where": [{"role": "cmdline", "op": "contains_any", "values": ["x-marker"]}]}
+        self.lib["hunts"] = [self.hunt("t_match", "match", [leg]), self.hunt("t_burst", "burst", [leg])]
+        plan = hc.compile_plan(self.root, self.case, self.lib, self.reg, "0")
+        query = {i["hunt"]: i["arguments"]["query"] for i in plan["items"]}
+        self.assertIn("endpoint.name = *", query["t_match"])
+        self.assertNotIn("src.process.user = *", query["t_match"], "a match hit keeps events with no user")
+        self.assertIn("by endpoint.name, src.process.user", query["t_match"], "the user is still a group key")
+        self.assertIn("src.process.user = *", query["t_burst"], "counting shapes need every key")
+
+    def test_hunt_prefix_filter(self):
+        self.assertTrue(hc.hunt_selected("ag_artex_agent_shell", {"ag_*"}))
+        self.assertTrue(hc.hunt_selected("ag_artex_agent_shell", {"ep_x", "ag_artex_*"}))
+        self.assertFalse(hc.hunt_selected("ep_lolbin_network", {"ag_*"}))
+        self.assertTrue(hc.hunt_selected("ep_x", {"ep_x"}))
+        self.assertFalse(hc.hunt_selected("ep_xy", {"ep_x"}), "without * an entry is an exact id")
+
+
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -430,7 +625,7 @@ class PipelineTests(unittest.TestCase):
                                                  "SentinelOne", None, "alert", "Undiscovered Source"]}}))
         self.ok(run("hunt_compile.py", "registry-plan", "--case-dir", self.case, "--schema-cache", cache))
         probe = json.loads((hunt_dir / "plan_registry.json").read_text())
-        self.assertIn("tag != 'logVolume'", probe["items"][0]["arguments"]["query"])
+        self.assertTrue(probe["items"][0]["arguments"]["query"].startswith("tag != 'logVolume' and "))
         self.assertEqual([s["source"] for s in probe["skipped"]], ["alert", "Undiscovered Source"])
         self.assertIn("powerquery_schema_discover", probe["skipped"][1]["reason"])
         probed = {p for item in probe["items"] for p in item["registry"]["paths"]}
@@ -446,7 +641,7 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(plan["items"])
         for item in plan["items"]:
             query = item["arguments"]["query"]
-            self.assertTrue(query.startswith("dataSource.name = 'SentinelOne' and tag != 'logVolume'"), query[:120])
+            self.assertTrue(query.startswith("tag != 'logVolume' and dataSource.name = 'SentinelOne'"), query[:120])
             self.assertIn("| limit", query)
             self.assertNotIn("savelookup", query)
         reasons = [s["reason"] for s in plan["skipped"] if s["hunt"] == "ep_first_seen_process"]
@@ -460,7 +655,10 @@ class PipelineTests(unittest.TestCase):
         for item in plan["items"]:
             if item["shape"]["kind"] != "fail_then_success":
                 legs_of.setdefault(item["hunt"], []).append(item)
-        multi = next(items for items in legs_of.values() if len({i["leg"] for i in items}) > 1)
+        # A hunt not among the first items: identical rows from two legs of one hunt dedup to one hit.
+        first_hunts = {i["hunt"] for i in plan["items"][:3]}
+        multi = next(items for hunt, items in legs_of.items()
+                     if len({i["leg"] for i in items}) > 1 and hunt not in first_hunts)
         last_leg = multi[-1]
         hit_items = plan["items"][:3] + [last_leg]
         for item in plan["items"]:

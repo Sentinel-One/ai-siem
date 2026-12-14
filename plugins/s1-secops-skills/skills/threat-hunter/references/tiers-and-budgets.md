@@ -12,7 +12,7 @@ in `<run>/analysis/hunt/plan_tier<N>.json`. Every item carries the exact `argume
 | 2 | DFIR pack queries | one entity, `lookbackHours` before its first hit, or `longLookbackDays` for long queries | 100 | up to 120 |
 | full | the full hunt, unscoped | whole window | 200 | one per hunt leg per eligible source |
 
-Every compiled query starts with `dataSource.name = '<source>' and tag != 'logVolume'`, so ingest
+Every compiled query starts with `tag != 'logVolume' and dataSource.name = '<source>'`, so ingest
 metering rows never count, and ends with `| group n=count(), first=min(timestamp), last=max(timestamp) ... | sort -n | limit N`.
 A result at its row limit is recorded as TRUNCATED: it is the top N, and the coverage annex says so.
 A result the engine returns PARTIAL (it omitted events, for example a group limit)
@@ -80,11 +80,13 @@ in any slice is recorded (`anySlicePartial`), like a whole query's.
 Record every failed call: write `{"<label>": "<error text>"}` to a file and pass it to
 `hunt_eval.py ingest --errors`. An unrecorded failure would read as "no evidence of".
 
-A 400, 401, 403, a request 404, a syntax or unknown-field error and a read-only refusal are never
-split: fix the library, registry or access and recompile. A timeout, 429, 5xx or a query the server
-dropped while polling (`LRQ poll failed (404)`) heals by splitting, as often as needed. Any other
-error is split once: its parts carry `retriedUnknown`, and if a part fails again with an error resplit
-does not recognise, it is reported with that error instead of being split again. Splitting: `hunt_compile.py resplit --case-dir <run> --plan <plan>` reads the logged errors and
+A 400, 401, a 403 with an error body, a request 404, a syntax or unknown-field error and a read-only
+refusal are never split: fix the library, registry or access and recompile. A timeout, 429, 5xx, a
+backend throughput error (`RequestLimitExceededException`) or a query the server dropped while
+polling (`LRQ poll failed (404)`, `Requested token=... not found`: the query expired, it is not a bad
+query) heals by splitting, as often as needed. A 403 with an empty body, a launch 500 whose body
+names no cause, and any other error are split once: their parts carry `retriedUnknown`, and if a
+part fails again with such an error, it is reported with that error instead of being split again. Splitting: `hunt_compile.py resplit --case-dir <run> --plan <plan>` reads the logged errors and
 replaces each failed item with four window parts (`--factor`), each sliced down to one-hour slices
 at most. The parts share a `partOf` label (`<label>~N`, nested on a second split) and evaluation
 recombines them: group rows by sum, min and max per key, event rows by concatenation, then the

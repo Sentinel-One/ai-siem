@@ -2,17 +2,18 @@
 name: threat-hunter
 author: Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
-  Principal threat hunter for SentinelOne. Hunts every MITRE ATT&CK tactic across every log source
-  in the Data Lake with a hunt library compiled per tenant, escalates through baseline, targeted
-  and per-entity DFIR queries, and runs threat-led hunts from the
-  platform's own vulnerability data (CISA KEV, exploited in the wild, EPSS, exploit maturity) mapped
-  to hunts on the exposed assets. Keeps state between runs (baselines, fingerprints, suppressions,
-  backoff) for continuous hunting, and writes a customer-owned hunt report with coverage, findings,
-  CVE exposure and every query cited. Triggers: hunt my environment, proactive threat hunt, hunt all
-  TTPs, what is the adversary doing that no alert caught, ATT&CK coverage of my logs, hunt the latest
-  critical CVEs, are we exposed to or exploited by a KEV, a named CVE or a campaign, sweep published
-  indicators or hunt packages (detections.ai), the scheduled hunt or a hunter home, continuous
-  hunting, hunt report. Not for working one alert (use soc-investigator).
+  Principal threat hunter for SentinelOne. Hunts every MITRE ATT&CK tactic across every Data Lake
+  log source with a hunt library compiled per tenant, escalates through baseline, targeted and
+  per-entity DFIR queries, runs threat-led hunts from the platform's vulnerability data (CISA KEV,
+  exploited in the wild, EPSS, exploit maturity) on the exposed assets, and hunts agentic attack
+  frameworks (ARTEX and others). Keeps state for continuous hunting and
+  writes a customer-owned hunt report with coverage, findings, CVE exposure and every
+  query cited. Triggers: hunt my environment, proactive threat hunt, hunt all TTPs, what is the
+  adversary doing that no alert caught, ATT&CK coverage of my logs, hunt the latest critical CVEs,
+  exposed to or exploited by a KEV, CVE or campaign, AI agent or agentic attack
+  frameworks, red or purple team exercise, sweep published indicators or hunt packages
+  (detections.ai), scheduled hunt, hunter home, continuous hunting, hunt report. Not for
+  working one alert (use soc-investigator).
 ---
 
 # Threat Hunter
@@ -68,6 +69,7 @@ The CLAUDE.md evidence rules apply to every sentence. In particular:
 | standard | The default, and every continuous run | Tier 0 baseline, Tier 1 targeted, Tier 2 DFIR for entities that earn it, report |
 | deep | After an incident, or a quarterly review | `--tier full` over a longer window (sliced), Tier 2 for every qualifying entity, long lookback |
 | threat-led | New KEV entries, a vendor advisory, "are we exposed to X" | Loop A steps 1 and 2 (run case, registry), Loop B: rank the tenant's exploitable CVEs, hunt the exposed assets with the mapped playbooks and sweep published indicators, then Loop D |
+| agentic | AI agent attack frameworks, ARTEX, a red or purple team exercise | Loop A steps 1 and 2, Tier 0 with `--hunts 'ag_*'` (framework and agent behaviour hunts), the indicator sweep from `assets/iocs/agentic-attack-frameworks.txt`, Tier 2 for any hit, then Loop D. A pentest marker labels a hit and never makes it benign: `references/agentic-frameworks.md` |
 
 A standard run normally includes a threat-led pass (Loop B) when vulnerability data is licensed.
 
@@ -152,9 +154,11 @@ them. Detail: `references/continuous-operation.md`.
 smaller window parts (down to one-hour slices) that evaluation recombines exactly, and marks the
 items already recorded `inputReady`. Run the items not marked `inputReady`, ingest and evaluate
 again. Repeat until it prints that nothing is left to split. Only a query whose answer changes when
-split, one already at the one-hour floor, or one whose parts fail again with an error resplit does
-not recognise stays an error; report those by name with the error. A 400, auth, syntax or read-only
-error is never split: fix the query or the access and recompile. When the parts' parallel slices time
+split, one already at the one-hour floor, or one whose parts fail again with an error resplit
+retries only once (an unrecognised error, a 403 with an empty body, a launch 500 with no detail)
+stays an error; report those by name with the error. Timeouts, 429s, 5xx, backend throughput errors
+and queries the server dropped while polling are always split again. A 400, auth, syntax or
+read-only error is never split: fix the query or the access and recompile. When the parts' parallel slices time
 out too (a busy tenant), resplit again with `--slices 1` and run the new parts one or two at a time.
 A PARTIAL result (the engine omitted events, for example a group limit) is not an error, and resplit
 does not act on it. A group limit does not clear with a smaller window: narrow the group keys or the
@@ -259,6 +263,7 @@ check `mode.readOnly` in the `sentinelone://credentials-status` resource.
 | `references/tiers-and-budgets.md` | Choosing a mode, query budgets, what each tier costs |
 | `references/dfir-packs.md` | Tier 2: entry rules, stages, the pivot map |
 | `references/threat-led-hunting.md` | Loop B: the GraphQL, prioritisation, playbooks, optional government sources |
+| `references/agentic-frameworks.md` | Hunting AI agent attack frameworks (ARTEX and others): the `ag_` hunts, the indicator sweep, reading a hit during a red team exercise |
 | `references/threat-intel.md` | VirusTotal, Shodan, detections.ai hunt packages and indicator sweeps, deciding a match, other intel sources |
 | `references/continuous-operation.md` | Scheduling, state, backoff, suppressions, tenant tuning, private packs, promotion to detections |
 | `references/reporting.md` | Writing the hunt report and the SOC leader report for a confirmed incident |

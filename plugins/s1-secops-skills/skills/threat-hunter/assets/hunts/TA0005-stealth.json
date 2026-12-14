@@ -195,6 +195,67 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "ag_hexstrike_redteam_boaz_build",
+      "title": "Hexstrike-redteam BOAZ evasive payload build",
+      "tactic": "TA0005",
+      "technique": "T1027.002",
+      "techniqueName": "Software Packing",
+      "description": "A BOAZ payload build (BOAZ_beta/Boaz.py, or Boaz.py with -f and -o under hexstrike_server.py), a payload written to BOAZ_beta/output, or the Hexstrike venv and MCP client.",
+      "severity": "high",
+      "noise": "A red team building payloads on its own server; a build on a corporate host is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "build",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/BOAZ_beta/Boaz.py"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["hexstrike_server.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["Boaz.py"]}, {"role": "cmdline", "op": "contains_any", "values": [" -f "]}, {"role": "cmdline", "op": "contains_any", "values": [" -o "]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "tooling",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["setup_hexstrike_venv.sh", "hexstrike-env/bin/python3", "hexstrike_mcp.py"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "output",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": ["/BOAZ_beta/output/"]},
+            {"role": "file_name", "op": "contains_any", "values": [".exe", ".dll", ".cpl", ".bin"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_memfd_kworker_masquerade",
+      "title": "Process run from memory or posing as a kernel worker",
+      "tactic": "TA0005",
+      "technique": "T1620",
+      "techniqueName": "Reflective Code Loading",
+      "description": "A Linux process whose image is a memfd: file (run from memory, as the SNOWLIGHT stager runs VShell) or whose command line starts like a [kworker/ kernel thread.",
+      "severity": "high",
+      "noise": "Container runtimes run from memfd (runc_cloned is left out); other hits are rare.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"op": "any", "of": [{"role": "child_image_path", "op": "contains_any", "values": ["/memfd:"]}, {"role": "cmdline", "op": "contains_any", "values": ["[kworker/"]}]},
+            {"role": "child_image_path", "op": "not_contains_any", "values": ["runc_cloned"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

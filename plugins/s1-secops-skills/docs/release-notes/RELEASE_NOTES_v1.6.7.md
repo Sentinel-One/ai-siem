@@ -10,10 +10,15 @@ exposed to the critical CVEs being exploited right now.
 Ask for a hunt in plain words, for example *"Hunt across all our logs for the last 7 days"* or
 *"Are we exposed to any KEV-listed CVEs, and is anyone exploiting them?"*.
 
-- **Every source, every tactic.** 130 hunts cover 14 ATT&CK tactics. Each hunt is written against
+- **Every source, every tactic.** 402 hunts cover 14 ATT&CK tactics. Each hunt is written against
   field roles such as process command line, source IP or user, then compiled against the real
   fields of every source connected to the tenant. One hunt runs on every source that carries what
   it needs, and a source that carries nothing usable is listed as a blind spot.
+- **Agentic attack frameworks.** 272 of the hunts find AI agent attack frameworks such as ARTEX:
+  215 hunts for the markers of 82 frameworks (their processes, files, user agents, console routes
+  and cloud traces) and 57 for what an attacking agent does whatever the framework. A sweep of the
+  frameworks' published indicators comes with them. A pentest marker labels a hit and never makes
+  it benign. Ask for it with *"Hunt for AI agent attack frameworks"*.
 - **Wide first, then deep.** A baseline pass runs across every source; targeted hunts follow where
   the baseline found something, and DFIR packs (83 queries) dig into the hosts, users and IPs a hit
   names.

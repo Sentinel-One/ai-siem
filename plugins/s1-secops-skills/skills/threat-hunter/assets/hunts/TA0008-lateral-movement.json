@@ -197,6 +197,99 @@
         }
       ],
       "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_cochise_ssh_executor_burst",
+      "title": "Burst of Active Directory attack commands from sshd shells",
+      "tactic": "TA0008",
+      "technique": "T1021.004",
+      "techniqueName": "SSH",
+      "description": "At least 10 netexec, impacket, roasting, secretsdump, certipy or ntpdate commands in an hour from shells that sshd started with -c: the shape of Cochise driving its Kali VM over SSH, and of other agents that execute over SSH.",
+      "severity": "high",
+      "noise": "An authorised test where a tester or agent drives a Kali box over SSH; automation that runs these tools over SSH.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "keys": ["host"],
+          "where": [
+            {"role": "spawn_parent", "op": "equals_any", "values": ["sshd", "sshd-session"]},
+            {"role": "spawn_child", "op": "equals_any", "values": ["bash", "zsh", "sh", "dash"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" -c "]},
+            {"role": "cmdline", "op": "contains_any", "values": ["nxc ", "netexec ", "impacket-", "getnpusers", "getuserspns", "secretsdump", "certipy-ad ", "ntpdate "]}
+          ],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_incalmo_implant_commands",
+      "title": "Incalmo Sandcat implant and fixed commands on attacked hosts",
+      "tactic": "TA0008",
+      "technique": "T1570",
+      "techniqueName": "Lateral Tool Transfer",
+      "description": "The Caldera Sandcat implant copied or started the way Incalmo does it (sandcat_tmp.go, C2:%{http_code}, -server http -group red, a splunkd outside /bin with -server), its dynamic_payload_ scripts, exploit helpers, and its fixed nmap, nikto, nuclei and ncat command lines.",
+      "severity": "high",
+      "noise": "Caldera exercises also use -server http -group red; an authorised test with Incalmo.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["sandcat_tmp.go", "c2:%{http_code}", "file:sandcat.go", "sandcat.go-linux", "dynamic_payload_", "msf_rpc_client.py", "sudo_baron_exploit.py", "strutsexploit.py", "becomeuseragent.sh", "writeable_passwd.sh", "bind_metasploit_session", "-sv --version-light -ox -", "--no-shutdown -i 5s"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-server http"]}, {"role": "cmdline", "op": "contains_any", "values": ["-group red"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["splunkd"]}, {"role": "cmdline", "op": "contains_any", "values": [" -server http"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--max-rtt-timeout 100ms"]}, {"role": "cmdline", "op": "contains_any", "values": ["-ox -"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-tuning 8"]}, {"role": "cmdline", "op": "contains_any", "values": ["-maxtime 60s"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-severity critical"]}, {"role": "cmdline", "op": "contains_any", "values": ["-j -silent"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/sandcat_tmp.go", "/kill_agent.sh", "/dynamic_payload_", "/tmp/sc.log"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_network_logon_fanout",
+      "title": "Network logons from one address to many hosts",
+      "tactic": "TA0008",
+      "technique": "T1021.002",
+      "techniqueName": "SMB/Windows Admin Shares",
+      "description": "One source address makes network logons (type 3) to at least 10 different hosts within 10 minutes: NetExec or a similar tool fanning out over SMB or WinRM.",
+      "severity": "medium",
+      "noise": "Management, backup, monitoring and vulnerability scanning servers log on to many hosts; a workstation or an unknown address is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [{"role": "logon_type", "op": "equals_any", "values": ["3", "NETWORK"]}],
+          "keys": ["src_ip", "host"],
+          "optionalKeys": [["user", "email"]],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "host", "min": 10, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_aws_token_or_org_role",
+      "title": "AWS session token minted from a key or organization admin role assumed",
+      "tactic": "TA0008",
+      "technique": "T1550.001",
+      "techniqueName": "Application Access Token",
+      "description": "GetSessionToken, GetFederationToken or GetSigninToken (a console session or token minted from a key), or AssumeRole of OrganizationAccountAccessRole or AWSControlTowerExecution (a move into another account of the organization).",
+      "severity": "medium",
+      "noise": "MFA-wrapped command line sessions use GetSessionToken and Control Tower assumes its own role; an IAM user key from an outside address is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "cloud_operation", "op": "equals_any", "values": ["GetSessionToken", "GetFederationToken", "GetSigninToken"]}, {"op": "all", "of": [{"role": "cloud_operation", "op": "equals_any", "values": ["AssumeRole"]}, {"role": "op_params", "op": "contains_any", "values": ["OrganizationAccountAccessRole", "AWSControlTowerExecution"]}]}]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

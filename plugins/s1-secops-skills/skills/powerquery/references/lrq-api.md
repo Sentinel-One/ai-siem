@@ -82,7 +82,7 @@ Headers:
 
 Done when `stepsCompleted >= stepsTotal` and `stepsTotal > 0`. **Check the POST response first:** most small queries come back already complete from the launch (measured 2026-10-05: of 348 one-day slices launched at 40 calls/s, only 9 needed a GET), so a runner that always sleeps before its first poll wastes a second per slice. `data.values` is a 2D array `[[row1col1, row1col2, ...], [row2col1, ...], ...]` whose columns are listed in `data.columns[]`.
 
-**Poll every 1-2 seconds.** The query **expires 30 seconds after launch or 30 seconds after the last poll.** If you poll slower than that, you get a dead query and have to relaunch.
+**Poll every 1-2 seconds.** The query **expires 30 seconds after launch or 30 seconds after the last poll.** If you poll slower than that, you get a dead query and have to relaunch. A poll of an expired query returns HTTP 404 (`Requested token=... not found`): the query itself is fine, so relaunch it rather than reporting it as a bad query. The mgmt-console-api `scripts/pq.py` and `scripts/inspect_source.py` relaunch with backoff, up to 4 times, on a 404 poll, a 429, a gateway error, a 5xx on a poll or a launch 500 that names throttling; a 400, or a plain launch 500 (SDL answers some invalid queries that way), is raised without a relaunch.
 
 ## Cancel
 

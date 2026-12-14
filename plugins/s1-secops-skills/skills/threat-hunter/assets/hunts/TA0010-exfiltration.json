@@ -117,6 +117,28 @@
         }
       ],
       "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_bhv_callback_service_dns",
+      "title": "Lookup of a request collection service",
+      "tactic": "TA0010",
+      "technique": "T1567.004",
+      "techniqueName": "Exfiltration Over Webhook",
+      "description": "A host resolves or calls webhook.site, requestcatcher.com or pipedream.net: an endpoint an agent uses to confirm a callback or to send data out.",
+      "severity": "medium",
+      "noise": "Developers test webhooks with these services; a server or a host with no developer is the signal.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["webhook.site", ".requestcatcher.com", ".pipedream.net"]}],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["process", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

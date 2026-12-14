@@ -185,6 +185,27 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "ag_hermes_carbonato_escape",
+      "title": "Carbonato Docker worm host escape or persistence",
+      "tactic": "TA0004",
+      "technique": "T1611",
+      "techniqueName": "Escape to Host",
+      "description": "The Carbonato worm that turns exposed Docker hosts into Hermes agents: nsenter into PID 1 with a download or persistence payload, its netns-probe, docker-network-monitor and /opt/gh0st names, CARBONATO_API_KEY, or a fake /usr/sbin/systemd-logind.",
+      "severity": "critical",
+      "noise": "kubectl node-shell and debug tools also nsenter into PID 1, but not with these payloads or names.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["nsenter"]}, {"role": "cmdline", "op": "contains_any", "values": ["-t 1"]}, {"role": "cmdline", "op": "contains_any", "values": ["-m -u -n -i"]}, {"role": "cmdline", "op": "contains_any", "values": ["curl ", "wget ", "crontab", "chattr", "authorized_keys", "systemctl enable", "rc.local", ".hermes"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["netns-probe", "system/resolved", ".docker-network-monitor", "/opt/gh0st/", "carbonato_api_key"]}, {"role": "process_path", "op": "equals_any", "values": ["/usr/sbin/systemd-logind"]}, {"role": "file_name", "op": "contains_any", "values": ["/usr/local/bin/.docker-network-monitor", "/usr/sbin/systemd-logind", "/opt/gh0st/"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

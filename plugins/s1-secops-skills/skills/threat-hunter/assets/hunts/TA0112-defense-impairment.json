@@ -322,6 +322,51 @@
         }
       ],
       "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_bhv_aws_foothold_burst",
+      "title": "Key pair, address, instance and volume created by one identity in an hour",
+      "tactic": "TA0112",
+      "technique": "T1578.002",
+      "techniqueName": "Create Cloud Instance",
+      "description": "One identity calls at least 3 different of CreateKeyPair, ImportKeyPair, AllocateAddress, AssociateAddress, RunInstances, CreateVolume, ModifyVolume, CreateSecurityGroup and ModifyInstanceAttribute within an hour: the foothold an agent builds after testing a stolen key.",
+      "severity": "medium",
+      "noise": "Engineers and pipelines building infrastructure; denied calls are counted too, and a GetCallerIdentity from the same identity just before is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["CreateKeyPair", "ImportKeyPair", "AllocateAddress", "AssociateAddress", "RunInstances", "CreateVolume", "ModifyVolume", "CreateSecurityGroup", "ModifyInstanceAttribute"]}],
+          "keys": [["user", "email"], "cloud_operation"],
+          "optionalKeys": ["src_ip"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "user", "distinctOf": "cloud_operation", "min": 3, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_azure_diag_setting_deleted",
+      "title": "Azure diagnostic setting deleted",
+      "tactic": "TA0112",
+      "technique": "T1685.002",
+      "techniqueName": "Disable or Modify Cloud Log",
+      "description": "An Azure diagnostic setting is deleted, cutting a resource's logs from the workspace.",
+      "severity": "high",
+      "noise": "Resource clean-up and logging redesign; check it against a change record.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "contains_any", "values": ["MICROSOFT.INSIGHTS/DIAGNOSTICSETTINGS/DELETE"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

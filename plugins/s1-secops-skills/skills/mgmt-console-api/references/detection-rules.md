@@ -236,6 +236,18 @@ The body field for filter criteria is `filterFields`, not `filters`:
 
 **If the POST fails with a feature-not-enabled / not-licensed / unauthorized response on a tenant where the schema is otherwise correct, stop and tell the user to enable the Scheduled Detections feature on the tenant before retrying.** Do not silently downgrade the rule body to S1QL or re-attempt with `queryType: "events"`. The console path is typically *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections* but varies by platform version, so phrase the ask in terms of capability ("please enable Scheduled Detections on this account") rather than the exact click path.
 
+**Code `4000010` on create or enable has three forms; read the `detail`:**
+
+| `detail` | Meaning | What to do |
+|---|---|---|
+| `scheduled rules toggle not enabled for scope site <id>` (or `scope account <id>`) | Scheduled Detections is off for that console scope: a setting, not a body error | Stop; ask the user to enable Scheduled Detections (above). Do not retry |
+| `Reached the limit of 300 enabled scheduled rules for this account. To raise it, contact support to request a higher limit.` | The account already has 300 enabled scheduled rules. A create past the limit returns HTTP 400, and so does enabling an existing rule | Do not retry. Free headroom (disable or delete rules the user agrees to), or ask the user to request a higher limit through support |
+| `Failed to parse rule files: <path>: ...` | Detection as Code bundle parse or schema error (see "Detection as Code endpoints") | Fix the file |
+
+**Count headroom before a bulk deploy.** Before creating or enabling more than a few scheduled rules, count the enabled scheduled rules under the account: `GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&queryType=scheduled&accountIds=<accountId>&limit=200`, paged, counting rules whose `status` is `Active` or still activating, at account and site scope. Headroom is 300 minus that count. Deploy only up to the headroom and report the rest as not deployed, or ask the user to raise the limit through support first.
+
+**Test rules in batches under the headroom.** Anything that creates test rules in bulk (Detection as Code test runs, rule packs, test harnesses) works in batches no larger than the headroom: create a batch, prove each rule's alert, delete the batch (verify the deletion, see DELETE below), then the next batch. A later batch re-sends its test events with timestamps moved to the current time, so they fall inside the rule lookback.
+
 #### CREATE: POST /web/api/v2.1/cloud-detection/rules
 
 All five `data` fields are required. `queryLang: "2.0"` is mandatory; omitting it returns HTTP 400 "query lang must be 2.0". `filter` accepts `accountIds` or `siteIds` (account-level rules cover all sites under that account):

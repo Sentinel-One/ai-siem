@@ -51,7 +51,7 @@ Files:
 | `severity` | `low`, `medium`, `high` or `critical` |
 | `noise` | what usually explains a benign hit; read before calling a hit malicious |
 | `families` | subset of `endpoint`, `identity`, `network`, `proxy`, `cloud`, `saas`, `email` |
-| `legs` | one or more queries; `fail_then_success` needs legs named `fail` and `success` |
+| `legs` | one or more independent queries; a source runs every leg it can resolve and the rest are skipped per leg. `fail_then_success` needs legs named `fail` and `success`, both resolved on the same source |
 | `anomaly` | `true` for baseline hunts (`first_seen`): these need a warm baseline before they report |
 | `sourceRef` | optional: the skill reference the hunt idea comes from, so the two stay in step |
 
@@ -62,7 +62,7 @@ Files:
 | `name` | leg name |
 | `kinds` | event kinds from `roles.json` `kinds`, or `["any"]` |
 | `where` | predicates, ANDed; each predicate is an OR over every field of its role in the source |
-| `keys` | group keys: roles, or an array of alternative roles (`["user", "email"]`, the first one the source has). The first key holding an entity role is the hit's primary entity |
+| `keys` | group keys: roles, or an array of alternative roles (`["user", "email"]`, the first one the source has). The first key holding an entity role is the hit's primary entity. A `match` hunt needs only the first key on an event (the others may be empty); other shapes need every key |
 | `optionalKeys` | keys used only when the source has them |
 | `bucketMinutes` | adds a time-bucket key `tb` (burst, beacon, per-bucket distinct) |
 | `sums` | numeric roles to sum (`bytes_out`) |

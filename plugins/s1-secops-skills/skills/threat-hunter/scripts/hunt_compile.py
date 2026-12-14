@@ -637,9 +637,14 @@ def registry_plan(case_root, case, roles, sources, schema_cache, discriminators,
         chunks = [candidates[i:i + PROBE_CHUNK] for i in range(0, len(candidates), PROBE_CHUNK)] or [[]]
         slug = slugify(source)
         for index, chunk in enumerate(chunks):
-            counts = ", ".join([f"p{i}=count({p} != null)" for i, p in enumerate(chunk)])
-            query = (f"dataSource.name = {literal(source)} tag != 'logVolume'"
-                     f" | group n=count(){', ' + counts if counts else ''}"
+            # An absent wildcard array reads as an empty array, which `!= null` counts on every row: count its
+            # length instead (measured on a parser-flattened array and on a source without one).
+            lets = [f"a{i} = len({p})" for i, p in enumerate(chunk) if "[*]" in p]
+            counts = ", ".join([f"p{i}=count(a{i} > 0)" if "[*]" in p else f"p{i}=count({p} != null)"
+                                for i, p in enumerate(chunk)])
+            query = (f"tag != 'logVolume' and dataSource.name = {literal(source)}"
+                     + (f" | let {', '.join(lets)}" if lets else "")
+                     + f" | group n=count(){', ' + counts if counts else ''}"
                      f" by dataSource.vendor, dataSource.category, {', '.join(discriminators)}"
                      " | sort -n | limit 300")
             edr.check_query(query)
@@ -1056,13 +1061,19 @@ def build_query(view, leg, shape, tier, scope_term=None):
     else:
         keys.update({r: f for r, f in resolve_keys(view, leg.get("optionalKeys"), types, optional=True).items()
                      if r not in keys})
-    terms = [f"dataSource.name = {literal(view.name)}", "tag != 'logVolume'"]
+    # Ingest metering rows (tag='logVolume') carry the source's own dataSource.name: exclude them first.
+    terms = ["tag != 'logVolume'", f"dataSource.name = {literal(view.name)}"]
     if kind_term:
         terms.append(kind_term)
     terms += initial
     if scope_term:
         terms.append(scope_term)
-    terms += [f"{field} = *" for field in dict.fromkeys(keys.values())]
+    # A match hit needs only its primary key: an event with no user (kernel or system activity) is still a
+    # hit, grouped with an empty user. Counting shapes keep every key, because their counts are per key.
+    present = list(dict.fromkeys(keys.values()))
+    if shape.get("kind") == "match":
+        present = present[:1]
+    terms += [f"{field} = *" for field in present]
     query = " and ".join(terms)
     for text in post:
         query += f" | filter {text}"
@@ -1110,7 +1121,14 @@ _RETRYABLE = re.compile(r"time\s?d?\s?out|deadline|\b(429|5\d\d)\b|rate.?limit|t
 _PERMANENT = re.compile(r"\b(400|401|403|404)\b|syntax|unknown (field|function|command)|parse error|"
                         r"don't understand|read-only", re.I)
 # A long-running query the server dropped while it was being polled: the request was valid, run it again.
-_LOST = re.compile(r"poll(ing)? failed \((404|410)\)|query (was )?(not found|expired|evicted|no longer exists)", re.I)
+_LOST = re.compile(r"poll(ing)? failed:? (\(|HTTP )(404|410)\b|poll HTTP (404|410)\b|requested token=\S* not found|"
+                   r"query (was )?(not found|expired|evicted|no longer exists)", re.I)
+# Backend throughput errors (often an HTTP 500 on launch): transient, however the message is worded.
+_THROUGHPUT = re.compile(r"RequestLimitExceeded|ProvisionedThroughputExceeded|throttl", re.I)
+# A 403 with an empty body is transient; a permission 403 carries an error body. Retried once, then reported.
+_EMPTY_403 = re.compile(r"\b403\b\)?:\s*(\(empty response body\)|\{\})(\s|$)", re.I)
+# The hint powerquery_run appends to every launch 500. It names "syntax", which is not evidence of a bad query.
+_LAUNCH_500_HINT = re.compile(r"SDL can return HTTP 500 for an invalid query\..*?powerquery skill\.", re.I | re.S)
 _ROW_BREAKING = re.compile(r"\|\s*(group|top|join|union|compare|savelookup|transpose|dedup|nolimit)\b", re.I)
 _TRAILING_POST = re.compile(r"(\s*\|\s*sort\s+[^|]+?)?(\s*\|\s*limit\s+(\d+))?\s*$", re.I)
 _NON_MERGEABLE = re.compile(r"\b(estimate_distinct|count_distinct|avg|median|percentile|p\d{2}|stddev|savelookup)"
@@ -1187,14 +1205,24 @@ def merge_spec(query):
 
 
 def error_class(error):
-    """How resplit treats a failed query: "retry" (a timeout, 429, 5xx or a query the server dropped while
-    polling), "never" (a 400, auth, syntax or read-only error: splitting cannot fix it) or "once" (an error
-    neither list knows: split once, and report it if the smaller parts fail again)."""
+    """How resplit treats a failed query: "retry" (a timeout, 429, 5xx, a backend throughput error or a
+    query the server dropped while polling, a 404 such as "Requested token=... not found"), "never" (a 400,
+    auth, syntax or read-only error: splitting cannot fix it) or "once" (a 403 with an empty body, a launch
+    500 with no other detail, or an error neither list knows: split once, and report it if the smaller
+    parts fail again)."""
     text = str(error or "").strip()
     if not text:
         return "never"  # no error text: nothing says splitting would help
-    if _LOST.search(text):
+    if _LOST.search(text) or _THROUGHPUT.search(text):
         return "retry"
+    if _EMPTY_403.search(text):
+        return "once"
+    if _LAUNCH_500_HINT.search(text):
+        # A launch 500 is an invalid query or a transient backend error; the body decides when it can.
+        rest = _LAUNCH_500_HINT.sub("", text)
+        if _PERMANENT.search(rest):
+            return "never"
+        return "retry" if _RETRYABLE.search(re.sub(r"\b5\d\d\b", "", rest)) else "once"
     if _PERMANENT.search(text):
         return "never"
     return "retry" if _RETRYABLE.search(text) else "once"
@@ -1309,8 +1337,8 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None, max_sl
             items.append(item)
             continue
         if kind == "once" and item.get("retriedUnknown"):
-            stuck.append((item["label"], "failed again with an error that is neither a timeout nor a request "
-                                         f"error after one re-split; read it before retrying: {str(error)[:160]}"))
+            stuck.append((item["label"], "failed again after one re-split with an error resplit retries only once; "
+                                         f"read it before retrying: {str(error)[:160]}"))
             items.append(item)
             continue
         args = item["arguments"]
@@ -1404,6 +1432,11 @@ def entity_scope(view, entity_type, values, selection, types):
     return "(" + " or ".join(in_list(f, values) for f in fields) + ")"
 
 
+def hunt_selected(hunt_id, hunt_filter):
+    """A --hunts entry names a hunt id, or a prefix when it ends in * (ag_* is every agentic framework hunt)."""
+    return any(hunt_id.startswith(f[:-1]) if f.endswith("*") else hunt_id == f for f in hunt_filter)
+
+
 def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries=None, mcp_dir=None,
                  hunt_filter=None, tactic_filter=None):
     sc, _ = postmortem()
@@ -1415,7 +1448,7 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
     severity_order = lambda hunt: -SEVERITIES.get(hunt.get("severity"), 0)  # noqa: E731
 
     if tier in ("0", "full"):
-        hunts = [h for h in lib["hunts"] if (not hunt_filter or h["id"] in hunt_filter)
+        hunts = [h for h in lib["hunts"] if (not hunt_filter or hunt_selected(h["id"], hunt_filter))
                  and (not tactic_filter or h["tactic"] in tactic_filter)]
         for hunt in sorted(hunts, key=severity_order):
             sources = list(eligible_sources(registry, set(hunt["families"])))
@@ -1429,17 +1462,23 @@ def compile_plan(case_root, case, lib, registry, tier, targets=None, max_queries
                 window_start = start - timedelta(days=int(shape.get("baselineDays", 7)))
             for source, data in sources:
                 view = SourceView(source, data, roles)
-                compiled = []
-                try:
-                    for leg in hunt["legs"]:
+                # Legs are independent queries, so a source runs every leg it can resolve. Only
+                # fail_then_success pairs its legs on one source and needs both.
+                paired = shape["kind"] == "fail_then_success"
+                compiled, leg_skips = [], []
+                for leg in hunt["legs"]:
+                    try:
                         query, keys, sums, limit, bucket = build_query(view, leg, shape, 0 if tier == "0" else 1)
                         compiled.append((leg, query, keys, sums, limit, bucket))
-                except Unresolved as reason:
-                    skipped.append({"hunt": hunt["id"], "source": source, "leg": None, "reason": str(reason)})
+                    except Unresolved as reason:
+                        leg_skips.append({"hunt": hunt["id"], "source": source, "leg": leg["name"], "reason": str(reason)})
+                    except (ValueError, PermissionError) as reason:
+                        leg_skips.append({"hunt": hunt["id"], "source": source, "leg": leg["name"],
+                                          "reason": f"query refused: {reason}"})
+                if paired and leg_skips:
+                    skipped.append({**leg_skips[0], "leg": None})
                     continue
-                except (ValueError, PermissionError) as reason:
-                    skipped.append({"hunt": hunt["id"], "source": source, "leg": None, "reason": f"query refused: {reason}"})
-                    continue
+                skipped.extend(leg_skips)
                 for leg, query, keys, sums, limit, bucket in compiled:
                     name = f"t{tier}-{hunt['id']}-{leg['name']}-{slugify(source)}"
                     items.extend(plan_items(
@@ -1636,7 +1675,8 @@ def main(argv=None):
     cp.add_argument("--tier", choices=("0", "1", "2", "full"), required=True)
     cp.add_argument("--targets", type=Path, help="Tier 1 or 2 targets from hunt_eval.py or dfir_select.py")
     cp.add_argument("--max-queries", type=int)
-    cp.add_argument("--hunts", help="Comma-separated hunt ids to compile (default: all)")
+    cp.add_argument("--hunts", help="Comma-separated hunt ids to compile; an entry ending in * is a prefix, "
+                                     "for example ag_* (default: all)")
     cp.add_argument("--tactics", help="Comma-separated TA ids to compile (default: all)")
     cp.add_argument("--name", help="Plan name suffix, e.g. cve for the threat-led Tier 1 (plan_tier1_cve.json), so "
                     "it does not replace the baseline-driven plan of the same tier")

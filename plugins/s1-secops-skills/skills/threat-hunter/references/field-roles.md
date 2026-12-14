@@ -50,7 +50,9 @@ kind keyed on `class_uid` or `activity_name` resolves on a source whose discrimi
 field alone.
 
 `registry-plan` writes one probe query per source per 40 candidate paths:
-`dataSource.name = '<src>' tag != 'logVolume' | group n=count(), p0=count(<path> != null), ... by dataSource.vendor, dataSource.category, <discriminators> | sort -n | limit 300`.
+`tag != 'logVolume' and dataSource.name = '<src>' | group n=count(), p0=count(<path> != null), ... by dataSource.vendor, dataSource.category, <discriminators> | sort -n | limit 300`.
+A wildcard array path (`email.to[*]`) is counted by length (`| let a0 = len(email.to[*])`, then
+`p0=count(a0 > 0)`): an absent array reads as an empty array, which `!= null` counts on every row.
 Candidates come from the shared schema cache (`--schema-cache`, required): a candidate is probed when
 the cache shows it or a sibling of it (another field of the same parent object, since a few sample
 events miss sparse fields), and a source with no schema there (absent, or under
@@ -80,7 +82,9 @@ run's `case.json`:
 
 Families: `endpoint`, `identity`, `network`, `proxy`, `cloud`, `saas`, `email`. Pick by what the
 events describe, not by vendor. A firewall that also logs VPN logons is `network`; its logons are
-still hunted when the logon kind resolves for it.
+still hunted when the logon kind resolves for it. Web application firewalls, CDNs and web servers
+(HTTP requests with a URL and a user agent) are `proxy`, DNS servers are `network`, and Azure resource
+logs (Key Vault, Storage, Graph activity) are `cloud`.
 
 ## Skip reasons
 

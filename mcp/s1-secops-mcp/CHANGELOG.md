@@ -13,7 +13,7 @@
 ### threat-hunter (new skill)
 
 - `SKILL.md` and `references/`: proactive hunting across every connected source and ATT&CK tactic in three tiers (baseline, targeted, DFIR), threat-led hunting from the tenant's vulnerability findings and named threats, continuous operation, and reporting.
-- `assets/hunts/TA*.json` (130 hunts over 14 tactics, written against field roles), `assets/roles.json` (role to field mappings and source overrides), `assets/dfir_packs/` (83 DFIR queries and their selection rules), `assets/cve_playbooks.json` (11 exposure-class playbooks), `assets/attack/enterprise-attack.json` (ATT&CK 20.1 catalog from `tools/gen_attack_catalog.py`).
+- `assets/hunts/TA*.json` (402 hunts over 14 tactics, 272 of them for agentic attack frameworks, written against field roles), `assets/roles.json` (role to field mappings and source overrides), `assets/dfir_packs/` (83 DFIR queries and their selection rules), `assets/cve_playbooks.json` (11 exposure-class playbooks), `assets/attack/enterprise-attack.json` (ATT&CK 20.1 catalog from `tools/gen_attack_catalog.py`).
 - `scripts/`: `hunt_compile.py` (library validation, per-tenant overrides, private packs from `S1_HUNT_PACKS_DIR`, compiling hunts to PowerQuery per source), `hunt_eval.py` (hit evaluation with fingerprints, baselines and suppressions), `cve_rank.py` (XSPM findings requests, CVE ranking, playbook matching, per-CVE targets), `hunt_state.py`, `dfir_select.py`, `hunt_report.py` (annexes for the post-mortem report engine).
 - Evals (5 cases), invariant tests and hermetic script tests.
 

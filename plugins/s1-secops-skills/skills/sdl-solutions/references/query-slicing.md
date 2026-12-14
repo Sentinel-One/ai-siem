@@ -63,6 +63,23 @@ retry. Every query is cancelled when it finishes or fails. The host-only Python 
 a slice still running after 120 s in two and re-runs it (down to 15 minutes); `powerquery_run`
 does not, so raise `slices` if one slice dominates.
 
+Slice healing (Python runner). A slice failure a retry can fix does not fail the run:
+
+| Failure | Meaning | Runner |
+|---|---|---|
+| Launch still throttled after 8 attempts | 429 rate limit | Transient: retry the slice |
+| HTTP 5xx on a poll, a gateway error (502 to 504), or a launch 500 that names throttling | Backend throughput, for example `RequestLimitExceededException` | Transient: retry the slice |
+| A plain HTTP 500 on launch | Usually the query (SDL answers some invalid queries with a 500) | Retried once at launch, then the run fails |
+| HTTP 404 on a poll (`Requested token=... not found`) | The query expired (no poll within 30 s); the query itself is fine | Transient: relaunch the slice |
+| Network error or timeout (`OSError`) | Connection reset, DNS, socket timeout | Transient: retry the slice |
+| HTTP 403 with an empty body on launch | Transient; a real permission 403 carries an error body | Retried once at launch, then the run fails |
+| HTTP 400, or a 403 with an error body | The query (syntax, unknown EDR field) or the token's permissions | Permanent: the run fails at once |
+
+A transient slice failure is retried in place up to 3 times (`SLICE_RETRIES`) with exponential
+backoff and jitter. If it still fails, the slice is split in two and both halves run, down to 15
+minutes; below that the run fails. `stats.retries` counts the in-place retries and `stats.splits`
+the splits.
+
 ## Which queries can be sliced
 
 Slicing re-aggregates per-slice results, so it is exact only for aggregates that combine:
@@ -117,7 +134,8 @@ python3 sdl-solutions/scripts/lrq_sliced.py \
 ```
 
 Output is JSON: `columns`, `values` (merged, sorted by the first `--sum` column), `matchCount`
-(summed), and `stats` (`slices`, `calls`, `launches`, `launch_429`, `splits`, `wall_s`). Add
+(summed), and `stats` (`slices`, `calls`, `launches`, `launch_429`, `splits`, `retries`,
+`wall_s`). Add
 `--edr-strict` on SentinelOne EDR queries so a mistyped field fails with HTTP 400 instead of
 returning nothing; `--account-ids` scopes the query explicitly (`tenant: true` spans every
 account the token can reach, all of them on a global or multi-account token).
@@ -141,6 +159,8 @@ vs 14,131,685 (the window moved between runs).
    result must equal the unsliced one.
 2. With the Python runner, check `stats.launch_429` stays near zero. If it climbs, lower
    `--workers` before lowering `--rps`: concurrency is what the throttle answers to.
+3. `stats.retries` above zero means slices healed after a transient failure; the merged result is
+   still complete. A run that fails reports the last error of the slice that could not heal.
 
 ## Gotchas
 

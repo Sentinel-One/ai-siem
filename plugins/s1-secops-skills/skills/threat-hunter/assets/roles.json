@@ -75,7 +75,22 @@
         "url.address",
         "url.url_string",
         "url.full",
-        "http_request.url.url_string"
+        "http_request.url.url_string",
+        "http_request.url.path",
+        "http_request.url.query_string",
+        "web_resources.url.path"
+      ]
+    },
+    "user_agent": {
+      "entity": null,
+      "paths": [
+        "http_request.user_agent",
+        "unmapped.useragent",
+        "unmapped.userAgent",
+        "unmapped.user_agent",
+        "unmapped.ClientRequestUserAgent",
+        "unmapped.properties.userAgentHeader",
+        "unmapped.client.userAgent.rawUserAgent"
       ]
     },
     "action": {
@@ -298,6 +313,14 @@
         "api.operation",
         "unmapped.eventName",
         "unmapped.Operation"
+      ]
+    },
+    "error_code": {
+      "entity": null,
+      "paths": [
+        "api.response.error",
+        "unmapped.errorCode",
+        "unmapped.error_code"
       ]
     },
     "logon_type": {
@@ -1338,15 +1361,15 @@
     ],
     [
       "proxy",
-      "(?i)zscaler|proxy|netskope|bluecoat|squid|umbrella"
+      "(?i)zscaler|proxy|netskope|bluecoat|squid|umbrella|cloudflare|(?<![a-z])waf(?![a-z])|akamai|imperva|nginx|(?<![a-z])iis(?![a-z])|apache|httpd|haproxy|web server"
     ],
     [
       "network",
-      "(?i)fortigate|palo alto|firewall|check ?point|cisco|netflow|zeek|suricata|meraki|sonicwall"
+      "(?i)fortigate|palo alto|firewall|check ?point|cisco|netflow|zeek|suricata|meraki|sonicwall|infoblox|\\bdns\\b"
     ],
     [
       "cloud",
-      "(?i)cloudtrail|aws|gcp|google cloud|azure activity|azure monitor"
+      "(?i)cloudtrail|aws|gcp|google cloud|azure|key vault|microsoft graph"
     ],
     [
       "saas",

@@ -198,6 +198,30 @@
         }
       ],
       "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_shannon_php2shell_probe",
+      "title": "Shannon php2shell crash probe started",
+      "tactic": "TA0040",
+      "technique": "T1499.004",
+      "techniqueName": "Application or System Exploitation",
+      "description": "Shannon run with --exp-php2shell, its experimental probe that posts very large bodies to crash PHP targets.",
+      "severity": "high",
+      "noise": "An authorised test with Shannon; the probe can take a PHP service down even in a test.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["--exp-php2shell"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["shannon"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

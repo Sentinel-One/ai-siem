@@ -175,11 +175,11 @@ Full reference: `soc-investigator/SKILL.md`
 
 How a principal SOC analyst and incident-response hunter works, passed on as a skill: assume breach, hunt behaviour across every source, hunt the threats that matter this week, go deep only where the evidence earns it, and leave a report a SOC leader can act on.
 
-**Triggers on:** proactive hunting with no alert to start from. "hunt across all our logs", "run a threat hunt", "hunt every ATT&CK tactic", "are we exposed to the latest critical CVEs", "hunt for exploitation of our KEV findings", "hunt for <named threat or campaign>", "run the hunter every day".
+**Triggers on:** proactive hunting with no alert to start from. "hunt across all our logs", "run a threat hunt", "hunt every ATT&CK tactic", "are we exposed to the latest critical CVEs", "hunt for exploitation of our KEV findings", "hunt for <named threat or campaign>", "run the hunter every day", "hunt for AI agent attack frameworks", "we have a red team exercise next week".
 
 **What it provides:**
 
-- A library of 130 role-based hunts across 14 ATT&CK tactics. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
+- A library of 402 role-based hunts across 14 ATT&CK tactics, 272 of them for agentic attack frameworks (ARTEX and 81 others) and the behaviour of attacking AI agents, with a sweep of those frameworks' published indicators. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
 - Three tiers: a Tier 0 baseline over every source, Tier 1 targeted hunts where Tier 0 found signal, and Tier 2 DFIR packs (83 queries) for the hosts, users and IPs a hit names.
 - Threat-led hunting from the tenant's own vulnerability findings (KEV-listed, exploited in the wild, EPSS, exploit maturity, risk score), read through the XSPM findings GraphQL and ranked, then matched to CVE playbooks that select the hunts and DFIR queries for that kind of exposure.
 - Continuous operation: run state with EWMA baselines, first-seen tracking and suppressions, per-tenant threshold overrides, and private hunt packs that add or replace hunts without changing the public library.

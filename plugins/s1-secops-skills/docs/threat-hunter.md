@@ -52,7 +52,7 @@ MDR or analyst verdict, or corroboration from a second independent source.
 
 | Library | Size |
 |---|---|
-| Hunts | 130, covering 102 ATT&CK techniques across 14 tactics (ATT&CK 20.1) |
+| Hunts | 402, covering 137 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 272 of them hunt agentic attack frameworks: 215 framework hunts over 82 frameworks (ARTEX among them) and 57 agent behaviour hunts |
 | DFIR queries | 83, in 16 packs (evasion, identity, exfiltration, collection, cloud, persistence, impact and more) |
 | CVE playbooks | 11 classes of exposure, plus a generic exploitation set |
 | Hunt shapes | match, first seen, distinct count, burst, filter, volume, beacon, fail then success, impossible travel |
@@ -61,25 +61,30 @@ Hunts per tactic:
 
 | Tactic | Hunts | Tactic | Hunts |
 |---|---|---|---|
-| Credential Access | 15 | Privilege Escalation | 8 |
-| Defense Impairment | 15 | Stealth | 8 |
-| Persistence | 13 | Lateral Movement | 8 |
-| Command and Control | 12 | Initial Access | 7 |
-| Discovery | 10 | Exfiltration | 6 |
-| Impact | 10 | Collection | 6 |
-| Execution | 10 | Reconnaissance | 2 |
+| Execution | 93 | Defense Impairment | 17 |
+| Command and Control | 69 | Lateral Movement | 12 |
+| Reconnaissance | 58 | Impact | 11 |
+| Credential Access | 33 | Stealth | 10 |
+| Persistence | 33 | Privilege Escalation | 9 |
+| Initial Access | 23 | Exfiltration | 7 |
+| Discovery | 21 | Collection | 6 |
 
 Hunts per source family (a hunt can run on several):
 
 | Family | Hunts |
 |---|---|
-| Endpoint | 98 |
-| Identity | 21 |
-| Network | 17 |
-| SaaS | 9 |
-| Proxy | 8 |
-| Cloud | 8 |
+| Endpoint | 269 |
+| Network | 136 |
+| Proxy | 127 |
+| Cloud | 64 |
+| Identity | 29 |
+| SaaS | 13 |
 | Email | 3 |
+
+Agentic attack frameworks with their own hunts (82): 0security, Agent Zero, Agentic Bug Hunter, AIDA, AIRecon, Ares, ARIA-X, ARTEMIS, ARTEX, AutoPentester, AutoPT, AutoRedTeam, Blitz Strike, BreachWeave, BugTraceAI, CAI, Cain, Cairn, CHYing-agent, Clearwing, CLPZ, Cochise, CTF Agent, Custom AI Agent (burp-ai-agent), Cyber-AutoAgent, cyber-harness, Cybermes, CyberStrike, CyberStrikeAI, DarkMoon, Deadend CLI, Decepticon, Echidna, Guardian, H-Pentest, hackingBuddyGPT, HackSynth, Hermes Agent, HexStrike, Hexstrike-redteam, Incalmo, KaliGPT, LazyOwn, LuaN1aoAgent, MCP Kali Server, Mergen, Mitsu, Nebula, NeuroSploit, numasec, NyxStrike, Offensive prompt packs for coding agents, open-kritt, OpenHack, Pensar Apex, PentAGI, Pentest Agent Suite, Pentest Copilot, Pentest Harness, Pentest Swarm AI, pentest-ai, PentestAgent (GH05TCREW), PentestAgent (nbshenxm, arXiv 2411.05185), PentestCode, PentesterFlow, PentestGPT, RAPTOR, RedAI, RedAmon, REDCELL, Sage (Mythic), sapper-v2, Shannon, Strix, T3MP3ST, Vigilo, Virga, VulnBot, Vulnerator AI, WormXGPT, Xalgorix, Z3r0. The behaviour
+hunts apply to every framework, including AutoCVE, Chufeng Agent Core and exploit_agent, whose published
+material is network sensor signatures and YARA rules only. Hunt ids, hunt counts and source families per
+framework: `threat-hunter/references/agentic-frameworks.md`.
 
 Coverage on a given tenant is narrower than the library: it is the hunts the tenant's sources can
 answer. The coverage annex of every report lists, per tactic and source, what ran, what was skipped

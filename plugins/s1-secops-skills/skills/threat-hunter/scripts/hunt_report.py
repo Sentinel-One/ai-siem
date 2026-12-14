@@ -72,7 +72,8 @@ def coverage_annex(lib, registry, plans):
     lines += [table(["Source", "Family", "Vendor", "Event type field", "Events (probe window)", "Hunt queries"], rows), ""]
     lines += ["## ATT&CK coverage", "",
               f"ATT&CK Enterprise {catalogue['attack']['version']}. A technique is observable when one of its log "
-              "sources maps to a family this tenant ingests. A hunt counts as run when it compiled for at least one source.", ""]
+              "sources maps to a family this tenant ingests. A hunt counts as run when at least one of its legs "
+              "compiled for at least one source; a leg a source cannot supply is listed under Hunt legs not run.", ""]
     rows = []
     by_tactic = defaultdict(list)
     for hunt in lib["hunts"]:
@@ -87,13 +88,14 @@ def coverage_annex(lib, registry, plans):
         rows.append((f"{tid} {name}", len(in_tactic), len(observable), len(library), len(run),
                      len({h["technique"] for h in run})))
     lines += [table(["Tactic", "Techniques", "Observable here", "Library hunts", "Hunts run", "Techniques hunted"], rows), ""]
-    lines += ["## Hunts not run", ""]
+    lines += ["## Hunt legs not run", ""]
     if skipped:
         reasons = Counter(s["reason"] for s in skipped)
         examples = defaultdict(list)
         for s in skipped:
             if len(examples[s["reason"]]) < 5:
-                examples[s["reason"]].append(f"{s['hunt']}" + (f" ({s['source']})" if s.get("source") else ""))
+                examples[s["reason"]].append(f"{s['hunt']}" + (f" leg {s['leg']}" if s.get("leg") else "")
+                                             + (f" ({s['source']})" if s.get("source") else ""))
         lines += [table(["Reason", "Count", "Examples"], [(r, c, examples[r]) for r, c in reasons.most_common()]), ""]
     else:
         lines += ["Every library hunt compiled for at least one source.", ""]

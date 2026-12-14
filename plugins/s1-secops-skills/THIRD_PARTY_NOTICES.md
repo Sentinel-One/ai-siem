@@ -68,6 +68,12 @@ docker buildx imagetools inspect sentinelone/secops-mcps:<version> --format '{{ 
 
 s1-secops-mcp is licensed under the GNU Affero General Public License v3.0. Its complete corresponding source is published in the public SentinelOne AI SIEM repository at <https://github.com/Sentinel-One/ai-siem/tree/main/mcp/s1-secops-mcp>, with the release matching the version printed by the image's `versions` command. The full license text is in `LICENSE` at the root of that repository and at `/opt/s1-secops-mcp/LICENSE` in the image.
 
+### 2.2 Content in the s1-secops-skills plugin
+
+| Content | Source | License | Copyright | Location in the plugin |
+|---|---|---|---|---|
+| Agentic attack framework hunts (`ag_*` in the threat-hunter hunt library) and the agentic attack framework indicator list, adapted from its rules, hunts and feeds | agentic-attack-detections, <https://github.com/ThreatDefence/agentic-attack-detections> | MIT | ThreatDefence Pty Ltd and contributors | `threat-hunter/assets/hunts/`, `threat-hunter/assets/iocs/` (license: `threat-hunter/assets/iocs/LICENSE-agentic-attack-detections`) |
+
 ---
 
 ## 3. License texts
@@ -79,6 +85,10 @@ GNU Affero General Public License, version 3. See `LICENSE` at the repository ro
 ### 3.2 Node.js and Debian packages
 
 The Node.js license, with the licenses of the components Node.js bundles, is at <https://github.com/nodejs/node/blob/v24.x/LICENSE>. Each Debian package's copyright and license text is in `/usr/share/doc/<package>/copyright` in the image.
+
+### 3.3 agentic-attack-detections
+
+MIT License. See `threat-hunter/assets/iocs/LICENSE-agentic-attack-detections` in the plugin.
 
 ---
 

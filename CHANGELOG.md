@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - s1-secops-mcp: `powerquery_run` retries a launch 500 that names backend throttling and an empty launch 403 once; a plain 500 is still returned at once. A query that expires while polled is relaunched up to four times with backoff.
 - threat-hunter: the registry counts the distinct values of each user, host and IP field per source. A field with one value, or far fewer values than another field for the same role, is not a hunt's grouping key; the user role gains fallback paths (`actor.user.uid`, `unmapped.userIdentity.arn`) used only when every primary field is collapsed.
+- CLAUDE.md: a launch 500 that reads `Throughput exceeds the current capacity` is throttling, retried like a 429; check an identity field's distinct count across a source before reading a cross-hunt overlap as a chain.
 - Image: base unchanged; no fixable finding at any severity.
 - Release notes: [s1-secops-skills 1.6.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.8.md).
 

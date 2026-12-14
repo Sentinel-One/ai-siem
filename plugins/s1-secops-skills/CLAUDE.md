@@ -706,7 +706,7 @@ Query string goes inside `pq.query`, NOT top level. `queryType` must be uppercas
 
 ### Rate limiting and slicing
 
-Measured 2026-10-05 on S-26.3.4, one service-user token, one egress IP: about 30 calls/s sustained with zero 429s; 429s start around 35 calls/s and hit only launches (POST), never polls or cancels. Use a token bucket at about 25 calls/s and retry launch 429s with backoff. A 30-day aggregate: one query 21 to 40 s; 15 x 2d slices with 15 in flight about 5 s (merged totals match); 30 slices in flight is slower (10 s). Bind each slice to one client for its full launch-poll-cancel lifecycle (the forward tag is session-scoped). A second token is not needed for speed.
+Measured 2026-10-05 on S-26.3.4, one service-user token, one egress IP: about 30 calls/s sustained with zero 429s; 429s start around 35 calls/s and hit only launches (POST), never polls or cancels. Use a token bucket at about 25 calls/s and retry launch 429s with backoff. A 30-day aggregate: one query 21 to 40 s; 15 x 2d slices with 15 in flight about 5 s (merged totals match); 30 slices in flight is slower (10 s). Bind each slice to one client for its full launch-poll-cancel lifecycle (the forward tag is session-scoped). A second token is not needed for speed. Throttling can also come back on a launch as HTTP 500 with `RequestLimitExceededException: Throughput exceeds the current capacity`: treat it like a 429 and retry with backoff (`powerquery_run` does this from 1.6.8). A 500 without that text is a query or server error.
 
 ### LRQ scoping on a global or multi-account token
 
@@ -784,3 +784,4 @@ _Compounded and lean. Promote stable items into formal sections, then prune. New
 - **HEC `fields` promotion:** query-param fields on a HEC POST (e.g. `?dr_customfield=v`) DO land as queryable top-level columns (live-verified 2026-07-29).
 - **events-rule `queryLang` default:** omitting it stores `"1.0"` (live-verified); set `"2.0"` explicitly if the body uses 2.0 operators. `scheduled`/`correlation` are always 2.0.
 - **Delete a custom-detection rule:** `DELETE /web/api/v2.1/cloud-detection/rules` with body `{"filter":{"ids":[...]}}`. DELETE on `/rules/{id}` returns 405.
+- **Cross-hunt chains need an identity field that tells entities apart.** A user, host or IP field that holds one or a few values across a source (for example a shared role or service name) puts unrelated hits on the same entity and fakes a chain. Check the field's distinct count across the whole source before reading an overlap as a chain; threat-hunter records it per source and groups by the field with more distinct values (`threat-hunter/references/field-roles.md`).

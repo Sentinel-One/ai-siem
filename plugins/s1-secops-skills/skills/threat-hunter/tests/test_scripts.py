@@ -353,6 +353,61 @@ class BudgetTests(unittest.TestCase):
 
 
 class RegistryTests(unittest.TestCase):
+    def test_single_valued_identity_field_ranks_last(self):
+        roles = hc.load_library(pack_paths=[])["roles"]
+        user = ["actor.user.name", "unmapped.userIdentity.arn"]
+        probes = [{"label": "pop", "registry": {"source": "Cloud Audit", "paths": user, "discriminators": ["event.type"]},
+                   "arguments": {"startTime": "a", "endTime": "b", "query": "q"}},
+                  {"label": "distinct", "registry": {"source": "Cloud Audit", "paths": user, "measure": "distinct"},
+                   "arguments": {"startTime": "a", "endTime": "b", "query": "q"}}]
+        results = [(probes[0], [{"event.type": "api", "n": 5000, "p0": 5000, "p1": 5000}], {"status": "OK"}, []),
+                   (probes[1], [{"n": 5000, "d0": 1, "d1": 6218}], {"status": "OK"}, [])]
+        original = hc.logical_results
+        hc.logical_results = lambda *_: results
+        try:
+            registry = hc.registry_build(Path("."), roles, {"discriminators": ["event.type"], "items": probes,
+                                                            "window": None}, None, {})
+        finally:
+            hc.logical_results = original
+        source = registry["sources"]["Cloud Audit"]
+        self.assertEqual(source["distinct"], {"actor.user.name": 1, "unmapped.userIdentity.arn": 6218})
+        self.assertEqual(registry["incomplete"], [])
+        view = hc.SourceView("Cloud Audit", source, roles)
+        self.assertEqual(view.key_field("user"), "unmapped.userIdentity.arn",
+                         "a user field with one value across the source must not be the grouping key")
+        # A field that folds many identities into a few values (52 names for 50,843 principals) ranks last too.
+        folded = json.loads(json.dumps(source)); folded["distinct"] = {"actor.user.name": 52, "unmapped.userIdentity.arn": 50843}
+        self.assertEqual(hc.SourceView("Cloud Audit", folded, roles).key_field("user"), "unmapped.userIdentity.arn")
+        # One-to-one name and id fields keep the primary path.
+        even = json.loads(json.dumps(source)); even["distinct"] = {"actor.user.name": 900, "unmapped.userIdentity.arn": 950}
+        self.assertEqual(hc.SourceView("Cloud Audit", even, roles).key_field("user"), "actor.user.name")
+        # A healthy name field stays first against a per-session fallback, and fallbacks stay out of predicates.
+        session = json.loads(json.dumps(source)); session["distinct"] = {"actor.user.name": 60, "unmapped.userIdentity.arn": 2000}
+        view = hc.SourceView("Cloud Audit", session, roles)
+        self.assertEqual(view.fields("user"), ["actor.user.name"])
+        self.assertEqual(hc.SourceView("Cloud Audit", folded, roles).fields("user"),
+                         ["unmapped.userIdentity.arn", "actor.user.name"])
+        # A source override that maps a fallback path to the role makes it a primary path for that source:
+        # it joins the predicates and is compared at the primary ratio (2000 against 60 is over 10x).
+        mapped = json.loads(json.dumps(roles)); mapped.setdefault("sourceOverrides", {})["Cloud Audit"] = {"unmapped.userIdentity.arn": "user"}
+        self.assertEqual(hc.SourceView("Cloud Audit", session, mapped).fields("user"),
+                         ["unmapped.userIdentity.arn", "actor.user.name"])
+        # Without the count, or on a quiet source, the primary path keeps its place ahead of the fallback.
+        self.assertEqual(hc.SourceView("Cloud Audit", {k: v for k, v in source.items() if k != "distinct"},
+                                       roles).key_field("user"), "actor.user.name")
+        quiet = json.loads(json.dumps(source))
+        quiet["types"]["api"]["fields"] = {"actor.user.name": 40, "unmapped.userIdentity.arn": 40}
+        self.assertEqual(hc.SourceView("Cloud Audit", quiet, roles).key_field("user"), "actor.user.name")
+        # A failed distinct probe leaves the count unknown and is not reported as a missing probe.
+        hc.logical_results = lambda *_: [results[0], (probes[1], None, {"status": "ERROR"}, [])]
+        try:
+            registry = hc.registry_build(Path("."), roles, {"discriminators": ["event.type"], "items": probes,
+                                                            "window": None}, None, {})
+        finally:
+            hc.logical_results = original
+        self.assertNotIn("distinct", registry["sources"]["Cloud Audit"])
+        self.assertEqual(registry["incomplete"], [])
+
     def test_other_discriminators_resolve_kinds_and_families_apply(self):
         roles = hc.load_library(pack_paths=[])["roles"]
         plan = {"discriminators": ["event.type", "class_uid"], "items": [], "window": None}
@@ -632,6 +687,12 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(probed and all(hc.plausible(p, set(fields)) for p in probed),
                         "only fields discovery has seen, and their siblings, are probed")
         self.assertTrue(probed & set(fields))
+        counted = [item for item in probe["items"] if item["registry"].get("measure") == "distinct"]
+        self.assertTrue(counted, "identity fields get a distinct-value probe")
+        for item in counted:
+            self.assertTrue(item["arguments"]["query"].startswith("tag != 'logVolume' and "))
+            self.assertIn("estimate_distinct(", item["arguments"]["query"])
+            self.assertTrue(set(item["registry"]["paths"]) <= set(hc.identity_paths(hc.load_library(pack_paths=[])["roles"])))
         window = probe["items"][0]["arguments"]
         self.assertEqual(hc.parse_iso(window["endTime"]) - hc.parse_iso(window["startTime"]), hc.timedelta(hours=24),
                          "the registry probes the last day of the window")

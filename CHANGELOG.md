@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - s1-secops-mcp 1.6.8 and s1-secops-skills plugin 1.4.11: PowerQuery retries, Threat Hunter user field
+
+- s1-secops-mcp: `powerquery_run` retries a launch 500 that names backend throttling and an empty launch 403 once; a plain 500 is still returned at once. A query that expires while polled is relaunched up to four times with backoff.
+- threat-hunter: the registry counts the distinct values of each user, host and IP field per source. A field with one value, or far fewer values than another field for the same role, is not a hunt's grouping key; the user role gains fallback paths (`actor.user.uid`, `unmapped.userIdentity.arn`) used only when every primary field is collapsed.
+- Image: base unchanged; no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.6.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.8.md).
+
 ### Added - s1-secops-mcp 1.6.7 and s1-secops-skills plugin 1.4.11: Threat Hunter skill
 
 - threat-hunter (new skill): alert-free hunting across every connected source and ATT&CK tactic. 402 role-based hunts compiled against each source's real fields, a baseline pass, targeted hunts and 83 DFIR queries, run state with baselines and suppressions, per-tenant tuning and private hunt packs. Scoring lowers hits from hunts that fire on many entities and raises hosts with a KEV or critical CVE. Threat-led hunting ranks the tenant's open vulnerability findings (KEV, exploited in the wild, EPSS, exploit maturity, risk score) and hunts the affected assets. Reports through the incident post-mortem engine as report type `hunt`. Guide: [skills](plugins/s1-secops-skills/docs/skills.md#threat-hunter).

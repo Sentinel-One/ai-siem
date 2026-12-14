@@ -17,6 +17,10 @@
         "src.process.parent.user",
         "actor.process.user.name",
         "process.user.name"
+      ],
+      "fallbackPaths": [
+        "actor.user.uid",
+        "unmapped.userIdentity.arn"
       ]
     },
     "email": {

@@ -288,6 +288,11 @@ function lrqErrorDetail(res, body) {
   return retryAfter ? `${detail} [Retry-After: ${retryAfter}]` : detail;
 }
 
+// A launch 500 whose body names backend throttling is transient; other 500s are invalid queries.
+const LRQ_THROTTLED = /RequestLimitExceeded|ThrottlingException|Rate exceeded|throughput exceeds/i;
+// Relaunches after a poll 404 for an expired or lost query (measured: 11 such 404s in 670 queries).
+const LRQ_MAX_RELAUNCHES = 4;
+
 async function waitLrq(ms, signal) {
   try {
     await sleepLrq(ms, undefined, { signal });
@@ -389,6 +394,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
   // safe; measured limits put 429s on launches only (never polls or cancels).
   async function launch() {
     let launchRes;
+    let errText = null;
     let backoff = 1000;
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
@@ -402,10 +408,19 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
         },
         body: JSON.stringify(launchBody),
       });
-      // Not a plain 500: SDL answers some invalid queries (e.g. `field == null`)
-      // with HTTP 500, and retrying those only turns a 0.5 s error into 18 s.
-      if ([429, 502, 503, 504].includes(launchRes.status) && attempt < 4) {
-        await launchRes.text().catch(() => '');
+      // A plain 500 is not retried: SDL answers some invalid queries (e.g.
+      // `field == null`) with HTTP 500, and retrying those only turns a 0.5 s
+      // error into 18 s. A 500 that names backend throttling is, and so is one
+      // 403 with an empty body (a permission 403 carries an error body).
+      errText = null;
+      if (launchRes.status === 500 || launchRes.status === 403) {
+        errText = await launchRes.text().catch(() => '');
+      }
+      const transient = [429, 502, 503, 504].includes(launchRes.status)
+        || (launchRes.status === 500 && LRQ_THROTTLED.test(errText))
+        || (launchRes.status === 403 && !errText.trim() && attempt === 0);
+      if (transient && attempt < 4) {
+        if (errText === null) await launchRes.text().catch(() => '');
         await waitLrq(backoff + Math.floor(Math.random() * 250), signal);
         backoff = Math.min(backoff * 2, 8000);
         continue;
@@ -414,7 +429,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     }
 
     if (!launchRes.ok) {
-      const body = await launchRes.text();
+      const body = errText ?? await launchRes.text();
       if (isAccountAccessRefusal(launchRes.status, body) && launchBody.tenant === false) {
         if (lrqScopeInfo.siteId && site.applied) {
           // A site-level user cannot name the account. tenant:true covers only what
@@ -468,7 +483,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
   let lastStepsTotal = 0;
   let result = null;
   let pollDelay = 1000;
-  let relaunched = false;
+  let relaunches = 0;
   const deadline = Date.now() + 5 * 60 * 1000; // 5 min hard timeout
 
   try {
@@ -500,15 +515,15 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
           pollDelay = Math.min(pollDelay * 2, 5000);
           continue;
         }
-        // A 404 "Requested token=... not found" means the backend lost the
-        // query (observed live in three A/B regression runs, 2026-10-07/08;
-        // relaunching the same query succeeded 3/3). The query is read-only,
-        // so relaunch it once and poll the new id. A second 404 is fatal.
-        if (pollRes.status === 404 && !relaunched && /not found/i.test(body)) {
-          relaunched = true;
+        // A 404 "Requested token=... not found" means the backend lost or
+        // expired the query, not that it is bad. The query is read-only, so
+        // relaunch it with backoff, up to LRQ_MAX_RELAUNCHES times.
+        if (pollRes.status === 404 && relaunches < LRQ_MAX_RELAUNCHES && /not found/i.test(body)) {
+          relaunches++;
           const oldId = queryId;
           queryId = null;
           await cancel(oldId, pollHeaders);
+          await waitLrq(1000 * 2 ** (relaunches - 1) + Math.floor(Math.random() * 250), signal);
           ({ queryId, pollHeaders, launched } = await launch());
           lastStepSeen = 0;
           lastStepsTotal = 0;
@@ -519,7 +534,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
         const hint = pollRes.status === 403
           ? ' Check access to the requested scope. If access is valid, try fewer concurrent queries or a shorter window.'
           : '';
-        throw new Error(`LRQ poll failed (${pollRes.status}): ${lrqErrorDetail(pollRes, body)}${relaunched ? ' (after one relaunch)' : ''}${hint}`);
+        throw new Error(`LRQ poll failed (${pollRes.status}): ${lrqErrorDetail(pollRes, body)}${relaunches ? ` (after ${relaunches} relaunch${relaunches > 1 ? 'es' : ''})` : ''}${hint}`);
       }
       pollDelay = 1000; // healthy poll: restore the normal interval
 

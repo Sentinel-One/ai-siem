@@ -11,7 +11,7 @@ records which of those candidates each source in this tenant actually populates,
 | Key | Holds |
 |---|---|
 | `discriminators` | the fields that name an event type: `event.type`, `winEventLog.id`, `activity_name`, `class_uid` |
-| `roles` | `{role: {entity, paths}}`. `entity` (`host`, `user`, `ip`, `domain`, `url`, `process`, `cmdline`, `file`, `hash`, `package` or null) makes the role a hit's primary entity when it is a group key |
+| `roles` | `{role: {entity, paths, fallbackPaths?}}`. `entity` (`host`, `user`, `ip`, `domain`, `url`, `process`, `cmdline`, `file`, `hash`, `package` or null) makes the role a hit's primary entity when it is a group key. `fallbackPaths` join only when no path in `paths` is populated, or every populated one is collapsed (see the distinct-value probe below; the user role falls back to `actor.user.uid` and `unmapped.userIdentity.arn`). A source override that maps a fallback path to the role makes it a primary path for that source |
 | `derived` | roles computed from others, described in words; the compiler implements them (below) |
 | `sourceOverrides` | `{dataSource.name: {field: role}}` for sources whose fields no generic path covers. Field names only |
 | `kinds` | `{kind: [{field, values, where?}]}`: an event kind as discriminator values, optionally narrowed by a predicate |
@@ -70,6 +70,16 @@ The probe window is the last 24 hours of the case window (`--hours`; 0 for the w
 in the registry, and hunts on it skip with "discriminator values not in the registry": raise `--hours`
 for a source whose event types are rare. Probes are group queries: a timed-out probe heals with
 `resplit` like any other query.
+
+Each source also gets one distinct-value probe over its user, host and IP candidates
+(`| group n=count(), d0=estimate_distinct(<path>), ... | limit 1`), recorded as the source's
+`distinct` map, measured across the whole source. On a source with 100 or more events, a field is
+collapsed if it holds one value, or if another field of the same role holds at least 10 times as
+many values (100 times for a fallback path, which is often per session) and at least 100. A
+collapsed field ranks last, and fallback paths join a role only when every populated primary field
+is collapsed. That catches a parser that writes one generic value for a whole identity type, such
+as every assumed-role session in a cloud audit log. This probe is optional: when it
+fails, the count is unknown, `resplit` leaves it alone and the registry builds without it.
 
 ## Sources without a family
 

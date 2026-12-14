@@ -177,8 +177,9 @@ def overlay_pack(lib, pack):
         extra = read_json(pack / "roles.json")
         for role, spec in extra.get("roles", {}).items():
             if role in lib["roles"].setdefault("roles", {}):
-                paths = lib["roles"]["roles"][role].setdefault("paths", [])
-                paths += [x for x in spec.get("paths", []) if x not in paths]
+                for key in ("paths", "fallbackPaths"):
+                    paths = lib["roles"]["roles"][role].setdefault(key, [])
+                    paths += [x for x in spec.get(key, []) if x not in paths]
             else:
                 lib["roles"]["roles"][role] = spec
         for kind, entries in extra.get("kinds", {}).items():
@@ -406,7 +407,7 @@ def validate(lib):
         if spec.get("entity") not in (None, "host", "user", "ip", "domain", "url", "process", "cmdline", "file",
                                       "hash", "package"):
             errors.append(f"roles.json: role {role} has an unknown entity type {spec.get('entity')!r}")
-        for path in spec.get("paths", []):
+        for path in spec.get("paths", []) + spec.get("fallbackPaths", []):
             if not FIELD.match(path):
                 errors.append(f"roles.json: role {role} path {path!r} is not a dotted field (indexed [0] paths are refused)")
     for source, mapping in roles.get("sourceOverrides", {}).items():
@@ -565,12 +566,26 @@ def is_derived(source):
 def all_role_paths(roles, source=None):
     paths = []
     for spec in roles.get("roles", {}).values():
-        paths.extend(spec.get("paths", []))
+        paths.extend(spec.get("paths", []) + spec.get("fallbackPaths", []))
     paths.extend(roles.get("sourceOverrides", {}).get(source, {}).keys())
     for entries in roles.get("kinds", {}).values():
         for entry in entries:
             paths.append(entry["field"])
     return list(dict.fromkeys(p for p in paths if FIELD.match(p)))
+
+
+
+IDENTITY_ENTITIES = ("user", "host", "ip")  # entities a hit is grouped by; one value across a source cannot tell them apart
+
+
+def identity_paths(roles, source=None):
+    """Candidate paths of the user, host and IP roles (plain fields only), for the distinct-value probe."""
+    spec = roles.get("roles", {})
+    paths = [p for r in spec.values() if r.get("entity") in IDENTITY_ENTITIES
+             for p in r.get("paths", []) + r.get("fallbackPaths", [])]
+    paths += [p for p, r in roles.get("sourceOverrides", {}).get(source, {}).items()
+              if spec.get(r, {}).get("entity") in IDENTITY_ENTITIES]
+    return list(dict.fromkeys(p for p in paths if FIELD.match(p) and "[*]" not in p))
 
 
 SCHEMA_STEPS = ("the shared schema discovery every s1-secops skill uses: powerquery_enumerate_sources, then "
@@ -653,6 +668,20 @@ def registry_plan(case_root, case, roles, sources, schema_cache, discriminators,
                                    f"Measure field population per event type in {source}", 300,
                                    extra={"registry": {"source": source, "paths": chunk,
                                                        "discriminators": discriminators}}, mcp_dir=mcp_dir))
+        # How many values each identity field holds. A field with one value across the source (a parser
+        # constant, such as an identity type written into a user name field) ranks last for its role.
+        # Optional: a failed or missing result only leaves the count unknown.
+        wanted = [p for p in identity_paths(roles, source) if p in candidates]
+        for index in range(0, len(wanted), PROBE_CHUNK):
+            chunk = wanted[index:index + PROBE_CHUNK]
+            query = (f"tag != 'logVolume' and dataSource.name = {literal(source)}"
+                     " | group n=count(), " + ", ".join(f"d{i}=estimate_distinct({p})" for i, p in enumerate(chunk))
+                     + " | limit 1")
+            edr.check_query(query)
+            items.extend(plan_items(sc, case_root, case, scope, f"registry-{slug}-distinct-{index // PROBE_CHUNK}",
+                                   query, start, end, f"Count the values of identity fields in {source}", 1,
+                                   extra={"registry": {"source": source, "paths": chunk, "measure": "distinct"}},
+                                   mcp_dir=mcp_dir))
     return items
 
 
@@ -806,9 +835,17 @@ def registry_build(case_root, roles, plan, previous=None, case=None):
     latest = latest_evidence(case_root)
     sources = {}
     missing = []
+    distinct = {}
     for item, rows, record, _parts in logical_results(case_root, plan["items"], latest):
         reg = item.get("registry")
         if not reg:
+            continue
+        if reg.get("measure") == "distinct":
+            for row in rows or []:
+                counts = distinct.setdefault(reg["source"], {})
+                for i, p in enumerate(reg["paths"]):
+                    if row.get(f"d{i}") is not None:
+                        counts[p] = max(counts.get(p, 0), number(row.get(f"d{i}")))
             continue
         if rows is None:
             missing.append(item["label"])
@@ -864,6 +901,8 @@ def registry_build(case_root, roles, plan, previous=None, case=None):
             "discriminator": chosen, "events": sum(slot["n"] for slot in types.values()), "types": types,
             "probe_status": sorted(entry["status"]),
         }
+        if distinct.get(source):
+            registry["sources"][source]["distinct"] = distinct[source]
     if previous:
         for source, data in previous.get("sources", {}).items():
             registry["sources"].setdefault(source, data)
@@ -880,6 +919,12 @@ def number(value):
 # ---------------------------------------------------------------------------------------------
 # Role resolution per source
 # ---------------------------------------------------------------------------------------------
+
+SINGLE_VALUE_MIN_EVENTS = 100  # below this a source may really have one user or host
+COLLAPSE_RATIO = 10  # another field of the role with this many times the values tells entities apart better
+FALLBACK_COLLAPSE_RATIO = 100  # a fallback (often per session) must outnumber a primary field by far more
+COLLAPSE_MIN_VALUES = 100
+
 
 class SourceView:
     """What one source in this tenant can answer: its discriminator, event types and populated fields."""
@@ -901,7 +946,34 @@ class SourceView:
         # Derived roles split the process and command-line paths (self, parent, target) whatever roles.json lists.
         base = self.derived(role) if role in DERIVED_ROLES else list(spec.get(role, {}).get("paths", []))
         base += [path for path, r in self.overrides.items() if r == role]
+        base += [] if role in DERIVED_ROLES else spec.get(role, {}).get("fallbackPaths", [])
         return list(dict.fromkeys(base))
+
+    def fallback_paths(self, role):
+        """Fallback paths of a role, less any this source maps to the role on purpose."""
+        if role in DERIVED_ROLES:
+            return set()
+        listed = self.roles.get("roles", {}).get(role, {}).get("fallbackPaths", [])
+        return {p for p in listed if self.overrides.get(p) != role}
+
+    def collapsed(self, path, role):
+        """True when the field cannot tell this role's entities apart on a busy source: it holds one value,
+        or another populated field of the role holds far more values (a parser writing one generic value
+        for a whole identity type, such as every assumed-role session). Measured across the whole source."""
+        counts = self.data.get("distinct", {})
+        count = counts.get(path)
+        if count is None or self.population(path) < SINGLE_VALUE_MIN_EVENTS:
+            return False
+        if count <= 1:
+            return True
+        fallback = self.fallback_paths(role)
+        for other in self.role_paths(role):
+            n = counts.get(other)
+            if other == path or n is None or n < COLLAPSE_MIN_VALUES or self.population(other) <= 0:
+                continue
+            if n >= (FALLBACK_COLLAPSE_RATIO if other in fallback else COLLAPSE_RATIO) * count:
+                return True
+        return False
 
     def derived(self, role):
         process = self.roles.get("roles", {}).get("process", {}).get("paths", [])
@@ -926,9 +998,14 @@ class SourceView:
         return []
 
     def fields(self, role, event_types=None):
-        """Populated fields of a role for the given event types, best populated first, plain before [*]."""
+        """Populated fields of a role for the given event types, best populated first, plain before [*].
+        Fallback paths join only when every populated primary field is collapsed or none is populated."""
         paths = [p for p in self.role_paths(role) if self.population(p, event_types) > 0]
-        return sorted(paths, key=lambda p: ("[*]" in p, -self.population(p, event_types)))
+        fallback = self.fallback_paths(role)
+        if any(p not in fallback and not self.collapsed(p, role) for p in paths):
+            paths = [p for p in paths if p not in fallback]
+        return sorted(paths, key=lambda p: (self.collapsed(p, role), p in fallback, "[*]" in p,
+                                            -self.population(p, event_types)))
 
     def key_field(self, role, event_types=None):
         fields = self.fields(role, event_types)
@@ -1331,7 +1408,8 @@ def resplit(case_root, plan, errors, factor=RESPLIT_FACTOR, mcp_dir=None, max_sl
     for item in plan["items"]:
         error = errors.get(item["label"])
         kind = error_class(error) if error is not None else None
-        if kind is None or kind == "never":
+        optional = (item.get("registry") or {}).get("measure") == "distinct"  # registry-build works without it
+        if kind is None or kind == "never" or optional:
             if kind is None and recorded(latest, item):
                 item = dict(item, inputReady=True)
             items.append(item)

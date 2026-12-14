@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.8 (image `sentinelone/secops-mcps:1.6.8`, plugin 1.4.11), 2026-12-14
+
+### s1-secops-mcp: fixed
+
+- `powerquery_run` retries a launch HTTP 500 whose body names backend throttling (`RequestLimitExceededException`, `ThrottlingException`, "Rate exceeded", "Throughput exceeds"), up to four times with backoff. A plain HTTP 500 is still returned at once, because SDL answers some invalid queries with it.
+- A launch HTTP 403 with an empty body is retried once; a 403 with an error body is returned at once.
+- A poll 404 for an expired or lost query relaunches the query up to four times with backoff (was once). The error names the number of relaunches. `tests/regressions-1.6.8.test.mjs` and `tests/uam-lifecycle-1.5.0.test.mjs` cover it.
+
+### threat-hunter
+
+- `registry-plan` adds one distinct-value probe per source over its user, host and IP candidate fields; `registry-build` records the counts as the source's `distinct` map. The probe is optional: a failed one leaves the counts unknown and `resplit` leaves it alone.
+- Role resolution treats a field as collapsed when it holds one value, or when another populated field of the same role has at least 100 values and outnumbers it at least ten to one (a hundred to one for a fallback path), on a source with 100 or more events. A collapsed field ranks last.
+- `assets/roles.json`: the user role gains `fallbackPaths` (`actor.user.uid`, `unmapped.userIdentity.arn`), which join a role only when no primary path is populated or every populated one is collapsed, so they never widen predicates on a source with a working user field. A source override that maps a fallback path makes it a primary path for that source. `references/field-roles.md` documents both.
+
 ## 1.6.7 (image `sentinelone/secops-mcps:1.6.7`, plugin 1.4.11), 2026-12-12
 
 ### s1-secops-mcp: added

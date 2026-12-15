@@ -47,11 +47,11 @@ A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method t
 | Less L1 workload | Triage, enrichment and verdicts run automatically, so analysts work the exceptions |
 | Every analyst works like a principal | The same structured investigation method on every alert, every time |
 | Threat intelligence on every indicator | Every IP, domain, hash and URL is enriched before any verdict |
-| Faster investigations | Work that takes 45 to 60 minutes by hand takes minutes |
+| Faster investigations | Context, enrichment, correlation and the report come together in one conversation |
 | The whole data estate | OCSF, vendor and raw logs, searched and correlated in one session |
 | Alerts arrive with business context | Device role, criticality and account context rank the queue by impact |
 | Detections the day a threat emerges | New behaviour becomes a validated, MITRE-mapped detection in hours |
-| New sources in minutes | Onboarding no longer waits on an engineering backlog |
+| New sources in minutes | Onboarding does not wait on an engineering backlog |
 | Threats in app and business logs | Reaches custom application logs, where fraud and abuse hide |
 | Anomalies at machine speed | Catches novel and insider threats with no known signature |
 | Lower cost than a legacy SIEM | Flat-rate, always-hot Data Lake economics and a small AI run cost |

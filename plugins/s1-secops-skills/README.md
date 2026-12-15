@@ -6,7 +6,7 @@ Purple AI and threat intelligence. Ask in plain English and Claude investigates 
 threats, writes detections, builds dashboards and parsers, and automates response on your tenant.
 A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method to every request.
 
-**Get started:** [Quick start, about 10 minutes](./docs/installation.md) ·
+**Get started:** [Quick start](#quick-start) · [Installation guide](./docs/installation.md) ·
 [Zero to Hero guide](./docs/zero-to-hero.md) · [Upgrading](./docs/upgrading.md)
 
 > **Before you start**

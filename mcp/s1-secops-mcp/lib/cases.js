@@ -27,7 +27,7 @@ export const CASES_PATH = '/web/api/v2.1/cases/graphql';
 
 export const CASE_STATUSES = Object.freeze(['NEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']);
 export const CASE_SEVERITIES = Object.freeze(['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
-// A DYNAMIC case or rule reads back UNDETERMINED until it has alerts; it may be re-sent as read.
+// A DYNAMIC case or rule reads back UNDETERMINED; it may be re-sent as read.
 export const READ_SEVERITIES = Object.freeze([...CASE_SEVERITIES, 'UNDETERMINED']);
 export const MAX_CASE_TYPES = 5;
 export const TASK_STATUSES = Object.freeze(['TO_DO', 'IN_PROGRESS', 'DONE']);

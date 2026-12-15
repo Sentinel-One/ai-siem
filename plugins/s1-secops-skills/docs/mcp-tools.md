@@ -276,7 +276,7 @@ Case fields with enum values and filter types, case type options, file upload li
 Creation rules of a scope in rank order, or one rule with its expression, grouping and default tasks; whether the scope inherits its rules (`linked`); with `includeMetadata`, the alert properties a rule can match and the grouping limits.
 
 **`case_create`** [Write]
-A case, waiting until it is ready. From UAM alert ids (up to 500), or empty with one site or account in `scopeIds` and `scopeType` `SITE` or `ACCOUNT`. An ACCOUNT case can hold alerts from any of the account's sites. Alerts that are already in another case stay there and are listed under `notAdded`. Default scope: the first alert's site. `severityType` `DYNAMIC` lets the severity follow the alerts; `grouping` (`properties`, `deadline`, `lookbackMinutes`) keeps adding matching alerts until the deadline, which is required.
+A case, waiting until it is ready. From UAM alert ids (up to 500), or empty with one site or account in `scopeIds` and `scopeType` `SITE` or `ACCOUNT`. An ACCOUNT case can hold alerts from any of the account's sites. Alerts that are already in another case stay there and are listed under `notAdded`. Default scope: the first alert's site. `severityType` `STATIC` keeps the severity you pass and a `DYNAMIC` case reads severity `UNDETERMINED`; `grouping` (`properties`, `deadline`, `lookbackMinutes`) keeps adding matching alerts until the deadline, which is required.
 
 **`case_update`** [Write]
 Name, status (not CLOSED), severity, severity type, grouping, analyst verdict, assignee or case types of one case. Reads first and sends every field, so omitted fields keep their value (a grouping whose deadline has passed is left off). `grouping: {enabled: false}` turns grouping off.

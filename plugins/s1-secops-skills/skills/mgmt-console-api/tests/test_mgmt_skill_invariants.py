@@ -72,6 +72,17 @@ class IsLegacyRule(unittest.TestCase):
             "whole reason the rule exists")
         self.assertRegex(text, r"(?i)scheduled")
 
+    def test_scheduled_rule_limit_is_documented(self):
+        text = (SKILL_DIR / "references" / "detection-rules.md").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            "Reached the limit of 300 enabled scheduled rules for this account. "
+            "To raise it, contact support to request a higher limit.", text,
+            "the 300 enabled scheduled rules limit (code 4000010) detail text is gone")
+        self.assertIn("4000010", text)
+        self.assertRegex(text, r"(?i)count headroom before a bulk deploy")
+        self.assertRegex(text, r"(?i)batches")
+
     def test_client_guard_still_injects(self):
         from s1_client import _maybe_inject_islegacy
 

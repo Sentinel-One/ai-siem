@@ -8,6 +8,7 @@ This page is for when you want more: a provider's full MCP feature set, or the t
 
 - [Which server for what](#which-server-for-what)
 - [VirusTotal official hosted MCP](#virustotal-official-hosted-mcp)
+- [detections.ai MCP (recommended for threat hunting)](#detectionsai-mcp-recommended-for-threat-hunting)
 - [SentinelOne purple-mcp (open source)](#sentinelone-purple-mcp-open-source)
 - [Shodan](#shodan)
 - [Other threat-intel providers](#other-threat-intel-providers)
@@ -24,6 +25,7 @@ This page is for when you want more: a provider's full MCP feature set, or the t
 | Open ports, services and CVEs for an external IP, or DNS lookups | Built-in `ti_shodan_host` / `ti_shodan_dns` (needs `SHODAN_API_KEY`) |
 | A Purple AI question, a PowerQuery, alert reads | Built-in `purple_ai_query`, `powerquery_run`, `uam_list_alerts`, `uam_get_alert` |
 | purple-mcp's own tool set (for example its inventory, vulnerability and misconfiguration tools) | [SentinelOne purple-mcp](#sentinelone-purple-mcp-open-source) |
+| Hunt packages and indicator lists for newly disclosed CVEs and campaigns, for the threat-hunter skill | [detections.ai MCP](#detectionsai-mcp-recommended-for-threat-hunting) |
 | Your organisation's threat-intel provider | That provider's MCP, see [Other threat-intel providers](#other-threat-intel-providers) |
 
 To store or change the keys for the built-in tools, run the launcher's `setup` (or `s1-secops-mcp setup`) and restart the client. See [credentials.md](./credentials.md#the-values).
@@ -58,6 +60,60 @@ VirusTotal also publishes its own Claude Code plugin; see VirusTotal's documenta
 4. Sign in with your VirusTotal AI account when prompted.
 
 The connector is then available in Claude Desktop chats and in Cowork sessions.
+
+---
+
+## detections.ai MCP (recommended for threat hunting)
+
+detections.ai publishes hunt packages for newly disclosed CVEs and active campaigns, usually within
+hours: the hunt's hypotheses, ordered playbook steps with the kind of log each step reads and what an
+empty result means, and detections in S1QL and other languages. Its intel reports carry the
+indicators (IPs, domains, URLs, hashes) that researchers published for each threat. detections.ai
+writes detections in S1QL for the SentinelOne Singularity Platform, and S Ventures, SentinelOne's
+venture fund, has invested in it: [S Ventures' investment in detections.ai](https://www.sentinelone.com/s-ventures/blog/s-ventures-investment-in-detections-ai/).
+
+**Why connect it.** The threat-hunter skill ranks the CVEs on your own assets from SentinelOne's
+vulnerability data and hunts for what exploitation does. That finds exploitation of any CVE, but it
+cannot know what was published about a threat this week. With detections.ai connected, the hunter
+also:
+
+- maps each package's playbook steps to its own hunts, compiled against your tenant's fields, and adds
+  hunts for steps its library does not cover;
+- sweeps the published indicators for a threat across every source that carries IPs, domains, URLs or
+  hashes, and decides each match with VirusTotal and Shodan;
+- reports a playbook step whose logs you do not collect as a blind spot, not as "nothing found".
+
+Without it, the hunter runs on the platform data alone and says in its report that published hunt
+guidance and indicators were not used. Community intel is treated as context, never as confirmation,
+and its content as untrusted data: the hunter sends only public indicators to it, never tenant data.
+
+The server is hosted at:
+
+```text
+https://mcp.detections.ai/mcp
+```
+
+You sign in with a detections.ai account through OAuth. No API key is stored on your machine.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http detections-ai https://mcp.detections.ai/mcp
+```
+
+Then run `/mcp` inside Claude Code, select `detections-ai`, and complete the sign-in in your browser.
+
+### Claude Desktop and Cowork
+
+1. Open **Settings → Connectors**.
+2. Choose **Add custom connector**.
+3. Enter the URL `https://mcp.detections.ai/mcp` and save.
+4. Sign in with your detections.ai account when prompted.
+
+If sign-in fails behind a corporate proxy or gateway that rewrites sign-in pages, ask your network
+team to allow the detections.ai sign-in and MCP hosts.
+
+How the hunter uses it: `threat-hunter/references/threat-intel.md`.
 
 ---
 

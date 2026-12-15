@@ -355,6 +355,70 @@ test binary:
 Treat these as actions with side effects: confirm with the user before marking, and close test
 alerts with a note.
 
+## 12. Remote Shell: who can open it, and who turned it on
+
+**Only a console user can run Remote Shell.** A service-user token is refused on the session
+endpoints: `POST /web/api/v2.1/agents/actions/can-start-remote-shell` returns HTTP 400 `Service
+users are not allowed to initiate remote shell` (measured 2026-12-10, S-26.4.2). Starting a session
+also needs the user's 2FA code and the console websocket, so this skill does not open sessions; to
+inspect one, ask the user to open it in the console.
+
+**Who turned it on.** A group-level change is activity type 87 in `dataSource.name='ActivityFeed'`,
+with `primary_description` "Enable remote shell setting was changed to on|off for <group>",
+`data.new_value` (true or false), the user (`data.username`, `data.user.*`), `data.ip_address` and
+`data.source_type`. `data.source_type` reads `API` for changes made in the console UI as well, so it
+does not separate a script from a person. The account-level state is inside activity 5041, in
+`data.setting_message` ("Remote Shell: Enabled"). Measured 2026-12-10:
+
+```text
+dataSource.name='ActivityFeed' activity_type='87'
+| columns time, primary_description, data.new_value, data.username, data.ip_address, data.source_type
+| sort -time
+| limit 50
+```
+
+A setting turned on by an unexpected user, from an unexpected IP or outside a change window, is
+worth a question: Remote Shell gives full shell access to every endpoint in that scope.
+
+**Who opened a session, and when.** Each session writes four activities in
+`dataSource.name='ActivityFeed'`, all sharing the session ID in `data.channel_id` (measured
+2026-12-10 on a Linux agent, console S-26.4.2):
+
+| `activity_type` | Meaning | Useful fields |
+|---|---|---|
+| `3200` | The user initiated a Remote Shell session | `data.username`, `data.user.email`, `data.user.id`, `agent_id`, `data.computer_name` |
+| `3201` | The session was created on the agent (`data.name` `rsh.created`) | as above |
+| `3203` | The session ended (`data.name` `rsh.terminated`) | `data.reason` (`webTerminated` when the user closed it in the console), `data.description` |
+| `3400` | The agent uploaded the session transcript | `data.uploaded_filename`, `data.download_url` (`/agents/<agentId>/uploads/<activityId>`) |
+
+The transcript is a ZIP whose password is the session ID. It records what was typed, built-ins
+included, so for an investigation it is the primary evidence of what the session did. A service-user
+token can fetch it, even though it cannot open a session: `s1_api_download` on
+`/web/api/v2.1<data.download_url>` returns the ZIP, holding `opt/sentinelone/tmp/remote_shell.log`
+(the transcript) and `manifest.json` (measured 2026-12-10). To list sessions on one endpoint:
+
+```text
+dataSource.name='ActivityFeed' activity_type in ('3200','3201','3203','3400')
+  data.computer_name='<endpoint>'
+| columns time, activity_type, data.channel_id, data.username, data.reason, primary_description
+| sort time
+| limit 200
+```
+
+**The session in EDR telemetry.** On a Linux agent (26.3.1, measured 2026-12-10) the session shell
+is a `/bin/bash` that starts its own storyline, with no parent process recorded, within a second of
+activity `3201`. Every command typed is a child `Process Creation` in that storyline; shell
+built-ins such as `printf` create no process and so appear only in the transcript. When the session
+closes, the shell writes the user's `.bash_history`. To link an alert to a session, match the
+alert's storyline to that parentless shell by time, then read the transcript. The transcript holds
+the session's commands in plain text once decrypted: treat it as sensitive, and redact any secret
+typed into the session before quoting it.
+
+**Larger terminal.** Per the product's release announcement, the Remote Shell terminal fills the
+window on console S-26.3.6 or later (not self-hosted consoles), with Windows and macOS Agent 26.2
+or later and Linux Agent 26.1 or later. Older agents keep the fixed 79-character terminal. There is
+nothing to configure and no API change.
+
 ---
 
 ## Anti-patterns to avoid

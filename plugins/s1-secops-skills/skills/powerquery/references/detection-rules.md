@@ -856,6 +856,14 @@ Notes on the shape:
 
 If `POST /web/api/v2.1/cloud-detection/rules` returns an error indicating Scheduled Detections / PowerQuery Alerts are not licensed or not turned on for the tenant, do not retry, do not silently downgrade to S1QL. The measured form is HTTP 400 code `4000010` "scheduled rules toggle not enabled for scope site <id>" (or "... scope account <id>"): on 2026-10-09 one console returned it at site and at account scope while another accepted the identical body (created as Draft). It is a per-console setting, not a body error. **Stop and tell the user to enable the Scheduled Detections feature on the tenant before deploying.** Common surface for this in the console: *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections* (exact path varies by platform version). The user needs to enable it (or have their CS/SE enable it) and then the same POST will succeed.
 
+### If creation fails with the 300 enabled scheduled rules limit
+
+The same code `4000010` has a second form on create: HTTP 400 with the detail "Reached the limit of 300 enabled scheduled rules for this account. To raise it, contact support to request a higher limit." The account already has 300 enabled scheduled rules. Enabling an existing rule past the limit returns HTTP 400 too. It is not a body error and a retry returns the same error.
+
+- **Count headroom before a bulk deploy.** List the account's scheduled rules with `GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&queryType=scheduled&accountIds=<accountId>&limit=200` (paged) and count those whose `status` is `Active` or still activating, at account and site scope. Headroom is 300 minus that count. Deploy only up to the headroom, or ask the user to request a higher limit through support before deploying the rest.
+- **Test rules in batches.** Anything that creates test rules in bulk (Detection as Code test runs, rule packs, test harnesses) works in batches under the headroom: create a batch, prove each rule's alert, delete the batch and verify the deletion, then the next batch. A later batch re-sends its test events with timestamps moved to the current time, so they fall inside the rule lookback.
+- **To raise the limit**, the user contacts support. Do not disable or delete existing rules to make room without the user's agreement.
+
 If the feature cannot be enabled, or the query is one the scheduled evaluator rejects, build it as an HA watchdog instead. See "The HA watchdog (not a rule)" below.
 
 ### Updating and enabling a rule

@@ -32,6 +32,7 @@
 import { gzipSync } from 'zlib';
 import { randomUUID } from 'crypto';
 import { getCreds, setupHint } from './credentials.js';
+import { fetch } from './http.js';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 

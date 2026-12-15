@@ -1,0 +1,118 @@
+{
+  "tactic": "TA0009",
+  "hunts": [
+    {
+      "id": "saas_mail_forward_rule",
+      "title": "Mailbox rule or forwarding created",
+      "tactic": "TA0009",
+      "technique": "T1114.003",
+      "techniqueName": "Email Forwarding Rule",
+      "description": "An inbox rule or mailbox forwarding created or changed, or a transport rule added.",
+      "severity": "high",
+      "noise": "Users file mail with rules; forwarding to an external address is the signal.",
+      "families": ["saas"],
+      "legs": [
+        {"name": "main", "kinds": ["mail_rule"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "saas_mass_download",
+      "title": "Burst of file or object downloads",
+      "tactic": "TA0009",
+      "technique": "T1530",
+      "techniqueName": "Data from Cloud Storage",
+      "description": "At least 50 file or object downloads by one account within an hour.",
+      "severity": "medium",
+      "noise": "Sync clients and backup jobs; a user account outside office hours is the signal.",
+      "families": ["saas", "cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["saas_download"], "keys": [["user", "email"]], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 50}
+    },
+    {
+      "id": "col_archive_utility",
+      "title": "Archive created with a command-line utility",
+      "tactic": "TA0009",
+      "technique": "T1560.001",
+      "techniqueName": "Archive via Utility",
+      "description": "7-Zip, RAR, WinRAR, Compress-Archive, tar, zip or makecab invoked to create an archive.",
+      "severity": "medium",
+      "noise": "Developers, backup scripts and log rotation archive constantly; a password or split-volume switch, a target in Temp or ProgramData, or a run after discovery hits on the same host is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["7z a ", "7z.exe a ", "7za a ", "7za.exe a ", "rar a ", "rar.exe a ", "winrar a ", "compress-archive", "tar -czf", "tar czf", "tar -cjf", "zip -r ", "makecab"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "col_archive_staging_large",
+      "title": "Large archive written to a staging folder",
+      "tactic": "TA0009",
+      "technique": "T1074.001",
+      "techniqueName": "Local Data Staging",
+      "description": "A .7z, .rar, .zip, .tar or .tgz file larger than 10 MB created or modified under Temp, ProgramData, Users\\Public, PerfLogs or the Recycle Bin.",
+      "severity": "high",
+      "noise": "Installers unpack into Temp and some backup agents stage in ProgramData; an archive written by a shell, a script host or an archiver started from a shell is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": [".7z", ".rar", ".zip", ".tar", ".tgz"]},
+            {"role": "file_path", "op": "contains_any", "values": ["\\temp\\", "\\programdata\\", "\\users\\public\\", "\\perflogs\\", "\\$recycle.bin\\"]},
+            {"role": "file_size", "op": "gt_num", "values": ["10000000"]}
+          ],
+          "keys": ["host", "process", "file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "col_mailbox_export",
+      "title": "Mailbox export or compliance search started",
+      "tactic": "TA0009",
+      "technique": "T1114.002",
+      "techniqueName": "Remote Email Collection",
+      "description": "New-MailboxExportRequest, New-ComplianceSearch or New-ComplianceSearchAction run in the mail tenant.",
+      "severity": "high",
+      "noise": "Legal and compliance eDiscovery; a search run by an account outside the eDiscovery role group, or an export action right after a new search, is the signal.",
+      "families": ["saas"],
+      "legs": [
+        {"name": "main", "kinds": ["mailbox_export"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "col_share_mass_read",
+      "title": "Burst of file share access by one account",
+      "tactic": "TA0009",
+      "technique": "T1039",
+      "techniqueName": "Data from Network Shared Drive",
+      "description": "At least 500 file share access events (5140, 5145) by one account on one file server within 10 minutes, excluding IPC$, SYSVOL and NETLOGON.",
+      "severity": "medium",
+      "noise": "Backup, indexing, antivirus scans and profile sync read shares in bulk under service accounts; a user account is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["share_access"],
+          "where": [{"role": "share_name", "op": "not_contains_any", "values": ["ipc$", "sysvol", "netlogon"]}],
+          "keys": ["user", "host"],
+          "optionalKeys": ["src_ip"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 500},
+      "sourceRef": "CLAUDE.md section 8"
+    }
+  ]
+}

@@ -84,6 +84,30 @@ export function normalizeS1ApiGetParams(path, params) {
   return p;
 }
 
+/**
+ * Summary of a GraphQL connection response for an outputFile write: the first
+ * `data` field carrying edges or totalCount gives its totalCount, edge count and
+ * pageInfo, so the caller can page without reading the file. Errors that came
+ * back alongside data are counted, never hidden.
+ */
+export function connectionSummary(result) {
+  const out = {};
+  const data = result && typeof result === 'object' ? result.data : null;
+  if (data && typeof data === 'object') {
+    for (const [field, value] of Object.entries(data)) {
+      if (value && typeof value === 'object' && ('edges' in value || 'totalCount' in value)) {
+        out.field = field;
+        if (value.totalCount !== undefined) out.totalCount = value.totalCount;
+        if (Array.isArray(value.edges)) out.items = value.edges.length;
+        if (value.pageInfo) out.pageInfo = value.pageInfo;
+        break;
+      }
+    }
+  }
+  if (result && Array.isArray(result.errors) && result.errors.length) out.errors = result.errors.length;
+  return out;
+}
+
 export const tools = [
   // ─── s1_api_get ───────────────────────────────────────────────────────────
   {
@@ -144,10 +168,16 @@ export const tools = [
           description: 'Request body as JSON. For most S1 endpoints use the {"data": {...}, "filter": {...}} envelope. Pass the complete body.',
           additionalProperties: true,
         },
+        outputFile: {
+          type: 'string',
+          description: 'Optional absolute path on the machine running this MCP server, for large query responses such as a GraphQL page of findings. The full JSON response is written there and only a summary (path, bytes, sha256, and for a GraphQL connection its totalCount, edge count and pageInfo) is returned. Must be inside S1_OUTPUT_DIRS (default: home and temp). Under the Docker launcher only the folder set with `install --output-dir` is shared with the host (Windows: pass paths under `/output`); if none is set, tell the user to run it rather than writing elsewhere.',
+        },
+        overwrite: { type: 'boolean', description: 'Allow outputFile to replace an existing file.' },
       },
       required: ['path', 'body'],
     },
-    async handler({ path, body }) {
+    async handler({ path, body, outputFile, overwrite }) {
+      if (outputFile) resolveOutputPath(outputFile, { overwrite: overwrite === true });
       const result = await apiPost(path, body);
       // GraphQL returns HTTP 200 with errors[] when the operation failed. With no
       // usable data that is a failure, so surface it as one (isError) rather than
@@ -156,6 +186,10 @@ export const tools = [
         const d = result.data;
         const noData = d === null || d === undefined || (typeof d === 'object' && Object.values(d).every(v => v === null));
         if (noData) throw new Error(`GraphQL errors from ${path}: ${JSON.stringify(result.errors).slice(0, 2000)}`);
+      }
+      if (outputFile) {
+        const out = writeOutput(outputFile, JSON.stringify(result, null, 2), { overwrite: overwrite === true });
+        return JSON.stringify({ outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, ...connectionSummary(result) }, null, 2);
       }
       return JSON.stringify(result, null, 2);
     },

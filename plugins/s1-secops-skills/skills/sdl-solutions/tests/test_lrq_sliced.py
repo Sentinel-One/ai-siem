@@ -30,6 +30,12 @@ class Fake:
         self.complete_on_launch = True
         self.bad_query = False
         self.slow_over_hours = None    # a window longer than this never completes
+        self.poll_errors = []          # status codes returned by the next polls, one per poll
+        self.fail_over_hours = None    # every poll of a window longer than this returns 500
+        self.launch_403_empty = 0      # first N launches return 403 with an empty body
+        self.launch_403_body = False   # every launch returns 403 with an error body
+        self.launch_500 = 0            # first N launches return 500
+        self.launch_500_body = {"message": "Internal error"}
         self.queries = {}
         self.bodies = []
 
@@ -48,6 +54,11 @@ def make_handler(f: Fake):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _send_empty(self, code):
+            self.send_response(code)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def _data(self, body):
             a = datetime.strptime(body["startTime"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
             b = datetime.strptime(body["endTime"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -64,12 +75,18 @@ def make_handler(f: Fake):
                 f.bodies.append(body)
             if n <= f.throttle_first:
                 return self._send(429, {"message": "too many"})
+            if n <= f.launch_500:
+                return self._send(500, f.launch_500_body)
+            if n <= f.launch_403_empty:
+                return self._send_empty(403)
+            if f.launch_403_body:
+                return self._send(403, {"errors": [{"code": 4030010, "title": "Insufficient permissions"}]})
             if f.bad_query:
                 return self._send(400, {"code": "invalid_argument", "message": "Unknown EDR field"})
             hrs, data = self._data(body)
             qid = f"q{n}"
             slow = f.slow_over_hours is not None and hrs > f.slow_over_hours
-            f.queries[qid] = (data, slow)
+            f.queries[qid] = (data, slow, hrs)
             done = f.complete_on_launch and not slow
             out = {"id": qid, "stepsCompleted": 2 if done else 0, "stepsTotal": 2, "totalSteps": 2}
             if done:
@@ -82,7 +99,15 @@ def make_handler(f: Fake):
                 f.gets += 1
             if self.headers.get("X-Dataset-Query-Forward-Tag") != "tag-" + qid:
                 return self._send(403, {"message": "missing forward tag"})
-            data, slow = f.queries[qid]
+            data, slow, hrs = f.queries[qid]
+            with f.lock:
+                err = f.poll_errors.pop(0) if f.poll_errors else None
+            if err == 404:
+                return self._send(404, {"message": f"Requested token={qid} not found"})
+            if err:
+                return self._send(err, {"message": "RequestLimitExceededException"})
+            if f.fail_over_hours is not None and hrs > f.fail_over_hours:
+                return self._send(500, {"message": "RequestLimitExceededException"})
             if slow:
                 return self._send(200, {"id": qid, "stepsCompleted": 1, "stepsTotal": 2})
             self._send(200, {"id": qid, "stepsCompleted": 2, "stepsTotal": 2, "data": data})
@@ -94,10 +119,16 @@ def make_handler(f: Fake):
     return H
 
 
+class Server(ThreadingHTTPServer):
+    # A deep accept backlog: 15 workers in flight would otherwise
+    # overflow the default backlog of 5 and see connection resets the test does not intend.
+    request_queue_size = 128
+
+
 class SlicingRunner(unittest.TestCase):
     def setUp(self):
         self.f = Fake()
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.f))
+        self.srv = Server(("127.0.0.1", 0), make_handler(self.f))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
         self.end = datetime(2026, 10, 5, tzinfo=timezone.utc)
@@ -183,6 +214,128 @@ class SlicingRunner(unittest.TestCase):
         r = L.run_sliced(self.client(), "q", self.start, self.end, slices=3,
                          merge=L.Merge(mode="concat", limit=4))
         self.assertEqual(len(r["values"]), 4)
+
+
+class Healing(unittest.TestCase):
+    """Transient slice failures heal by retry, then split; a 400 fails the run at once."""
+
+    def setUp(self):
+        self.f = Fake()
+        self.f.complete_on_launch = False        # force a poll, so poll errors are reachable
+        self.srv = Server(("127.0.0.1", 0), make_handler(self.f))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        self.end = datetime(2026, 10, 5, tzinfo=timezone.utc)
+        self.start = self.end - timedelta(days=30)
+        orig = L.time.sleep
+        L.time.sleep = lambda s: orig(0) if s else None    # no backoff waits in tests
+        self.addCleanup(setattr, L.time, "sleep", orig)
+
+    def tearDown(self):
+        self.srv.shutdown()
+
+    def run_(self, client=None, slices=2, workers=1):
+        c = client or L.LRQClient(self.url, "tok", rps=1000)
+        return L.run_sliced(c, "q", self.start, self.end, slices=slices, workers=workers,
+                            merge=L.Merge(keys=["src"], sum=["n"], min=["first"]))
+
+    def test_poll_5xx_heals_by_retry(self):
+        self.f.poll_errors = [500]
+        r = self.run_()
+        self.assertEqual(r["stats"]["retries"], 1)
+        self.assertEqual(r["stats"]["splits"], 0)
+        self.assertEqual(r["stats"]["slices"], 2)
+        self.assertAlmostEqual({row[0]: row for row in r["values"]}["a"][1], 720)
+
+    def test_poll_404_expired_query_is_relaunched(self):
+        self.f.poll_errors = [404]
+        r = self.run_()
+        self.assertEqual(r["stats"]["retries"], 1)
+        self.assertEqual(self.f.launches, 3, "the expired slice is launched again")
+        self.assertAlmostEqual({row[0]: row for row in r["values"]}["a"][1], 720)
+
+    def test_oserror_heals_by_retry(self):
+        class Flaky(L.LRQClient):
+            failed = False
+
+            def _call(self, method, url, body=None, ftag=None):
+                if method == "POST" and not Flaky.failed:
+                    Flaky.failed = True
+                    raise OSError("connection reset")
+                return super()._call(method, url, body, ftag)
+
+        r = self.run_(Flaky(self.url, "tok", rps=1000))
+        self.assertEqual(r["stats"]["retries"], 1)
+        self.assertEqual(r["stats"]["slices"], 2)
+
+    def test_persistent_5xx_splits_after_retries(self):
+        self.f.fail_over_hours = 30            # a 2-day slice always fails; 24 h halves succeed
+        r = self.run_(slices=15, workers=15)
+        self.assertEqual(r["stats"]["retries"], 15 * (L.SLICE_RETRIES - 1))
+        self.assertEqual(r["stats"]["splits"], 15)
+        self.assertEqual(r["stats"]["slices"], 30)
+        self.assertAlmostEqual({row[0]: row for row in r["values"]}["a"][1], 720)
+
+    def test_poll_400_fails_at_once(self):
+        self.f.poll_errors = [400]
+        with self.assertRaises(L.LRQError) as cm:
+            self.run_(slices=1)
+        self.assertTrue(cm.exception.permanent)
+        self.assertEqual(self.f.launches, 1)
+
+    def test_launch_400_fails_at_once(self):
+        self.f.bad_query = True
+        c = L.LRQClient(self.url, "tok", rps=1000)
+        with self.assertRaises(L.LRQError) as cm:
+            self.run_(client=c, slices=1)
+        self.assertEqual(cm.exception.status, 400)
+        self.assertTrue(cm.exception.permanent)
+        self.assertEqual(self.f.launches, 1)
+        self.assertEqual(c.stats.retries, 0)
+
+    def test_empty_body_launch_403_retried_once(self):
+        self.f.launch_403_empty = 1
+        r = self.run_(slices=1)
+        self.assertEqual(r["stats"]["slices"], 1)
+        self.assertEqual(self.f.launches, 2)
+
+    def test_empty_body_launch_403_twice_fails(self):
+        self.f.launch_403_empty = 2
+        with self.assertRaises(L.LRQError) as cm:
+            self.run_(slices=1)
+        self.assertEqual(cm.exception.status, 403)
+        self.assertTrue(cm.exception.permanent)
+        self.assertEqual(self.f.launches, 2)
+
+    def test_plain_launch_500_retried_once_then_fails(self):
+        self.f.launch_500 = 100                # an invalid query SDL answers with a 500
+        c = L.LRQClient(self.url, "tok", rps=1000)
+        with self.assertRaises(L.LRQError) as cm:
+            self.run_(client=c, slices=1)
+        self.assertEqual(cm.exception.status, 500)
+        self.assertTrue(cm.exception.permanent)
+        self.assertEqual(self.f.launches, 2, "no retry storm and no split")
+        self.assertEqual(c.stats.splits, 0)
+
+    def test_plain_launch_500_once_heals(self):
+        self.f.launch_500 = 1
+        r = self.run_(slices=1)
+        self.assertEqual(self.f.launches, 2)
+        self.assertEqual(r["stats"]["slices"], 1)
+
+    def test_throughput_launch_500_is_transient(self):
+        self.f.launch_500 = 3
+        self.f.launch_500_body = {"message": "RequestLimitExceededException"}
+        r = self.run_(slices=1)
+        self.assertEqual(self.f.launches, 4)
+        self.assertEqual(r["stats"]["slices"], 1)
+
+    def test_launch_403_with_error_body_fails_at_once(self):
+        self.f.launch_403_body = True
+        with self.assertRaises(L.LRQError) as cm:
+            self.run_(slices=1)
+        self.assertTrue(cm.exception.permanent)
+        self.assertEqual(self.f.launches, 1)
 
 
 class Slices(unittest.TestCase):

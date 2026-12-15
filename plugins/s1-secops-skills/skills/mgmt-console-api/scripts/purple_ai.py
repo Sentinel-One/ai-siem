@@ -44,7 +44,7 @@ from typing import Any, Dict, List, Optional
 
 # S1Client is the only transport dependency. It already handles auth,
 # retries, TLS config, and base_url resolution.
-from s1_client import S1Client, S1APIError  # noqa: F401  (S1APIError re-exported)
+from s1_client import USER_AGENT, S1Client, S1APIError  # noqa: F401  (S1APIError re-exported)
 
 
 # Purple AI viewSelector values observed on live tenants. The console UI
@@ -104,7 +104,7 @@ def _build_query(
         raise ValueError(f"view_selector must be one of {VIEW_SELECTORS}")
     tenant = (
         "tenantDetails: {\n"
-        f"      userDetails: {{ sessionId: null emailAddress: null userAgent: {json.dumps('s1-mgmt-skill')} buildDate: null buildHash: null }}\n"
+        f"      userDetails: {{ sessionId: null emailAddress: null userAgent: {json.dumps(USER_AGENT)} buildDate: null buildHash: null }}\n"
         f"      consoleDetails: {{ consoleId: null tenantId: null accountId: null siteId: null baseUrl: {json.dumps(base_url)} version: null }}\n"
         "    }"
     )

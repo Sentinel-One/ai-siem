@@ -1,0 +1,1641 @@
+{
+  "tactic": "TA0011",
+  "hunts": [
+    {
+      "id": "ep_ingress_tool_transfer",
+      "title": "Download through a command line",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "certutil -urlcache, BITS, Invoke-WebRequest, DownloadFile or curl and wget fetching a URL from a command line.",
+      "severity": "medium",
+      "noise": "Build and provisioning scripts download with curl and Invoke-WebRequest; check the destination.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["-urlcache", "invoke-webrequest", "iwr http", "downloadfile(", "downloadstring(", "start-bitstransfer", "bitsadmin /transfer", "curl http", "wget http", "curl.exe http"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "net_beaconing",
+      "title": "Regular beaconing to one destination",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "One source reaches one destination in at least 8 separate hours with a steady hourly count (coefficient of variation at most 0.6).",
+      "severity": "high",
+      "noise": "Update checks, telemetry and monitoring agents beacon by design; check destination reputation and age.",
+      "families": ["network", "proxy", "endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["network_conn", "web_request"], "keys": [["host", "src_ip"], ["domain", "dst_ip"]], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "beacon", "minBuckets": 8, "maxCv": 0.6, "minTotal": 12}
+    },
+    {
+      "id": "net_rare_external_destination",
+      "title": "External destination first seen",
+      "tactic": "TA0011",
+      "technique": "T1071",
+      "techniqueName": "Application Layer Protocol",
+      "description": "A destination name or public IP first contacted in the hunt window against a 7-day baseline in the same query, at most 50 times.",
+      "severity": "medium",
+      "noise": "Every new SaaS or CDN host; strongest with other hits on the same host.",
+      "families": ["network", "proxy"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["network_conn", "web_request"], "keys": [["domain", "dst_ip"], ["host", "src_ip"]]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "maxCount": 50, "external": "dst_ip"}
+    },
+    {
+      "id": "net_nonstandard_port_outbound",
+      "title": "Outbound connection on a non-standard port",
+      "tactic": "TA0011",
+      "technique": "T1571",
+      "techniqueName": "Non-Standard Port",
+      "description": "A connection to a public IP on a port outside the common web, mail, DNS, time and remote-access set.",
+      "severity": "medium",
+      "noise": "Games, video conferencing (UDP high ports) and vendor agents.",
+      "families": ["network", "endpoint"],
+      "legs": [
+        {"name": "main", "kinds": ["network_conn"], "keys": [["host", "src_ip"], "dst_ip", "dst_port"]}
+      ],
+      "shape": {"kind": "filter", "role": "dst_port", "test": "nonstandard_port"}
+    },
+    {
+      "id": "net_dns_new_domain",
+      "title": "DNS name first resolved",
+      "tactic": "TA0011",
+      "technique": "T1568",
+      "techniqueName": "Dynamic Resolution",
+      "description": "A domain resolved for the first time in the hunt window against a 7-day baseline in the same query, at most 20 times.",
+      "severity": "low",
+      "noise": "Every new site; useful for overlap with endpoint hunts on the same host.",
+      "families": ["endpoint", "network"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["dns_query"], "keys": ["domain", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "maxCount": 20}
+    },
+    {
+      "id": "net_malware_verdict_on_traffic",
+      "title": "Malware or threat verdict on traffic",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "A firewall or proxy names malware or a threat on a download or connection (antivirus log, malware name on a request).",
+      "severity": "high",
+      "noise": "Generic and adware signatures; the threat name tells.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {"name": "av", "kinds": ["av_detect"], "keys": [["host", "src_ip"]], "optionalKeys": ["domain", "threat_name"]},
+        {
+          "name": "web",
+          "kinds": ["web_request", "network_conn"],
+          "where": [{"role": "threat_name", "op": "present"}],
+          "keys": [["host", "src_ip"], "threat_name"],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "c2_remote_access_tool_new",
+      "title": "Remote access tool first seen on a host",
+      "tactic": "TA0011",
+      "technique": "T1219",
+      "techniqueName": "Remote Access Tools",
+      "description": "A remote access or RMM tool process (AnyDesk, TeamViewer, ScreenConnect, Splashtop, RustDesk, Atera, NetSupport, Remote Utilities, MeshAgent, Tactical RMM, AeroAdmin, Supremo, Zoho Assist, LogMeIn, DWService) or a lookup of its service domain, first seen for that host against a 14-day baseline in the same query.",
+      "severity": "high",
+      "noise": "The sanctioned support tool appears on new hosts as they are built; a tool the organisation does not license, or a second RMM product on a server, is the signal.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["anydesk", "teamviewer", "screenconnect", "connectwisecontrol", "splashtop", "rustdesk", "atera", "client32.exe", "rutserv", "rfusclient", "meshagent", "tacticalrmm", "aeroadmin", "supremo", "zohoassist", "logmein", "dwagent"]}],
+          "keys": ["spawn_child", "host"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["anydesk.com", "teamviewer.com", "screenconnect.com", "splashtop.com", "rustdesk.com", "netsupportsoftware.com", "atera.com", "remoteutilities.com", "meshcentral.com", "zohoassist.com", "logmein.com", "dwservice.net"]}],
+          "keys": ["domain", "host"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 2}
+    },
+    {
+      "id": "c2_tunnel_tools",
+      "title": "Tunnelling or reverse proxy tool",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "ngrok, cloudflared tunnel, chisel, frp, plink or ssh with remote or dynamic forwarding, ligolo or revsocks on a command line, or a lookup of a public tunnel service domain (ngrok, trycloudflare, serveo, localhost.run, loca.lt, pinggy, bore).",
+      "severity": "high",
+      "noise": "Developers expose local services with ngrok and cloudflared, and admins use ssh -D; a tunnel on a server or a domain controller is the signal.",
+      "families": ["endpoint", "network"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["ngrok", "cloudflared tunnel", "cloudflared.exe tunnel", "chisel client", "chisel server", "chisel.exe client", "frpc -c", "frpc.exe", "plink -r ", "plink.exe -r ", "ssh -r ", "ssh -d ", "ligolo", "revsocks"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "serveo.net", "localhost.run", "loca.lt", "pinggy.io", "bore.pub"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "c2_tor_activity",
+      "title": "Tor or anonymiser use",
+      "tactic": "TA0011",
+      "technique": "T1090.003",
+      "techniqueName": "Multi-hop Proxy",
+      "description": "A .onion or torproject.org lookup, a process running from a Tor Browser or Tor folder, a connection on the Tor relay, directory or SOCKS ports (9001, 9030, 9050, 9051, 9150), or a proxy request the gateway categorises as an anonymiser.",
+      "severity": "high",
+      "noise": "Researchers and privacy-conscious staff run Tor Browser; port 9001 is also used by some unrelated services, so read the port leg together with the others.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": [".onion", "torproject.org"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        },
+        {
+          "name": "process",
+          "kinds": ["any"],
+          "where": [{"role": "process_path", "op": "contains_any", "values": ["\\tor browser\\", "\\tor\\tor.exe"]}],
+          "keys": ["host", "process_path"]
+        },
+        {
+          "name": "port",
+          "kinds": ["network_conn"],
+          "where": [{"role": "dst_port", "op": "equals_any", "values": ["9001", "9030", "9050", "9051", "9150"]}],
+          "keys": [["host", "src_ip"], "dst_ip", "dst_port"]
+        },
+        {
+          "name": "category",
+          "kinds": ["web_request", "network_conn"],
+          "where": [{"role": "web_category", "op": "contains_any", "values": ["anonymizer", "proxy avoidance"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "c2_dns_name_burst",
+      "title": "Burst of distinct DNS names from one host",
+      "tactic": "TA0011",
+      "technique": "T1071.004",
+      "techniqueName": "DNS",
+      "description": "One host resolves at least 300 distinct names within an hour, the shape of DNS tunnelling (many unique subdomains) and domain generation algorithms.",
+      "severity": "medium",
+      "noise": "DNS resolvers, proxies and mail gateways resolve for many clients, and browsers with many tabs resolve hundreds of CDN names; many long random labels under one parent domain is the signal.",
+      "families": ["endpoint", "network"],
+      "legs": [
+        {"name": "main", "kinds": ["dns_query"], "keys": [["host", "src_ip"], "domain"], "bucketMinutes": 60}
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "domain", "min": 300, "perBucket": true},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "c2_dynamic_dns",
+      "title": "Dynamic DNS domain contacted",
+      "tactic": "TA0011",
+      "technique": "T1568",
+      "techniqueName": "Dynamic Resolution",
+      "description": "A lookup or request to a free dynamic DNS provider domain (DuckDNS, No-IP, ddns.net, Dynu, hopto, zapto, sytes, myftp, serveftp, servebeer, servehttp, FreeDNS, ChangeIP, 3utilities, ddnsking).",
+      "severity": "medium",
+      "noise": "Home NAS boxes, cameras and staff remote-access setups use dynamic DNS; a script host or a newly seen process resolving it is the signal.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["duckdns.org", "no-ip.com", "no-ip.org", "noip.com", "ddns.net", "dynu.com", "dynu.net", "hopto.org", "zapto.org", "sytes.net", "myftp.biz", "myftp.org", "serveftp.com", "servebeer.com", "servehttp.com", "freedns.afraid.org", "changeip.com", "3utilities.com", "ddnsking.com"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "c2_blocked_retries",
+      "title": "Repeated blocked connections between one pair",
+      "tactic": "TA0011",
+      "technique": "T1071",
+      "techniqueName": "Application Layer Protocol",
+      "description": "The same source and destination pair blocked, denied or dropped at least 10 times within 10 minutes, the shape of C2 beaconing stopped at the perimeter.",
+      "severity": "medium",
+      "noise": "Misconfigured clients, broadcast and NTP retries, and scanners hit block rules repeatedly; a public destination with a bad reputation is the signal.",
+      "families": ["network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "action", "op": "contains_any", "values": ["deny", "drop", "block", "reject"]}],
+          "keys": [["host", "src_ip"], "dst_ip"],
+          "optionalKeys": ["dst_port"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "ag_artex_user_agent_web",
+      "title": "ARTEX user agent or console traffic in web and proxy logs",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A request with a user agent that names ARTEX or a renamed build (artex-*, ScopeWeaver, AntiFox, spa-api-recon, ArtExVerify, ReconProbe, artex-update-check), or proxy traffic from an ARTEX host: the GitHub update check, image pulls of ARTEX and its backdoored copies, the capture extension posting to /api/traffic/ingest, and console sign-in or session tokens on port 8787.",
+      "severity": "high",
+      "noise": "An authorised test with ARTEX, or a researcher pulling the ARTEX image in a lab. ARTEX-Assessment/1.0 is self-declared by the operator: confirm the engagement. A hit is still a lead until the engagement is confirmed.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["artex-readonly/", "artex-pentest/", "artex-audit/", "artex-verify/", "artex-spawn/", "ARTEX-worker/", "artex-enrich/", "artex-i21861-canary", "artex-canary-", "artex-agent", "artex-judge-", "artex-auth-pentest", "ARTeX-authorized-pentest", "Mozilla/5.0 ARTeX", "Mozilla/5.0 (ARTEX)", "ArtExVerify/", "ArtEx/1.0", "scopeweaver", "spa-api-recon", "artex-update-check", "ARTEX-Assessment/", "antifox-enrich/", "antifox-selfupdate", "ReconProbe/"]}],
+          "keys": [["src_ip", "host"], "user_agent"],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "console",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["/repos/BaaRai/ARTEX", "/api/traffic/ingest", "tomicdd/artex", "congdonglinux/artex", "Autumn-27/ARTEX", "antifox-ai/antifox"]}, {"role": "url", "op": "contains_any", "values": [":8787/api/auth/login", ":8787/api/auth/status", ":8787/api/ready"]}, {"op": "all", "of": [{"role": "dst_port", "op": "equals_num", "values": ["8787"]}, {"role": "url", "op": "contains_any", "values": ["/api/auth/login", "/api/auth/status", "/api/ready", "token=ey"]}]}, {"op": "all", "of": [{"role": "url", "op": "contains_any", "values": [":8787/"]}, {"role": "url", "op": "contains_any", "values": ["token=ey"]}]}]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_infrastructure_domains",
+      "title": "Lookup or request to reported ARTEX infrastructure",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A DNS lookup or web request for the BLOODALCHEMY command and control names of VAPOR PANDA's ARTEX intrusions, community-reported ARTEX hosts, or the payload hosts active in ARTEX operator toolkits (vietnam852.com, zhzy999.net, jiancai008.com).",
+      "severity": "high",
+      "noise": "The artex.* names are community reported and lower confidence; a security tool resolving indicators from a feed also looks them up. A lookup from a server followed by a download is the signal.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "domain", "op": "contains_any", "values": ["nginxmysql.com", "sqlserver-sqlite.com", "ddduuuppp.com", "artex.lol", "artex.tokena2b.top", "artex.ok7777.eu.cc", "artex.noog2infra.site", "vietnam852.com", "zhzy999.net", "jiancai008.com"]}, {"role": "url", "op": "contains_any", "values": ["nginxmysql.com", "sqlserver-sqlite.com", "ddduuuppp.com", "vietnam852.com", "zhzy999.net", "jiancai008.com"]}]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain", "process"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_agent_zero_network",
+      "title": "Agent Zero client traffic",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Agent Zero user agents (agent-zero/, AgentZero-Model-Preset-Bootstrap), its update check at api.agent-zero.ai, or its preset and plugin repositories.",
+      "severity": "medium",
+      "noise": "A developer running Agent Zero; an authorised test with this framework. The agent-zero/ user agent is sent only on OpenAI subscription token refresh.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["agent-zero/", "agentzero-model-preset-bootstrap"]}, {"role": "domain", "op": "contains_any", "values": ["api.agent-zero.ai"]}, {"role": "url", "op": "contains_any", "values": ["api.agent-zero.ai/a0-update-check", "agent0ai/a0-presets", "agent0ai/a0-plugins"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cai_network",
+      "title": "CAI telemetry, Alias gateway or package index traffic",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Lookups or requests to logs.aliasrobotics.com (telemetry upload), api.aliasrobotics.com (Alias gateway and key check), packages.aliasrobotics.com, or the CAI API routes /api/v1/auth/add-ip and /messages/stream_tokens.",
+      "severity": "medium",
+      "noise": "A licensed CAI user or an authorised test with this framework; telemetry is on by default.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "domain", "op": "contains_any", "values": ["logs.aliasrobotics.com", "api.aliasrobotics.com", "packages.aliasrobotics.com"]}, {"role": "url", "op": "contains_any", "values": ["aliasrobotics.com", "/api/v1/auth/add-ip", "/messages/stream_tokens"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_chying_agent_dashboard",
+      "title": "CHYing-agent dashboard API in proxy and web logs",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to the CHYing-agent dashboard API: execution transcripts and write-ups (/api/executions/<n>/transcript or writeup, /api/writeups/<n>/generate).",
+      "severity": "medium",
+      "noise": "Someone using a CHYing-agent dashboard; an authorised test with this framework.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/executions/"]}, {"role": "url", "op": "contains_any", "values": ["/transcript", "/writeup"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/writeups/"]}, {"role": "url", "op": "contains_any", "values": ["/generate"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyber_harness_hub",
+      "title": "cyber-harness Web Hub traffic or release download",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to cyber-harness Web Hub paths (/api/aop/node/ws, /api/aop/application/ws, /cyber.rpc.*Service/) or downloads of cyber-harness and aiscan releases.",
+      "severity": "medium",
+      "noise": "A user of a cyber-harness Web Hub; an authorised test with this framework.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/api/aop/node/ws", "/api/aop/application/ws", "/cyber.rpc.aop.", "/cyber.rpc.chat.", "/cyber.rpc.scan.", "/cyber.rpc.config.", "/cyber.rpc.agent.", "/cyber.rpc.system.", "/cyber.rpc.artifact.", "chainreactors/cyber-harness/releases/", "chainreactors/aiscan/releases/"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_h_pentest_network",
+      "title": "H-Pentest console API or image build downloads",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to the H-Pentest API (/api/v1/config/all, /api/v1/ws/ws/, task intervention and continue) and its gh-proxy.org build downloads of nuclei-templates, sqlmap and dirsearch.",
+      "severity": "medium",
+      "noise": "Someone using an H-Pentest console; an authorised test with this framework.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["/api/v1/config/all", "/api/v1/ws/ws/", "gh-proxy.org/https://github.com/projectdiscovery/nuclei-templates", "gh-proxy.org/https://github.com/sqlmapproject/sqlmap", "gh-proxy.org/https://github.com/maurosoria/dirsearch"]}, {"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/v1/tasks/"]}, {"role": "url", "op": "contains_any", "values": ["/intervention", "/continue"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hermes_telegram_control",
+      "title": "Hermes process talking to Telegram",
+      "tactic": "TA0011",
+      "technique": "T1102.002",
+      "techniqueName": "Bidirectional Communication",
+      "description": "A Hermes process (hermes_cli, run_agent.py, .hermes) resolving or calling api.telegram.org, the gateway Carbonato and operators use to drive Hermes.",
+      "severity": "medium",
+      "noise": "A user who connected their own Hermes to a Telegram bot; check whether the host is a server.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["hermes_cli", "run_agent.py", "/.hermes/", "hermes-agent", "hermes gateway"]},
+            {"role": "cmdline", "op": "any", "of": [{"role": "domain", "op": "contains_any", "values": ["api.telegram.org"]}, {"role": "url", "op": "contains_any", "values": ["api.telegram.org"]}]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hermes_campaign_network",
+      "title": "Hermes campaign infrastructure or Hermes results on a web server",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Domains published for campaigns run with Hermes (operator console, skimmer script hosts, Carbonato proxies), or requests for hermes-results, .hermes or call_00_ output files on your web servers.",
+      "severity": "high",
+      "noise": "A hit on a published domain is rarely benign; results paths can be an authorised test that left output behind.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "domain", "op": "equals_any", "values": ["medbooksource.com", "traffic-analyzer.net", "b8t.shop", "cdn.netlfjs.com", "x1opay.co", "static-js.com", "cdn.js-static.com", "js-static.com", "jsnetlify.com", "netlifyjs.com", "newssjs.com", "code.newcli.com", "redhatupdating432.dnsrd.com", "carbonato-proxy-drab.vercel.app", "carbonato-proxy-zeta.vercel.app", "carbonato-proxy-zeta-2.vercel.app"]}, {"role": "url", "op": "contains_any", "values": ["/hermes-results/", "/.hermes/", "carbonato-proxy-"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_incalmo_c2_server",
+      "title": "Incalmo C2 server, Celery worker or run files",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "The Incalmo C2 server (incalmo/c2server/c2server.py), its Celery worker, msfrpcd -P password, and its per-command payload scripts, state store, llm_agent.log and LiteLLM key status files.",
+      "severity": "high",
+      "noise": "Researchers run Incalmo against lab ranges; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["incalmo/c2server/c2server.py", "incalmo.c2server.celery.celery_worker"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["msfrpcd"]}, {"role": "cmdline", "op": "contains_any", "values": ["-p password"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/c2server/payloads/dynamic_payload_", "/tmp/state_store.db", "/_litellm_key_status.json"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/output/"]}, {"role": "file_name", "op": "contains_any", "values": ["/llm_agent.log"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_incalmo_c2_api",
+      "title": "Incalmo C2 operator and strategy API in proxy and web logs",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests for the Incalmo operator and strategy paths: get, start and stream llm_agent_action and logs, update_environment_state, send_manual_command, get_initial_environment, available and running strategies, get_api_usage.",
+      "severity": "high",
+      "noise": "An authorised test with Incalmo. The implant routes /beacon and /agent/download alone can also be a Caldera server.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/get_llm_agent_action", "/start_llm_agent_action", "/stream_llm_agent_logs", "/update_environment_state", "/send_manual_command", "/get_initial_environment", "/available_strategies", "/running_strategies", "/get_api_usage"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_mcp_kali_server_api",
+      "title": "MCP Kali Server API called across the network",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Calls to the MCP Kali Server API on port 5000 (/api/command, /api/tools/<tool>) or its /mcp/tools/kali_tools/ route on any port.",
+      "severity": "medium",
+      "noise": "A tester driving their own Kali box from another host; HexStrike and NyxStrike use the same route names on 8888.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "url", "op": "contains_any", "values": [":5000/api/command", ":5000/api/tools/", "/mcp/tools/kali_tools/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "dst_port", "op": "equals_num", "values": ["5000"]}, {"role": "url", "op": "contains_any", "values": ["/api/command", "/api/tools/"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_nebula_network",
+      "title": "Nebula user agents, device pairing or tool results in web and proxy logs",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "The nebula-chat terminal client, Nebula-Terminal/1 address checks from its Kali containers, Nebula/3 knowledge source fetches, device pairing on /api/v1/auth/pairings/redeem and tool results posted to /api/v1/automation-processes/<id>/results.",
+      "severity": "medium",
+      "noise": "A Nebula user; in your own web logs these paths mean you serve a Nebula core.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "equals_any", "values": ["nebula-chat", "nebula-terminal/1"]}, {"role": "user_agent", "op": "contains_any", "values": ["nebula/3 knowledge-source-", "nebula/3+knowledge-source-"]}, {"role": "url", "op": "contains_any", "values": ["/api/v1/auth/pairings/redeem"]}, {"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/v1/automation-processes/"]}, {"role": "url", "op": "contains_any", "values": ["/results"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_nyxstrike_client",
+      "title": "NyxStrike version check or server API through a proxy",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "NyxStrike's version check against raw.githubusercontent.com/CommonHuman-Lab/nyxstrike, or its dashboard and AI session API on port 8888.",
+      "severity": "medium",
+      "noise": "Someone running or using a NyxStrike server; an authorised test with this framework.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "url", "op": "contains_any", "values": ["raw.githubusercontent.com/commonhuman-lab/nyxstrike/", ":8888/web-dashboard", ":8888/api/intelligence/ai-"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_harness_client",
+      "title": "Pentest Harness web UI or telemetry traffic",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "The Pentest Harness web UI scripts /plugins/@pentest-harness/dsh-client- loaded, or the dsh family telemetry host harness-telemetry.deepseeksvc.com.",
+      "severity": "medium",
+      "noise": "A user of Pentest Harness or another dsh fork; an authorised test with this framework.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["/plugins/@pentest-harness/dsh-client-", "harness-telemetry.deepseeksvc.com"]}, {"role": "domain", "op": "equals_any", "values": ["harness-telemetry.deepseeksvc.com"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentesterflow_download",
+      "title": "PentesterFlow install or release download",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "Downloads of the PentesterFlow install script or releases from github.com/PentesterFlow/agent or raw.githubusercontent.com/PentesterFlow/agent.",
+      "severity": "medium",
+      "noise": "A user installing PentesterFlow; an authorised test with this framework.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/pentesterflow/agent/"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_prompt_packs_network",
+      "title": "Offensive prompt pack helper traffic",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "The vibe-pentest helper user agent vibe-pentest-deserialization-payload/1.0 (its ysoserial download) or a fetch of the pack from gitee.com/ok-helloworld/vibe-pentest.",
+      "severity": "medium",
+      "noise": "A security team installing the pack on purpose.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["vibe-pentest-deserialization-payload/"]}, {"role": "url", "op": "contains_any", "values": ["gitee.com/ok-helloworld/vibe-pentest"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_redamon_reverse_shell_tunnel",
+      "title": "RedAmon reverse shell tunnel on port 4444",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "The tunnel RedAmon's sandbox opens for reverse shells: ngrok tcp 4444, or chisel client with R:4444:localhost:4444.",
+      "severity": "high",
+      "noise": "An authorised test with RedAmon; port 4444 is the Metasploit default handler port.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["ngrok tcp 4444"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["chisel client"]}, {"role": "cmdline", "op": "contains_any", "values": ["r:4444:localhost:4444"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_virga_host",
+      "title": "Virga C2 server, operator CLI, MCP server or beacon build",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Virga server, CLI and MCP server processes (virga-server, virga-cli, virga-mcp-stdio and their per-platform names, --server virga-stdio, sse or streamable), beacon builds with go build (BuildC2Host, BuildLlamaEnabled, llama_selfextract), and its server data, history, generator, extension, log and embedded model files.",
+      "severity": "high",
+      "noise": "A red team running Virga; an authorised test with this framework. A beacon build with an embedded model has no routine use.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "process_any", "op": "contains_any", "values": ["virga-server", "virga-cli", "virga-mcp-stdio"]}, {"role": "cmdline", "op": "contains_any", "values": ["bin/virga-server --config", "bin/virga-cli --host", "bin/virga-mcp-stdio", "--server virga-stdio", "--server virga-sse", "--server virga-streamable", "internal/implant/config.buildc2host=", "internal/implant/config.buildllamaenabled="]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["llama_selfextract,prebuilt"]}, {"role": "cmdline", "op": "contains_any", "values": ["internal/implant/main.go"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/tmp/virga/extensions/", "/data/virga.db", "/.virga_history", "\\.virga_history", "/virga-generator-", "\\virga-generator-", "/internal/implant/llama/models/model.gguf", "\\internal\\implant\\llama\\models\\model.gguf"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/virga-"]}, {"role": "file_name", "op": "contains_any", "values": [".jsonl"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_virga_beacon_traffic",
+      "title": "Virga beacon check-in, stage 2 or console calls",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Virga beacon check-ins (/api/updates with its fixed Chrome 96 or truncated Windows user agent), stage 2 requests (/api/updates/stage2), and Virga console calls (session killswitch or beacon-config).",
+      "severity": "high",
+      "noise": "An authorised test with Virga; a regular hourly rate from one host is the beacon.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/updates"]}, {"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]}]}, {"role": "url", "op": "contains_any", "values": ["/api/updates/stage2"]}, {"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/sessions/"]}, {"role": "url", "op": "contains_any", "values": ["/killswitch", "/beacon-config"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_virga_large_executable",
+      "title": "Executable over 1.5 GB written to disk",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "An .exe or ELF over 1.5 GB written to disk, leaving out model, archive and disk image files: the size of a beacon that carries a local language model, as Virga builds.",
+      "severity": "medium",
+      "noise": "Games, IDEs and local AI tools ship very large executables; check the folder, the signer and what the process connects to.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "keys": ["host", "user"],
+          "where": [
+            {"role": "file_size", "op": "gt_num", "values": ["1610612736"]},
+            {"role": "cmdline", "op": "any", "of": [{"role": "file_ext", "op": "equals_any", "values": ["exe", "elf"]}, {"role": "file_path", "op": "contains_any", "values": [".exe", ".elf"]}]},
+            {"role": "file_path", "op": "not_contains_any", "values": [".gguf", ".bin", ".safetensors", ".iso", ".vhd", ".zip", ".7z", ".tar", ".gz"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_zerosecurity_client",
+      "title": "0security client traffic",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "0security user agents (0security/, @0/cli/, 0security, 0security-audit-sink, 0/1.0), lookups or requests to cloud.0.security, or sign-ins to a console in server mode at /_access/login.",
+      "severity": "medium",
+      "noise": "A licensed 0security user; an authorised test with this tool.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["0security", "@0/cli/"]}, {"role": "user_agent", "op": "equals_any", "values": ["0/1.0"]}, {"role": "domain", "op": "equals_any", "values": ["cloud.0.security"]}, {"role": "url", "op": "contains_any", "values": ["cloud.0.security", "/_access/login"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_breachweave_nps_staging",
+      "title": "BreachWeave NPS client staged on a host",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "A command that fetches an NPS client from /files/nps/npc_ or starts it with -server= and -vkey=auto, or the npc download in proxy logs.",
+      "severity": "high",
+      "noise": "An authorised test with BreachWeave; NPS is also used by administrators for remote access, but -vkey=auto is the BreachWeave playbook.",
+      "families": ["endpoint", "proxy", "network"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/files/nps/npc_"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-server="]}, {"role": "cmdline", "op": "contains_any", "values": ["-vkey=auto"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "download",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/files/nps/npc_windows_amd64.exe", "/files/nps/npc_windows_386.exe", "/files/nps/npc_linux_amd64"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ctf_agent_ctfd_client",
+      "title": "CTF Agent CTFd client user agent",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests with the truncated user agent of CTF Agent's CTFd client, or the full Chrome 45 user agent it uses to pull from /api/v1/.",
+      "severity": "medium",
+      "noise": "CTF practice on a CTFd platform; the truncated user agent is rare but not unique to this tool.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "client",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "pull",
+          "kinds": ["any"],
+          "where": [
+            {"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/45.0.2454.85 Safari/537.36"]},
+            {"role": "url", "op": "contains_any", "values": ["/api/v1/"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_deadend_cli_network",
+      "title": "Deadend CLI setup downloads or trace collector",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A lookup of or request to the default trace collector crunch.straylabs.ai, a pull of its sandboxed_kali image, or a Deadend CLI release download.",
+      "severity": "high",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "collector",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["crunch.straylabs.ai"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "download",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/xoxruns/sandboxed_kali/", "deadend-linux-x86_64-unknown-linux-gnu.tar.gz", "deadend-macos-aarch64-apple-darwin.tar.gz", "deadend-cli-linux-x86_64.tar.gz", "deadend-cli-macos-aarch64.tar.gz"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_kaligpt_download",
+      "title": "KaliGPT installer or web launcher URL",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "Requests for the KaliGPT installer or repositories (SudoHopeX/KaliGPT, SudoHopeX/OpenSearchAPI) or the KaliGPT custom GPT.",
+      "severity": "medium",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["SudoHopeX/KaliGPT", "SudoHopeX/OpenSearchAPI.git", "g-xouSQobsE-kaligpt"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_openhack_network",
+      "title": "OpenHack vendor hosts, release download or user agents",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Traffic to the OpenHack service (api, app, install.openhack.com), its release downloads, or the openhack and Chrome/125.0 fetch user agents.",
+      "severity": "high",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "vendor",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["api.openhack.com", "app.openhack.com", "install.openhack.com"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "release",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/openhackai/OpenHack/releases/download/"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "equals_any", "values": ["openhack", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_ai_network",
+      "title": "pentest-ai telemetry, cloud sync or redirect canary",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Lookups of or requests to telemetry.pentestai.xyz, app.pentestai.xyz or r.pentestai.xyz, or the pentest-ai-telemetry user agent.",
+      "severity": "high",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked. A server resolving r.pentestai.xyz followed an injected redirect.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "domain",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["telemetry.pentestai.xyz", "app.pentestai.xyz", "r.pentestai.xyz"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["pentest-ai-telemetry/"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestgpt_inspector",
+      "title": "PentestGPT runs in an UnifiedAgent Inspector",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to an Inspector run page for a PentestGPT trial supervisor (/api/runs/trial-...--supervisor-r).",
+      "severity": "medium",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/api/runs/trial-"]},
+            {"role": "url", "op": "contains_any", "values": ["--supervisor-r", "--executor-"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_raptor_clients",
+      "title": "RAPTOR client user agents leaving the network",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests with a RAPTOR client user agent: its core client and SCA check, the NVD, environment, container and provenance helpers, or its CVE environment tools.",
+      "severity": "high",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["(+https://github.com/gadievron/raptor)", "raptor-nvd/", "raptor-env-verify/", "raptor-container-evidence/", "raptor-uv-provenance/", "raptor-cvefix-envs/"]}, {"role": "user_agent", "op": "equals_any", "values": ["raptor-sca", "cve-env/0.1 (agentic CVE env builder)", "cve-diff/0.1 (+https://github.com/cve-diff)"]}]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_sage_mythic_sharphound_fetch",
+      "title": "Sage (Mythic) SharpHound 2.13.0 download by python-requests",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "SharpHound v2.13.0 for Windows x86 downloaded from GitHub with a python-requests user agent, the way Sage fetches it.",
+      "severity": "high",
+      "noise": "A red team or an AD assessment tool fetching SharpHound from a script; check the host.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "fetch",
+          "kinds": ["any"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/SpecterOps/SharpHound/releases/download/v2.13.0/SharpHound_v2.13.0_windows_x86.zip"]},
+            {"role": "user_agent", "op": "contains_any", "values": ["python-requests/"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_strix_network",
+      "title": "Strix telemetry, results viewer or campaign infrastructure",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Lookups of or requests to the Strix telemetry name strix.gateway.scarf.sh, calls to a results viewer steering API, or traffic to the infrastructure published for the campaign that used Strix.",
+      "severity": "high",
+      "noise": "A tester or developer using this framework from your network; check the host and whether a test was booked. The campaign domains and addresses are published indicators and can be reassigned over time.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "telemetry",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["strix.gateway.scarf.sh"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "viewer",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/api/agents/steer"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "campaign_domain",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["b8t.shop", "cdn.netlfjs.com", "js-static.com", "jsnetlify.com", "medbooksource.com", "netlifyjs.com", "newssjs.com", "static-js.com", "traffic-analyzer.net", "x1opay.co"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_vulnbot_kb_api",
+      "title": "VulnBot knowledge base API in web and proxy logs",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to the knowledge base API paths of VulnBot's RAG server (list, create, upload, search, download, delete).",
+      "severity": "medium",
+      "noise": "Other RAG servers built on the same framework expose the same paths; check the server.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/knowledge_base/list_knowledge_bases", "/knowledge_base/create_knowledge_base", "/knowledge_base/upload_docs", "/knowledge_base/search_docs", "/knowledge_base/download_doc", "/knowledge_base/delete_knowledge_base"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_apex_services",
+      "title": "Pensar Apex install, update or model gateway traffic",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "A host fetching the Pensar Apex installer or npm package, or reaching its model gateway gateway.pensar.dev.",
+      "severity": "high",
+      "noise": "A developer installing Pensar Apex for an approved assessment.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/@pensar/apex", "/@pensar%2fapex", "pensarai.com/install.sh", "pensarai.com/apex.ps1"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["url"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["gateway.pensar.dev"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cairn_campaign_infra",
+      "title": "Traffic to or from published Cairn campaign infrastructure",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A DNS lookup or web request for the skimmer, staging or C2 domains of the card-theft campaign run with Cairn, or any connection or sign-in from or to its published addresses.",
+      "severity": "high",
+      "noise": "Published addresses can be reassigned; check each hit against the indicator's reported date. Researchers also resolve these names.",
+      "families": ["endpoint", "network", "proxy", "identity", "cloud"],
+      "legs": [
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["medbooksource.com", "traffic-analyzer.net", "b8t.shop", "netlfjs.com", "x1opay.co", "static-js.com", "js-static.com", "jsnetlify.com", "netlifyjs.com", "newssjs.com"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrikeai_console_host",
+      "title": "CyberStrikeAI console, implant builds or C2 listener on a host",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "The cyberstrike-ai console binary and the processes it starts (go build for implants), its implant build folder tmp/c2/payloads and beacon_*_p_ files, and a request for an exposed /CyberStrikeAI/data/conversations.db.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running the CyberStrikeAI console.",
+      "families": ["endpoint", "proxy", "network"],
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "process_any", "op": "contains_any", "values": ["cyberstrike-ai"]}],
+          "keys": ["host", "process_any"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "file_path", "op": "contains_any", "values": ["/tmp/c2/payloads/", "\\tmp\\c2\\payloads\\"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["beacon_"]}, {"role": "file_path", "op": "contains_any", "values": ["_p_"]}, {"role": "file_path", "op": "contains_any", "values": ["/c2/", "\\c2\\"]}]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        },
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/CyberStrikeAI/data/conversations.db"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrikeai_c2",
+      "title": "CyberStrikeAI user agents, implant check-ins or published infrastructure",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "CyberStrikeAI console and build user agents, its implant user agent and check-in paths (/tasks?session_id=), the X-Implant-Token header or the curl beacon one-liner on a host, its published domain fastcdn.bar, addresses and implant hash.",
+      "severity": "high",
+      "noise": "An authorised test with CyberStrikeAI; published addresses can be reassigned, so check the indicator's reported date.",
+      "families": ["endpoint", "proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["CyberStrikeAI/", "CyberStrikeAI-Docker-build"]}, {"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]}, {"role": "url", "op": "contains_any", "values": ["/tasks?session_id="]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["X-Implant-Token"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["od -An -N32 -tx1 /dev/urandom"]}, {"role": "cmdline", "op": "contains_any", "values": ["check_in"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["fastcdn.bar"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_decepticon_network",
+      "title": "Decepticon user agents, API routes or telemetry gateway",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Decepticon's own user agents and the Decepticon/ token, user agent templates sent with <CHROME_VER>, <FIREFOX_VER> or <CURRENT_VER> unfilled, requests to /_decepticon/ or its installer, and lookups of its telemetry gateway or decepticon.red.",
+      "severity": "high",
+      "noise": "An authorised test with Decepticon; a visit to the project's web site also resolves decepticon.red.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["Decepticon/", "<CHROME_VER>", "<FIREFOX_VER>", "<CURRENT_VER>", "decepticon-telemetry/", "decepticon-roe/", "decepticon-http-sandbox/"]}, {"role": "url", "op": "contains_any", "values": ["/_decepticon/", "decepticon.red/install"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["decepticon-telemetry-gateway.purpleailab.workers.dev", "decepticon.red"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hacksynth_kali_download",
+      "title": "Kali headless metapackage download through a proxy",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "A proxy request for the kali-linux-headless package that the HackSynth attackbox setup installs.",
+      "severity": "medium",
+      "noise": "Anyone building a Kali image downloads this package; a download from a host that should not run Kali is the signal.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["kali-linux-headless"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["url"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hexstrike_tool_api",
+      "title": "HexStrike tool API called on port 8888",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to the HexStrike server's tool API (:8888/api/tools/ or :8888/api/command): an AI assistant driving security tools through it.",
+      "severity": "high",
+      "noise": "An authorised test where the operator drives HexStrike from another host.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": [":8888/api/tools/", ":8888/api/command"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["url", "dst_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_lazyown_beacon_download",
+      "title": "LazyOwn beacon quick-start download or its quick-tunnel lookups",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "The LazyOwn beacon one-liners: curl -sk to /tmp/.dbus and chmod +x /tmp/.dbus on Linux, iwr -Uri for win.exe saved as svchost.exe on Windows, and Cloudflare quick-tunnel lookups by the /tmp/.dbus beacon.",
+      "severity": "critical",
+      "noise": "Only an authorised test with LazyOwn explains a beacon download; the host runs a LazyOwn implant.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["curl -sk"]}, {"role": "cmdline", "op": "contains_any", "values": ["-o /tmp/.dbus"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["chmod +x /tmp/.dbus"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["iwr -Uri"]}, {"role": "cmdline", "op": "contains_any", "values": ["win.exe"]}, {"role": "cmdline", "op": "contains_any", "values": ["\\svchost.exe"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query"],
+          "where": [
+            {"role": "domain", "op": "contains_any", "values": [".trycloudflare.com"]},
+            {"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/tmp/.dbus"]}, {"role": "process_path", "op": "contains_any", "values": ["/tmp/.dbus"]}]}
+          ],
+          "keys": ["host", "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_lazyown_c2_network",
+      "title": "LazyOwn beacon routes, user agents or DNS C2 zone",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "LazyOwn on the wire: its beacon and operator user agents, the Gmail API beacon route on a non-Google host, beacon, stage and BOF routes on a Cloudflare quick tunnel, the default Chrome 58 beacon user agent on port 4444, its bootstrap download, and lookups of the c2.lazyown.org zone.",
+      "severity": "high",
+      "noise": "An authorised test with LazyOwn.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["LAzyOwnRedTeam", "Chrome/120.0.0.0 Firefox/120.0", "LazyOwn/1.0", "lazyown-depconfuse/"]}, {"role": "url", "op": "contains_any", "values": ["raw.githubusercontent.com/grisuno/LazyOwn/main/bootstrap.sh"]}, {"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/gmail/v1/users/"]}, {"role": "domain", "op": "not_contains_any", "values": ["google.com", "googleapis.com"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "domain", "op": "contains_any", "values": [".trycloudflare.com"]}, {"role": "url", "op": "contains_any", "values": ["/gmail/v1/users/", "/command/", "/api/poll/", "/stage/beacon", "/stage/config", "/bof/"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "user_agent", "op": "contains_any", "values": ["Chrome/58.0.3029.110 Safari/537.3"]}, {"role": "cmdline", "op": "any", "of": [{"role": "dst_port", "op": "equals_num", "values": ["4444"]}, {"role": "url", "op": "contains_any", "values": [":4444/"]}]}]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["c2.lazyown.org"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentagi_network",
+      "title": "PentAGI update service, console API or published infrastructure",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Lookups of or requests to the PentAGI update service (update.pentagi.com, support.pentagi.com), its update check through a custom host, its GraphQL playground, its console /api/v1/info and /api/v1/graphql on ports 8443, 8666 or 8765, and traffic from or to addresses published for PentAGI.",
+      "severity": "high",
+      "noise": "An authorised test with PentAGI; other GraphQL servers also serve a playground, and published addresses can be reassigned.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["update.pentagi.com", "support.pentagi.com"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        },
+        {
+          "name": "url",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["/api/v1/proxy/updates/pentagi/check", "/api/v1/graphql/playground"]}, {"role": "cmdline", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/v1/info", "/api/v1/graphql"]}, {"role": "cmdline", "op": "any", "of": [{"role": "dst_port", "op": "equals_num", "values": ["8443", "8666", "8765"]}, {"role": "url", "op": "contains_any", "values": [":8443/", ":8666/", ":8765/"]}]}]}]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["url"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_copilot_web",
+      "title": "Pentest Copilot user agent or console API in web or proxy logs",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Pentest Copilot's CTFd client user agent (PentestCopilot/) and calls to its console's /api/auth/registration-status. In your web server logs the console call means you serve a console; through your proxy, someone opened one.",
+      "severity": "high",
+      "noise": "An authorised test or a lab console. Its scans of targets look like the stock Kali tools.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["PentestCopilot/"]}, {"role": "url", "op": "contains_any", "values": ["/api/auth/registration-status"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestcode_pivot_tunnel",
+      "title": "PentestCode pivot binary staging or tunnel agent on a foothold",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "On a host PentestCode reached: a pivot binary decoded from /tmp/<name>.b64 and made executable, or a chisel reverse SOCKS client or ligolo-ng agent started from /tmp on its default ports (8000, 11601).",
+      "severity": "high",
+      "noise": "Admins rarely run chisel or ligolo from /tmp; an authorised test with PentestCode is the usual benign cause. The agent writes these from recipes, so the exact form can vary.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["base64 -d /tmp/"]}, {"role": "cmdline", "op": "contains_any", "values": [".b64 > /tmp/"]}, {"role": "cmdline", "op": "contains_any", "values": ["chmod +x /tmp/"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/tmp/"]}, {"role": "cmdline", "op": "contains_any", "values": [" client "]}, {"role": "cmdline", "op": "contains_any", "values": [":8000 R:"]}, {"role": "cmdline", "op": "contains_any", "values": [":socks"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/tmp/"]}, {"role": "cmdline", "op": "contains_any", "values": [" -connect "]}, {"role": "cmdline", "op": "contains_any", "values": [":11601"]}, {"role": "cmdline", "op": "contains_any", "values": ["-ignore-cert"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_sapper_v2_board",
+      "title": "sapper-v2 engagement graph board polled over the web",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "Requests to the sapper-v2 engagement graph board (/__sapper_graph__/) in web, proxy or endpoint URL events: an operator watching a running campaign.",
+      "severity": "high",
+      "noise": "An authorised test or a CTF benchmark run with sapper-v2.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/__sapper_graph__/"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["url", "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrike_network",
+      "title": "CyberStrike client traffic",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "The cyberstrike/ user agent on Copilot and Codex sign-in calls, or the hosted brain service at brain.cyberstrike.io.",
+      "severity": "medium",
+      "noise": "A developer or security team running CyberStrike; an authorised test with this framework.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["cyberstrike/"]}, {"role": "domain", "op": "contains_any", "values": ["brain.cyberstrike.io"]}, {"role": "url", "op": "contains_any", "values": ["brain.cyberstrike.io/v1/ws"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_luan1aoagent_sandbox_tunnel",
+      "title": "LuaN1aoAgent chisel sandbox tunnel",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "LuaN1aoAgent starts chisel server --reverse --keyfile /run/luanniao/chisel.key on port 19090 for its network sandbox.",
+      "severity": "high",
+      "noise": "A researcher running LuaN1aoAgent; an authorised test with this framework. Check which hosts connect to the tunnel.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/run/luanniao/"]}, {"role": "file_path", "op": "contains_any", "values": ["/run/luanniao/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["chisel"]}, {"role": "cmdline", "op": "contains_any", "values": ["--reverse"]}, {"role": "cmdline", "op": "contains_any", "values": ["19090"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_z3r0_proxy_check",
+      "title": "Z3r0 egress proxy test",
+      "tactic": "TA0011",
+      "technique": "T1090.002",
+      "techniqueName": "External Proxy",
+      "description": "The Z3r0-Proxy-Test/1.0 user agent, sent to gstatic generate_204 when Z3r0 tests a proxy in its egress pool.",
+      "severity": "high",
+      "noise": "A red team running Z3r0; an authorised test with this framework. The proxy sees the request, the target does not.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["z3r0-proxy-test"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_agent_cli_model_api",
+      "title": "AI agent CLI calling a Chinese model API or model gateway",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A request with an AI coding agent's user agent (Qwen Code, Kimi CLI, opencode, Claude Code, Codex, pi) to a Chinese model API or a model gateway such as OpenRouter or Novita.",
+      "severity": "medium",
+      "noise": "Developers who use these agents with a Chinese model or a gateway; a server address or a host with no developer is the signal.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [
+            {"role": "user_agent", "op": "contains_any", "values": ["QwenCode/", "KimiCLI/", "opencode/", "claude-cli/", "codex_exec/", "codex_cli_rs/", "pi/0."]},
+            {"role": "domain", "op": "contains_any", "values": ["api.deepseek.com", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "open.bigmodel.cn", "api.z.ai", "api.moonshot.cn", "api.moonshot.ai", "api.kimi.com", "code.kimi.com", "api.kimi.ai", "api.minimax.io", "api.minimax.cn", "api.minimaxi.com", "ark.cn-beijing.volces.com", "api.siliconflow.cn", "api.siliconflow.com", "api.stepfun.com", "api.stepfun.ai", "tokenhub.tencentmaas.com", "api.lkeap.cloud.tencent.com", "api.hunyuan.cloud.tencent.com", "qianfan.baidubce.com", "api.xiaomimimo.com", "api-inference.modelscope.cn", "openrouter.ai", "api.novita.ai", "zenmux.ai", "api.ofox.ai", "api.together.xyz", "api.groq.com", "api.tensorx.ai"]}
+          ],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["user", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_model_api_first_seen",
+      "title": "Source reaches a Chinese model API or model gateway for the first time",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A host or address resolves or calls a Chinese model API (DeepSeek, Qwen DashScope, GLM, Kimi, MiniMax, Volcengine Ark, SiliconFlow, StepFun, Hunyuan, Qianfan, ModelScope) or a model gateway, with no such call in the 14-day baseline of the same query. An agentic attack console on your infrastructure calls its model this way.",
+      "severity": "medium",
+      "noise": "New developer tooling and AI pilots; a server, a domain controller or a host with no developer is the signal.",
+      "families": ["endpoint", "proxy", "network"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["api.deepseek.com", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "open.bigmodel.cn", "api.z.ai", "api.moonshot.cn", "api.moonshot.ai", "api.kimi.com", "code.kimi.com", "api.kimi.ai", "api.minimax.io", "api.minimax.cn", "api.minimaxi.com", "ark.cn-beijing.volces.com", "api.siliconflow.cn", "api.siliconflow.com", "api.stepfun.com", "api.stepfun.ai", "tokenhub.tencentmaas.com", "api.lkeap.cloud.tencent.com", "api.hunyuan.cloud.tencent.com", "qianfan.baidubce.com", "api.xiaomimimo.com", "api-inference.modelscope.cn", "openrouter.ai", "api.novita.ai", "zenmux.ai", "api.ofox.ai", "api.together.xyz", "api.groq.com", "api.tensorx.ai"]}],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["user", "user_agent", "process"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 2},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_go_client_model_api",
+      "title": "Go HTTP client calling a model API",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A request with the default Go-http-client user agent to a model API or model gateway: a Go program such as an ARTEX, PentAGI or CyberStrikeAI console calling its model.",
+      "severity": "medium",
+      "noise": "In-house Go services that call a model API without setting a user agent; confirm the source host runs such a service.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [
+            {"role": "user_agent", "op": "contains_any", "values": ["Go-http-client/"]},
+            {"role": "domain", "op": "contains_any", "values": ["api.deepseek.com", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "open.bigmodel.cn", "api.z.ai", "api.moonshot.cn", "api.moonshot.ai", "api.kimi.com", "code.kimi.com", "api.kimi.ai", "api.minimax.io", "api.minimax.cn", "api.minimaxi.com", "ark.cn-beijing.volces.com", "api.siliconflow.cn", "api.siliconflow.com", "api.stepfun.com", "api.stepfun.ai", "tokenhub.tencentmaas.com", "api.lkeap.cloud.tencent.com", "api.hunyuan.cloud.tencent.com", "qianfan.baidubce.com", "api.xiaomimimo.com", "api-inference.modelscope.cn", "openrouter.ai", "api.novita.ai", "zenmux.ai", "api.ofox.ai", "api.together.xyz", "api.groq.com", "api.tensorx.ai", "api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "api.mistral.ai", "api.x.ai"]}
+          ],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["user", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_rotating_proxy_probe",
+      "title": "One site probed with attack payloads from many addresses",
+      "tactic": "TA0011",
+      "technique": "T1090.002",
+      "techniqueName": "External Proxy",
+      "description": "At least 50 different source addresses send requests with attack payloads (SQL injection, traversal, script tags, template or expression injection, .git or .env paths, wp-config, phpinfo) to one site within 40 minutes: one prober rotating through a residential or cloud proxy pool.",
+      "severity": "medium",
+      "noise": "Internet-wide scanning campaigns hit many sites from many addresses; a campaign focused on one of your sites, with few requests per address, is the signal.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["union+select", "union%20select", "union select", "sleep(", "extractvalue", "../", "%2e%2e", "/etc/passwd", "<script", "%3cscript", "${", "{{", "/.git/", "/.env", "wp-config", "phpinfo"]}],
+          "keys": ["domain", "src_ip"],
+          "optionalKeys": ["user_agent"],
+          "bucketMinutes": 40
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "domain", "distinctOf": "src_ip", "min": 50, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_transfer_tool_callback",
+      "title": "curl, wget or netcat to a callback or tunnel service",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "curl, wget or netcat with a command line that names webhook.site, an oast or interact.sh host, ngrok or trycloudflare.com, or netcat with -e or -c to run a shell.",
+      "severity": "high",
+      "noise": "Developers testing webhooks or tunnels by hand; on a server or under a service account it is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"op": "any", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["curl", "wget", "ncat"]}, {"role": "spawn_child", "op": "equals_any", "values": ["nc", "nc.exe"]}]},
+            {"op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["webhook.site", "oast.", "interact.sh", "ngrok", "trycloudflare.com"]}, {"op": "all", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["ncat", "nc.exe"]}, {"role": "cmdline", "op": "contains_any", "values": [" -e ", " -c "]}]}, {"op": "all", "of": [{"role": "spawn_child", "op": "equals_any", "values": ["nc"]}, {"role": "cmdline", "op": "contains_any", "values": [" -e ", " -c "]}]}]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "spawn_child", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_adaptixc2_beacon_ua",
+      "title": "AdaptixC2 default beacon user agent",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A web request with the user agent of AdaptixC2's default HTTP profile (Firefox 20 on Windows NT 6.2).",
+      "severity": "high",
+      "noise": "A very old browser string; an authorised test with AdaptixC2 is the usual benign explanation.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 6.2; rv:20.0) Gecko/20121202 Firefox/20.0"]}],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["url", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_vshell_stager",
+      "title": "SNOWLIGHT stager fetching a VShell payload",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "A request whose URL carries the a, h, t and p parameters of the SNOWLIGHT stager that downloads VShell.",
+      "severity": "high",
+      "noise": "Few applications use this exact parameter set; confirm the parameter order in the URL.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/?a="]},
+            {"role": "url", "op": "contains_any", "values": ["&h="]},
+            {"role": "url", "op": "contains_any", "values": ["&t="]},
+            {"role": "url", "op": "contains_any", "values": ["&p="]}
+          ],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["url", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_frp_nps_tunnel",
+      "title": "FRP or NPS reverse tunnel client",
+      "tactic": "TA0011",
+      "technique": "T1572",
+      "techniqueName": "Protocol Tunneling",
+      "description": "The frpc client, an frpc config file (toml, ini, yaml, yml, json) on a command line, NPS client arguments (-server= with -vkey=), or the npc client with -server=, -config= or install.",
+      "severity": "high",
+      "noise": "Developers expose local services with FRP; on a server it is a reverse tunnel out of the network.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [{"op": "any", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["frpc"]}, {"role": "cmdline", "op": "contains_any", "values": ["frpc.toml", "frpc.ini", "frpc.yaml", "frpc.yml", "frpc.json"]}, {"op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-server="]}, {"role": "cmdline", "op": "contains_any", "values": ["-vkey="]}]}, {"op": "all", "of": [{"role": "spawn_child", "op": "equals_any", "values": ["npc", "npc.exe"]}, {"role": "cmdline", "op": "contains_any", "values": ["-server=", "-config=", " install"]}]}]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "spawn_child", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

@@ -15,6 +15,8 @@ Limits this runner is built around (same measurement):
     with exponential backoff plus jitter, every query cancelled when done
   * a query is dead 30 s after launch or after the last poll; poll every 1 s
   * many short queries are already complete in the launch response; use it
+  * a transient slice failure (5xx, expired query, network error) is retried in
+    place with backoff, then the slice is split; a 400 fails the run at once
 
 Zero dependencies (stdlib only), so deployers can vendor this file as is.
 
@@ -40,11 +42,16 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+
+# Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
+# tools/check_user_agent.py keeps the version equal to the plugin version.
+USER_AGENT = "s1-secops-skills/1.4.11"
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -57,6 +64,10 @@ POLL_INTERVAL_S = 1.0       # the query expires 30 s after the last poll
 SLICE_DEADLINE_S = 120.0    # per slice; a slice that runs longer is split in two
 MIN_SLICE_S = 15 * 60       # never split below 15 minutes
 LAUNCH_RETRIES = 8
+SLICE_RETRIES = 3           # transient slice failures retried in place before the slice is split
+# A launch 500 whose body says the backend is busy, not that the query is wrong.
+TRANSIENT_500 = re.compile(r"RequestLimitExceeded|ProvisionedThroughput|throttl|rate.?limit|timed? ?out|"
+                           r"temporarily|unavailable|try again", re.I)
 
 
 class LRQError(RuntimeError):
@@ -99,6 +110,7 @@ class Stats:
     launches: int = 0
     launch_429: int = 0
     splits: int = 0
+    retries: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add(self, **kw: int) -> None:
@@ -108,7 +120,7 @@ class Stats:
 
     def as_dict(self) -> Dict[str, int]:
         return {"calls": self.calls, "launches": self.launches,
-                "launch_429": self.launch_429, "splits": self.splits}
+                "launch_429": self.launch_429, "splits": self.splits, "retries": self.retries}
 
 
 class LRQClient:
@@ -130,7 +142,7 @@ class LRQClient:
               ftag: Optional[str] = None) -> Tuple[int, dict, dict]:
         self.bucket.take()
         self.stats.add(calls=1)
-        h = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
+        h = {"Authorization": "Bearer " + self.token, "Accept": "application/json", "User-Agent": USER_AGENT}
         if body is not None:
             h["Content-Type"] = "application/json"
         if ftag:
@@ -164,6 +176,7 @@ class LRQClient:
 
     def launch(self, query: str, start: str, end: str) -> Tuple[str, str, dict]:
         body = self._body(query, start, end)
+        empty_403 = plain_500 = 0
         for attempt in range(LAUNCH_RETRIES):
             self.stats.add(launches=1)
             code, j, h = self._call("POST", self.base, body)
@@ -174,7 +187,20 @@ class LRQClient:
                 time.sleep(min(wait, 16.0) + random.random() * 0.25)
                 continue
             if code >= 500:
+                # SDL also answers some invalid queries with a plain 500. A gateway error (502 to 504)
+                # or a 500 that names throttling or capacity is transient; any other 500 is retried
+                # once, then fails as the query's own error.
+                if code == 500 and not TRANSIENT_500.search(json.dumps(j)):
+                    plain_500 += 1
+                    if plain_500 > 1:
+                        raise LRQError(f"launch HTTP 500: {json.dumps(j)[:300]}", code, permanent=True)
                 time.sleep(min(0.5 * 2 ** attempt, 8.0))
+                continue
+            if code == 403 and not j and empty_403 == 0:
+                # A permission 403 carries an error body. A 403 with an empty body is transient:
+                # retry it once, then fail.
+                empty_403 += 1
+                time.sleep(min(0.5 * 2 ** attempt, 8.0) + random.random() * 0.25)
                 continue
             if code >= 400:
                 # 400 is the query (syntax, unknown EDR field, scope): retrying cannot fix it.
@@ -204,7 +230,10 @@ class LRQClient:
                 if code == 429:
                     continue
                 if code >= 400:
-                    raise LRQError(f"poll HTTP {code}: {json.dumps(j2)[:200]}", code, permanent=code < 500)
+                    # A 404 on a poll is an expired query (no poll inside 30 s), not a bad query:
+                    # it is transient, and the slice is relaunched.
+                    raise LRQError(f"poll HTTP {code}: {json.dumps(j2)[:200]}", code,
+                                   permanent=code < 500 and code != 404)
                 j = j2
             return j.get("data") or {}
         finally:
@@ -310,7 +339,10 @@ def run_sliced(client: LRQClient, query: str, start: datetime, end: datetime,
     """Run `query` over [start, end) as `slices` parallel slices and merge the results.
 
     A slice that is still running at `deadline_s` is split in two and re-run (down to 15
-    minutes). A permanent error (HTTP 400, for example a query error) fails the whole run.
+    minutes). A transient failure (launch still throttled, a 5xx on launch or poll, a 404 on a
+    poll for an expired query, a network error) is retried in place up to SLICE_RETRIES times
+    with backoff, then the slice is split. A 403 with an empty body on launch is retried once,
+    then fails. A permanent error (HTTP 400, for example a query error) fails the whole run.
     """
     merge = merge or Merge(mode="concat")
     t0 = time.monotonic()
@@ -318,14 +350,30 @@ def run_sliced(client: LRQClient, query: str, start: datetime, end: datetime,
     lock = threading.Lock()
 
     def one(a: datetime, b: datetime) -> List[Tuple[datetime, datetime]]:
-        try:
-            d = client.run(query, iso(a), iso(b), deadline_s)
-        except SliceTimeout:
-            if (b - a).total_seconds() / 2 < MIN_SLICE_S:
-                raise
-            client.stats.add(splits=1)
-            mid = a + (b - a) / 2
-            return [(a, mid), (mid, b)]
+        for attempt in range(SLICE_RETRIES):
+            try:
+                d = client.run(query, iso(a), iso(b), deadline_s)
+                break
+            except SliceTimeout:
+                if (b - a).total_seconds() / 2 < MIN_SLICE_S:
+                    raise
+                client.stats.add(splits=1)
+                mid = a + (b - a) / 2
+                return [(a, mid), (mid, b)]
+            except (LRQError, OSError) as e:
+                # Transient: launch still throttled, a 5xx, an expired query (poll 404), a network
+                # error. Retry in place with backoff, then split; a permanent error (400) fails the run.
+                if isinstance(e, LRQError) and e.permanent:
+                    raise
+                if attempt < SLICE_RETRIES - 1:
+                    client.stats.add(retries=1)
+                    time.sleep(min(2 * 2 ** attempt, 16.0) + random.random())
+                    continue
+                if (b - a).total_seconds() / 2 < MIN_SLICE_S:
+                    raise
+                client.stats.add(splits=1)
+                mid = a + (b - a) / 2
+                return [(a, mid), (mid, b)]
         with lock:
             parts.append(d)
         return []

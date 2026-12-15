@@ -20,6 +20,8 @@ Autonomous investigation orchestrator with user intake, three investigation mode
 
 Compatibility: requires the `powerquery`, `mgmt-console-api`, `sdl-api`, `sdl-log-parser`, `hyperautomation`, and `sdl-dashboard` skills, and the s1-secops-mcp server (threat intel: its built-in `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, optional `ti_shodan_*` when `SHODAN_API_KEY` is stored, or another provider the user has connected). Works with Claude Cowork.
 
+Customer-owned HTML reports: for a multi-host incident post-mortem, or to publish a report from this skill as a self-contained HTML file, use the `sdl-solutions` skill's incident post-mortem report (`sdl-solutions/references/incident-postmortem.md`). Its `sdl-solutions/scripts/postmortem/build_report.py --standalone-md` mode turns any `report.md` from this skill into a neutral HTML edition, provided the Markdown ends with its query appendix.
+
 ---
 
 ## Evidence discipline and verdict gates (non-negotiable)
@@ -252,7 +254,8 @@ Proceed? [YES | MODIFY | CANCEL]
 
 For LONG mode, include all 7 phases in the plan. For SHORT mode, show only Phase 1.
 For SWEEP mode, show the six sweep phases from `references/ttp-sweep.md` instead; the third-party
-block does not apply, because SWEEP already enumerates every source.
+block does not apply, because SWEEP already enumerates every source. For recurring, library-driven or
+CVE-led hunting with state between runs, use the `threat-hunter` skill instead of repeating SWEEP.
 Always show the optional third-party block at the bottom so the user knows it's available.
 
 If approval gates are OFF, omit the `→ APPROVAL GATE` lines from the plan.

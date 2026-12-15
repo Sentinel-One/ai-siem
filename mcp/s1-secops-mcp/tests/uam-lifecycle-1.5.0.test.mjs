@@ -392,7 +392,7 @@ test('uam_set_verdict tool handler surfaces MISSING_PERMISSION as a thrown error
   } finally { m.restore(); }
 });
 
-// ─── LRQ: a poll 404 "Requested token ... not found" relaunches once ─────────
+// ─── LRQ: a poll 404 "Requested token ... not found" relaunches the query ─────
 
 function mockLrq(pollPlan) {
   process.env.S1_CONSOLE_URL = 'https://mgmt.example.invalid';
@@ -430,11 +430,11 @@ test('LRQ: one poll 404 "Requested token ... not found" relaunches the query and
   } finally { m.restore(); }
 });
 
-test('LRQ: a second poll 404 after the relaunch is fatal', async () => {
-  const m = mockLrq([404, 404]);
+test('LRQ: a poll 404 after four relaunches is fatal', { timeout: 60000 }, async () => {
+  const m = mockLrq([404, 404, 404, 404, 404]);
   try {
     await assert.rejects(() => s1.lrqRun("dataSource.name='X' | group n=count()", { includeMetering: true }),
-      /LRQ poll failed \(404\).*not found.*after one relaunch/);
-    assert.equal(m.log.filter((l) => l.startsWith('POST')).length, 2, 'exactly one relaunch');
+      /LRQ poll failed \(404\).*not found.*after 4 relaunches/);
+    assert.equal(m.log.filter((l) => l.startsWith('POST')).length, 5, 'four relaunches');
   } finally { m.restore(); }
 });

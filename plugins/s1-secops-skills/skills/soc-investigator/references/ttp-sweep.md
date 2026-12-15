@@ -8,6 +8,12 @@ and `references/evidence-and-verdict-discipline.md` apply unchanged. The hunt re
 `references/correlation-and-hunt-methodology.md` applies; this file is the runbook that operationalises
 it for a whole-window sweep.
 
+SWEEP is one pass, led by the alert stream. For library-driven hunting across every source with no
+alert at all (role-based hunts across every ATT&CK tactic, agentic attack frameworks included,
+baselines and suppressions kept between runs, CVE-led hunts from the tenant's own exploitable
+vulnerabilities), use the `threat-hunter` skill. It
+hands a finding that clears its entry gate back here as a MEDIUM or LONG investigation on the entity.
+
 ## Phase 0: Scope confirmation (2 min)
 
 Establish, and state back to the user, before any query:

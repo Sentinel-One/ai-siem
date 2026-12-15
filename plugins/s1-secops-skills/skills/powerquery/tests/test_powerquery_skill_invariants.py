@@ -172,6 +172,12 @@ class LiveFindings20261009(unittest.TestCase):
         self.assertRegex(self.rules, r"(?i)per-console setting")
         self.assertRegex(self.rules, r"(?i)do not retry")
 
+    def test_scheduled_rule_limit_is_documented(self):
+        self.assertIn(
+            "Reached the limit of 300 enabled scheduled rules for this account. "
+            "To raise it, contact support to request a higher limit.", self.rules)
+        self.assertRegex(self.rules, r"(?i)count headroom before a bulk deploy")
+
     def test_disable_streaks_logic_lives_under_scheduled_params(self):
         self.assertIn("`data.scheduledParams.disableStreaksLogic`", self.rules)
         self.assertIn("data: dict_values(['disableStreaksLogic']): Unknown field",

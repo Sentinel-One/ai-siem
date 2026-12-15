@@ -120,7 +120,7 @@ test('s1_api_get in the container refuses outputFile BEFORE calling the API, wit
 
 test('every outputFile tool description carries the Docker sentence', () => {
   const want = /Under the Docker launcher only the folder set with `install --output-dir` is shared with the host \(Windows: pass paths under `\/output`\); if none is set, tell the user to run it rather than writing elsewhere\./;
-  const names = ['powerquery_run', 's1_api_get', 's1_api_download', 'ha_export_workflow'];
+  const names = ['powerquery_run', 's1_api_get', 's1_api_post', 's1_api_download', 'ha_export_workflow'];
   for (const n of names) {
     const t = tool(n);
     assert.ok(t, `${n} is registered`);

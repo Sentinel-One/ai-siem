@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - s1-secops-mcp 1.6.8 and s1-secops-skills plugin 1.4.11: PowerQuery retries, Threat Hunter user field
+
+- s1-secops-mcp: `powerquery_run` retries a launch 500 that names backend throttling and an empty launch 403 once; a plain 500 is still returned at once. A query that expires while polled is relaunched up to four times with backoff.
+- threat-hunter: the registry counts the distinct values of each user, host and IP field per source. A field with one value, or far fewer values than another field for the same role, is not a hunt's grouping key; the user role gains fallback paths (`actor.user.uid`, `unmapped.userIdentity.arn`) used only when every primary field is collapsed.
+- CLAUDE.md: a launch 500 that reads `Throughput exceeds the current capacity` is throttling, retried like a 429; check an identity field's distinct count across a source before reading a cross-hunt overlap as a chain.
+- Image: base unchanged; no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.6.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.8.md).
+
+### Added - s1-secops-mcp 1.6.7 and s1-secops-skills plugin 1.4.11: Threat Hunter skill
+
+- threat-hunter (new skill): alert-free hunting across every connected source and ATT&CK tactic. 402 role-based hunts compiled against each source's real fields, a baseline pass, targeted hunts and 83 DFIR queries, run state with baselines and suppressions, per-tenant tuning and private hunt packs. Scoring lowers hits from hunts that fire on many entities and raises hosts with a KEV or critical CVE. Threat-led hunting ranks the tenant's open vulnerability findings (KEV, exploited in the wild, EPSS, exploit maturity, risk score) and hunts the affected assets. Reports through the incident post-mortem engine as report type `hunt`. Guide: [skills](plugins/s1-secops-skills/docs/skills.md#threat-hunter).
+- threat-hunter: 272 hunts for AI agent attack frameworks such as ARTEX, 215 over 82 named frameworks and 57 for attacking-agent behaviour, plus the frameworks' published indicators for the IOC sweep; adapted from agentic-attack-detections (MIT). New roles `user_agent` and `error_code`; the `url` role also reads URL path and query string fields.
+- query execution (threat-hunter, `lrq_sliced.py`, `pq.py`): transient failures retry with backoff before a split; a 400 fails at once and a launch 500 with no detail is retried once.
+- threat-hunter: indicator sweeps from outside intel (detections.ai optional, VirusTotal and Shodan enrichment), one-day query slices for any window over two days (windows over 15 days run in parts and recombine exactly), automatic re-splitting of queries that time out, hit a 429 or 5xx, or are dropped by the server, and a completeness check so every run reaches its report.
+- threat-hunter: an error that is neither a timeout nor a request error is split and rerun once, then reported; a second run on the same case stops instead of overwriting the first.
+- threat-hunter: short windows split and heal, `resplit --slices 1` for busy tenants, partial results counted and disclosed in the report, query and signal budgets shared across targets and hunts, a one-day registry probe with sibling fields and per-type discriminator values, typed IOC lines and control batches, and `--inline` plans for an MCP with no shared output folder.
+- s1-secops-mcp: `s1_api_post` accepts `outputFile` and `overwrite`; the response goes to disk and the tool returns a summary (total count, paging cursor, rows on the page, bytes, SHA-256).
+- mgmt-console-api: a reference for the vulnerability and misconfiguration findings GraphQL.
+- sdl-solutions: report type `hunt` in the incident post-mortem report.
+- soc-investigator, powerquery, sdl-dashboard: pointers to Threat Hunter and the findings GraphQL.
+- Image: base unchanged (the current distroless Node 24 build); no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.6.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.7.md).
+
+### Added - s1-secops-mcp 1.6.6 and s1-secops-skills plugin 1.4.11: incident post-mortem report, named User-Agent, launcher exit
+
+- sdl-solutions: the incident post-mortem report (solution 16). A customer-owned, offline HTML report (plus Markdown) built read-only from the console and the Data Lake, in three shapes (intrusion, single alert, non-endpoint), with secrets masked at ingest and every executed query in an annex. Guide: [incident post-mortem report](plugins/s1-secops-skills/docs/solutions/incident-postmortem.md).
+- s1-secops-mcp: every request (console, SDL, HEC, VirusTotal, Shodan) carries `User-Agent: s1-secops-mcp/1.6.6`, and Purple AI requests carry the same string. The skills' Python clients send `User-Agent: s1-secops-skills/1.4.11`.
+- Launcher (macOS, Linux): exits as soon as the container exits, so the client sees the server disconnect and can reconnect it; a signal during startup leaves no container behind.
+- mgmt-console-api, soc-investigator and sdl-solutions: Remote Shell. Who can open a session and who turned it on, the session activities and transcript, the session in EDR telemetry, checks before reading an alert on a session as hands-on-keyboard activity, and no exclusion for the session itself.
+- soc-investigator: investigation queries use verified EDR field names and run with strict EDR field checking.
+- Docs: every solution guide is linked from the plugin README.
+- Image: base updated to the current distroless Node 24 build (Node v24.24.0, glibc 2.41-12+deb13u6).
+- Plugin bundle rebuilt at 1.4.11.
+- Contributors: Pier-Luc Charbonneau (the incident post-mortem report solution and the SOC Investigator EDR field corrections).
+- Release notes: [s1-secops-skills 1.6.6](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.6.md).
+
 ### Added - s1-secops-mcp 1.6.5 and s1-secops-skills plugin 1.4.10: PowerQuery timing, exports and diagnostics
 
 - s1-secops-mcp: `powerquery_run` reports `elapsedMs` and SDL's completeness flags (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`) per result and per slice.

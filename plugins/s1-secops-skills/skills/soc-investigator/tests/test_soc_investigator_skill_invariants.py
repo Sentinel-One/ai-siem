@@ -403,5 +403,25 @@ class SweepModeIsRunnableAndHonest(unittest.TestCase):
         self.assertRegex(SWEEP, r"(?i)match count|matchCount")
 
 
+class EdrExamplesAndHtmlHandoff(unittest.TestCase):
+    def test_edr_examples_use_verified_fields_events_and_tool_windows(self):
+        for invalid in ("src.process.commandline", "tgt.process.commandline", "network.dns.domain",
+                        "event.timestamp", "registry_operation", "dns_request", "network_connect"):
+            self.assertNotIn(invalid, MODES)
+        for phase in (3, 5, 6):
+            section = MODES.split(f"### Phase {phase}:", 1)[1].split("### Phase ", 1)[0]
+            for arg in ("powerquery_run", "edrStrict: true", "startTime", "endTime"):
+                self.assertIn(arg, section, f"Phase {phase} is missing {arg}")
+        self.assertIn("event.type = 'Threat Intelligence Indicators'", MODES)
+        self.assertIn("tiIndicator.value", MODES)
+
+    def test_html_reports_hand_off_to_the_sdl_solutions_playbook(self):
+        output = (REFS / "output-structure.md").read_text(encoding="utf-8")
+        for name, doc in (("SKILL.md", SKILL), ("investigation-modes.md", MODES), ("output-structure.md", output)):
+            with self.subTest(document=name):
+                self.assertIn("sdl-solutions", doc)
+                self.assertRegex(doc, r"incident post-mortem report")
+
+
 if __name__ == "__main__":
     unittest.main()

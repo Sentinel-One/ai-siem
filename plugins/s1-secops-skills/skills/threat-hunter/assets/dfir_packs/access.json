@@ -1,0 +1,174 @@
+{
+  "family": "access",
+  "queries": [
+    {
+      "id": "c2_remote_tools",
+      "family": "access",
+      "title": "Remote access tools run (TeamViewer, AnyDesk, ScreenConnect, VNC, ngrok)",
+      "tactic": "TA0011",
+      "techniques": ["T1219"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "rat",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "process_any",
+                "op": "contains_any",
+                "values": [
+                  "teamviewer",
+                  "anydesk",
+                  "rustdesk",
+                  "screenconnect",
+                  "connectwise",
+                  "logmein",
+                  "bomgar",
+                  "beyondtrust",
+                  "splashtop",
+                  "vnc",
+                  "ngrok"
+                ]
+              },
+              {
+                "role": "cmdline",
+                "op": "contains_any",
+                "values": ["teamviewer", "anydesk", "rustdesk", "screenconnect", "ngrok"]
+              }
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"]],
+        "optionalKeys": ["cmdline"]
+      }
+    },
+    {
+      "id": "c2_vpn_tools",
+      "family": "access",
+      "title": "VPN and tunnelling clients run (Tailscale, WireGuard, OpenVPN, consumer VPNs)",
+      "tactic": "TA0011",
+      "techniques": ["T1572"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "vpn",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "process_any",
+                "op": "contains_any",
+                "values": [
+                  "tailscale",
+                  "openvpn",
+                  "wireguard",
+                  "nordvpn",
+                  "protonvpn",
+                  "expressvpn",
+                  "mullvad"
+                ]
+              },
+              {
+                "role": "cmdline",
+                "op": "contains_any",
+                "values": ["tailscale", "openvpn", "wireguard", "nordvpn", "protonvpn", "expressvpn"]
+              }
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"]],
+        "optionalKeys": ["cmdline"]
+      }
+    },
+    {
+      "id": "c2_remote_dns",
+      "family": "access",
+      "title": "DNS and web traffic to remote access platforms",
+      "tactic": "TA0011",
+      "techniques": ["T1219"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint", "proxy"],
+      "leg": {
+        "name": "ratdns",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "domain",
+            "op": "contains_any",
+            "values": [
+              "logmein.com",
+              "remotedesktop.google.com",
+              "anydesk.com",
+              "rdweb.wvd.microsoft.com",
+              "teamviewer.com",
+              "parsec.app",
+              "splashtop.com"
+            ]
+          }
+        ],
+        "keys": ["domain"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "c2_anonymizer",
+      "family": "access",
+      "title": "Web traffic to anonymizers, consumer VPNs and proxy-avoidance categories",
+      "tactic": "TA0011",
+      "techniques": ["T1090.003"],
+      "pivots": ["user", "host"],
+      "families": ["proxy"],
+      "leg": {
+        "name": "anon",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "domain",
+                "op": "contains_any",
+                "values": [
+                  "torproject.org",
+                  "protonvpn",
+                  "nordvpn",
+                  "expressvpn",
+                  "surfshark",
+                  "tunnelbear",
+                  "hide.me",
+                  "openvpn"
+                ]
+              },
+              {
+                "role": "url",
+                "op": "contains_any",
+                "values": [
+                  "torproject.org",
+                  "protonvpn",
+                  "nordvpn",
+                  "expressvpn",
+                  "surfshark",
+                  "tunnelbear",
+                  "hide.me",
+                  "openvpn"
+                ]
+              },
+              {"role": "web_category", "op": "contains_any", "values": ["anonymizer", "proxy avoidance"]}
+            ]
+          }
+        ],
+        "keys": ["domain"],
+        "optionalKeys": ["action", "web_category"]
+      }
+    }
+  ]
+}

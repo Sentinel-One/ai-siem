@@ -1,0 +1,20 @@
+{
+  "family": "ioc",
+  "queries": [
+    {
+      "id": "ioc_sweep",
+      "family": "ioc",
+      "title": "Where the indicator appears: hosts, users and sources",
+      "tactic": "TA0011",
+      "techniques": [],
+      "pivots": ["ip", "domain", "hash"],
+      "families": ["endpoint", "identity", "network", "proxy", "cloud", "saas", "email"],
+      "leg": {
+        "name": "sweep",
+        "kinds": ["any"],
+        "keys": [["host", "user", "src_ip", "email_recipient"]],
+        "optionalKeys": ["event_type"]
+      }
+    }
+  ]
+}

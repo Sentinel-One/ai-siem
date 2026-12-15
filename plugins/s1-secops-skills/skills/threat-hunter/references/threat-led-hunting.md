@@ -54,6 +54,19 @@ Pass `outputFile` on every `s1_api_post` call so the page goes to disk; the tool
 - No findings is a result: either no exploitable CVE, or vulnerability management is not licensed
   or not scanning that scope. Say which, from `totalCount` and the scope.
 
+## On the SentinelOne hosted MCP server
+
+Add `--target hosted` to `requests`, `next` and `assets`. Each request then names the `vuln_search`
+tool and carries its `arguments`: the same filters, EPSS sort and page size as above. To narrow to an
+account or site, add `"scope": {"scopeType": "ACCOUNT", "scopeIds": ["<accountId>"]}` to the
+arguments. The tool has no `outputFile`: save each response unchanged to a file and pass the files
+on as above.
+
+Its results carry neither KEV status nor exploit maturity. KEV comes from the `kev` set as before.
+Maturity is read as two sets, `maturity_high` and `maturity_functional`; pass their pages to `rank`
+with `--maturity-high` and `--maturity-functional`, which label each finding with the level its set
+was filtered on, so P2 and P3 come out right.
+
 ## Prioritisation
 
 `cve_rank.py rank` merges the pages per CVE and tiers them (run it once on the set pages, then

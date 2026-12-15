@@ -244,31 +244,31 @@ to work for post-import retrieval.
 
 **Permission**: `Hyper Automate.workflowsCreateEdit`
 
-**Query params**: same as single import (`accountIds`, `siteIds`, `groupIds`)
+Imports several workflows in one call. Use it for bulk deployments.
 
-Accepts multiple workflow objects. Use for bulk deployments.
+**Body** (`multipart/form-data`):
 
-**Body params** (multipart/form-data):
-
-- `file` (required): the batch import file (workflow JSON or ZIP archive)
-- `filter` (required): JSON-encoded string. Send `{}` for "no filter".
-  ⚠️ Sending `filter` as an **empty string** (`""`) triggers a server-side
-  parse error that surfaces as **HTTP 500**, *not* HTTP 4xx. If you see a 500
-  on batch import, suspect the `filter` field first.
-- `body` (optional): `{ "data": {...}, "filter": {"type": "JsonPath"|"JsonSchema", "value": "..."} }`
+- `file` (required): a ZIP archive of workflow JSON files, each in the shape that
+  `GET .../workflow-import-export/export` returns (`name`, `description`, `actions`, `notes`).
+  A bare JSON file returns HTTP 400 "Invalid payload supplied".
+- `filter` (required): a JSON string carrying the target scope, for example
+  `{"accountIds": ["<accountId>"]}`. Scope goes here, not in query parameters: with `filter` set
+  to `{}`, an account-scoped token gets HTTP 403 "Insufficient permissions" even when the query
+  carries `accountIds`. An empty string returns 422 "Field required"; `accountIds` as a plain
+  string instead of a list returns 500.
 
 Example:
 
 ```bash
-curl -X POST "$S1_CONSOLE/web/api/v2.1/hyper-automate/api/public/workflow-import-export/import/batch?siteIds=$SITE_ID" \
+curl -X POST "$S1_CONSOLE/web/api/v2.1/hyper-automate/api/public/workflow-import-export/import/batch" \
   -H "Authorization: ApiToken $TOKEN" \
-  -F "file=@workflows.json;type=application/json" \
-  -F 'filter={};type=application/json'
+  -F "file=@workflows.zip;type=application/zip" \
+  -F "filter={\"accountIds\": [\"$ACCOUNT_ID\"]};type=application/json"
 ```
 
-**Responses**: `201` success, `422` validation error (missing field),
-`403` (real permission check; fires only after schema validation passes;
-don't trust a 500 from a malformed `filter` as evidence about permissions).
+**Responses**: `201` success (empty body: find the imported workflows by name in the workflow
+list), `400` file not a ZIP of workflow JSON, `403` scope missing or not allowed for the token,
+`422` missing field.
 
 ---
 

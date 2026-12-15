@@ -39,6 +39,7 @@ Run this checklist before outputting any workflow JSON.
 - [ ] `singularity_response_trigger`: `filter_groups` is a non-empty array
 - [ ] `singularity_response_trigger`: each filter_group has `event_type`, `event_subtypes`, `condition`, `is_disabled`, `run_automatically`
 - [ ] `singularity_response_trigger`: a group with `"event_type": "activity"` has `"run_automatically": true` (on-demand activity triggers import but never run)
+- [ ] `singularity_response_trigger`: `event_type` is one of `alert`, `misconfiguration`, `vulnerability`, `activity`, `incident` (cases; never `case`), and every group has at least one condition
 - [ ] `manual_trigger`: `trigger_type` is `"static"` or `"dynamic"`; if dynamic, `dynamic_properties` is a non-empty object
 
 ## Loop rules

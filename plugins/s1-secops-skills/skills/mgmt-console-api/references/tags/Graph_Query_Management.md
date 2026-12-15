@@ -44,6 +44,7 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.graph.query.schemas_QueryManagementUpdateSchema]:
+  Body fields: `shared` required; `query` required; `queryDescription` required; `name` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -98,6 +99,7 @@ Parameters:
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `query_id` [path, string] **required**: Query ID
 - `body` [body, v2_1.graph.query.schemas_QueryManagementUpdateSchema]:
+  Body fields: `shared` required; `query` required; `queryDescription` required; `name` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

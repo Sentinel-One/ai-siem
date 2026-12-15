@@ -2,7 +2,7 @@
 
 9 endpoints.
 
-**All query endpoints in this tag are deprecated and sunset on 2027-02-15.** Use the Long Running Query (LRQ) tag instead: `POST /sdl/v2/api/queries` with `queryType="LOG"` (S1QL) or `queryType="PQ"` (PowerQuery), poll `GET /sdl/v2/api/queries/{id}` echoing the `X-Dataset-Query-Forward-Tag` response header, DELETE when done. Auth is Bearer, not ApiToken. See `Long_Running_Query.md` and the `powerquery` skill for the canonical runner. `GET /dv/fetch-file` (file download) is the only endpoint in this tag that is not deprecated.
+**The query endpoints in this tag are deprecated.** They stop working on or after 2027-02-15 on standard SaaS consoles and 2027-04-26 on GovCloud; self-hosted consoles are not affected (KB 000012014). Use the Long Running Query (LRQ) tag instead: `POST /sdl/v2/api/queries` with `queryType="LOG"` (S1QL) or `queryType="PQ"` (PowerQuery), poll `GET /sdl/v2/api/queries/{id}` echoing the `X-Dataset-Query-Forward-Tag` response header, and DELETE when done. LRQ takes Bearer auth, not ApiToken. See `Long_Running_Query.md` and the `powerquery` skill for the runner. `GET /dv/fetch-file` (file download) is the one endpoint in this tag that is not deprecated.
 
 ## `POST /web/api/v2.1/dv/cancel-query`
 
@@ -16,6 +16,7 @@ Required permissions: `SDL Data.viewEdr`
 Parameters:
 
 - `body` [body, deep_visibility.deep_visibility_v2_schemas_DeepVisibilityQueryIdRequestSchema]:
+  Body fields: `queryId` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -52,6 +53,7 @@ Required permissions: `SDL Data.viewEdr`
 Parameters:
 
 - `body` [body, deep_visibility.deep_visibility_v2_schemas_DeepVisibilityPQRequestSchema]:
+  Body fields: `accountIds`; `siteIds`; `query` required; `fromDate` required; `toDate` required; `limit`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -75,7 +77,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **[DEPRECATED] Get Events By Type**
 `operationId`: `_web_api_dv_events_{event_type}_get`
 
-Get Deep Visibility results from the query that matches the given event type. Valid values for Event Type:<br> Process Exit<br> Process Modification<br> Process Creation<br> Duplicate Process Handle<br> Duplicate Thread Handle<br> Open Remote Process Handle<br> Remote Thread Creation<br> Remote Process Termination<br> Command Script<br> IP Connect<br> IP Listen<br> File Modification<br> File Creation<br> File Scan<br> File Deletion<br> File Rename<br> Pre Execution Detection<br> Login<br> Logout<br> GET<br> OPTIONS<br> POST<br> PUT<br> DELETE<br> CONNECT<br> HEAD<br> DNS Resolved<br> DNS Unresolved<br> Task Register<br> Task Update<br> Task Start<br> Task Trigger<br> Task Delete<br> Registry Key Create<br> Registry Key Rename<br> Registry Key Delete<br> Registry Key Export<br> Registry Key Security Changed<br> Registry Key Import<br> Registry Value Modified<br> Registry Value Create<br> Registry Value Delete<br> Behavioral Indicators<br> Module Load
+Get Deep Visibility results from the query that matches the given event type. Valid event_type values below shown as "event_type - (objectTypes)":<br> process - (Process Exit, Process Modification, Process Creation, Duplicate Process Handle, Duplicate Thread Handle, Open Remote Process Handle, Remote Thread Creation, Remote Process Termination, Command Script)<br> ip - (IP Connect, IP Listen)<br> file - (File Modification, File Creation, File Scan, File Deletion, File Rename, Pre Execution Detection)<br> logins - (Login, Logout)<br> url - (GET, OPTIONS, POST, PUT, DELETE, CONNECT, HEAD)<br> dns - (DNS Resolved, DNS Unresolved)<br> scheduled_task - (Task Register, Task Update, Task Start, Task Trigger, Task Delete)<br> registry - (Registry Key Create, Registry Key Rename, Registry Key Delete, Registry Key Export, Registry Key Security Changed, Registry Key Import, Registry Value Modified, Registry Value Create, Registry Value Delete)<br> indicators - (Behavioral Indicators)<br> module - (Module Load)
 
 Required permissions: `SDL Data.viewEdr`
 
@@ -119,6 +121,7 @@ Required permissions: `SDL Data.viewEdr`
 Parameters:
 
 - `body` [body, deep_visibility.deep_visibility_v2_schemas_DeepVisibilityApiRequestSchema]:
+  Body fields: `accountIds`; `siteIds`; `query` required; `queryType`; `fromDate` required; `toDate` required; `timeFrame`; `limit`; `isVerbose`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

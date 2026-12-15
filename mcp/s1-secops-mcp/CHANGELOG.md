@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.6.9 (image `sentinelone/secops-mcps:1.6.9`, plugin 1.4.12), 2026-12-16
+
+### s1-secops-mcp: added
+
+- `s1_api_get`, `s1_api_post`, `s1_api_put`, `s1_api_patch`, `s1_api_delete` and `s1_api_download` accept paths under `/sdl/v2/api/` as well as `/web/api/v2.1/`. A path under `/sdl/v2/api/` is sent with `Authorization: Bearer`, the only form that API accepts; every other path keeps `Authorization: ApiToken`. The choice is made on the resolved path, so a dot-segment path cannot pick the wrong header, and the request still goes only to the configured console. Read-only mode is unchanged: a POST under `/sdl/v2/api/` is a write.
+- Eight datatable tools over `/sdl/v2/api/datatables`: `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota` and `sdl_datatable_get_content` (Read); `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update` and `sdl_datatable_delete` (Write; content replace and delete are destructive). Content is given as `columnNames` plus `rows` or as a `.csv` or `.json` `inputFile`, and is sent as the JSON document the API expects with `Content-Type: application/octet-stream`. `sdl_datatable_get_content` writes the whole table to a `.csv` or `.json` `outputFile`. `sdl_datatable_delete` reports success only once the table reads back as HTTP 404. A table created this way is read in PowerQuery with `| dataset 'config://datatables/<id>'`.
+- Three Case Management tools: `case_files`, `case_watchers` and `case_assets`. `case_files` lists, uploads, downloads, updates and deletes case files. An upload comes from a local `path` inside the allowed output folders (dot paths refused) or from base64 `content`, is checked against the console's upload limits and accepted file types, and is sent to the console's upload link with the console token; a failed upload removes the half-made file entry. A download is written to `outputFile` as `ORIGINAL` or `PASSWORD_ZIP` (the default, an AES-encrypted ZIP with the password `sentinel`). `case_watchers` lists watchers, adds or removes users by id or email, and watches or unwatches the case as the token's user. `case_assets` adds or removes inventory assets.
+- `case_create`: `alertIds` is optional. An empty case needs one site or account in `scopeIds` with `scopeType` `SITE` or `ACCOUNT`; an ACCOUNT case can also be opened from site alerts. `severityType` (`STATIC` or `DYNAMIC`) and `grouping` (`properties`, `deadline`, `lookbackMinutes`; the deadline is required, as the API requires it) are new. A DYNAMIC case reads severity `UNDETERMINED` until it has alerts.
+- `case_update` takes `severityType` and `grouping` (`{enabled: false}` turns grouping off). The API turns grouping off when an update leaves it out, so an update without `grouping` re-sends the case's grouping while its deadline is ahead. Switching an UNDETERMINED case to STATIC needs a severity.
+- `case_task` accepts `IN_PROGRESS`.
+- `case_add_note` writes with `createNote` and gains `update` and `delete` (by `noteId`) and `mentionUserIds`. Mentions carry the user's name, looked up among console users and then service users.
+- `case_post_message` takes `html`, `mentionUserIds` and `fileIds`, and gains the actions `edit`, `delete`, `pin`, `unpin`, `react`, `unreact`, `thread`, `pinned` and `search`.
+- `case_get` returns the case level, severity type, grouping, pinned messages and files.
+- `case_for_alert` takes `alertIds`, up to 100 alerts in one call.
+- `case_rule_apply` takes `severityType`, `caseTypes`, a default assignee (`defaultAssigneeUserId` or `defaultAssigneeEmail`; `clearDefaultAssignee` removes it) and `grouping.lookbackMinutes`. An update re-sends the current default assignee, so leaving it out keeps it.
+- `dac_export` takes `filters`, the console's export filters (ids, sites, accounts, groups, scopes, status, severity, query type and language, text and date filters, `countOnly`, `skip`, `limit` and others), sent on every page. Arrays are sent comma-separated. `isLegacy`, `cursor` and unknown keys are refused before any request. `countOnly` returns `totalItems` from one page without exporting rules.
+
+### s1-secops-mcp: changed
+
+- The `s1_api_*` descriptions point to `mgmt-console-api/scripts/describe_endpoint.py` for an endpoint's method, parameters and body, and the `s1_api_post` example uses `/threats/analyst-verdict`, an operation in the current API specification.
+- `tests/regressions-1.6.9.test.mjs` covers the datatable request shapes, content validation, CSV input and output, verified delete, the export filters and paging. `tests/ssrf-path.test.mjs` checks the header choice per path and method. `tests/e2e-live.mjs` runs the datatable REST reads, a datatable write cycle on `E2E_ACCOUNT_ID` with cleanup, and `dac_export` filter checks (count only, limit, ids, severity and query type narrowing the count, isLegacy refused).
+- Read-only mode classifies `case_post_message`, `case_files` and `case_watchers` per action: `thread`, `pinned`, `search`, file `list` and `download` and watcher `list` run; every other action is refused. `case_assets` is a write. `case_add_note`, `case_post_message` and `case_files` carry `destructiveHint`, as they can delete. `tests/cases-1.6.9.test.mjs` covers the new schemas, the upload request, mention markup, input path checks and the per-action gate; `tests/case_lifecycle.py` drives every new action on a live console (`--new-only` runs just these) and checks that no tagged case is left open and no tagged rule is left.
+- `tests/regressions-1.6.9.test.mjs` also checks read-only mode: the datatable reads and `/sdl/v2/api/` GETs run, and every datatable write tool, POST, PUT, PATCH and DELETE under `/sdl/v2/api/`, a GraphQL mutation, `dac_apply` and `| savelookup` are refused with no request sent. The `tools/list` test in `tests/readonly-1.5.5.test.mjs` turns the keychain off and unsets the threat-intelligence keys itself, so it passes on a machine that stores them, and checks that each `ti_*` tool is listed only with its key.
+
+### mgmt-console-api
+
+- The Management Console API references come from the S-26.4.2 specification: 834 operations in 120 tags. `tools/build_mgmt_api_refs.py` builds the endpoint index, tag files, `TAG_INDEX.md` and `CAPABILITY_MAP.md` from the spec plus a notes overlay, and `--check` fails when they drift. CI runs the check.
+- `scripts/describe_endpoint.py` prints one operation's method, path, parameters, body fields and notes. `search_endpoints.py` gains `--param` and `--field`.
+- `CASE_MANAGEMENT.md` covers case levels (site and account), empty cases, files, watchers, assets, task states, mentions and the case timeline, with the new case tools.
+
+### sdl-api and powerquery
+
+- The datatables REST API (`/sdl/v2/api/datatables`) is documented with the `sdl_datatable_*` tools: a table created there is read in PowerQuery with `| dataset` and `| lookup` by its id.
+
+### soc-investigator
+
+- Case investigations read pinned messages and attached files before the verdict, look up the cases of many alerts in one call, scope follow-ups per site on an account-level case, and can attach the report to the case. Reports open with a Case block.
+
+### hyperautomation
+
+- The Singularity Response Trigger documents `"event_type": "incident"` for cases created, the case fields in the trigger data, and that every filter group needs a condition. `validation-rules.md` checks both.
+
+### sdl-solutions
+
+- Case Management onboarding offers account-level cases and a default assignee per rule.
+
+### threat-hunter
+
+- `cve_rank.py --target hosted` runs the CVE ranking through the SentinelOne hosted MCP server. Its results carry no exploit maturity, so the HIGH and FUNCTIONAL maturity sets are passed in (`--maturity-high`, `--maturity-functional`). The default target is unchanged.
+
 ## 1.6.8 (image `sentinelone/secops-mcps:1.6.8`, plugin 1.4.11), 2026-12-14
 
 ### s1-secops-mcp: fixed

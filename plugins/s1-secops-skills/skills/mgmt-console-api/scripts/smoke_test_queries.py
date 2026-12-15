@@ -21,6 +21,14 @@ Guarantees
 - Path-param endpoints are called with IDs pre-fetched from sibling
   list endpoints. If an ID is unavailable on this tenant, the call is
   skipped and recorded as "no_id_available", not failed.
+- GETs that return a secret (site, group and artifact tokens, agent
+  passphrases, the uninstall password, token login) are never called;
+  they are recorded as "skip_secret".
+- /sdl/v2/api/* GETs are sent with "Authorization: Bearer" (that API
+  family rejects the ApiToken scheme with HTTP 500).
+- The artifacts record status codes, counts and response shapes only:
+  no console hostname, no resolved IDs, no response values. The console
+  release (from /web/api/v2.1/system/info) is recorded instead.
 
 Usage
 -----
@@ -53,7 +61,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPTS_DIR.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from s1_client import S1Client, S1APIError  # noqa: E402
+from s1_client import S1Client, S1APIError, USER_AGENT  # noqa: E402
 
 INDEX_PATH = SKILL_DIR / "references" / "endpoint_index.json"
 OUT_JSON = SKILL_DIR / "references" / "tenant_capabilities.json"
@@ -63,18 +71,22 @@ OUT_MD = SKILL_DIR / "references" / "tenant_capabilities.md"
 # Hand-curated list of read-only query POSTs. Each entry is
 # (path, body_factory). body_factory returns the JSON body to send.
 # Do NOT add action/mutation POSTs here.
+# POSTs that only read or validate: nothing is created or changed. Each was checked
+# live (exclusion and blocklist totals unchanged after the validate calls).
+# POST /filters, /filters/dv and /xdr/filters are NOT here: they save a filter.
+# A factory returns None when the ids it needs are unavailable; the row is skipped.
+_ZERO_SHA1 = "0" * 40
 SAFE_POSTS: List[Tuple[str, callable]] = [
-    ("/web/api/v2.1/filters", lambda ctx: {"filter": {"scopeLevel": "site"}}),
-    ("/web/api/v2.1/filters/dv", lambda ctx: {"filter": {}}),
-    ("/web/api/v2.1/xdr/filters", lambda ctx: {}),
     ("/web/api/v2.1/exclusions/validate", lambda ctx: {
-        "data": [{"type": "path", "value": "/tmp/nonexistent-smoke-test"}]
-    }),
+        "data": {"exclusionType": "path", "osType": "windows",
+                 "value": "C:\\smoke-test\\nonexistent"}}),
     ("/web/api/v2.1/restrictions/validate", lambda ctx: {
-        "data": [{"type": "path", "value": "/tmp/nonexistent-smoke-test"}]
-    }),
-    ("/web/api/v2.1/cloud-funnel/validate-query", lambda ctx: {"query": "*"}),
-    ("/web/api/v2.1/remote-scripts/guardrails/check", lambda ctx: {"data": {"scriptId": "noop"}}),
+        "data": {"osType": "windows", "value": _ZERO_SHA1}}),
+    ("/web/api/v2.1/cloud-funnel/validate-query", lambda ctx: {
+        "data": {"query": 'EventType = "Process Creation"'}}),
+    ("/web/api/v2.1/remote-scripts/guardrails/check", lambda ctx: (
+        {"data": {"scriptId": ctx["script_id"], "agentIds": [ctx["agent_id"]]}}
+        if ctx.get("script_id") and ctx.get("agent_id") else None)),
     ("/web/api/v2.1/xdr/assets/tags/count", lambda ctx: {}),
 ]
 
@@ -113,6 +125,57 @@ UNRESOLVABLE = {
 }
 
 PATH_PARAM_RE = re.compile(r"\{([^}]+)\}")
+
+# GETs that return a secret. Never called by the sweep.
+_SECRET_PATHS = (
+    "/web/api/v2.1/accounts/{account_id}/uninstall-password/view",
+    "/web/api/v2.1/agents/passphrases",
+    "/web/api/v2.1/export/agents-passphrases",
+    "/web/api/v2.1/agent-artifacts/token",
+    "/web/api/v2.1/groups/{group_id}/token",
+    "/web/api/v2.1/sites/{site_id}/token",
+    "/web/api/v2.1/mobile-integration/provisioning/partner-key",
+    "/web/api/v2.1/users/login/by-token",
+)
+
+# API families that take "Authorization: Bearer <token>" instead of ApiToken.
+_BEARER_PREFIXES = ("/sdl/v2/api/",)
+
+_HOST_RE = re.compile(r"[A-Za-z0-9.-]+\.sentinelone\.net")
+
+
+def _get(client: S1Client, path: str, params):
+    """GET with the auth scheme the API family expects."""
+    if not path.startswith(_BEARER_PREFIXES):
+        return client.request("GET", path, params=params, retries=0)
+    resp = client.session.request(
+        "GET", client.base_url + path, params=params,
+        headers={"Authorization": f"Bearer {client.api_token}", "User-Agent": USER_AGENT},
+        timeout=client.timeout, verify=client.verify_tls)
+    if resp.status_code < 400:
+        try:
+            return resp.json() if resp.content else {}
+        except ValueError:
+            return {"_raw": "non-JSON body"}
+    try:
+        body = resp.json()
+        msg = ((body.get("errors") or [{}])[0].get("detail")
+               or body.get("detail") or body.get("message") or resp.text[:300])
+    except Exception:
+        msg = resp.text[:300]
+    raise S1APIError(resp.status_code, str(msg))
+
+
+def _scrub(text: Optional[str], secrets: List[str]) -> Optional[str]:
+    """Remove console hostnames and resolved IDs from an error string."""
+    if not text:
+        return text
+    out = _HOST_RE.sub("<console>", text)
+    out = re.sub(r"\b\d{15,20}\b", "<id>", out)
+    for v in secrets:
+        if v and len(str(v)) >= 4:
+            out = out.replace(str(v), "<id>")
+    return out
 
 
 # --------------------------------------------------------------- response hints
@@ -230,6 +293,10 @@ def plan_gets(index: List[Dict[str, Any]], resolver: Resolver,
             continue
         if tag_filter and e["tag"] != tag_filter:
             continue
+        if e["path"] in _SECRET_PATHS:
+            skipped.append({**e, "skip_reason": "skip_secret",
+                            "missing": []})
+            continue
         if not include_slow and _is_slow_path(e["path"]):
             skipped.append({**e, "skip_reason": "slow_endpoint",
                             "missing": []})
@@ -252,7 +319,7 @@ _NO_LIMIT_PATTERNS = ("/export", "/download", "/timeline", "/explore/",
                       "/settings", "/details", "/blocklist",
                       "/count", "/filters-count", "/filters/count",
                       "/categories", "/sub-categories", "/asset-counts",
-                      "/maintenance-windows/export_mw",
+                      "/maintenance-windows/export",
                       "/autocomplete",
                       "/graph-explorer/query/builder/",
                       "/available-actions", "/available-options",
@@ -432,7 +499,7 @@ def run_gets(client: S1Client, plan, workers: int, ctx: Dict[str, Any],
         def _one(idx: int, path: str, params):
             t = time.time()
             try:
-                body = client.request("GET", path, params=params, retries=0)
+                body = _get(client, path, params)
                 return idx, {
                     "path": path, "params": params, "ok": True,
                     "status": 200, "data": body, "error": None,
@@ -501,19 +568,20 @@ def run_gets(client: S1Client, plan, workers: int, ctx: Dict[str, Any],
                   f"{ok} ok{extra}, cum {len(results)}/{len(calls)}, "
                   f"{time.time() - t0:.1f}s", flush=True)
     elapsed = time.time() - t0
-    # Zip back with plan metadata
+    # Zip back with plan metadata. Record the template only: the called
+    # path and params carry tenant IDs.
+    id_values = [str(v) for v in ctx.values() if v]
     rows = []
     for (entry, path), r in zip(plan, results):
         rows.append({
             "method": "GET",
             "path_template": entry["path"],
-            "path_called": path,
             "tag": entry["tag"],
             "operationId": entry.get("operationId"),
             "summary": entry.get("summary"),
             "ok": r["ok"],
             "status": r["status"],
-            "error": (r["error"] or "")[:300] if r["error"] else None,
+            "error": _scrub(r["error"] or "", id_values)[:300] if r["error"] else None,
             "elapsed_ms": round(r["elapsed_ms"], 1),
             "shape": _shape(r["data"]) if r["ok"] else None,
         })
@@ -525,8 +593,24 @@ def run_safe_posts(client: S1Client, workers: int):
     # POSTs vary in body shape; do them sequentially so we can honor a
     # body_factory. They're few and small.
     ctx: Dict[str, Any] = {}
+    for key, list_path in (("script_id", "/web/api/v2.1/remote-scripts"),
+                           ("agent_id", "/web/api/v2.1/agents")):
+        try:
+            data = client.get(list_path, params={"limit": 1}).get("data") or []
+            if data:
+                ctx[key] = data[0]["id"]
+        except S1APIError:
+            pass
     for path, fac in SAFE_POSTS:
         body = fac(ctx)
+        if body is None:
+            rows.append({
+                "method": "POST", "path_template": path, "tag": "safe_post",
+                "operationId": None, "summary": None, "ok": False, "status": None,
+                "error": "skipped: no id available for the request body",
+                "elapsed_ms": 0.0, "shape": None,
+            })
+            continue
         t0 = time.time()
         try:
             # allow_retry=True: SAFE_POSTS are read-only/validate endpoints,
@@ -535,7 +619,6 @@ def run_safe_posts(client: S1Client, workers: int):
             rows.append({
                 "method": "POST",
                 "path_template": path,
-                "path_called": path,
                 "tag": "safe_post",
                 "operationId": None,
                 "summary": None,
@@ -549,13 +632,12 @@ def run_safe_posts(client: S1Client, workers: int):
             rows.append({
                 "method": "POST",
                 "path_template": path,
-                "path_called": path,
                 "tag": "safe_post",
                 "operationId": None,
                 "summary": None,
                 "ok": False,
                 "status": e.status,
-                "error": str(e)[:300],
+                "error": _scrub(str(e), [str(v) for v in ctx.values() if v])[:300],
                 "elapsed_ms": round((time.time() - t0) * 1000, 1),
                 "shape": None,
             })
@@ -563,13 +645,12 @@ def run_safe_posts(client: S1Client, workers: int):
             rows.append({
                 "method": "POST",
                 "path_template": path,
-                "path_called": path,
                 "tag": "safe_post",
                 "operationId": None,
                 "summary": None,
                 "ok": False,
                 "status": None,
-                "error": f"{type(e).__name__}: {e}"[:300],
+                "error": _scrub(f"{type(e).__name__}: {e}", [str(v) for v in ctx.values() if v])[:300],
                 "elapsed_ms": round((time.time() - t0) * 1000, 1),
                 "shape": None,
             })
@@ -597,18 +678,18 @@ def _status_bucket(row: Dict[str, Any]) -> str:
     return f"http_{s}"
 
 
-def build_report(rows, skipped, elapsed_total: float, base_url: str):
+def build_report(rows, skipped, elapsed_total: float, console_release: str):
     total = len(rows) + len(skipped)
     by_status = Counter(_status_bucket(r) for r in rows)
     by_tag: Dict[str, Counter] = defaultdict(Counter)
     for r in rows:
         by_tag[r["tag"]][_status_bucket(r)] += 1
     for s in skipped:
-        by_tag[s["tag"]]["no_id_available"] += 1
+        by_tag[s["tag"]][s.get("skip_reason", "no_id_available")] += 1
 
     summary = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "base_url": base_url,
+        "console_release": console_release,
         "total_planned": total,
         "total_called": len(rows),
         "total_skipped": len(skipped),
@@ -619,7 +700,9 @@ def build_report(rows, skipped, elapsed_total: float, base_url: str):
     return {
         "summary": summary,
         "rows": rows,
-        "skipped": skipped,
+        "skipped": [{"method": s["method"], "path": s["path"], "tag": s["tag"],
+                     "skip_reason": s["skip_reason"], "missing": s.get("missing", [])}
+                    for s in skipped],
     }
 
 
@@ -632,8 +715,8 @@ def write_markdown(report: Dict[str, Any], out_path: Path):
     lines.append("# Tenant capabilities: auto-generated")
     lines.append("")
     lines.append(f"- Generated at: {s['generated_at']}")
-    lines.append(f"- Tenant: `{s['base_url']}`")
-    lines.append(f"- Called: {s['total_called']}  |  Skipped (no ID on this tenant): {s['total_skipped']}")
+    lines.append(f"- Console release: {s['console_release']}")
+    lines.append(f"- Called: {s['total_called']}  |  Skipped: {s['total_skipped']}")
     lines.append(f"- Elapsed: {s['elapsed_seconds']}s")
     lines.append("")
     lines.append("## Status mix")
@@ -646,15 +729,16 @@ def write_markdown(report: Dict[str, Any], out_path: Path):
 
     lines.append("## Per-tag rollup")
     lines.append("")
-    lines.append("| Tag | ok | forbidden | not_found | bad_request | other | no_id |")
+    lines.append("| Tag | ok | forbidden | not_found | bad_request | other | skipped |")
     lines.append("|---|---:|---:|---:|---:|---:|---:|")
+    skip_keys = ("no_id_available", "slow_endpoint", "skip_secret")
     for tag, c in s["by_tag"].items():
         other = sum(v for k, v in c.items()
-                    if k not in ("ok", "forbidden", "not_found", "bad_request", "no_id_available"))
+                    if k not in ("ok", "forbidden", "not_found", "bad_request") + skip_keys)
         lines.append(
             f"| {tag} | {c.get('ok', 0)} | {c.get('forbidden', 0)} | "
             f"{c.get('not_found', 0)} | {c.get('bad_request', 0)} | "
-            f"{other} | {c.get('no_id_available', 0)} |"
+            f"{other} | {sum(c.get(k, 0) for k in skip_keys)} |"
         )
     lines.append("")
 
@@ -679,21 +763,23 @@ def write_markdown(report: Dict[str, Any], out_path: Path):
         lines.append("| Method | Path | Tag | Status | Reason |")
         lines.append("|---|---|---|---:|---|")
         for r in sorted(failed, key=lambda r: (r["status"] or 0, r["tag"], r["path_template"])):
-            reason = (r.get("error") or "").replace("|", "/").replace("\n", " ")
+            reason = (r.get("error") or "").replace("|", "/").replace("\n", " ").replace("<", "&lt;")
             lines.append(f"| {r['method']} | `{r['path_template']}` | {r['tag']} | "
                          f"{r['status']} | {reason[:140]} |")
         lines.append("")
 
     if skipped:
-        lines.append("## Skipped: no ID available on this tenant")
+        lines.append("## Skipped")
         lines.append("")
-        lines.append("| Path | Tag | Missing |")
-        lines.append("|---|---|---|")
+        lines.append("`no_id_available`: no example ID on this tenant. `slow_endpoint`: export or bulk read (`--include-slow`). `skip_secret`: returns a secret, never called.")
+        lines.append("")
+        lines.append("| Path | Tag | Reason | Missing |")
+        lines.append("|---|---|---|---|")
         for r in sorted(skipped, key=lambda r: (r["tag"], r["path"])):
-            lines.append(f"| `{r['path']}` | {r['tag']} | {', '.join(r.get('missing', []))} |")
+            lines.append(f"| `{r['path']}` | {r['tag']} | {r['skip_reason']} | {', '.join(r.get('missing', []))} |")
         lines.append("")
 
-    out_path.write_text("\n".join(lines))
+    out_path.write_text("\n".join(lines).rstrip("\n") + "\n")
 
 
 # --------------------------------------------------------------------- main
@@ -775,14 +861,20 @@ def main():
               f"({len([r for r in post_rows if r['ok']])} ok)")
 
     elapsed = time.time() - t0
-    report = build_report(rows, skipped, elapsed, client.base_url)
+    release = "unknown"
+    try:
+        info = (client.get("/web/api/v2.1/system/info") or {}).get("data") or {}
+        release = " build ".join(str(info[k]) for k in ("release", "build") if info.get(k)) or "unknown"
+    except Exception:
+        pass
+    report = build_report(rows, skipped, elapsed, release)
 
     Path(args.out_json).write_text(json.dumps(report, indent=2, default=str))
     write_markdown(report, Path(args.out_md))
 
     s = report["summary"]
     print()
-    print(f"== summary ({s['base_url']}) ==")
+    print(f"== summary (console {s['console_release']}) ==")
     print(f"  called : {s['total_called']}")
     print(f"  skipped: {s['total_skipped']}")
     print(f"  elapsed: {s['elapsed_seconds']}s")

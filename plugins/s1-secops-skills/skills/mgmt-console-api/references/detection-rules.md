@@ -28,7 +28,7 @@ The list endpoint hides `queryType: "scheduled"` rules by default. **Without `is
 
 **Verdict-language note for analysts:** if you query without `isLegacy=false` and the response is empty, the correct statement is "no events rules came back; I haven't yet checked scheduled rules", not "this tenant has zero scheduled detections". Promoting the absence of evidence to "confirmed zero" is the failure mode this gotcha exists to prevent.
 
-`queryType` accepts a single value or an array (comma-separated): `queryType=scheduled` or `queryType=events,scheduled` both work. The combination `queryType=<x>` + `nameSubstring=<y>` returns HTTP 500; use one filter at a time, or use `name__contains` instead of `nameSubstring` (which works with both).
+`queryType` accepts a single value or an array (comma-separated): `queryType=scheduled` or `queryType=events,scheduled` both work. Search names with `name__contains` (2 or more characters), which works with `queryType`; `nameSubstring` returns HTTP 500, alone or combined.
 
 ---
 
@@ -81,7 +81,7 @@ Events rule gotchas confirmed against live API:
 - Set `queryLang: "2.0"` on `events` rules whose filter uses 2.0 operators (`in:anycase`, `contains:anycase`, `starts_with`, `ends_with`, `matches:matchcase`); an omitted `queryLang` is stored as `1.0` and a 2.0 operator then matches nothing. Scheduled and correlation rules always use `"2.0"`.
 - `treatAsThreat="UNDEFINED"` is accepted on input but stored as `null` in the response.
 - `status="Draft"` creates a rule that never fires even if live telemetry matches.
-- GET `nameSubstring` + `queryType` combined returns HTTP 500: use one filter at a time.
+- GET `nameSubstring` returns HTTP 500: search names with `name__contains`.
 - DELETE body is top-level `{filter: {ids: [...], siteIds: [...]}}` with no `"data"` wrapper.
 - `isLegacy=false` is NOT needed for events rules (only required for scheduled rules).
 
@@ -337,8 +337,9 @@ Send each repeat with only the ids that are still listed: a DELETE naming an id 
 
 ### Detection as Code endpoints
 
-The console's native Detection as Code (DaC) API. Neither endpoint is in the bundled swagger, so
-`search_endpoints.py` does not find them. Prefer the s1-secops-mcp tools (1.6.1 or later):
+The console's native Detection as Code (DaC) API. Both endpoints are in the bundled swagger:
+`scripts/describe_endpoint.py GET /web/api/v2.1/cloud-detection/rules/export-vcs` lists the
+parameters. Prefer the s1-secops-mcp tools (1.6.1 or later):
 `dac_export` (export), `dac_diff` (diff, read-only) and `dac_apply` (apply, write; it requires the
 reviewed bundle's `expectedZipSha256` and `expectedSummary`, and re-runs the diff). The workflow (bootstrap, manifest, PR gate,
 delete flow) is the sdl-solutions playbook `sdl-solutions/references/detection-as-code.md`.

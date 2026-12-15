@@ -267,6 +267,7 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.inventory.server.schemas_ServerViewInputSchema]:
+  Body fields: `data`; `filter` required (tagsKey__contains, agentOperationalState__nin, assetCriticality__nin, legacyIdentityPolicyName, state__nin, missingCoverage, allTagsKeyValue, cloudProviderAccountName__nin, agentConsoleMigrationStatus__nin, k8sRunningOnNodes__contains, tagsKey__nin, cloudResourceId__contains, cloudProviderSubscriptionId__contains, agentDiskMetricsFreePercentage__between, tagsKey__exists, cpu__contains, region, memoryReadable, ipAddress__contains, tagsKeyValue__contains, cloudTagsKey__nin, k8sRunningOnNodes, tagsKey, agentVssProtectionStatus__nin, state, +211 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -511,6 +512,7 @@ Parameters:
 - `infectionStatus__nin` [query, array]: The status alerts of the asset (not in)
 - `cloudProviderProjectId__contains` [query, array]: The cloud provider project ID
 - `body` [body, v2_1.inventory.server.schemas_ServerActionPayloadSchema]:
+  Body fields: `actionName` required; `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -755,6 +757,7 @@ Parameters:
 - `infectionStatus__nin` [query, array]: The status alerts of the asset (not in)
 - `cloudProviderProjectId__contains` [query, array]: The cloud provider project ID
 - `body` [body, v2_1.inventory.schemas_AffectedResourcesSchema]:
+  Body fields: `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

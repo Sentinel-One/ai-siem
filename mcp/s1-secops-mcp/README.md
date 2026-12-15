@@ -7,7 +7,7 @@ Each user runs their own instance on their own machine, with their own credentia
 ## What this exposes
 
 <!-- BEGIN AUTO-GENERATED TOOLS TABLE -->
-**62 tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and Threat Intel (the Threat Intel tools are listed only when their key is stored):
+**73 tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and Threat Intel (the Threat Intel tools are listed only when their key is stored):
 
 | Group | Tool | Skill |
 |-------|------|-------|
@@ -31,6 +31,14 @@ Each user runs their own instance on their own machine, with their own credentia
 | Mgmt Console | `uam_set_verdict` | mgmt-console-api |
 | SDL API | `hec_ingest` | sdl-api / sdl-log-parser |
 | SDL API | `sdl_create_dashboard` | sdl-api / sdl-dashboard |
+| SDL API | `sdl_datatable_create` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_delete` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_get` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_get_content` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_list` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_put_content` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_quota` | sdl-api / powerquery |
+| SDL API | `sdl_datatable_update` | sdl-api / powerquery |
 | SDL API | `sdl_delete_dashboard` | sdl-api / sdl-dashboard |
 | SDL API | `sdl_delete_file` | sdl-api |
 | SDL API | `sdl_get_dashboard` | sdl-api / sdl-dashboard |
@@ -56,7 +64,9 @@ Each user runs their own instance on their own machine, with their own credentia
 | Asset Inventory | `asset_inventory_search` | mgmt-console-api / sdl-solutions |
 | Case Management | `case_add_note` | mgmt-console-api / soc-investigator |
 | Case Management | `case_alerts` | mgmt-console-api |
+| Case Management | `case_assets` | mgmt-console-api |
 | Case Management | `case_create` | mgmt-console-api / soc-investigator |
+| Case Management | `case_files` | mgmt-console-api / soc-investigator |
 | Case Management | `case_for_alert` | mgmt-console-api / soc-investigator |
 | Case Management | `case_get` | mgmt-console-api / soc-investigator |
 | Case Management | `case_iocs` | mgmt-console-api / soc-investigator |
@@ -69,19 +79,22 @@ Each user runs their own instance on their own machine, with their own credentia
 | Case Management | `case_task` | mgmt-console-api / soc-investigator |
 | Case Management | `case_triage` | mgmt-console-api / soc-investigator |
 | Case Management | `case_update` | mgmt-console-api |
+| Case Management | `case_watchers` | mgmt-console-api |
 | Threat Intel | `ti_shodan_dns` | soc-investigator (SHODAN_API_KEY) |
 | Threat Intel | `ti_shodan_host` | soc-investigator (SHODAN_API_KEY) |
 | Threat Intel | `ti_vt_lookup` | soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY) |
 | Threat Intel | `ti_vt_relationship` | soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY) |
 <!-- END AUTO-GENERATED TOOLS TABLE -->
 
-**Read-only by default (1.5.5 and later).** Every call that would change the tenant is refused before any network request: the 29 write tools (`s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `ha_import_workflow`, `ha_delete_workflow`, `dac_apply`, and the ten case writes `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply`, `case_rules_scope`), `s1_api_post` outside its query allowlist, and `powerquery_run` with `| savelookup`. The other 26 tools, including `purple_ai_query`, `dac_export`, `dac_diff`, the four `asset_inventory_*` tools and the four threat-intelligence tools, always run. Tools stay listed; while read-only, write tool descriptions start with `[Disabled: read-only mode, S1_READ_ONLY]`, and every tool carries `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Set `S1_READ_ONLY=false` to enable write (Docker launcher: `install --read-write`; `.mcpb`: turn off **Read-only mode (recommended)**; Node: `"S1_READ_ONLY": "false"` in the entry's `env` block). The classification lives in `lib/access.js`. Full reference: **[docs/read-only.md](../../plugins/s1-secops-skills/docs/read-only.md)**; per-tool access: [docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md#read-only-mode-155-and-later).
+**Read-only by default (1.5.5 and later).** Every call that would change the tenant is refused before any network request: the 33 write tools (`s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, the four datatable writes `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete`, `ha_import_workflow`, `ha_delete_workflow`, `dac_apply`, and the ten case writes `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_alerts`, `case_assets`, `case_rule_apply`, `case_rules_scope`), `s1_api_post` outside its query allowlist, `powerquery_run` with `| savelookup`, and the write actions of `case_post_message`, `case_files` and `case_watchers`. The other 35 tools, including `purple_ai_query`, `dac_export`, `dac_diff`, the four `asset_inventory_*` tools and the four threat-intelligence tools, always run. Tools stay listed; while read-only, write tool descriptions start with `[Disabled: read-only mode, S1_READ_ONLY]`, and every tool carries `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Set `S1_READ_ONLY=false` to enable write (Docker launcher: `install --read-write`; `.mcpb`: turn off **Read-only mode (recommended)**; Node: `"S1_READ_ONLY": "false"` in the entry's `env` block). The classification lives in `lib/access.js`. Full reference: **[docs/read-only.md](../../plugins/s1-secops-skills/docs/read-only.md)**; per-tool access: [docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md#read-only-mode-155-and-later).
 
-**Built-in Purple AI and threat intelligence (1.6.0).** `purple_ai_query` asks Purple AI a natural-language question with the console token and returns its answer or a draft PowerQuery (Purple does not run it; review it, then run it with `powerquery_run`). `ti_vt_lookup` and `ti_vt_relationship` call the VirusTotal API v3 and are listed only when `VIRUSTOTAL_API_KEY` is stored; `ti_shodan_host` and `ti_shodan_dns` call the Shodan API and are listed only when `SHODAN_API_KEY` is stored. A client therefore sees 58 tools with no threat-intelligence key, 60 with VirusTotal only and 62 with both. All five are read-only and use only Node's `fetch`; no other MCP server or package is involved. The image no longer bundles purple-mcp, the VirusTotal MCP or the Shodan MCP; to add another server yourself, see [docs/connect-optional-tools.md](../../plugins/s1-secops-skills/docs/connect-optional-tools.md).
+**Built-in Purple AI and threat intelligence (1.6.0).** `purple_ai_query` asks Purple AI a natural-language question with the console token and returns its answer or a draft PowerQuery (Purple does not run it; review it, then run it with `powerquery_run`). `ti_vt_lookup` and `ti_vt_relationship` call the VirusTotal API v3 and are listed only when `VIRUSTOTAL_API_KEY` is stored; `ti_shodan_host` and `ti_shodan_dns` call the Shodan API and are listed only when `SHODAN_API_KEY` is stored. A client therefore sees 69 tools with no threat-intelligence key, 71 with VirusTotal only and 73 with both. All five are read-only and use only Node's `fetch`; no other MCP server or package is involved. The image no longer bundles purple-mcp, the VirusTotal MCP or the Shodan MCP; to add another server yourself, see [docs/connect-optional-tools.md](../../plugins/s1-secops-skills/docs/connect-optional-tools.md).
 
 **Detection as Code and Asset Inventory (1.6.1).** `dac_export` exports custom detection rules as Detection as Code YAML, `dac_diff` previews a rules bundle against the console without changing anything, and `dac_apply` applies a bundle only when a fresh diff equals the summary the user reviewed. `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` read the Asset Inventory GraphQL API (all `query` documents).
 
-**Case Management (1.6.4).** `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` read cases, their notes, tasks, IOCs and messages, and the creation rules. The ten case writes open and triage cases, add notes, tasks, IOCs and messages, move alerts in and out, and manage creation rules; each re-reads what it changed. Case state and alert state are independent: no case tool changes an alert unless `case_triage` is called with `alsoAlerts: true`. Reference: `mgmt-console-api/references/CASE_MANAGEMENT.md`.
+**Case Management (1.6.4).** `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` read cases, their notes, tasks, IOCs and messages, and the creation rules. The case writes open cases (with or without alerts, at site or account level) and triage them, add and edit notes, tasks, IOCs and messages, attach files, manage watchers and assets, move alerts in and out, and manage creation rules; each re-reads what it changed. `case_post_message`, `case_files` and `case_watchers` also read: message threads, pins and search, the file list and downloads, and the watcher list. Case state and alert state are independent: no case tool changes an alert unless `case_triage` is called with `alsoAlerts: true`. Reference: `mgmt-console-api/references/CASE_MANAGEMENT.md`.
+
+**SDL datatables (1.6.9).** `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota` and `sdl_datatable_get_content` read lookup tables through the SDL REST API (`/sdl/v2/api/datatables`); `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update` and `sdl_datatable_delete` change them. A PowerQuery reads a table with `| dataset 'config://datatables/<id>'`. The `s1_api_*` tools also accept `/sdl/v2/api/` paths and send them with `Authorization: Bearer`.
 
 Per-tool parameters and usage notes, including the 1.5.0 additions (`powerquery_run` `queryType: "LOG"`, `slices` + `merge`, `outputFile`; `s1_api_download`; `outputFile` on `s1_api_get` and `ha_export_workflow`), are in **[docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md)**.
 
@@ -114,7 +127,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/Sentinel-O
   "mcpServers": {
     "s1-secops-mcp": {
       "command": "<home>/.local/bin/s1-secops-mcp-launch.sh",
-      "args": ["--image", "sentinelone/secops-mcps:1.6.8", "s1-secops-mcp"]
+      "args": ["--image", "sentinelone/secops-mcps:1.6.9", "s1-secops-mcp"]
     }
   }
 }
@@ -182,7 +195,7 @@ IOC writes (`/threat-intelligence/iocs`) refuse a token whose user spans several
 ### Redaction and output files
 
 - Token values are masked in every tool response and every log line.
-- `outputFile` (on `powerquery_run`, `s1_api_get`, `s1_api_post`, `s1_api_download`, `ha_export_workflow`) writes only inside `S1_OUTPUT_DIRS` (path-list; default: home and temp directories), refuses symlinks and dot or autostart paths below the root, never replaces an existing file unless `overwrite: true`, and creates files mode 0600. In the Docker image (`S1_IN_CONTAINER=1`) there is no default root: only the folder shared with `install --output-dir` is allowed, and without one every `outputFile` is refused with that advice, because the container's home and temp folders are lost when it exits.
+- `outputFile` (on `powerquery_run`, `s1_api_get`, `s1_api_post`, `s1_api_download`, `ha_export_workflow`) writes only inside `S1_OUTPUT_DIRS` (path-list; default: home and temp directories), refuses symlinks and dot or autostart paths below the root, never replaces an existing file unless `overwrite: true`, and creates files mode 0600. Local input files (the `case_files` upload `path`, the `sdl_datatable_*` `inputFile`, the `dac_diff` and `dac_apply` `repoDir` and `deploymentsFile`) follow the same roots and are refused when they are a dot path or sit in an application data folder below the root: a first folder named `Library` or `AppData`, or any folder named `Keychains`. In the Docker image (`S1_IN_CONTAINER=1`) there is no default root: only the folder shared with `install --output-dir` is allowed, and without one every `outputFile` is refused with that advice, because the container's home and temp folders are lost when it exits.
 
 ### Security limit
 

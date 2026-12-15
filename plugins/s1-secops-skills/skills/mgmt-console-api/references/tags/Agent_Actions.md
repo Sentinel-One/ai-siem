@@ -1,6 +1,6 @@
 # Agent Actions
 
-38 endpoints.
+37 endpoints.
 
 ## `POST /web/api/v2.1/agents/actions/abort-scan`
 
@@ -14,6 +14,7 @@ Required permissions: `Endpoints.abortScan`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -29,6 +30,7 @@ Required permissions: `Endpoints.uninstall`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsCleaninstallerSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` (expiration).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -44,6 +46,7 @@ Required permissions: `Endpoints.approveUninstall`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -59,6 +62,7 @@ Required permissions: `Endpoints.sendMessage`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsBroadcastActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (message).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -74,6 +78,7 @@ Required permissions: `Endpoints.remoteShell`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 Insufficient permissions, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 200 Success
 
@@ -89,6 +94,7 @@ Required permissions: `Endpoints.reconnectToNetwork`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -104,6 +110,7 @@ Required permissions: `Endpoints.decommission`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -119,6 +126,7 @@ Required permissions: `Endpoints.disableAgent`
 Parameters:
 
 - `body` [body, agents.schemas_AgentDisableActionSchema]:
+  Body fields: `data` required (expiration, expirationTimezone, shouldReboot); `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -134,6 +142,7 @@ Required permissions: `Endpoints.disconnectFromNetwork`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -149,6 +158,7 @@ Required permissions: `Endpoints.enableAgent`
 Parameters:
 
 - `body` [body, agents.schemas_AgentEnableActionSchema]:
+  Body fields: `data` required (shouldReboot); `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -164,6 +174,7 @@ Required permissions: `Endpoints.configureFirewallLogging`
 Parameters:
 
 - `body` [body, agents.schemas_AgentFetchFirewallRulesActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (state, format).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -179,6 +190,7 @@ Required permissions: `Endpoints.showApplications`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -194,6 +206,7 @@ Required permissions: `Endpoints.FetchLogs`
 Parameters:
 
 - `body` [body, agents.schemas_AgentFetchLogsActionSchema]:
+  Body fields: `data` (agentLogs, customerFacingLogs, platformLogs); `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -209,6 +222,7 @@ Required permissions: `Endpoints.configureFirewallLogging`
 Parameters:
 
 - `body` [body, agents.schemas_AgentFirewallLoggingActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (reportMgmt, reportLog).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -224,6 +238,7 @@ Required permissions: `Endpoints.initiateScan`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -239,6 +254,7 @@ Required permissions: `Local Upgrade/Downgrade Authorization.edit`
 Parameters:
 
 - `body` [body, agents.schemas_AgentLocalUpgradeAuthorizationActionSchema]:
+  Body fields: `data` required (agentAuthorization); `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -254,6 +270,7 @@ Required permissions: `Endpoints.manageEndpointTags`
 Parameters:
 
 - `body` [body, agents.schemas_ManageEndpointTagsSchema]:
+  Body fields: `data` required; `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -269,6 +286,7 @@ Required permissions: `Endpoints.markAsUpToDate`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -284,6 +302,7 @@ Required permissions: `Endpoints.migrateAgent`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsMoveToConsoleSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (token).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -299,6 +318,7 @@ Required permissions: `Endpoints.moveToAnotherSite`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsMoveToSiteSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (targetSiteId).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -314,6 +334,7 @@ Required permissions: `Endpoints.randomizeUuid`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -329,6 +350,7 @@ Required permissions: `Endpoints.disableRanger`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -344,6 +366,7 @@ Required permissions: `Endpoints.enableRanger`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -359,6 +382,7 @@ Required permissions: `Endpoints.rejectUninstall`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -374,6 +398,7 @@ Required permissions: `Endpoints.resetLocalConfiguration`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -389,21 +414,7 @@ Required permissions: `Endpoints.resetPassphrase`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsResetPassphrasesSchema]:
-
-Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
-
-## `POST /web/api/v2.1/agents/actions/reset-passphrase/capability`
-
-**Reset Passphrase Capability**
-`operationId`: `_web_api_agents_actions_reset-passphrase_capability_post`
-
-Check if a passphrase reset can be initiated for Agents that match the filter. <BR>This returns per-agent eligibility, including reasons (for example: Agent offline, feature disabled, missing required capabilities, or reset cooldown not elapsed). <BR>Use this to preview the outcome before calling "Reset Passphrases".
-
-Required permissions: `Endpoints.resetPassphrase`
-
-Parameters:
-
-- `body` [body, agents.schemas_AgentsResetPassphraseCapabilitySchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -419,6 +430,7 @@ Required permissions: `Endpoints.reboot`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -434,6 +446,7 @@ Required permissions: `Endpoints.configuration`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsSetConfigSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (config).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -449,6 +462,7 @@ Required permissions: `Endpoints.setCustomerIdentifier`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsUpdateExternalIdScheme]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (externalId).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -464,6 +478,7 @@ Required permissions: `Endpoints.shutDown`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -479,6 +494,7 @@ Required permissions: `Endpoints.remoteProfiling`
 Parameters:
 
 - `body` [body, agents.schemas_AgentStartProfilingActionSchema]:
+  Body fields: `data` (timeout); `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -494,6 +510,7 @@ Required permissions: `Endpoints.remoteShell`
 Parameters:
 
 - `body` [body, agents.schemas_StartRemoteShellSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (historyPassword, passwordFromScope, twoFaCode, columns, rows).
 
 Responses: 403 Insufficient permissions, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 200 Success
 
@@ -509,6 +526,7 @@ Required permissions: `Endpoints.remoteProfiling`
 Parameters:
 
 - `body` [body, agents.schemas_AgentStopProfilingActionSchema]:
+  Body fields: `data`; `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -524,6 +542,7 @@ Required permissions: `Endpoints.remoteShell`
 Parameters:
 
 - `body` [body, agents.schemas_TerminateRemoteShellSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (channelId).
 
 Responses: 403 Insufficient permissions, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 200 Success
 
@@ -539,6 +558,7 @@ Required permissions: `Endpoints.uninstall`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsDangerousActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -554,6 +574,7 @@ Required permissions: `Endpoints.updateSoftware`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsUpdateSoftwareActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (isScheduled, allowDowngrade, fileName, path, osType, packageId, packageType, ignoreConflicts).
 
 Responses: 403 User has insufficient permissions to perform the requested a, 409 The Agent is automatically upgraded according to its Upgrade, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -570,5 +591,6 @@ Parameters:
 
 - `agent_id` [path, string] **required**: Agent ID. Example: "225494730938493804".
 - `body` [body, agents.schemas_AgentFetchFilesActionSchema]:
+  Body fields: `data` required (files, password).
 
 Responses: 404 Agent not found, 403 User has insufficient permissions to perform the requested a, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

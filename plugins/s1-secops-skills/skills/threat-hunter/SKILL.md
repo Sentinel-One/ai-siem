@@ -27,6 +27,8 @@ Compatibility: requires the s1-secops-mcp server (`powerquery_run`, `powerquery_
 installed beside this one (its post-mortem case scripts record queries and build the report), and
 Python 3.10+ for the local scripts (standard library only, no network). Threat intel: the built-in
 `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, or another provider the user has connected.
+On the SentinelOne hosted MCP server, CVE ranking and the affected-asset reads in Loop B run with
+`--target hosted` (`vuln_search`); the hunts need a PowerQuery tool, which that server does not provide.
 
 ## What it reuses (do not duplicate)
 
@@ -188,7 +190,8 @@ shared folder for a long run.
    goes to disk. Sets are read CVE by CVE, never paged in full: after each page, `cve_rank.py next
    --request <set> --pages <pages so far>` prints the next request (EPSS-sorted, CVEs already seen
    excluded) until it prints `{"done": true}`. GraphQL reference:
-   `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`.
+   `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`. On the hosted MCP server add
+   `--target hosted` to `requests`, `next` and `assets`: see `references/threat-led-hunting.md`.
 2. `cve_rank.py rank --findings <pages> --kev-findings <kev pages> --state <home>/state.json --out
    <run>/analysis/hunt/cve_priorities.json`. Tiers: P1 KEV or exploited in the wild, P2 EPSS 0.75+
    or exploit maturity HIGH, P3 risk score 9+ or a functional exploit, then a watch list. Then

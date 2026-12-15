@@ -48,6 +48,15 @@ const EXPECTED_TOOLS = [
   'sdl_share_dashboard',
   'sdl_save_dashboard_layout',
   'sdl_delete_dashboard',
+  // SDL API: datatables REST (8)
+  'sdl_datatable_list',
+  'sdl_datatable_get',
+  'sdl_datatable_quota',
+  'sdl_datatable_get_content',
+  'sdl_datatable_create',
+  'sdl_datatable_put_content',
+  'sdl_datatable_update',
+  'sdl_datatable_delete',
   // SDL API: ingest (1)
   'hec_ingest',
   // Hyperautomation (5)
@@ -73,7 +82,7 @@ const EXPECTED_TOOLS = [
   'asset_inventory_search',
   'asset_inventory_get',
   'asset_inventory_filter_values',
-  // Case Management GraphQL (15)
+  // Case Management GraphQL (18)
   'case_list',
   'case_get',
   'case_for_alert',
@@ -87,6 +96,9 @@ const EXPECTED_TOOLS = [
   'case_iocs',
   'case_post_message',
   'case_alerts',
+  'case_files',
+  'case_watchers',
+  'case_assets',
   'case_rule_apply',
   'case_rules_scope',
 ];
@@ -96,8 +108,8 @@ test('server version matches package.json', () => {
   assert.equal(SERVER_INFO.version, PKG_VERSION);
 });
 
-test('ALL_TOOLS registers exactly 62 tools', () => {
-  assert.equal(ALL_TOOLS.length, 62, `expected 62, got ${ALL_TOOLS.length}`);
+test('ALL_TOOLS registers exactly 73 tools', () => {
+  assert.equal(ALL_TOOLS.length, 73, `expected 73, got ${ALL_TOOLS.length}`);
 });
 
 test('every expected tool is registered, no extras', () => {

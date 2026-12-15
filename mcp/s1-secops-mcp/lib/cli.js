@@ -52,7 +52,7 @@ export function validateValue(name, value) {
   if (!value) return 'empty';
   if (/[\r\n]/.test(value)) return 'contains a newline';
   if (/^(S1_CONSOLE_URL|S1_HEC_INGEST_URL)$/.test(name)) {
-    if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(value)) return 'must be an https:// origin, e.g. https://usea1-acme.sentinelone.net';
+    if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(value)) return 'must be an https:// origin, e.g. https://<console>.sentinelone.net';
   }
   // Same shape lib/sdl.js resolveScope accepts; a group part would break every SDL call.
   if (name === 'S1_SCOPE' && !/^\d+(:\d+)?$/.test(value)) return 'must be <accountId> or <accountId>:<siteId>';

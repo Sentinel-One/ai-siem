@@ -12,11 +12,11 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 **What it provides:**
 
-- Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 781 Management Console operations across 113 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
+- Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 834 Management Console operations across 120 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
 - Unified Alert Management (UAM): GraphQL-based multi-source alert inbox with filter, triage, note, status, and verdict mutations
 - Purple AI: natural-language questions with `purple_ai_query` (a written answer, or a suggested PowerQuery that Claude reviews and runs with `powerquery_run`), and alert summaries with `purple_ai_alert_summary`
 - Hyperautomation: workflow list/get/import/export/delete
-- Case Management: the `case_*` tools list, read, open and triage cases, add notes, tasks, IOCs and collaboration messages, move alerts in and out, and manage creation rules and their inheritance (reference: `references/CASE_MANAGEMENT.md`). Case state and alert state are independent.
+- Case Management: the `case_*` tools list, read, open and triage cases (site or account level, with or without alerts), add notes, tasks, IOCs and collaboration messages, attach files, manage watchers and assets, move alerts in and out, and manage creation rules and their inheritance (reference: `references/CASE_MANAGEMENT.md`). Case state and alert state are independent.
 - Asset Inventory: GraphQL reads with `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (reference: `references/ASSET_INVENTORY_GRAPHQL.md`)
 - UAM Alert Interface: OCSF-format alert ingest via `POST /v1/alerts`, with indicators carried inline in `finding_info.related_events[]`. There is no separate indicator endpoint
 - Behavioural baselining + anomaly detection pipeline (`baseline_anomaly.py`): source-agnostic, auto-discovers principal/action fields, day-of-week stratification, three anomaly classes (spike, drop, silent pair, new behaviour)
@@ -70,6 +70,7 @@ Full field reference: `mgmt-console-api/SKILL.md`
 
 - SDL log ingest via the event collector (`hec_ingest`), posted to `S1_HEC_INGEST_URL` with an SDL Log Write Key (`S1_HEC_TOKEN`). The console API token is not a reliable substitute there (`400 Missing S1-Scope header` without a scope header, `403 "User token not allowed for this endpoint"` on some consoles either way; use the write key in both cases), and the key's own account or site scope fixes where the data lands
 - SDL config file CRUD over `POST <console>/sdl/v2/graphql` (`sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`; host-only Python client `config_files`, `config_file`, `put_config_file`, `delete_config_file`). Dashboards are addressed by `udoId`, every other namespace by name
+- Datatables (lookup tables) over the SDL REST API `/sdl/v2/api/datatables` with the `sdl_datatable_*` tools (list, get, quota, get content, create, replace content, update, delete); PowerQuery reads one with `| dataset 'config://datatables/<id>'`
 - Queries through LRQ with `powerquery_run`, and schema discovery with `powerquery_schema_discover` (full-event JSON per source); the deprecated V1 query methods remain on the host-only Python client until 2027-02-15
 
 ---

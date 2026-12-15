@@ -7,8 +7,7 @@
 **Get Gateways**
 `operationId`: `_web_api_ranger_gateways_get`
 
-Get the gateways in your deployment that match the filter from a Network Discovery scan.
-Network Discovery requires a Network Discovery license.
+Get the gateways in your deployment that match the filter from a Network Discovery scan. Network Discovery requires a Network Discovery license.
 
 Required permissions: `Ranger.view`
 
@@ -95,6 +94,7 @@ Required permissions: `Ranger.manageDiscoveredNetworks`
 Parameters:
 
 - `body` [body, ranger.gateway_schema_PostUpdateGatewayData]:
+  Body fields: `data` required (allowScan, archived, scanOnlyLocalSubnets, inheritSettings); `filter` required (siteIds, accountIds, query, ip, macAddress, externalIp, allowScan, ids, scanOnlyLocalSubnets, new, archived, numberOfAgents__lt, numberOfAgents__lte, numberOfAgents__gt, numberOfAgents__gte, numberOfAgents__between, numberOfRangers__lt, numberOfRangers__lte, numberOfRangers__gt, numberOfRangers__gte, numberOfRangers__between, agentPercentage__lt, agentPercentage__lte, agentPercentage__gt, agentPercentage__gte, +34 more).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -111,5 +111,6 @@ Parameters:
 
 - `gateway_id` [path, string] **required**: Gateway ID. Example: "225494730938493804".
 - `body` [body, ranger.gateway_schema_PutGatewayData]:
+  Body fields: `data` required (allowScan, tcpPorts, udpPorts, accountId, siteId, icmpScan, smbScan, mdnsScan, rdnsScan, snmpScan, tcpPortScan, udpPortScan, archived, restrictions, networkName, scanOnlyLocalSubnets, inheritSettings, multiCastSsdpScan).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

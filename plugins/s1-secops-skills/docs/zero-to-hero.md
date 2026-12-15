@@ -26,7 +26,7 @@ You don't pick skills manually. You describe the outcome you want in plain Engli
 
 Without a skill, Claude has to guess at the things every API has too many of: field names, endpoint paths, required parameters, output shapes, version-specific behaviour. Guessing produces plausible-looking but broken code, wrong field references, and hallucinated fields. Skills replace guesswork with knowledge that has been validated against a live tenant.
 
-For SentinelOne specifically: the Management Console exposes 781 operations across 111 tags. The SDL API has its own auth model, log ingest format, and configuration filesystem. PowerQuery has reserved-field rewrites, type-locked columns, and a per-call deadline that aggregates can blow through. STAR rules have one schema; PowerQuery Alerts have another. Skills capture all of this so Claude doesn't have to rediscover it on every request.
+For SentinelOne specifically: the Management Console exposes 834 operations across 120 tags. The SDL API has its own auth model, log ingest format, and configuration filesystem. PowerQuery has reserved-field rewrites, type-locked columns, and a per-call deadline that aggregates can blow through. STAR rules have one schema; PowerQuery Alerts have another. Skills capture all of this so Claude doesn't have to rediscover it on every request.
 
 ### The three-layer mental model
 
@@ -37,7 +37,7 @@ CLAUDE.md            SOC Analyst persona, evidence rules, session protocol
        |
        v
 MCP Server           Live API access from your machine, credentials from the OS keychain
-  s1-secops-mcp      Up to 62 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,
+  s1-secops-mcp      Up to 73 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,
                      Hyperautomation, Purple AI questions, Detection as Code, Asset
                      Inventory, and built-in VirusTotal and Shodan lookups (listed
                      when their API keys are stored)

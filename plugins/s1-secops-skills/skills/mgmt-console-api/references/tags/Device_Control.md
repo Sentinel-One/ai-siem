@@ -14,6 +14,7 @@ Required permissions: `Device Control.delete`
 Parameters:
 
 - `body` [body, device_control.schemas_RuleDeleteSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, interfaces, deviceClasses, serviceClasses, ruleName, vendorIds, productIds, uids, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, versions, minorClasses, accessPermissions, bluetoothAddresses, +5 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -33,14 +34,14 @@ Parameters:
 - `cursor` [query, string]: Cursor position returned by the last request. Use to iterate over more than 1000 items. Example: "YWdlbnRfaWQ6NTgwMjkzODE=".
 - `countOnly` [query, boolean]: If true, only total number of items will be returned, without any of the actual objects.
 - `skipCount` [query, boolean]: If true, total number of items will not be calculated, which speeds up execution time.
-- `sortBy` [query, string] (enum: id, interface, deviceClass, ruleName, action, status, order, version): The column to sort the results by. Example: "id".
+- `sortBy` [query, string] (enum: id, interface, deviceClass, deviceClassName, ruleName, action, status, order, version, vendorId, productId, deviceId, serviceClass, scope, accessPermission, bluetoothAddress, manufacturerName, deviceName, deviceInformationServiceInfoKey): The column to sort the results by. Example: "id".
 - `sortOrder` [query, string] (enum: asc, desc): Sort direction. Example: "asc".
 - `accountIds` [query, array]: List of Account IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `siteIds` [query, array]: List of Site IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `tenant` [query, boolean]: Indicates a tenant scope request
 - `query` [query, string]: A free-text search term, will match applicable attributes.
-- `scopes` [query, array]: Return only device rules in this scope. Example: "site".
+- `scopes` [query, array]: Return only device rules in this scope. Example: "global".
 - `interfaces` [query, array]: Return device rules with the filtered interface. Example: "USB".
 - `deviceClasses` [query, array]: Return device rules with the filtered device class. Example: "02h".
 - `serviceClasses` [query, array]: Return device rules with the filtered service class. Example: "02".
@@ -81,6 +82,7 @@ Required permissions: `Device Control.create`
 Parameters:
 
 - `body` [body, device_control.schemas_PostDeviceSchema]:
+  Body fields: `data` required (interface, deviceId, deviceClass, serviceClass, ruleName, vendorId, productId, uid, action, status, ruleType, version, minorClasses, accessPermission, bluetoothAddress, gattService, manufacturerName, deviceName, deviceInformationServiceInfoKey, deviceInformationServiceInfoValue); `filter` required (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -89,7 +91,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Configuration**
 `operationId`: `_web_api_device-control_configuration_get`
 
-Get Device Control configuration for a given scope.<br>To filter the results for a scope:<br>*Global - Make sure "tenant" is "true" and no other scope ID is given.<br>* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>* Site - Make sure "tenant" is "false" and at least one Site ID is given.<brDevice Control requires Control SKU. It is not supported on Linux.
+Get Device Control configuration for a given scope.<br>To filter the results for a scope:<br>\* Global - Make sure "tenant" is "true" and no other scope ID is given.<br>\* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>\* Site - Make sure "tenant" is "false" and at least one Site ID is given.<brDevice Control requires Control SKU. It is not supported on Linux.
 
 Required permissions: `Device Control.view`
 
@@ -107,14 +109,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Update Configuration**
 `operationId`: `_web_api_device-control_configuration_put`
 
-Use this command to change the Device Control configuration. Enter a Group ID, Site ID, Account ID, or "tenant = true". If you select only tenant, and the other scopes are empty, the change is applied to the Global policy.
-Device Control requires Control SKU. It is not supported on Linux.
+Use this command to change the Device Control configuration. Enter a Group ID, Site ID, Account ID, or "tenant = true". If you select only tenant, and the other scopes are empty, the change is applied to the Global policy. Device Control requires Control SKU. It is not supported on Linux.
 
 Required permissions: `Device Control.edit`
 
 Parameters:
 
 - `body` [body, device_control.schemas_PostDeviceSettingsSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant); `data` required (enabled, reportBlocked, reportApproved, reportReadOnly, inherits, inheritedFrom, disableRfcomm, disallowAccessPermissionControl, disableBleCommunication, nonUsbDriveControlEnabled, nonUsbDriveAccess).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -124,11 +126,13 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_device-control_copy-rules_post`
 
 You can copy a set of Device Control rules to use in other Accounts, Sites, or Groups. Copy the rules from a source Group, Site, or Account to target Groups, Sites, or Accounts. <br>Define the rules to copy with the filters. To get the values for devices, run "unscoped". To get Account IDs, run "accounts". To get Site IDs, run "sites". <br>Device Control requires Control SKU. Linux Agents do not support Device Control.
+
 Optional permissions: `Device Control.view, Device Control.create`
 
 Parameters:
 
 - `body` [body, device_control.schemas_CopyRuleSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, interfaces, deviceClasses, serviceClasses, ruleName, vendorIds, productIds, uids, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, versions, minorClasses, accessPermissions, bluetoothAddresses, +5 more); `data` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -144,6 +148,7 @@ Required permissions: `Device Control.edit`
 Parameters:
 
 - `body` [body, device_control.schemas_EnableRuleSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, interfaces, deviceClasses, serviceClasses, ruleName, vendorIds, productIds, uids, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, versions, minorClasses, accessPermissions, bluetoothAddresses, +5 more); `data` required (status).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -152,8 +157,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Device Control Events**
 `operationId`: `_web_api_device-control_events_get`
 
-Get the data of Device Control events on Windows and macOS endpoints with Device Control-enabled Agents that match the filter.
-Device Control requires Control SKU. Linux Agents do not support Device Control.
+Get the data of Device Control events on Windows and macOS endpoints with Device Control-enabled Agents that match the filter. Device Control requires Control SKU. Linux Agents do not support Device Control.
 
 Required permissions: `Device Control.view`
 
@@ -207,7 +211,7 @@ Parameters:
 - `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `tenant` [query, boolean]: Indicates a tenant scope request
 - `query` [query, string]: A free-text search term, will match applicable attributes.
-- `scopes` [query, array]: Return only device rules in this scope. Example: "site".
+- `scopes` [query, array]: Return only device rules in this scope. Example: "global".
 - `interfaces` [query, array]: Return device rules with the filtered interface. Example: "USB".
 - `deviceClasses` [query, array]: Return device rules with the filtered device class. Example: "02h".
 - `serviceClasses` [query, array]: Return device rules with the filtered service class. Example: "02".
@@ -240,14 +244,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Move rules**
 `operationId`: `_web_api_device-control_move-rules_post`
 
-You can move a set of Device Control rules to other Accounts, Sites, or Groups. This command removes the rule from the source and copies to the targets.
-Define the rules to copy with the filters. To get the values for devices, run "unscoped". To get Account IDs, run "accounts". To get Site IDs, run "sites".
-Device Control requires Control SKU. Linux Agents do not support Device Control.
+You can move a set of Device Control rules to other Accounts, Sites, or Groups. This command removes the rule from the source and copies to the targets. Define the rules to copy with the filters. To get the values for devices, run "unscoped". To get Account IDs, run "accounts". To get Site IDs, run "sites". Device Control requires Control SKU. Linux Agents do not support Device Control.
+
 Optional permissions: `Device Control.delete, Device Control.create, Device Control.view`
 
 Parameters:
 
 - `body` [body, device_control.schemas_CopyRuleSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, interfaces, deviceClasses, serviceClasses, ruleName, vendorIds, productIds, uids, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, versions, minorClasses, accessPermissions, bluetoothAddresses, +5 more); `data` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -256,15 +260,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Reorder Rules**
 `operationId`: `_web_api_device-control_reorder_put`
 
-When an external device connects to an endpoint, the SentinelOne Agent looks at the rules based on their order in the Device Control policy, from the top to the bottom. When the Agent finds a rule that matches the device identifiers of a connected device, that rule is applied. The Agent does not continue to the lower rules in the list.
-Use this command to change the order of rules for a specific scope.
-Device Control requires Control SKU. Linux Agents do not support Device Control.
+When an external device connects to an endpoint, the SentinelOne Agent looks at the rules based on their order in the Device Control policy, from the top to the bottom. When the Agent finds a rule that matches the device identifiers of a connected device, that rule is applied. The Agent does not continue to the lower rules in the list. Use this command to change the order of rules for a specific scope. Device Control requires Control SKU. Linux Agents do not support Device Control.
 
 Required permissions: `Device Control.edit`
 
 Parameters:
 
 - `body` [body, device_control.schemas_ReorderSchema]:
+  Body fields: `data` required; `filter` required (accountIds, siteIds, groupIds, tenant, interface).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -281,5 +284,6 @@ Parameters:
 
 - `rule_id` [path, string] **required**: Rule ID. Example: "225494730938493804".
 - `body` [body, device_control.schemas_PutDeviceSchema]:
+  Body fields: `data` required (interface, deviceId, deviceClass, serviceClass, ruleName, vendorId, productId, uid, action, status, ruleType, version, minorClasses, accessPermission, bluetoothAddress, gattService, manufacturerName, deviceName, deviceInformationServiceInfoKey, deviceInformationServiceInfoValue).
 
 Responses: 404 Device rule not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

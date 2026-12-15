@@ -8,7 +8,7 @@ path, they are cloud-detection/rules with queryType=events.
 Exercises:
 
     CREATE  POST   /web/api/v2.1/cloud-detection/rules   (queryType=events, status=Draft)
-    LIST    GET    /web/api/v2.1/cloud-detection/rules?nameSubstring=...&siteIds=...
+    LIST    GET    /web/api/v2.1/cloud-detection/rules?name__contains=...&siteIds=...
     UPDATE  PUT    /web/api/v2.1/cloud-detection/rules/{rule_id}
     DELETE  DELETE /web/api/v2.1/cloud-detection/rules   (body: {filter: {ids, siteIds}})
     VERIFY  GET    (expect 0 hits for the deleted rule id)
@@ -40,8 +40,8 @@ Endpoint notes (confirmed via swagger + live API, 2026-05)
 - An omitted queryLang is stored as "1.0" on events rules; set "2.0" when the
   filter uses 2.0 operators (this test's filter uses none).
 - treatAsThreat="UNDEFINED" is accepted but stored as null in the response.
-- GET nameSubstring + queryType together returns HTTP 500, use only one filter
-  at a time, or use ids for point-lookup.
+- GET nameSubstring returns HTTP 500; search names with name__contains
+  (2 or more characters), which works with queryType.
 
 Usage
 -----
@@ -131,22 +131,15 @@ def create_star_rule(client: S1Client, site_id: str) -> Dict[str, Any]:
 def list_rules_by_name(client: S1Client, site_id: str,
                         name_substring: str) -> List[Dict[str, Any]]:
     """
-    GET with nameSubstring filter scoped to one site.
-    No isLegacy param needed for events rules (only required for scheduled).
-
-    Confirmed gotcha (live API, 2026-05): combining nameSubstring + queryType
-    in the same request returns HTTP 500. Use one or the other; prefer ids for
-    point-lookup after create.
-
-    Confirmed gotcha (live API, 2026-08-01): on some tenants nameSubstring
-    ALONE also returns HTTP 500 while name__contains and ids work. Callers
-    must treat a LIST failure as non-fatal and fall back to ids point-lookup;
-    main() does exactly that so a LIST 500 can never orphan the created rule.
+    GET with the name__contains filter (2 or more characters) scoped to one site.
+    nameSubstring returns HTTP 500, alone or with other filters, so it is not used.
+    main() still treats a LIST failure as non-fatal and falls back to an ids
+    point-lookup, so a LIST error can never orphan the created rule.
     """
     resp = client.get(RULES_BASE, params={
-        "nameSubstring": name_substring,
+        "name__contains": name_substring,
         "siteIds": site_id,
-        # queryType intentionally omitted, combining with nameSubstring causes HTTP 500
+        "queryType": "events",
         "limit": 10,
     })
     # Client-side filter to our run_tag since we can't use queryType in the same call
@@ -354,7 +347,7 @@ def main() -> int:
     try:
         # --- 2. LIST ---
         time.sleep(1)
-        _log(f"LIST: GET {RULES_BASE}?nameSubstring={RUN_TAG!r}&siteIds={site_id}")
+        _log(f"LIST: GET {RULES_BASE}?name__contains=<run tag>&queryType=events")
         try:
             hits = list_rules_by_name(client, site_id, RUN_TAG)
             list_ok = any(h.get("id") == rule_id for h in hits)
@@ -364,9 +357,9 @@ def main() -> int:
             else:
                 _log(f"LIST ok: {len(hits)} hit(s); created rule present")
         except S1APIError as e:
-            # Non-fatal: some tenants 500 on nameSubstring alone. Fall back to
+            # Non-fatal: fall back to
             # ids point-lookup so the lifecycle still verifies visibility.
-            _log(f"LIST via nameSubstring failed (HTTP {e.status}); "
+            _log(f"LIST via name__contains failed (HTTP {e.status}); "
                  f"falling back to ids point-lookup")
             if get_rule_by_id(client, rule_id, site_id):
                 _log("LIST fallback ok: rule visible via ids lookup")

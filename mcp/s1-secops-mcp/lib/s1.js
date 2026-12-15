@@ -3,6 +3,7 @@
  *
  * Auth patterns:
  *   Mgmt REST API   → Authorization: ApiToken <jwt>
+ *   SDL REST API    → Authorization: Bearer  <jwt>   (/sdl/v2/api/*, chosen by authHeaderFor)
  *   LRQ             → Authorization: Bearer  <jwt>   (same token, different prefix)
  *   Purple AI       → Authorization: ApiToken <jwt>   (POST /web/api/v2.1/graphql)
  *   UAM GraphQL     → Authorization: ApiToken <jwt>   (POST /web/api/v2.1/unifiedalerts/graphql)
@@ -79,6 +80,19 @@ function safeUrl(path) {
   return u;
 }
 
+/**
+ * Authorization header for a resolved request URL. The SDL REST API under /sdl/v2/api/
+ * (datatables, saved searches, LRQ) accepts only "Bearer <token>" and answers "ApiToken" with
+ * HTTP 500 "Header must start with Bearer". Everything else on the console takes "ApiToken".
+ * Same token, same pinned origin; only the prefix differs. Decided on the parsed pathname, the
+ * URL that is actually fetched.
+ */
+export const SDL_REST_PREFIX = '/sdl/v2/api/';
+export function authHeaderFor(u) {
+  const pathname = typeof u === 'string' ? new URL(u).pathname : u.pathname;
+  return pathname.startsWith(SDL_REST_PREFIX) ? `Bearer ${jwt()}` : `ApiToken ${jwt()}`;
+}
+
 async function doFetch(url, opts, retries = 3, { allowRetry = null } = {}) {
   // Status-based retry is restricted to idempotent methods (GET/HEAD) unless the
   // caller opts in: a 5xx received after the server committed a write would
@@ -130,7 +144,7 @@ function sleep(ms) {
 
 // ─── Mgmt REST API ────────────────────────────────────────────────────────────
 
-/** GET /web/api/v2.1/<path> */
+/** GET <path> under /web/api/v2.1/ (ApiToken) or /sdl/v2/api/ (Bearer). */
 export async function apiGet(path, params = {}) {
   const u = safeUrl(path);
   for (const [k, v] of Object.entries(params)) {
@@ -139,56 +153,60 @@ export async function apiGet(path, params = {}) {
   return doFetch(u.toString(), {
     method: 'GET',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
   });
 }
 
-/** POST /web/api/v2.1/<path>.
+/** POST <path>; auth prefix chosen by authHeaderFor.
  *  Pass { allowRetry: true } ONLY for read-only POSTs (GraphQL queries, Purple AI
  *  launches, validate endpoints); mutating POSTs must not auto-retry on 5xx. */
 export async function apiPost(path, body = {}, { allowRetry = false } = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'POST',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
   }, 3, { allowRetry });
 }
 
-/** PUT /web/api/v2.1/<path> */
+/** PUT <path>; auth prefix chosen by authHeaderFor. */
 export async function apiPut(path, body = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'PUT',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
   });
 }
 
-/** DELETE /web/api/v2.1/<path> */
+/** DELETE <path>; auth prefix chosen by authHeaderFor. */
 export async function apiDelete(path, body = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'DELETE',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
   });
 }
 
-/** PATCH /web/api/v2.1/<path> */
+/** PATCH <path>; auth prefix chosen by authHeaderFor. */
 export async function apiPatch(path, body = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'PATCH',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -214,7 +232,7 @@ export async function apiGetBinary(path, params = {}) {
     try {
       res = await fetch(u.toString(), {
         method: 'GET',
-        headers: { Authorization: `ApiToken ${jwt()}` },
+        headers: { Authorization: authHeaderFor(u) },
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       });
     } catch (e) {
@@ -254,6 +272,37 @@ export async function apiGetBinary(path, params = {}) {
       contentDisposition: res.headers.get('Content-Disposition') || '',
     };
   }
+}
+
+/**
+ * Console path of a link the console returned (an upload or download URL). The console gives
+ * these as paths such as /web/api/v2.2/private/fileupload/...; an absolute URL is accepted only
+ * on the console's own origin, so the token is never sent to another host.
+ */
+export function consolePath(link) {
+  const s = String(link || '');
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  let u;
+  try { u = new URL(s); } catch { throw new Error('the console returned a link that is not a URL'); }
+  if (u.origin !== new URL(base()).origin) throw new Error(`the console returned a link on another host (${u.origin}); refusing to send the token there`);
+  return u.pathname + u.search;
+}
+
+/**
+ * PUT raw bytes to a console path (case file uploads). Same origin pinning and auth choice as
+ * every other call. Sent once: an upload is a write and is not retried.
+ */
+export async function apiPutBinary(path, buffer, contentType) {
+  const u = safeUrl(path);
+  const res = await fetch(u.toString(), {
+    method: 'PUT',
+    headers: { Authorization: authHeaderFor(u), 'Content-Type': contentType || 'application/octet-stream' },
+    body: buffer,
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+  });
+  const text = await res.text().catch(() => '');
+  if (!res.ok) throw new Error(`S1 API PUT ${u.pathname.split('/').slice(0, 6).join('/')}/... → ${res.status}: ${text.slice(0, 300)}`);
+  return { status: res.status };
 }
 
 // ─── LRQ PowerQuery ───────────────────────────────────────────────────────────
@@ -620,7 +669,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
 }
 
 // ─── Purple AI ────────────────────────────────────────────────────────────────
-// Reverse-engineered from live network traffic on usea1-acme.sentinelone.net.
+// Reverse-engineered from live network traffic on a lab console.
 //
 // Endpoints:
 //   Purple AI LLM  → POST /web/api/v2.1/graphql       (ApiToken auth)

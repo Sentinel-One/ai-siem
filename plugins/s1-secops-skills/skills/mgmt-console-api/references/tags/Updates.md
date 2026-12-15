@@ -62,6 +62,7 @@ Required permissions: `Packages.delete`
 Parameters:
 
 - `body` [body, packages.schemas_DeletePackagesSchema]:
+  Body fields: `data` required (ids).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -94,10 +95,10 @@ Parameters:
 - `accountIds` [query, array]: List of Account IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `query` [query, string]: A free-text search term, will match applicable attributes
 - `ids` [query, array]: Package ID list. Example: "225494730938493804,225494730938493915".
-- `osTypes` [query, array]: Os type in. Example: "macos".
-- `platformType` [query, string] (enum: macos, windows, linux_k8s, linux, sdk, windows_legacy, threat_detection_s3, threat_detection_netapp): Platform type. Example: "macos".
-- `platformTypes` [query, array]: Platform type in. Example: "macos".
-- `status` [query, array]: Status in. Example: "beta".
+- `osTypes` [query, array]: Os type in. Example: "threat_detection_s3".
+- `platformType` [query, string] (enum: threat_detection_s3, linux_k8s, windows, threat_detection_netapp, linux, audit_log_collector_netapp, macos, sdk, threat_detection_dell_cava, windows_legacy): Platform type. Example: "threat_detection_s3".
+- `platformTypes` [query, array]: Platform type in. Example: "threat_detection_s3".
+- `status` [query, array]: Status in. Example: "ga".
 - `osArches` [query, array]: Package OS architecture (32/64 bit), applicable to Windows packages only. Example: "64 bit".
 - `fileExtension` [query, string] (enum: .msi, .exe, .deb, .rpm, .bsx, .pkg, .img, unknown, .tar, .zip, .gz, .xz): File extension. Example: ".msi".
 - `fileExtensions` [query, array]: File extension. Example: ".msi".
@@ -126,6 +127,7 @@ Parameters:
 
 - `package_id` [path, string] **required**: Package ID. Example: "225494730938493804".
 - `body` [body, packages.schemas_PutPackageSchema]:
+  Body fields: `data` required (siteIds, accountIds, status, scopeLevel, version, osArch, rangerVersion, minorVersion, supportedOsVersions).
 
 Responses: 404 Package not found, 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -142,10 +144,10 @@ Parameters:
 
 - `siteIds` [formData, array]: List of sites to make the package available in. Applicable only if scopeLevel is set to "site". Example: "225494730938493804,225494730938493915".
 - `accountIds` [formData, array]: List of accounts to make the package available in. Applicable only if scopeLevel is set to "account". Example: "225494730938493804,225494730938493915".
-- `osType` [formData, string] (enum: macos, windows, linux_k8s, linux, sdk, windows_legacy, threat_detection_s3, threat_detection_netapp): Platform type. Example: "macos".
-- `platformType` [formData, string] (enum: macos, windows, linux_k8s, linux, sdk, windows_legacy, threat_detection_s3, threat_detection_netapp): Platform type. Example: "macos".
+- `osType` [formData, string] (enum: threat_detection_s3, linux_k8s, windows, threat_detection_netapp, linux, audit_log_collector_netapp, macos, sdk, threat_detection_dell_cava, windows_legacy): Platform type. Example: "threat_detection_s3".
+- `platformType` [formData, string] (enum: threat_detection_s3, linux_k8s, windows, threat_detection_netapp, linux, audit_log_collector_netapp, macos, sdk, threat_detection_dell_cava, windows_legacy): Platform type. Example: "threat_detection_s3".
 - `version` [formData, string]: Version. Example: "2.5.1.1320".
-- `status` [formData, string] **required** (enum: beta, ga, other, ea): Status. Example: "beta".
+- `status` [formData, string] **required** (enum: ga, other, ea, beta): Status. Example: "ga".
 - `minorVersion` [formData, string]: Package minor version. Example: "SP1".
 - `scopeLevel` [formData, string] (enum: site, account, global): Package scope. If "global", it will be available in all sites. Otherwise, it will only be available to the sites/accounts specified in"siteIds"/"accountIds" attribute. Example: "site".
 - `file` [formData, file] **required**: File

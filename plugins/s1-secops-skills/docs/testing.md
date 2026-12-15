@@ -16,7 +16,7 @@ The Python tests are host-only: run them from a terminal or Claude Code on your 
 
 | Area | Test | Script | Reversible? | Result |
 |---|---|---|---|---|
-| Full API surface read-only sweep | Non-destructive sweep across all 111 tags | `scripts/smoke_test_queries.py` | N/A (read-only) | PASSED |
+| Full API surface read-only sweep | Non-destructive sweep across all 120 tags | `scripts/smoke_test_queries.py` | N/A (read-only) | PASSED |
 | Threat Intelligence IOCs | CREATE → LIST → DELETE → VERIFY | `tests/test_ioc_lifecycle.py` | Yes (single-account token required) | PASSED |
 | Unified Alerts (UAM) GraphQL + REST | list → detail → addNote → deleteNote → verify; parallel REST read | `tests/test_alerts_dual_api.py` | Yes | PASSED |
 | Saved filters | CREATE → LIST → UPDATE → DELETE → VERIFY | `tests/test_saved_filter_lifecycle.py` | Yes | PASSED |
@@ -127,7 +127,7 @@ Two paths share the ingest host and take different credentials.
 - `queryLang` defaults to `"1.0"` for events rules; must be explicitly `"2.0"` for scheduled rules
 - After ENABLE, status transitions through `"activating"` before settling on `"active"`; both are valid post-enable states
 - DELETE body: top-level `{"filter": {"ids": [...], "siteIds": [...]}}` with no `"data"` wrapper
-- GET with both `nameSubstring` and `queryType` is not supported; use one filter at a time
+- Search rule names with `name__contains` (2 or more characters); `nameSubstring` returns HTTP 500
 - STAR rules use `cloud-detection/rules` with `queryType=events`; there is no separate `/star-rules` endpoint
 
 ### Hyperautomation (`/hyper-automate/api/`)
@@ -251,9 +251,9 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.6.8` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.6.9` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
   - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
-  - T12 and T13: `tools/list` returns 58 tools with no threat-intel keys and 62 with both keys;
+  - T12 and T13: `tools/list` returns 69 tools with no threat-intel keys and 73 with both keys;
   - T22: the server names removed in 1.6.0 exit 78 with the update instruction;
   - T32: a write tool is refused in the default read-only mode, run with `--network none`, and the refusal says how to enable write;
   - T33: with `S1_READ_ONLY=false` the same call reaches its handler;

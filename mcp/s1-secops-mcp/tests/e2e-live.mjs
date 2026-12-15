@@ -12,7 +12,8 @@
  *   s1-secops-mcp setup                         # once: console URL + token in the OS keychain
  *                                               # (or export S1_CONSOLE_URL / S1_CONSOLE_API_TOKEN)
  *   export E2E_SITE_ID=<scratch site id>        # required, receives the writes
- *   export E2E_ACCOUNT_ID=<account id>          # optional, read-only checks
+ *   export E2E_ACCOUNT_ID=<account id>          # optional: read-only checks, and the account that
+ *                                               # receives the datatable write cycle (skipped when unset)
  *   node tests/e2e-live.mjs
  *
  * Set E2E_SERVER to an installed package's index.js to verify what was actually
@@ -119,6 +120,7 @@ const wf = name => ({
 });
 
 const created = [];
+const createdTables = [];
 const PKG = JSON.parse((await import('node:fs')).readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 try {
@@ -183,12 +185,76 @@ try {
   const f = await call('sdl_list_files', { pathPrefix: '/logParsers/', limit: 10 });
   ok(f.parsed?.returned <= 10, 'sdl_list_files page size honoured', `returned=${f.parsed?.returned} count=${f.parsed?.count}`);
   ok((f.parsed?.files || []).every(x => x.name.startsWith('/logParsers/')), 'pathPrefix applied before paging');
+  section('6. SDL REST through s1_api_get (Bearer) and the datatable tools');
+  const dtScope = ACCOUNT ? { scope: ACCOUNT } : {};
+  const rawList = await call('s1_api_get', { path: '/sdl/v2/api/datatables' });
+  ok(Array.isArray(rawList.parsed), 's1_api_get /sdl/v2/api/datatables returns the list', rawList.error ? JSON.stringify(rawList.error).slice(0, 160) : `${rawList.parsed?.length} tables`);
+  const rawQuota = await call('s1_api_get', { path: '/sdl/v2/api/datatables:account-quota' });
+  ok(Number.isFinite(rawQuota.parsed?.fileUpload?.maxSizeBytes), 's1_api_get quota returns fileUpload.maxSizeBytes');
+  const dtList = await call('sdl_datatable_list', {});
+  ok(dtList.parsed?.total === rawList.parsed?.length, 'sdl_datatable_list total matches the raw listing', `${dtList.parsed?.total} vs ${rawList.parsed?.length}`);
+  const dtQuota = await call('sdl_datatable_quota', {});
+  ok(Number.isFinite(dtQuota.parsed?.datatables?.maxCount), 'sdl_datatable_quota returns datatables.maxCount');
+
+  if (!ACCOUNT) {
+    console.log('  SKIP  datatable write cycle: set E2E_ACCOUNT_ID to the scratch account');
+  } else {
+    const tid = `e2e_dt_${stamp}`;
+    const c1 = await call('sdl_datatable_create', { id: tid, description: 'e2e live check, deleted at end of run', columnNames: ['host', 'n'], rows: [['h1', 1], ['h2', 2]], ...dtScope });
+    ok(c1.parsed?.created?.id === tid, 'sdl_datatable_create returns the new metadata', c1.parsed ? '' : c1.text.slice(0, 160));
+    if (c1.parsed?.created?.id === tid) createdTables.push(tid);
+    const dup = await call('sdl_datatable_create', { id: tid, columnNames: ['a'], rows: [['1']], ...dtScope });
+    ok(/409/.test(dup.text || ''), 'creating an existing id is refused with 409');
+    const g1 = await call('sdl_datatable_get', { id: tid, ...dtScope });
+    ok(g1.parsed?.sizeBytes > 0, 'sdl_datatable_get shows the size', `${g1.parsed?.sizeBytes} bytes`);
+    const r1 = await call('sdl_datatable_get_content', { id: tid, ...dtScope });
+    ok(JSON.stringify(r1.parsed?.columnNames) === '["host","n"]' && r1.parsed?.rowCount === 2, 'content reads back: 2 columns, 2 rows', JSON.stringify(r1.parsed?.rows));
+    const pc = await call('sdl_datatable_put_content', { id: tid, columnNames: ['host', 'n'], rows: [['h3', 3]], ...dtScope });
+    ok(pc.parsed?.updated?.id === tid, 'sdl_datatable_put_content returns the metadata');
+    const r2 = await call('sdl_datatable_get_content', { id: tid, ...dtScope });
+    ok(r2.parsed?.rowCount === 1 && r2.parsed?.rows?.[0]?.[0] === 'h3', 'content replaced: 1 row, the new one');
+    const up = await call('sdl_datatable_update', { id: tid, description: 'e2e updated', ...dtScope });
+    ok(up.parsed?.description === 'e2e updated', 'sdl_datatable_update changes the description');
+    const del = await call('sdl_datatable_delete', { id: tid, ...dtScope });
+    ok(del.parsed?.verified === true, 'sdl_datatable_delete is verified by a 404 read-back');
+    if (del.parsed?.verified) createdTables.splice(createdTables.indexOf(tid), 1);
+    const gone = await call('sdl_datatable_get', { id: tid, ...dtScope });
+    ok(/404/.test(gone.text || ''), 'the table is gone');
+  }
+
+  section('7. dac_export filters change the result');
+  const all = await call('dac_export', { filters: { countOnly: true } });
+  const total = all.parsed?.totalItems;
+  ok(Number.isInteger(total) && all.parsed?.rules === 0 && all.parsed?.pages === 1, 'countOnly returns totalItems only, one page', `totalItems=${total}`);
+  const one = await call('dac_export', { filters: { limit: 1 }, maxPages: 1, listLimit: 1 });
+  ok(one.parsed?.rules === 1 && one.parsed?.pageSummaries?.[0]?.limit === 1, 'limit 1 exports one rule per page');
+  const firstPath = one.parsed?.listing?.[0]?.path || '';
+  const firstId = (firstPath.match(/exported-rule-(\d+)\.ya?ml$/) || [])[1];
+  if (firstId) {
+    const byId = await call('dac_export', { filters: { ids: [firstId] } });
+    ok(byId.parsed?.rules === 1 && byId.parsed?.totalItems === 1, 'ids narrows the export to that rule');
+  } else {
+    ok(false, 'ids check: no rule id in the first page listing', firstPath);
+  }
+  const sev = await call('dac_export', { filters: { severity: ['Critical'], countOnly: true } });
+  ok(Number.isInteger(sev.parsed?.totalItems) && sev.parsed.totalItems <= total, 'severity narrows the count', `${sev.parsed?.totalItems} of ${total}`);
+  const qs = await call('dac_export', { filters: { queryType: ['scheduled'], countOnly: true } });
+  const qe = await call('dac_export', { filters: { queryType: ['events'], countOnly: true } });
+  const qt = await call('dac_export', { filters: { queryType: ['scheduled', 'events'], countOnly: true } });
+  ok(Number.isInteger(qt.parsed?.totalItems) && qt.parsed.totalItems === qs.parsed?.totalItems + qe.parsed?.totalItems,
+    'a queryType list matches both types (scheduled + events)', `${qt.parsed?.totalItems} = ${qs.parsed?.totalItems} + ${qe.parsed?.totalItems}`);
+  const legacy = await call('dac_export', { filters: { isLegacy: false } });
+  ok(/isLegacy/.test(legacy.text || ''), 'isLegacy is refused before any request');
 } catch (e) {
   fail++;
   console.log(`\n  FAIL  harness error: ${e.message}`);
 } finally {
   section('cleanup');
-  if (!created.length) console.log('  nothing to remove');
+  if (!created.length && !createdTables.length) console.log('  nothing to remove');
+  for (const id of createdTables) {
+    const del = await call('sdl_datatable_delete', { id, scope: ACCOUNT });
+    ok(del.parsed?.verified === true, `deleted datatable ${id}`);
+  }
   for (const id of created) {
     const del = await call('ha_delete_workflow', { workflowIds: [id], siteIds: SITE });
     ok(del.parsed?.deleted?.[0]?.status === 'deleted', `deleted ${id}`);

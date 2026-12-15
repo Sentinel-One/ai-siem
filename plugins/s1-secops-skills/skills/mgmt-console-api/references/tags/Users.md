@@ -145,6 +145,7 @@ Required permissions: `Users.create`
 Parameters:
 
 - `body` [body, users.schemas_CreateUserSchema]:
+  Body fields: `data` required (tenantRoles, siteRoles, twoFaEnabled, scope, allowRemoteShell, scopeRoles, password, fullName, email, forceCredentialAuth).
 
 Responses: 403 Not enough permissions to create user., 200 User created successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -154,11 +155,13 @@ Responses: 403 Not enough permissions to create user., 200 User created successf
 `operationId`: `_web_api_users_2fa_disable_post`
 
 Disable Two-Factor Authentication for one user. This requires the ID of the user (run "users").
+
 Optional permissions: `Users.edit`
 
 Parameters:
 
 - `body` [body, users.schemas_UserIdSchema]:
+  Body fields: `data` required (id, currentPassword, twoFaCode).
 
 Responses: 403 No permission for the action, 200 2FA successfully disabled, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -168,11 +171,13 @@ Responses: 403 No permission for the action, 200 2FA successfully disabled, 400 
 `operationId`: `_web_api_users_2fa_enable_post`
 
 Enable two-factor authentication for a given user.
+
 Optional permissions: `Users.edit`
 
 Parameters:
 
 - `body` [body, users.schemas_UserIdSchema]:
+  Body fields: `data` required (id, currentPassword, twoFaCode).
 
 Responses: 403 No permission for the action, 200 2FA successfully enabled, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -186,6 +191,7 @@ Get details of the API token that matches the filter.
 Parameters:
 
 - `body` [body, users.schemas_ApiTokenSchema]:
+  Body fields: `data` required (apiToken).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i
 
@@ -199,6 +205,7 @@ Authenticate a user with a third-party app, such as DUO or Google Authenticator,
 Parameters:
 
 - `body` [body, users.schemas_AuthCodeSchema]:
+  Body fields: `data` required (code, rememberMe).
 
 Responses: 200 Authenticated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -212,6 +219,7 @@ Elevate a session with a third-party app, such as DUO or Google Authenticator.
 Parameters:
 
 - `body` [body, users.schemas_ElevateSessionSchema]:
+  Body fields: `data` required (code).
 
 Responses: 200 Elevated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -230,11 +238,13 @@ Responses: 200 Authenticated, 401 Unauthorized access - please sign in and retry
 `operationId`: `_web_api_users_change-password_post`
 
 Change the user password.
+
 Optional permissions: `Users.edit`
 
 Parameters:
 
 - `body` [body, users.schemas_ChangePasswordSchema]:
+  Body fields: `data` required (id, currentPassword, newPassword, confirmNewPassword, twoFaCode).
 
 Responses: 404 User not found, 403 Insufficient permissions, 200 Password changed, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -250,6 +260,7 @@ Required permissions: `Users.edit, Users.allow2FAForOtherUsers`
 Parameters:
 
 - `body` [body, users.schemas_DeleteTfaSchema]:
+  Body fields: `data` required (ids).
 
 Responses: 404 User not found, 403 Insufficient permissions, 200 2FA delete completed, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -265,6 +276,7 @@ Required permissions: `Users.delete`
 Parameters:
 
 - `body` [body, users.schemas_BulkUsersActionSchema]:
+  Body fields: `filter` required (source, sources, email, email__contains, emailReadOnly, fullName, fullName__contains, fullNameReadOnly, firstLogin, lastLogin, dateJoined, groupsReadOnly, twoFaEnabled, primaryTwoFaMethod, emailVerified, query, ids, roleIds, twoFaStatus, twoFaStatuses, canGenerateApiToken, hasValidApiToken, lastActivation__lt, lastActivation__lte, lastActivation__gt, +12 more); `data`.
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -278,6 +290,7 @@ Enable support for the 2FA app (such as Duo or Google Authenticator) that your C
 Parameters:
 
 - `body` [body, users.schemas_EnableAppSchema]:
+  Body fields: `data` required (id, code).
 
 Responses: 200 2FA app enabled, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -293,6 +306,7 @@ Required permissions: `Users.edit, Users.allow2FAForOtherUsers`
 Parameters:
 
 - `body` [body, users.schemas_UserIdsSchema]:
+  Body fields: `data` required (ids).
 
 Responses: 404 User not found, 403 Insufficient permissions, 200 2FA enrollment completed, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -306,6 +320,7 @@ Get the API token for the authenticated user.
 Parameters:
 
 - `body` [body, users.schemas_GenerateApiTokenSchema]:
+  Body fields: `data`.
 
 Responses: 409 API token conflict (already generated), 200 API token delivered to user, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -321,6 +336,7 @@ Required permissions: `Users.create`
 Parameters:
 
 - `body` [body, users.schemas_CreateIFrameUserSchema]:
+  Body fields: `data` required (accountId, role, roleName, userName, agentUuids).
 
 Responses: 403 Not enough permissions to create user., 200 User created successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -334,6 +350,7 @@ Authenticate a user by username and password and return an authentication token.
 Parameters:
 
 - `body` [body, users.schemas_LoginInputSchema]:
+  Body fields: `username` required; `password` required; `rememberMe`.
 
 Responses: 401 Login failed. May be the result of bad credentials, or a wro, 400 Invalid user input received. See error details for further i, 200 User authenticated successfully.
 
@@ -347,6 +364,7 @@ For SSO 2FA setup tokens, allows users to skip setting up the 2FA and proceed wi
 Parameters:
 
 - `body` [body, users.schemas_LoginContinueSchema]:
+  Body fields: `data` required (token, resetPassword, dontShowAgain).
 
 Responses: 401 Unauthorized. <br>In password expiration flow, a temporary t, 200 Login can continue, 400 Invalid user input received. See error details for further i
 
@@ -360,6 +378,7 @@ Log in to the API with a token. To learn more about temporary and 6-month tokens
 Parameters:
 
 - `body` [body, users.schemas_LoginByApiTokenSchema]:
+  Body fields: `data` (apiToken).
 
 Responses: 401 User authentication failed, 200 user logged in, 400 Invalid user input received. See error details for further i
 
@@ -391,6 +410,7 @@ Required permissions: `Users.edit`
 Parameters:
 
 - `body` [body, users.schemas_BulkUsersActionSchema]:
+  Body fields: `filter` required (source, sources, email, email__contains, emailReadOnly, fullName, fullName__contains, fullNameReadOnly, firstLogin, lastLogin, dateJoined, groupsReadOnly, twoFaEnabled, primaryTwoFaMethod, emailVerified, query, ids, roleIds, twoFaStatus, twoFaStatuses, canGenerateApiToken, hasValidApiToken, lastActivation__lt, lastActivation__lte, lastActivation__gt, +12 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Users marked to reset password on next login successfully, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -406,6 +426,7 @@ Required permissions: `Users.edit`
 Parameters:
 
 - `body` [body, users.schemas_BulkUsersActionSchema]:
+  Body fields: `filter` required (source, sources, email, email__contains, emailReadOnly, fullName, fullName__contains, fullNameReadOnly, firstLogin, lastLogin, dateJoined, groupsReadOnly, twoFaEnabled, primaryTwoFaMethod, emailVerified, query, ids, roleIds, twoFaStatus, twoFaStatuses, canGenerateApiToken, hasValidApiToken, lastActivation__lt, lastActivation__lte, lastActivation__gt, +12 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Prompt reset password completed, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -419,6 +440,7 @@ Sets a new password for the user. <br>Used by forced password reset and password
 Parameters:
 
 - `body` [body, users.schemas_SetPasswordSchema]:
+  Body fields: `data` required (password, token).
 
 Responses: 401 Unauthorized, 200 Password was set, 400 Invalid user input received. See error details for further i
 
@@ -470,6 +492,7 @@ Required permissions: `Users.edit`
 Parameters:
 
 - `body` [body, users.schemas_BulkUsersActionSchema]:
+  Body fields: `filter` required (source, sources, email, email__contains, emailReadOnly, fullName, fullName__contains, fullNameReadOnly, firstLogin, lastLogin, dateJoined, groupsReadOnly, twoFaEnabled, primaryTwoFaMethod, emailVerified, query, ids, roleIds, twoFaStatus, twoFaStatuses, canGenerateApiToken, hasValidApiToken, lastActivation__lt, lastActivation__lte, lastActivation__gt, +12 more); `data`.
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -497,6 +520,7 @@ When a new user verifies their email, the Management gets a token. Use this comm
 Parameters:
 
 - `body` [body, users.schemas_OnboardingVerificationSchema]:
+  Body fields: `data` required (token, resetPasswordFlow, password).
 
 Responses: 404 A user matching the input verification token wasn't found, 401 Verification failed, 400 Invalid user input received. See error details for further i, 200 User successfully verified
 
@@ -510,6 +534,7 @@ Request 2FA App response.
 Parameters:
 
 - `body` [body, users.schemas_RequestAppSchema]:
+  Body fields: `currentPassword`.
 
 Responses: 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -525,6 +550,7 @@ Required permissions: `Users.edit, Users.allow2FAForOtherUsers`
 Parameters:
 
 - `body` [body, users.schemas_ResetTfaSchema]:
+  Body fields: `data` required (ids, enroll).
 
 Responses: 404 User not found, 403 Insufficient permissions, 200 2FA reset completed, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -534,11 +560,13 @@ Responses: 404 User not found, 403 Insufficient permissions, 200 2FA reset compl
 `operationId`: `_web_api_users_revoke-api-token_post`
 
 Revoke an API token.
+
 Optional permissions: `Users.revokeOtherUsersApiTokens`
 
 Parameters:
 
 - `body` [body, users.schemas_UserIdSchema]:
+  Body fields: `data` required (id, currentPassword, twoFaCode).
 
 Responses: 404 User not found, 403 Insufficient permissions, 200 Api token revoked, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -616,14 +644,16 @@ Responses: 404 Could not retrieve user., 403 Insufficient permissions., 200 User
 `operationId`: `_web_api_users_{user_id}_put`
 
 Change properties of the user of the given ID.
+
 Optional permissions: `Users.edit, Users.allowGenerateApiToken`
 
 Parameters:
 
 - `user_id` [path, string] **required**: User ID. Example: "225494730938493804".
 - `body` [body, users.schemas_UpdateUserSchema]:
+  Body fields: `data` required (tenantRoles, siteRoles, twoFaEnabled, scope, allowRemoteShell, scopeRoles, id, password, fullName, email, currentPassword, twoFaCode, canGenerateApiToken).
 
-Responses: 409 User or Email already taken., 404 User not found., 403 Forbidden., 200 User updated successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 503 The user's roles could not be changed in the authorization s, 409 User or Email already taken, or the user's roles were change, 404 User not found., 403 Forbidden., 200 User updated successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## `GET /web/api/v2.1/users/{user_id}/api-token-details`
 
@@ -631,6 +661,7 @@ Responses: 409 User or Email already taken., 404 User not found., 403 Forbidden.
 `operationId`: `_web_api_users_{user_id}_api-token-details_get`
 
 Get the details of the API token generated for a given user.
+
 Optional permissions: `Users.view`
 
 Parameters:

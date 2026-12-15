@@ -178,6 +178,9 @@ Performance note: most `parse` use cases are better solved by configuring a pars
 ## 8. `lookup`, `dataset`, `savelookup`
 
 Work with CSV / JSON lookup tables stored under Config Files (`/datatables/<name>`).
+A table can be written three ways: `| savelookup`, a config-file write (`sdl_put_file`), or the
+datatables REST API (`sdl_datatable_create`, which stores `/datatables/<id>` with no extension).
+All three read the same way: reference the file name exactly as stored.
 
 ```text
 | lookup osVersion from machineinfo by endpoint.name                                // join on equal names

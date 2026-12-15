@@ -49,5 +49,6 @@ Required permissions: `Agent Artifacts.create`
 Parameters:
 
 - `request` [body, handlers.TokenRequest] **required**: expected request body
+  Body fields: `description`; `scope_id`; `scope_level`; `title`.
 
 Responses: 200 OK, 400 Invalid request, 401 Unauthorized, 500 Internal Error

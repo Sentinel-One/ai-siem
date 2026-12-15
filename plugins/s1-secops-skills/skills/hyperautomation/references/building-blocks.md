@@ -162,6 +162,23 @@ Reference incoming data: `{{http-trigger.body.someField}}`
 `"vulnerability"` (10), `"activity"` (3).
 `event_subtypes` options: `"CREATE"` (434), `"UPDATE"` (26).
 
+**Case events.** `"event_type": "incident"` triggers on Case Management cases (the console shows
+it as Case). Use `"event_subtypes": ["CREATE"]` to run when a case is created. Each filter group
+needs at least one condition; a group with an empty condition imports, then activation returns
+400 `requires_configuration`. The condition's `input_value` is a case field, for example
+`{"input_value": "name", "comparison_operator": "contains", "compared_value": "<text>"}`.
+The trigger data for a case:
+
+- `{{singularity-response-trigger.data.id}}`: case id
+- `{{singularity-response-trigger.data.publicId}}`, `.name`, `.status`, `.severity`, `.analystVerdict`
+- `{{singularity-response-trigger.data.assignee}}`, `.caseScopeLevel`, `.scope`
+- `{{singularity-response-trigger.data.alertsAdded}}`, `.alertsRemoved`, `.assetsAdded`, `.assetsRemoved`
+- `{{singularity-response-trigger.data.createdAt}}`, `.lastModifiedAt`
+
+A run appears on the case timeline as activity 22006 "Hyperautomation action executed on case",
+once when it starts and once with the result. Case writes from the workflow go through the cases
+GraphQL API (see `api-integration.md`, "Case write-backs").
+
 **Activity triggers are automatic only.** An on-demand run (`run_automatically: false`) is
 started from the record's page, which exists for alerts and vulnerabilities but not for
 activities. The console UI only offers an automatic activity trigger. The import API still

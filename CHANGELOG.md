@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.6.9 and s1-secops-skills plugin 1.4.12: Case Management, Data Lake tables, S-26.4.2 API references
+
+- s1-secops-mcp: Case Management end to end. New `case_files` (upload, list, download, update and delete evidence files), `case_watchers` and `case_assets` tools; `case_create` opens an empty case or an account-level case that holds alerts from several sites; tasks, notes, mentions and the collaboration space (edit, delete, pin, reactions, threads, search); `case_for_alert` looks up the cases of up to 100 alerts at once.
+- s1-secops-mcp: eight `sdl_datatable_*` tools list, read, create, replace, update and delete Data Lake tables from rows or a CSV or JSON file; PowerQuery reads them with `| dataset` and `| lookup`.
+- s1-secops-mcp: the `s1_api_*` tools accept `/sdl/v2/api/` paths, and `dac_export` takes the console's export filters. Read-only mode runs the read actions of `case_files`, `case_watchers` and `case_post_message` and refuses the rest. Files read for upload are refused in application data folders.
+- mgmt-console-api: references rebuilt from the S-26.4.2 specification (834 operations in 120 tags), `describe_endpoint.py`, and a fuller Case Management reference.
+- soc-investigator: reads a case's pinned messages and files before the verdict, handles account-level cases across sites, and opens the report with a Case block.
+- hyperautomation: a workflow can trigger when a case is created.
+- sdl-solutions: Case Management onboarding offers account-level cases and a default assignee.
+- threat-hunter: CVE ranking can run through the SentinelOne hosted MCP server.
+- Image: base unchanged; no critical or high finding, and no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.6.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.9.md).
+
 ### Fixed - s1-secops-mcp 1.6.8 and s1-secops-skills plugin 1.4.11: PowerQuery retries, Threat Hunter user field
 
 - s1-secops-mcp: `powerquery_run` retries a launch 500 that names backend throttling and an empty launch 403 once; a plain 500 is still returned at once. A query that expires while polled is relaunched up to four times with backoff.

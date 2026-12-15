@@ -14,6 +14,7 @@ Required permissions: `Tag Management.delete`
 Parameters:
 
 - `body` [body, v2_1.mgmt_tag_manager.schemas_TagsDeleteSchema]:
+  Body fields: `filter` required (groupIds, tagIds, query, tenant, includeChildren, accountIds, tagIdsExcluded, includeParents, siteIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -29,6 +30,7 @@ Required permissions: `Tag Management.create`
 Parameters:
 
 - `body` [body, v2_1.mgmt_tag_manager.schemas_PostTagSchema]:
+  Body fields: `data` (type, value, description, key); `filter` required (groupIds, siteIds, accountIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -45,5 +47,6 @@ Parameters:
 
 - `tag_id` [path, string] **required**: Tag ID. You can get the ID from the Get Tag-Manager command. Example: "225494730938493804".
 - `body` [body, v2_1.mgmt_tag_manager.schemas_PutTagSchema]:
+  Body fields: `data` required (value, description, key).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

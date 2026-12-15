@@ -35,14 +35,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Save Filter**
 `operationId`: `_web_api_filters_post`
 
-Save a new filter to get a list of matching endpoints. When you save a filter, you can run actions on the Agents as a set of objects or create a dynamic group (automatically adds new Agents that match the filter and drops Agents if they change to not match).
-For example, you can save a filter with {"data":{"filterFields":{"infected":true}}} to run kill and quarantine commands on all the Agents at once, or to create a group that holds currently infected endpoints. Best Practice: Set a scope for the new Saved Filter. Run "accounts", "sites", or "groups" to get the IDs for the scope.
+Save a new filter to get a list of matching endpoints. When you save a filter, you can run actions on the Agents as a set of objects or create a dynamic group (automatically adds new Agents that match the filter and drops Agents if they change to not match). For example, you can save a filter with {"data":{"filterFields":{"infected":true}}} to run kill and quarantine commands on all the Agents at once, or to create a group that holds currently infected endpoints. Best Practice: Set a scope for the new Saved Filter. Run "accounts", "sites", or "groups" to get the IDs for the scope.
 
 Required permissions: `Endpoints.edit`
 
 Parameters:
 
 - `body` [body, filters.filters_NewFilterSchema]:
+  Body fields: `data` required (name, filterFields, scopeLevel, siteId); `filter` (siteIds, accountIds).
 
 Responses: 403 User is not allowed to perform this operation., 200 Filter successfully saved. Returns created object., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -97,14 +97,14 @@ Responses: 400 Invalid user input received. See error details for further i, 401
 **[DEPRECATED] Save Deep Visibility Filter**
 `operationId`: `_web_api_filters_dv_post`
 
-Save a Deep Visibility query with data as a filter, to get notifications of specific events sent to named recipients on a given frequency. The recipients must be Console users with permissions on the scope of the query. Notifications are sent through email: you must have an SMTP server configured in the SentinelOne solution (/settings/smtp see Set SMTP Settings).
-Deep Visibility requires a Complete SKU.
+Save a Deep Visibility query with data as a filter, to get notifications of specific events sent to named recipients on a given frequency. The recipients must be Console users with permissions on the scope of the query. Notifications are sent through email: you must have an SMTP server configured in the SentinelOne solution (/settings/smtp see Set SMTP Settings). Deep Visibility requires a Complete SKU.
 
 Required permissions: `Deep Visibility.create`
 
 Parameters:
 
 - `body` [body, filters.filters_NewDeepVisibilityFilterSchema]:
+  Body fields: `data` required (name, filterFields, recipients, frequency, notifications); `filter` required (siteIds, accountIds, groupIds, scope_level).
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -136,6 +136,7 @@ Parameters:
 
 - `filter_id` [path, string] **required**: Filter ID. Example: "225494730938493804".
 - `body` [body, filters.filters_NewDeepVisibilityFilterSchema]:
+  Body fields: `data` required (name, filterFields, recipients, frequency, notifications); `filter` required (siteIds, accountIds, groupIds, scope_level).
 
 Responses: 404 Filter not found, 403 User is not allowed to perform this operation., 200 Filter successfully updated. Returns updated object., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -167,6 +168,7 @@ Parameters:
 
 - `filter_id` [path, string] **required**: Filter ID. Example: "225494730938493804".
 - `body` [body, filters.filters_UpdateFilterSchema]:
+  Body fields: `data` required (name, filterFields).
 
 Responses: 404 Filter not found, 403 User is not allowed to perform this operation., 200 Filter successfully updated. Returns updated object., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -202,14 +204,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Save Filter**
 `operationId`: `_web_api_xdr_filters_post`
 
-Save a new filter to get a list of matching endpoints. When you save a filter, you can run actions on the Agents as a set of objects or create a dynamic group (automatically adds new Agents that match the filter and drops Agents if they change to not match).
-For example, you can save a filter with {"data":{"filterFields":{"infected":true}}} to run kill and quarantine commands on all the Agents at once, or to create a group that holds currently infected endpoints. Best Practice: Set a scope for the new Saved Filter. Run "accounts", "sites", or "groups" to get the IDs for the scope.
+Save a new filter to get a list of matching endpoints. When you save a filter, you can run actions on the Agents as a set of objects or create a dynamic group (automatically adds new Agents that match the filter and drops Agents if they change to not match). For example, you can save a filter with {"data":{"filterFields":{"infected":true}}} to run kill and quarantine commands on all the Agents at once, or to create a group that holds currently infected endpoints. Best Practice: Set a scope for the new Saved Filter. Run "accounts", "sites", or "groups" to get the IDs for the scope.
 
 Required permissions: `XDR Inventory.edit`
 
 Parameters:
 
 - `body` [body, v2_1.config.schemas_NewFilterSchema]:
+  Body fields: `data` required (filter, filterFields, name, scopeId, visibility, scopeLevel); `filter`.
 
 Responses: 403 User is not allowed to perform this operation., 200 Filter successfully saved. Returns created object., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -241,6 +243,7 @@ Parameters:
 
 - `filter_id` [path, string] **required**: Filter ID
 - `body` [body, v2_1.config.schemas_UpdateFilterSchema]:
+  Body fields: `data` required (filterFields, name); `filter`.
 
 Responses: 404 Filter not found, 403 User is not allowed to perform this operation., 200 Filter successfully updated. Returns updated object., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

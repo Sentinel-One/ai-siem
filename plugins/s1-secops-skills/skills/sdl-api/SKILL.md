@@ -79,6 +79,21 @@ are addressed by name.
 | `/dashboards/` | `udoId` | **No, it creates a duplicate** |
 | `/lookups/`, `/datatables/`, `/logParsers/`, `/automaticLookups` | `name` | Yes |
 
+### Datatables over REST
+
+`/sdl/v2/api/datatables` manages the same `/datatables/` lookup tables as structured data. Use the
+s1-secops-mcp `sdl_datatable_*` tools (list, get, quota, get_content, create, put_content, update,
+delete); the raw API takes `Authorization: Bearer <token>` and `ApiToken` returns HTTP 500.
+
+- A table created with id `known_admins` is the config file `/datatables/known_admins` (no
+  extension), stored as JSON with `columnNames` and `rows`. It shows in `sdl_list_files` and
+  `sdl_get_file`, and deleting it removes the file.
+- PowerQuery reads it as `| dataset 'config://datatables/known_admins'` and
+  `| lookup role from known_admins by host`, with the id exactly as created.
+- Creating an existing id returns HTTP 409; replace rows with `sdl_datatable_put_content`.
+- Tables are per scope, like every config file. Create one at account scope when a detection
+  rule reads it.
+
 ### Never write a dashboard by name
 
 `addConfigFile(name:)` **updates in place** for a name-addressed file but **creates a duplicate**
@@ -274,6 +289,7 @@ For long-running ingest, use the binary truncated exponential backoff loop in `r
 There is no undo. Configuration files are versioned but accidental deletes still take effect immediately.
 
 **Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, the dashboard write tools and `powerquery_run` with `| savelookup` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `powerquery_run` and `powerquery_schema_discover` still run. Check the mode before a multi-file change: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, another MCP server's query tool with `| savelookup`, a hand-built GraphQL mutation, the host Python client).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Offer the file content (parser, lookup, dashboard JSON, events to ingest) as a local file via `outputFile` or the Write tool so nothing is lost.

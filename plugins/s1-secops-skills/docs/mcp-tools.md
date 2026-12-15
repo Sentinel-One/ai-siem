@@ -8,7 +8,7 @@ From 1.6.0 the image no longer bundles `purple-mcp`, the VirusTotal MCP or the S
 
 ## s1-secops-mcp
 
-Runs on the user's machine over stdio, as a Node.js process or from the Docker image via the host launcher. Source: `mcp/s1-secops-mcp/index.js`. 62 tools are registered. The four threat-intelligence tools are listed only when their key is stored, so a client sees 58 tools with no threat-intelligence key, 60 with `VIRUSTOTAL_API_KEY` only and 62 with both `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY`. Credentials resolve per value from environment variables, then the OS keychain; there is no credentials file and no HTTP transport. Setup: [credentials.md](./credentials.md).
+Runs on the user's machine over stdio, as a Node.js process or from the Docker image via the host launcher. Source: `mcp/s1-secops-mcp/index.js`. 73 tools are registered. The four threat-intelligence tools are listed only when their key is stored, so a client sees 69 tools with no threat-intelligence key, 71 with `VIRUSTOTAL_API_KEY` only and 73 with both `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY`. Credentials resolve per value from environment variables, then the OS keychain; there is no credentials file and no HTTP transport. Setup: [credentials.md](./credentials.md).
 
 ### Read-only mode (1.5.5 and later)
 
@@ -16,9 +16,9 @@ s1-secops-mcp is **read-only by default**. Every call that would change the tena
 
 | Access | Meaning | Tools |
 |---|---|---|
-| Read | Always runs | `s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host`, `ti_shodan_dns`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `sdl_list_files`, `sdl_get_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, `dac_export`, `dac_diff`, `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values`, `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules` (31) |
-| Conditional | Read forms run; write forms are refused while read-only | `s1_api_post`: allowed for GraphQL documents with only `query` operations, `/dv/init-query`, `/cloud-funnel/validate-query`, graph explorer queries, `available-actions` and `/xdr/assets/tags/count`; every other POST is treated as a write. `powerquery_run`: refused when the query contains `\| savelookup` (2) |
-| Write | Refused while read-only | `s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `ha_import_workflow`, `ha_delete_workflow`, `dac_apply`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply`, `case_rules_scope` (29) |
+| Read | Always runs | `s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host`, `ti_shodan_dns`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `sdl_list_files`, `sdl_get_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, `dac_export`, `dac_diff`, `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values`, `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules` (35) |
+| Conditional | Read forms run; write forms are refused while read-only | `s1_api_post`: allowed for GraphQL documents with only `query` operations and, under `/web/api/v2.1/`, `/dv/init-query`, `/cloud-funnel/validate-query`, graph explorer queries, `available-actions` and `/xdr/assets/tags/count`; every other POST is treated as a write. `powerquery_run`: refused when the query contains `\| savelookup`. `case_post_message`: actions `thread`, `pinned` and `search` run; the others are writes. `case_files`: `list` and `download` run; `upload`, `update` and `delete` are writes. `case_watchers`: `list` runs; the others are writes (5) |
+| Write | Refused while read-only | `s1_api_put`, `s1_api_patch`, `s1_api_delete`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert`, `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete`, `ha_import_workflow`, `ha_delete_workflow`, `dac_apply`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_alerts`, `case_assets`, `case_rule_apply`, `case_rules_scope` (33) |
 
 Local file output (`outputFile`, `outputDir`, `s1_api_download`) writes only to your machine and is allowed in read-only mode. `dac_diff` sends a POST (`parse-vcs?mode=diff`) that changes nothing on the tenant, so it is classed Read and runs in read-only mode. Each tool heading below carries its access in brackets.
 
@@ -56,7 +56,7 @@ Fetches sample events as full attribute sets for one `dataSourceName` (exact `da
 
 ### Management Console REST tools
 
-These six tools are generic REST wrappers over the S1 Management Console API v2.1 (781 operations, 111 tags). The path always starts with `/web/api/v2.1/`.
+These six tools are generic REST wrappers over the S1 Management Console API v2.1 (834 operations, 120 tags). The path starts with `/web/api/v2.1/` or, for the SDL REST API, `/sdl/v2/api/`. The tools send `Authorization: ApiToken <token>` for `/web/api/v2.1/` and `Authorization: Bearer <token>` for `/sdl/v2/api/`, which accepts only Bearer; the request always goes to the configured console. To check an endpoint's method, parameters and body before calling it, run `mgmt-console-api/scripts/describe_endpoint.py <METHOD> <path>`.
 
 All of them send `S1_CONSOLE_API_TOKEN`. Some endpoints refuse a token whose user spans several accounts (for example `/threat-intelligence/iocs` writes, HTTP 403 code 4030010); the error then carries a hint. Use a console API token minted at a single account or site; store it in its own keychain profile (`s1-secops-mcp setup --profile <name>`) and run a second MCP entry with `S1_PROFILE=<name>` (or make that token your default).
 
@@ -174,6 +174,36 @@ Save panel positions (layout x/y/w/h) for one tab. Layout only, matched by array
 **`sdl_delete_dashboard`** [Write]
 Delete a dashboard by `id` or `name`. The mutation returns a bare boolean, so the tool re-reads afterwards and only reports success once removal is confirmed.
 
+### SDL datatable tools
+
+Datatables (lookup tables) through the SDL REST API, `/sdl/v2/api/datatables`, authenticated with `Authorization: Bearer`. A PowerQuery reads one with `| dataset 'config://datatables/<id>'`, using the id exactly as listed. Every tool takes an optional `scope` (`"<accountId>"` or `"<accountId>:<siteId>"`), sent as the `S1-Scope` header. Datatables are account-level objects: create one at account scope when a detection rule reads it.
+
+Content goes in as `columnNames` plus `rows` (each value a string, number or boolean; numbers come back as numbers), or as `inputFile`: a `.csv` file whose first line is the header, or a `.json` file holding `{"columnNames": [...], "rows": [[...]]}`. The tools send it as the JSON document the API expects, with `Content-Type: application/octet-stream`. `inputFile` and `outputFile` follow the same folder rules as the other file tools (`S1_OUTPUT_DIRS`). An `inputFile` is also refused when it is a dot path or sits in an application data folder below the allowed root (a first folder named `Library` or `AppData`, or any folder named `Keychains`).
+
+**`sdl_datatable_list`** [Read]
+List the datatables at a scope: `id`, `description`, `sizeBytes`, `createdAt`, `updatedAt`. Optional `prefix` filters ids client-side.
+
+**`sdl_datatable_get`** [Read]
+Metadata of one datatable by `id`. A missing id is an error with HTTP 404.
+
+**`sdl_datatable_quota`** [Read]
+The account's datatable limits (`datatables:account-quota`): current and maximum count and storage, and the largest upload accepted (`fileUpload.maxSizeBytes`). Check it before a large create or content replace.
+
+**`sdl_datatable_get_content`** [Read]
+Read a table's columns and rows; `maxRows` (default 100, max 1000) are returned inline with the total `rowCount`. With `outputFile` the whole table is written to disk, as CSV when the name ends in `.csv` and as the JSON document otherwise, and only a summary is returned.
+
+**`sdl_datatable_create`** [Write]
+Create a datatable with `id`, optional `description` and its content. An existing id is refused with HTTP 409. Ids take letters, digits, `_`, `-` and `.`; use lowercase snake_case.
+
+**`sdl_datatable_put_content`** [Write, destructive]
+Replace the whole content of an existing table. Rows not in the new content are gone, so read the current rows first when adding to them. The description is kept.
+
+**`sdl_datatable_update`** [Write]
+Change a table's `description`. The content is not touched.
+
+**`sdl_datatable_delete`** [Write, destructive]
+Delete a table and its content. A query or detection rule that reads the table stops matching. The tool reads the table back and reports success only once it returns HTTP 404.
+
 ### Hyperautomation tools
 
 **`ha_list_workflows`** [Read]
@@ -198,8 +228,10 @@ These drive the console's native Detection as Code engine (`/web/api/v2.1/cloud-
 **`dac_export`** [Read]
 Export every custom detection rule the token can see as Detection as Code YAML. The console returns a ZIP per page of up to 500 rules (`export-summary.json` plus `rules/<scopeLevel>-<scopeId>/exported-rule-<id>.yaml`); the tool follows `nextCursor`. Each exported rule carries `importCustomRuleId`, the id of the existing console rule. Returns counts by scope folder and by `queryType`. Parameters: `outputFile` (raw ZIP; page 2 onward as `<name>-page<N>.zip`), `outputDir` (extract the archive there; unsafe entry names are refused, files mode 0600), `overwrite`, `maxPages` (default and max 100), `listLimit` (rule paths listed when no output path is given, default 50, max 500). Writes only to the local machine.
 
+`filters` narrows the export with the console's export filters, sent on every page: `siteIds`, `accountIds`, `groupIds`, `ids`, `scopes`, `status`, `severity`, `queryType`, `queryLang`, `exclusionIds`, `query` and the `__contains` text filters (`name`, `description`, `creator`, `updater`, `scopeName`, `s1ql`) as arrays; `countOnly`, `skipCount`, `expired`, `reachedLimit` as booleans; `expirationMode` (`Permanent` or `Temporary`); `createdAt__gte`, `createdAt__lte`, `updatedAt__gte`, `updatedAt__lte` as dates; `skip` and `limit` (1 to 500 rules per page). With `skip` the console returns one page and no `nextCursor`. Arrays are sent comma-separated, the only form the console applies in full. `countOnly: true` returns `totalItems` without exporting any rule. `isLegacy`, `cursor` and unknown keys are refused before any request: the export endpoint rejects `isLegacy`, and the tool manages the cursor itself.
+
 **`dac_diff`** [Read]
-Preview a deployment: bundles the rule YAML and posts it to `parse-vcs?mode=diff`. The console validates every rule and returns what an apply would do (`creates`, `updates`, `deletes`, `imports`, `retains`, `summary.total*`) without changing anything; validation errors come back verbatim. Input is `files` (relative path to YAML text, including `deployments.yaml`) or `repoDir` (absolute path to the detections root inside the allowed output folders, with optional `deploymentsFile`; symlinks and hidden entries such as `.git` are skipped). Required: `vcsRepoId` (the id the CI pipeline uses for this repository; the console keys rule ownership on it), `vcsRepoName`, `vcsCommitId`. Optional `maxItems` (default 25, max 1000), `outputFile`, `overwrite`. Runs in read-only mode.
+Preview a deployment: bundles the rule YAML and posts it to `parse-vcs?mode=diff`. The console validates every rule and returns what an apply would do (`creates`, `updates`, `deletes`, `imports`, `retains`, `summary.total*`) without changing anything; validation errors come back verbatim. Input is `files` (relative path to YAML text, including `deployments.yaml`) or `repoDir` (absolute path to the detections root inside the allowed output folders, with optional `deploymentsFile`; a `repoDir` or `deploymentsFile` that is a dot path or sits in an application data folder below the root, a first folder named `Library` or `AppData` or any folder named `Keychains`, is refused; symlinks and hidden entries such as `.git` inside the repository are skipped). Required: `vcsRepoId` (the id the CI pipeline uses for this repository; the console keys rule ownership on it), `vcsRepoName`, `vcsCommitId`. Optional `maxItems` (default 25, max 1000), `outputFile`, `overwrite`. Runs in read-only mode.
 
 **`dac_apply`** [Write, destructive]
 Apply a reviewed deployment (`parse-vcs?mode=apply`), for repositories without a CI pipeline or to bootstrap one. It rebuilds the bundle and refuses before sending anything unless it hashes to `expectedZipSha256` (`bundle.zipSha256` from the `dac_diff` the user reviewed), so the rule content is exactly what was reviewed. It then runs a fresh diff and refuses, showing both, unless every summary total equals `expectedSummary` (the `summary` from that diff). Apply creates and updates rules and deletes rules whose files were removed with `deletePolicy: Delete`. Same inputs as `dac_diff`, plus the required `expectedSummary` and `expectedZipSha256`. HTTP 429 is retried; a timeout, network error or 5xx is not, and the error says the apply may have been committed, so run `dac_diff` before trying again.
@@ -224,7 +256,7 @@ The values that exist for one or more fields, with the number of assets for each
 
 ---
 
-### Case Management tools (1.6.4)
+### Case Management tools
 
 `POST /web/api/v2.1/cases/graphql`. Arguments are written as escaped GraphQL literals; every write re-reads what it changed and fails unless the re-read shows it. Case state and alert state are independent: no case tool changes an alert unless `case_triage` gets `alsoAlerts: true`. Reference: `mgmt-console-api/references/CASE_MANAGEMENT.md`.
 
@@ -232,10 +264,10 @@ The values that exist for one or more fields, with the number of assets for each
 Cases with filters (status, severity, analyst verdict, assignee or `unassigned`, case types, creation rule, words in the name, created range, raw `filters`), sort and cursor paging. Without a status filter the API leaves CLOSED cases out; `includeClosed: true` includes them. Default scope: every account the token can see.
 
 **`case_get`** [Read]
-One case with its detail fields (alert ids, assets, products, MITRE ATT&CK, watchers, counts, SLO fields), notes, tasks, linked IOCs and latest messages. `includeAlerts: true` reads the member alerts from UAM.
+One case with its detail fields (case level, severity type, grouping, alert ids, assets, products, MITRE ATT&CK, watchers, counts, SLO fields), notes, tasks, linked IOCs, latest messages, pinned messages and files. `includeAlerts: true` reads the member alerts from UAM.
 
 **`case_for_alert`** [Read]
-The case an alert belongs to, or `null`.
+The case an alert belongs to, or `null`. `alertIds` looks up 1 to 100 alerts in one call and returns each alert with its case and the distinct cases.
 
 **`case_metadata`** [Read]
 Case fields with enum values and filter types, case type options, file upload limits.
@@ -244,31 +276,40 @@ Case fields with enum values and filter types, case type options, file upload li
 Creation rules of a scope in rank order, or one rule with its expression, grouping and default tasks; whether the scope inherits its rules (`linked`); with `includeMetadata`, the alert properties a rule can match and the grouping limits.
 
 **`case_create`** [Write]
-A case from UAM alert ids (1 to 500), waiting until it is ready. Alerts that are already in another case stay there and are listed under `notAdded`. Default scope: the first alert's site.
+A case, waiting until it is ready. From UAM alert ids (up to 500), or empty with one site or account in `scopeIds` and `scopeType` `SITE` or `ACCOUNT`. An ACCOUNT case can hold alerts from any of the account's sites. Alerts that are already in another case stay there and are listed under `notAdded`. Default scope: the first alert's site. `severityType` `DYNAMIC` lets the severity follow the alerts; `grouping` (`properties`, `deadline`, `lookbackMinutes`) keeps adding matching alerts until the deadline, which is required.
 
 **`case_update`** [Write]
-Name, status (not CLOSED), severity, analyst verdict, assignee or case types of one case. Reads first and sends every field, so omitted fields keep their value.
+Name, status (not CLOSED), severity, severity type, grouping, analyst verdict, assignee or case types of one case. Reads first and sends every field, so omitted fields keep their value (a grouping whose deadline has passed is left off). `grouping: {enabled: false}` turns grouping off.
 
 **`case_triage`** [Write]
 Status, severity, verdict or assignee of 1 to 100 cases; CLOSED requires `closingReason`. `alsoAlerts: true` applies status (CLOSED as RESOLVED), verdict and assignee to every member alert, up to 200.
 
-**`case_add_note`** [Write]
-A note; plain text is sent as escaped HTML. Verified on the stored HTML.
+**`case_add_note`** [Write, destructive]
+Add a note, or update or delete one by `noteId`. Plain text is sent as escaped HTML; `mentionUserIds` @mentions console users. Verified on the stored HTML.
 
 **`case_task`** [Write]
-Create, update (read-then-write) or delete a task. Status `TO_DO` or `DONE`.
+Create, update (read-then-write) or delete a task. Status `TO_DO`, `IN_PROGRESS` or `DONE`.
 
 **`case_iocs`** [Write]
 Link Threat Intelligence IOCs (`ioCId`, `type`, `value`), creating missing ones at the case's account with `createMissing: true`; or unlink them.
 
-**`case_post_message`** [Write]
-A message or reply in the case's collaboration space.
+**`case_post_message`** [Conditional, destructive]
+The case's collaboration space. Writes: `post` (a message or reply, with `html`, `mentionUserIds` and attached `fileIds`), `edit`, `delete`, `pin`, `unpin`, `react` and `unreact`. Reads: `thread` (a message and its replies), `pinned` and `search`.
 
 **`case_alerts`** [Write]
 Add alerts to a case (listing any that stayed in another case) or remove them.
 
+**`case_files`** [Conditional, destructive]
+Case files. `list`; `upload` from a local `path` inside the allowed output folders (dot paths and application data folders below the root, a first folder named `Library` or `AppData` or any folder named `Keychains`, are refused) or from base64 `content`, checked against the console's upload limits and accepted file types (an upload that does not become available has its file entry removed); `download` to `outputFile` as `ORIGINAL` or `PASSWORD_ZIP` (the default, an AES-encrypted ZIP with the password `sentinel`; open it with 7-Zip or bsdtar); `update` (description, `markedAsDangerous`); `delete`.
+
+**`case_watchers`** [Conditional]
+`list` the watchers; `add` or `remove` users by `userIds` or `emails`; `watch` or `unwatch` the case as the token's user.
+
+**`case_assets`** [Write]
+Add or remove inventory assets (1 to 100 asset ids) on a case.
+
 **`case_rule_apply`** [Write, destructive]
-Create, update (read-then-write), enable, disable, rank or delete a creation rule. Takes `{match, conditions}` or the API tree, generates six-character node ids and validates the expression first. Refused while the scope inherits its rules.
+Create, update (read-then-write), enable, disable, rank or delete a creation rule. Takes `{match, conditions}` or the API tree, generates six-character node ids and validates the expression first. Also sets `severityType`, `caseTypes`, a default assignee (`defaultAssigneeUserId` or `defaultAssigneeEmail`; `clearDefaultAssignee` removes it) and `grouping.lookbackMinutes`. Refused while the scope inherits its rules.
 
 **`case_rules_scope`** [Write, destructive]
 Link a scope to inherited creation rules or unlink it (the inherited rules are copied in). Requires `confirm: true`; returns the state and rule count before and after.
@@ -327,7 +368,7 @@ Resolve up to 25 `hostnames` to IP addresses, or reverse-resolve up to 25 `ips` 
 | Field schema of a source | `powerquery_schema_discover` |
 | Natural-language question or a draft hunt query | `purple_ai_query`, then review the query and run it with `powerquery_run` |
 | List, triage or annotate alerts (notes and history included) | `uam_list_alerts`, `uam_get_alert`; writes with `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert` |
-| Which case an alert is in; read, triage or close a case | `case_for_alert`, `case_get`; writes with `case_update`, `case_triage`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message` |
+| Which case an alert is in; read, triage or close a case | `case_for_alert`, `case_get`; writes with `case_update`, `case_triage`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_files`, `case_watchers`, `case_assets` |
 | Open a case from alerts, or automate case creation | `case_create`, `case_alerts`; rules with `case_rules`, `case_rule_apply` |
 | Asset criticality, tags and coverage for one asset | `asset_inventory_get` |
 | Asset counts, coverage gaps, unprotected devices | `asset_inventory_search` (`countOnly`), `asset_inventory_filter_values`; `asset_inventory_counts` for an overview |
@@ -338,6 +379,7 @@ Resolve up to 25 `hostnames` to IP addresses, or reverse-resolve up to 25 `ips` 
 | Create or delete IOCs | `s1_api_post` / `s1_api_delete` from an MCP entry whose token is minted at a single account or site (`S1_PROFILE`) |
 | Download a fetched file, RemoteOps output, or export | `s1_api_download` |
 | Deploy parser or dashboard to SDL | `sdl_put_file` |
+| Read, create or update a lookup datatable | `sdl_datatable_list`, `sdl_datatable_get_content`; writes with `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete` |
 | Ingest custom log events | `hec_ingest` |
 | Import Hyperautomation workflow | `ha_import_workflow` |
 | Enrich an IOC (hash, IP, domain, URL) | `ti_vt_lookup` (needs `VIRUSTOTAL_API_KEY`), or another threat-intel provider you have connected |

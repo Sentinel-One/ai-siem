@@ -14,6 +14,7 @@ Required permissions: `Threat Intelligence.manage`
 Parameters:
 
 - `body` [body, v2_1.schemas_IOCDeleteSchema]:
+  Body fields: `filter` required (creator__contains, creationTime__lt, creationTime__lte, severity, uploadTime__lte, uuids, accountIds, name__contains, updatedAt__gt, malwareNames__in, threatActorTypes__in, creationTime__gt, labels__in, type, threatActors__in, updatedAt__lt, uploadTime__gte, updatedAt__gte, batchId, campaignNames__in, uploadTime__lt, creationTime__gte, updatedAt__lte, source, description__contains, +6 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -81,6 +82,7 @@ Required permissions: `Threat Intelligence.manage`
 Parameters:
 
 - `body` [body, v2_1.schemas_PostThreatIntelligenceSchema]:
+  Body fields: `filter` (groupIds, siteIds, accountIds, tenant); `data` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -89,13 +91,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Create IOCs from STIX bundle**
 `operationId`: `_web_api_threat-intelligence_iocs_stix_post`
 
-Add IOCs to the Threat Intelligence database from a STIX 2.1 bundle. The API will transform STIX indicators into Threat Intelligence IOCs.<br>Must be a valid STIX 2.1 bundle containing indicator objects<br>Each indicator object should have a valid STIX pattern for one of these types:<br>-File hashes: [file:hashes.MD5 = ...], [file:hashes.SHA-1 = ...], [file:hashes.SHA-256 = ...]<br>-IP addresses: [ipv4-addr:value = ...]<br>-Domains: [domain-name:value = ...]<br>-URLs: [url:value = ...]<br>If the expiration date ("validUntil") is left blank, by default it will be the upload date plus a default offset value:<br>- 14 days for IPs<br>- 90 days for URLs and domains<br>- 180 days for file hashes (SHA1, SHA256, and MD5)<br>The maximum offset values allowed are:<br>- 30 days for IPs<br>- 180 days for URLs and Domains<br>- 180 days for hashes (SHA1, SHA256, and MD5)<br>The upload date is when the API gets a request to create an IOC.<br>If the expiration date is later than the upload date plus the the maximum offset value allowed, it will be adjusted to the upload date plus the maximum offset value allowed.<br>The API will also process these optional STIX relationships if present: <br>-Threa …
+Add IOCs to the Threat Intelligence database from a STIX 2.1 bundle. The API will transform STIX indicators into Threat Intelligence IOCs.<br>Must be a valid STIX 2.1 bundle containing indicator objects<br>Each indicator object should have a valid STIX pattern for one of these types:<br>-File hashes: [file:hashes.MD5 = ...], [file:hashes.SHA-1 = ...], [file:hashes.SHA-256 = ...]<br>-IP addresses: [ipv4-addr:value = ...]<br>-Domains: [domain-name:value = ...]<br>-URLs: [url:value = ...]<br>If the expiration date ("validUntil") is left blank, by default it will be the upload date plus a default offset value:<br>- 14 days for IPs<br>- 90 days for URLs and domains<br>- 180 days for file hashes (SHA1, SHA256, and MD5)<br>The maximum offset values allowed are:<br>- 30 days for IPs<br>- 180 days for URLs and Domains<br>- 180 days for hashes (SHA1, SHA256, and MD5)<br>The upload date is when the API gets a request to create an IOC.<br>If the expiration date is later than the upload date plus the the maximum offset value allowed, it will be adjusted to the upload date plus the maximum offset value allowed.<br>The API will also process these optional STIX relationships if present: <br>-Threat Actors (names and types)<br>-Malware names<br>-Campaign names<br>-Intrusion Sets<br>Other stix objects, or indicators with unsupported stix pattern, will be ignored.
 
 Required permissions: `Threat Intelligence.manage`
 
 Parameters:
 
 - `body` [body, v2_1.schemas_StixPostSchema]:
+  Body fields: `filter` (groupIds, siteIds, accountIds, tenant); `bundle` required (objects).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -111,6 +114,7 @@ Required permissions: `Threat Intelligence.manage`
 Parameters:
 
 - `body` [body, v2_1.schemas_UserConfigFilterSchema]:
+  Body fields: `siteIds`; `accountIds`; `tenant`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -143,5 +147,6 @@ Required permissions: `Threat Intelligence.manage`
 Parameters:
 
 - `body` [body, v2_1.schemas_PostUserConfigSchema]:
+  Body fields: `filter` required (groupIds, siteIds, accountIds, tenant); `data` required (disableRh, threatExcludeFields, description, threatMinScore, excludeTii, enableXdrMatching, disableThreat).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

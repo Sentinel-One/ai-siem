@@ -148,7 +148,8 @@ between runs makes the sequence continuous.
 **Set it up once per tenant scope.**
 
 1. Connect s1-secops-mcp read-only (the default) with VirusTotal and, ideally, Shodan keys; connect
-   the detections.ai MCP for threat-led runs.
+   the detections.ai MCP for threat-led runs. With only the SentinelOne hosted MCP server connected,
+   the CVE ranking runs (`cve_rank.py --target hosted`) but the hunts do not: they need PowerQuery.
 2. Choose a hunter home folder for that scope and create its state:
    `python3 threat-hunter/scripts/hunt_state.py init --state <home>/state.json`. One home per tenant
    scope; never share a state file between scopes.

@@ -7,8 +7,7 @@
 **Get Activities**
 `operationId`: `_web_api_activities_get`
 
-Get the activities, and their data, that match the filters.
- We recommend that you set some values for the filters. The full list will be too large to be useful.
+Get the activities, and their data, that match the filters. We recommend that you set some values for the filters. The full list will be too large to be useful.
 
 Required permissions: `Activity Page.view`
 

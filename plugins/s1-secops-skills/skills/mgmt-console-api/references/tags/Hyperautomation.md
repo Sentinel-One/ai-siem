@@ -1,6 +1,94 @@
 # Hyperautomation
 
-13 endpoints.
+19 endpoints.
+
+## `GET /web/api/v2.1/hyper-automate/api/public/custom-integration-import-export/export`
+
+**Batch export custom custom integrations**
+`operationId`: `_web_api_hyper-automate_api_public_custom-integration-import-export_export_get`
+
+Required permissions: `Hyper Automate.customIntegrationsEdit`
+
+Parameters:
+
+- `custom_integration_ids` [query, string] **required**:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
+
+Responses: 200 Successful Response, 422 Validation Error
+
+## `GET /web/api/v2.1/hyper-automate/api/public/custom-integration-import-export/export/{custom_integration_id}`
+
+**Export custom integration**
+`operationId`: `_web_api_hyper-automate_api_public_custom-integration-import-export_export_{custom_integration_id}_get`
+
+Export a specific custom integration with its actions.
+
+Required permissions: `Hyper Automate.customIntegrationsEdit`
+
+Parameters:
+
+- `custom_integration_id` [path, string] **required**:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
+
+Responses: 200 Successful Response, 422 Validation Error
+
+## `POST /web/api/v2.1/hyper-automate/api/public/custom-integration-import-export/import`
+
+**Import custom integration**
+`operationId`: `_web_api_hyper-automate_api_public_custom-integration-import-export_import_post`
+
+Import a custom integration that has been previously exported.
+
+Required permissions: `Hyper Automate.customIntegrationsCreate`
+
+Parameters:
+
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
+- `body` [body, S1ApiBody_CustomIntegrationImportExport_] **required**:
+  Body fields: `data` (vendor_name, product_name, description, logo, vendor_logo, default_connection_data, auth_form_metadata, state, vendor_key, product_key, actions); `filter` (type, value).
+
+Responses: 200 Successful Response, 422 Validation Error
+
+## `POST /web/api/v2.1/hyper-automate/api/public/custom-integration-import-export/import/batch`
+
+**Batch import custom integrations**
+`operationId`: `_web_api_hyper-automate_api_public_custom-integration-import-export_import_batch_post`
+
+Import custom integrations that have been previously exported.
+
+Required permissions: `Hyper Automate.customIntegrationsCreate`
+
+Parameters:
+
+- `cicdschema` [header, string]:
+- `body` [body, Body_import_custom_integration_batch_web_api_v2_1_hyper_automate_api_public_custom_integration_import_export_import_batch_post] **required**:
+  Body fields: `file` required; `filter` required.
+
+Responses: 201 Successful Response, 422 Validation Error
+
+## `POST /web/api/v2.1/hyper-automate/api/public/custom-integration-import-export/import/openapi/file`
+
+**Import custom integration from OpenAPI/Swagger spec file**
+`operationId`: `_web_api_hyper-automate_api_public_custom-integration-import-export_import_openapi_file_post`
+
+Required permissions: `Hyper Automate.customIntegrationsCreate`
+
+Parameters:
+
+- `cicdschema` [header, string]:
+- `body` [body, Body_import_openapi_spec_file_web_api_v2_1_hyper_automate_api_public_custom_integration_import_export_import_openapi_file_post] **required**:
+  Body fields: `file` required; `filter` required; `data`.
+
+Responses: 200 Successful Response, 422 Validation Error
 
 ## `POST /web/api/v2.1/hyper-automate/api/public/workflow-action-expressions/{base_action_id}/evaluate-expression`
 
@@ -10,11 +98,12 @@
 Parameters:
 
 - `base_action_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 - `body` [body, S1ApiBody_ExpressionEvaluationInput_] **required**:
+  Body fields: `data` (loop_context, expression); `filter` (type, value).
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -26,11 +115,12 @@ Responses: 200 Successful Response, 422 Validation Error
 Parameters:
 
 - `base_action_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 - `body` [body, S1ApiBody_ExpressionEvaluationInput_] **required**:
+  Body fields: `data` (loop_context, expression); `filter` (type, value).
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -47,27 +137,28 @@ Parameters:
 - `states` [query, string]:
 - `scope_ids` [query, string]:
 - `versions_count` [query, string]:
-- `created_at__gte` [query, object]:
-- `created_at__lt` [query, object]:
+- `created_at__gte` [query, string]:
+- `created_at__lt` [query, string]:
 - `limit` [query, integer]:
 - `skip` [query, integer]:
-- `workflow_name__contains` [query, object]:
-- `integrations` [query, object]:
-- `workflow_id` [query, object]:
+- `workflow_name__contains` [query, string]:
+- `integrations` [query, string]:
+- `workflow_id` [query, string]:
 - `is_snippet` [query, boolean]:
 - `tags` [query, string]:
-- `sortBy` [query, object]:
-- `sortOrder` [query, object]:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `sortBy` [query, string]:
+- `sortOrder` [query, any]:
+- `cursor` [query, string]: Base64-url-encoded cursor for cursor-based pagination. Omit on the first request or pass the literal string `"null"`; on subsequent requests, pass the `pagination.nextCursor` value returned by the previous response. When `nextCursor` is the literal string `"null"`, the end of the result set has been reached. Requires `sortBy` to be set; `sortBy` and `sortOrder` (default `ASC`) must match the values used when the cursor was issued, otherwise the request fails with HTTP 400. A malformed cursor returns HTTP 400 `invalid cursor`. The query filters must be preserved across multiple requests fetching subsequent pages.
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 
 Responses: 200 Successful Response, 422 Validation Error
 
 ## `POST /web/api/v2.1/hyper-automate/api/public/workflow-execution/manual/{workflow_id}/{version_id}`
 
-**Trigger a workflow that uses a manual trigger**
+**Trigger a workflow that uses a manual trigger or a scheduled trigger**
 `operationId`: `_web_api_hyper-automate_api_public_workflow-execution_manual_{workflow_id}_{version_id}_post`
 
 Required permissions: `Hyper Automate.workflowsRun`
@@ -76,13 +167,31 @@ Parameters:
 
 - `workflow_id` [path, string] **required**:
 - `version_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 - `body` [body, S1ApiBody_WorkflowExecutionCreate_] **required**:
+  Body fields: `data` (payload, singularity_response_event_id, singularity_response_event_type, is_downstream_execution, parent_execution_id, is_snippet_execution, singularity_response_execution_source, singularity_response_event_dedup_id); `filter` (type, value).
 
 Responses: 201 Successful Response, 422 Validation Error
+
+## `GET /web/api/v2.1/hyper-automate/api/public/workflow-execution/output/{execution_id}/raw`
+
+**Get workflow execution output**
+`operationId`: `_web_api_hyper-automate_api_public_workflow-execution_output_{execution_id}_raw_get`
+
+Required permissions: `Hyper Automate.view`
+
+Parameters:
+
+- `execution_id` [path, string] **required**:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
+
+Responses: 200 Successful Response, 422 Validation Error
 
 ## `GET /web/api/v2.1/hyper-automate/api/public/workflow-execution/{workflow_execution_id}`
 
@@ -94,10 +203,10 @@ Required permissions: `Hyper Automate.view`
 Parameters:
 
 - `workflow_execution_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -116,15 +225,15 @@ Parameters:
 - `core_actions` [query, string]:
 - `states` [query, string]:
 - `scope_ids` [query, string]:
-- `name__contains` [query, object]:
-- `description__contains` [query, object]:
-- `name__eq` [query, object]:
+- `name__contains` [query, string]:
+- `description__contains` [query, string]:
+- `name__eq` [query, string]:
 - `oversight` [query, boolean]:
 - `tags` [query, string]:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -141,10 +250,10 @@ Parameters:
 
 - `workflow_id` [path, string] **required**:
 - `version_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -159,11 +268,12 @@ Required permissions: `Hyper Automate.workflowsCreateEdit`
 
 Parameters:
 
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 - `body` [body, S1ApiBody_WorkflowImportExport_] **required**:
+  Body fields: `data` (name, description, actions, notes); `filter` (type, value).
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -178,11 +288,9 @@ Required permissions: `Hyper Automate.workflowsCreateEdit`
 
 Parameters:
 
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `cicdschema` [header, string]:
 - `body` [body, Body_import_workflow_batch_web_api_v2_1_hyper_automate_api_public_workflow_import_export_import_batch_post] **required**:
+  Body fields: `file` required; `filter` required.
 
 Responses: 201 Successful Response, 422 Validation Error
 
@@ -203,18 +311,20 @@ Parameters:
 - `limit` [query, integer]:
 - `skip` [query, integer]:
 - `is_snippet` [query, boolean]:
-- `name__contains` [query, object]:
-- `description__contains` [query, object]:
-- `name__eq` [query, object]:
+- `name__contains` [query, string]:
+- `description__contains` [query, string]:
+- `action_name__contains` [query, string]:
+- `name__eq` [query, string]:
 - `tags` [query, string]:
-- `sortBy` [query, object]:
-- `sortOrder` [query, object]:
+- `sortBy` [query, string]:
+- `sortOrder` [query, any]:
+- `cursor` [query, string]: Base64-url-encoded cursor for cursor-based pagination. Omit on the first request or pass the literal string `"null"`; on subsequent requests, pass the `pagination.nextCursor` value returned by the previous response. When `nextCursor` is the literal string `"null"`, the end of the result set has been reached. Requires `sortBy` to be set; `sortBy` and `sortOrder` (default `ASC`) must match the values used when the cursor was issued, otherwise the request fails with HTTP 400. A malformed cursor returns HTTP 400 `invalid cursor`. The query filters must be preserved across multiple requests fetching subsequent pages.
 - `oversight` [query, boolean]:
-- `workflow_ids` [query, object]:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `workflow_ids` [query, string]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -228,10 +338,10 @@ Required permissions: `Hyper Automate.view`
 Parameters:
 
 - `workflow_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 
 Responses: 200 Successful Response, 422 Validation Error
 
@@ -246,11 +356,12 @@ Parameters:
 
 - `workflow_id` [path, string] **required**:
 - `version_id` [query, string]:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 - `body` [body, S1ApiBody]:
+  Body fields: `data`; `filter` (type, value).
 
 Responses: 204 Successful Response, 422 Validation Error
 
@@ -265,10 +376,11 @@ Parameters:
 
 - `workflow_id` [path, string] **required**:
 - `version_id` [path, string] **required**:
-- `groupIds` [query, object]:
-- `siteIds` [query, object]:
-- `accountIds` [query, object]:
-- `cicdschema` [header, object]:
+- `groupIds` [query, string]:
+- `siteIds` [query, string]:
+- `accountIds` [query, string]:
+- `cicdschema` [header, string]:
 - `body` [body, S1ApiBody_WorkflowPatch_]:
+  Body fields: `data` (version_description, timeout, daily_max_executions, max_concurrency, notify_to, time_saved, time_saved_unit, is_snippet, dimensions); `filter` (type, value).
 
 Responses: 204 Successful Response, 422 Validation Error

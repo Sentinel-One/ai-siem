@@ -45,6 +45,7 @@ Required permissions: `Cloud Funnel.view`
 Parameters:
 
 - `body` [body, v2_1.cloud_funnel.schemas_InitEstimatorSchema]:
+  Body fields: `data` required (accountIds, query, desiredFields, siteIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -60,6 +61,7 @@ Required permissions: `Cloud Funnel.delete`
 Parameters:
 
 - `body` [body, v2_1.cloud_funnel.schemas_OnboardingDeleteSchema]:
+  Body fields: `data` required (accountId, siteIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -91,6 +93,7 @@ Required permissions: `Cloud Funnel.create, Cloud Funnel.edit`
 Parameters:
 
 - `body` [body, v2_1.cloud_funnel.schemas_OnboardingPostSchema]:
+  Body fields: `data` required (accountId, bucketUrl, disableStream, isInheriting, query, cloudProvider, useAssumeRole, roleToAssume, desiredFields, siteIds, accessKeyId, secretAccessKey).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -106,6 +109,7 @@ Required permissions: `Cloud Funnel.create, Cloud Funnel.edit`
 Parameters:
 
 - `body` [body, v2_1.cloud_funnel.schemas_BucketValidationSchema]:
+  Body fields: `data` required (bucketUrl, accountId, cloudProvider, useAssumeRole, roleToAssume, siteId, accessKeyId, secretAccessKey).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -121,16 +125,17 @@ Required permissions: `Cloud Funnel.create, Cloud Funnel.edit`
 Parameters:
 
 - `body` [body, v2_1.cloud_funnel.schemas_QueryValidationSchema]:
+  Body fields: `data` required (query).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## Notes
 
-- **Scope.** On a token that spans several accounts, the Cloud Funnel GETs return 403 "User scope
-  level is account" unless you pass `accountId` or `siteId`.
+- **Scope.** Pass `accountId` or `siteId` on the Cloud Funnel GETs. Without one they return 403
+  (code 4030010), even on a token that sees a single account.
 - **`GET /cloud-funnel/onboarding`** returns `bucketUrl`, `cloudProvider`, `desiredFields`,
-  `disableStream`, `globalOnboardingExists`, `isInheriting` and `query` (S-26.4.2).
-- **EDR Slim Schema (S-26.3.6+).** A relational export schema with a smaller per-event payload and no
-  data loss. It is chosen in the console Cloud Funnel page. When it is on, the field selection is fixed.
-  It is required when the destination is Google SecOps and optional for other providers. The
-  onboarding GET above carries no schema field, so confirm the choice in the console.
+  `disableStream`, `globalOnboardingExists`, `isInheriting` and `query`.
+- **EDR Slim Schema.** A relational export schema with a smaller per-event payload and no data loss.
+  You choose it on the console Cloud Funnel page. When it is on, the field selection is fixed. Google
+  SecOps destinations require it; other providers can use it. The onboarding GET carries no schema
+  field, so confirm the choice in the console.

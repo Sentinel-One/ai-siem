@@ -31,6 +31,7 @@ Optional permissions: `Users.allow2FAForOtherUsers`
 Parameters:
 
 - `body` [body, system_PutSystemConfiguration]:
+  Body fields: `data` required (cloudIntelligenceOn, globalTwoFaEnabled, cloudLastConnectionTime, rememberMeLength, uiInactivityTimeoutSeconds, accessibleUrl, advancedMode, earlyAccess, earlyAccessPlatforms, allowedDomains, allowDuplicateSite, tfaEnrollmentExpiration, passwordExpiration); `filter` required (siteIds, accountIds).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

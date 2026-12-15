@@ -110,7 +110,7 @@ Per-tool parameters and usage notes, including the 1.5.0 additions (`powerquery_
 
 ## Quick install
 
-For the end-user install paths, see the canonical **[README Installation section](../../plugins/s1-secops-skills/README.md#installation)**; every credential value, the keychain model and its limits are in **[docs/credentials.md](../../plugins/s1-secops-skills/docs/credentials.md)**. This section is the MCP-server-specific reference.
+For the end-user install paths, see the **[installation guide](../../plugins/s1-secops-skills/docs/installation.md)**; every credential value, the keychain model and its limits are in **[docs/credentials.md](../../plugins/s1-secops-skills/docs/credentials.md)**. This section is the MCP-server-specific reference.
 
 ### A. Docker, through the keychain launcher (recommended)
 

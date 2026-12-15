@@ -44,6 +44,8 @@ variant and the optional list refresh); it does not reimplement them.
 - *"Stop my Akamai DNS failed-lookup detection from alerting on our scanner subnets and corporate domains, here's the list"*
 - *"Exclude these allowlisted hosts/domains from the `<source>` detection"* (attach the CSV)
 - *"Build a `<source>` detection that ignores anything from assets tagged `scanner`"*
+- *"Exclude my engineering team from the encoded-PowerShell detection"*
+- *"Add a single-event STAR detection for encoded PowerShell that ignores our DevOps service accounts"*
 
 ## What it deploys
 

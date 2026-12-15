@@ -6,7 +6,7 @@ The `s1-secops-mcp` server ships in one Docker image, `sentinelone/secops-mcps`.
 
 Other MCP servers (the VirusTotal hosted MCP, SentinelOne's open-source purple-mcp, another threat-intel provider) are optional and install from their official sources: [connect-optional-tools.md](./connect-optional-tools.md).
 
-The same steps in condensed form are in the [README Quick start (Docker)](../README.md#1-quick-start-docker). The full Docker reference (tags, troubleshooting flowchart, CLAUDE.md override, building from source) is [`docker.md`](./docker.md). Every credential, the resolution order and the security model are in [`credentials.md`](./credentials.md).
+The full Docker reference (tags, troubleshooting flowchart, CLAUDE.md override, building from source) is [`docker.md`](./docker.md). Every credential, the resolution order and the security model are in [`credentials.md`](./credentials.md).
 
 - [Prerequisites](#prerequisites)
 - [Step 1: Install the launcher and store credentials](#step-1-install-the-launcher-and-store-credentials)
@@ -176,6 +176,8 @@ If the plugin upload fails, install individual `.skill` files from the same `dis
 
 Do not put tokens in the project folder. The skills reach the tenant only through the MCP servers, which read the keychain; the Cowork sandbox itself cannot reach `*.sentinelone.net`.
 
+Keep a `reports/` subfolder in the project folder, and save the SOC reports Claude writes there so they persist across sessions.
+
 ---
 
 ## Step 5: Verify the install
@@ -228,6 +230,17 @@ To confirm the active plugin version: `which version of s1-secops-skills is inst
 **CLAUDE.md**: if you customised it, your project-folder copy stays as-is. To pick up upstream improvements, diff against the latest [`CLAUDE.md`](../CLAUDE.md) in this repo.
 
 Moving to 1.6.0 replaces the `purple-mcp`, `virustotal` and `shodan` entries with built-in tools and renames some tools: see [upgrading.md → 1.5.7 to 1.6.0](./upgrading.md#157-to-160). Moving to 1.5.5 makes s1-secops-mcp read-only by default: see [upgrading.md → 1.5.4 to 1.5.5](./upgrading.md#154-to-155). Moving from 1.4.x to 1.5.0 is a breaking change (no `credentials.json`, no HTTP transport, Docker launcher instead of `-e`). Step-by-step instructions, including what to delete from an older config: [upgrading.md](./upgrading.md).
+
+---
+
+## Windsurf
+
+This repo includes Windsurf workflow files in `.windsurf/workflows/`. Each workflow is a thin pointer that directs Cascade to read the matching skill's `SKILL.md` and reference docs, so nothing is duplicated.
+
+- `s1-api.md`: Management Console API (agents, threats, alerts, sites, Purple AI, UAM).
+- `powerquery.md`: PowerQuery authoring, debugging, and detection rules.
+- `sdl-api.md`: Singularity Data Lake API (ingest, query, config files).
+- `sdl-log-parser.md`: SDL log parser authoring with OCSF mapping.
 
 ---
 

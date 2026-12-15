@@ -205,5 +205,6 @@ It defines:
 - **Optional exposure intel:** when `SHODAN_API_KEY` is stored, external IPs can also be checked with `ti_shodan_host` for open ports, services, CVEs, owner and tags; this complements the VirusTotal verdict and never replaces it ([mcp-tools.md](./mcp-tools.md))
 - **Confidence language:** "confirmed" / "consistent with" / "suggests" / "possible", calibrated to evidence weight
 - **Investigation workflow:** triage → enrichment → infrastructure pivot → cross-source correlation → MITRE mapping → composite risk score → report
+- **SOC report:** on request, a `.docx` with an executive summary, incident timeline, affected assets, IOC table with threat-intel verdicts, threat actor profile, MITRE ATT&CK mapping, root cause, threat-intel summary, actions taken and recommendations
 
 `s1-secops-mcp` exposes it as an MCP resource (`sentinelone://soc-context`) and prompt (`soc_analyst`). Edit `s1-secops-skills/CLAUDE.md` and restart the MCP server to change Claude's operating behaviour.

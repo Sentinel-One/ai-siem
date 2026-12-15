@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - hyperautomation: a workflow can trigger when a case is created.
 - sdl-solutions: Case Management onboarding offers account-level cases and a default assignee.
 - threat-hunter: CVE ranking can run through the SentinelOne hosted MCP server.
+- Docs: the plugin README leads with what it does and the value, with the quick start and disclaimers up front; example prompts and the solution index have their own pages.
 - Image: base unchanged; no critical or high finding, and no fixable finding at any severity.
 - Release notes: [s1-secops-skills 1.6.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.6.9.md).
 

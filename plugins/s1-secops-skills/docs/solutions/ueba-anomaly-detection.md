@@ -131,6 +131,12 @@ baseline stores both sets of statistics in the same pass, so switching method ne
 of-week stratification is a separate, orthogonal option that buckets each pair per weekday to remove
 the weekend false positive; it applies under either method.
 
+## Run it with one prompt
+
+- *"Run a behavioural baseline on Okta and tell me what's anomalous"*
+- *"Deploy UEBA anomaly detection for FortiGate on the Acme site"*
+- *"Monitor our medical records app for unusual user behaviour"*
+
 ## How you run it
 
 Two entry points share one deploy engine, and neither uses AI:

@@ -58,36 +58,7 @@ You can also be explicit. "Use the SDL log parser skill to..." or "switch to Pow
 
 ### What ships in this repo
 
-| Skill | What it does |
-|---|---|
-| mgmt-console-api | Query and act on the Management Console: threats, alerts, agents, sites, RemoteOps, Deep Visibility, Hyperautomation, Purple AI, UAM. Includes the source-agnostic behavioural baselining + anomaly detection pipeline. |
-| powerquery | Write, debug, and run PowerQuery for threat hunting, STAR detection rules, SDL dashboards, and statistical baseline / anomaly detection rule bodies. |
-| sdl-api | Ingest events, run queries, and manage configuration files (parsers, dashboards, lookups) via the Singularity Data Lake API. |
-| sdl-dashboard | Design, author, and deploy SDL dashboards: panels, tabs, parameters, and full dashboard JSON. |
-| sdl-log-parser | Author and validate SDL log parsers for any log format, with OCSF field mapping by default. |
-| hyperautomation | Design and generate Hyperautomation workflow JSON, with optional live console import. |
-| sdl-solutions | Deploy packaged, repeatable SDL solutions from one short prompt. Sixteen solutions: data source onboarding (raw stream to OCSF, enrichment, dashboard, MITRE detections, threat-response flow), asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping, query slicing, and an unprotected endpoints report, Case Management onboarding, detection testing, PQC readiness, RemoteOps results to SDL, incident post-mortem report. Orchestrates the primitive skills above. |
-| soc-investigator | Autonomous DFIR investigation of SentinelOne alerts (SHORT, MEDIUM, LONG) and alert-agnostic SWEEP hunts for MITRE-mapped TTPs, with IOC enrichment, strict verdict gates and a report with a query appendix. |
-| threat-hunter | How a principal SOC analyst and IR hunter works, passed on as a skill: alert-free hunting of every ATT&CK tactic across every source, CVE-led hunts from the tenant's own exposure, continuous runs that report what is new, and a hunt report. |
-
-Plus `CLAUDE.md` at the repo root, which transforms Claude into a **Principal SOC Analyst**: a structured investigator that runs the same enrichment, correlation, and reasoning process a senior analyst would, on every alert, every time.
-
-### What this gets you (the outcomes)
-
-| Outcome | How |
-|---|---|
-| Reduce L1 SOC workload by 70%+ | Automated triage, mandatory threat-intel enrichment, and verdict generation eliminate repetitive alert investigation. |
-| Elevate every analyst to principal grade | Junior analysts get the same structured investigation framework as seniors. |
-| External threat intelligence on every IOC | Mandatory enrichment on every IP, domain, hash, and URL before any verdict. |
-| Mean investigation time under 5 minutes | 45-60 minute manual investigations compress to under 5 minutes. |
-| Full data estate coverage | Queries OCSF-normalised logs, non-OCSF vendor logs, and raw syslog. Discovers field schemas dynamically per session. |
-| Federated search across the data estate | Search and correlate across endpoint, network, identity, and cloud sources in a single session. |
-| Every alert arrives with business context | Asset and identity enrichment auto-prioritises the queue by device criticality and account context. |
-| New detections the same day a threat emerges | Emerging TTPs become validated, MITRE-mapped detections in hours, not weeks. |
-| Onboard any new data source in minutes | Raw stream to OCSF-parsed, dashboarded, and detection-covered in one session. |
-| Find threats hiding in app and business logs | Reaches beyond security telemetry into custom app logs, surfacing fraud no SIEM was watching. |
-| Proactive anomaly detection at machine speed | Source-agnostic baselining flags signatureless deviations between analyst shifts. |
-| Lower cost than the legacy SIEM model | Flat-rate, all-hot data lake economics plus negligible bring-your-own-AI run cost. |
+Nine skills, one MCP server (`s1-secops-mcp`) and `CLAUDE.md` at the repo root, which turns Claude into a **Principal SOC Analyst** that runs a senior analyst's enrichment, correlation and reasoning on every alert. What each skill does: [skills.md](./skills.md). What it does and the value it brings: the [README](../README.md).
 
 ---
 
@@ -111,7 +82,7 @@ Continue to [Section 3: Install](#3-install-in-30-minutes) to set this up.
 
 ## 3. Install in 30 minutes
 
-The install is a Docker quick start: one image runs the `s1-secops-mcp` server, so the host needs Docker plus a small launcher script that reads your OS keychain. Rather than repeat it here, follow the steps in the **[README Quick start (Docker)](../README.md#1-quick-start-docker)**:
+The install is a Docker quick start: one image runs the `s1-secops-mcp` server, so the host needs Docker plus a small launcher script that reads your OS keychain. Rather than repeat it here, follow the steps in the **[installation guide](./installation.md)**:
 
 1. **Run the one install command** for your OS. It installs the launcher, adds the `s1-secops-mcp` entry to `claude_desktop_config.json` with your real path (the config holds no secrets), pulls the image, and asks for your credentials, which go into the OS keychain, never a file; the full reference is [`docs/credentials.md`](./credentials.md). The VirusTotal and Shodan API keys are optional: press Enter to skip either. Each one you store turns on the matching built-in lookup tools.
 2. **Quit and reopen Claude Desktop.** It starts the MCP server itself; there is nothing to start in Docker Desktop.
@@ -298,7 +269,7 @@ If a skill should have triggered and didn't, ask Claude `which skills are loaded
 
 ### MCP server not connecting (red dot in Cowork)
 
-Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the troubleshooting table in the [README Quick start (Docker)](../README.md#1-quick-start-docker) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from before 1.6.0: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
+Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the [Docker troubleshooting table](./docker.md#2-tail-the-mcp-log-file) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from before 1.6.0: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
 
 ### "s1-secops-mcp is in read-only mode"
 

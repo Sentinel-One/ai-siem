@@ -28,6 +28,7 @@ Name a source and that is enough to start. Example prompts:
 - *"Onboard Okta"*
 - *"Bring our new FortiGate firewall source into AI SIEM and build detections and a dashboard"*
 - *"Set up detections and a dashboard for the Zscaler source"*
+- *"Onboard cisco_meraki and add the response automation that VirusTotal-checks the destination, then blocks the IOC and quarantines the source host on a malicious verdict"*
 
 The skill discovers everything else and asks only one question: where to deploy the detections and
 the Hyperautomation flow (which site or account scope). It previews the parser, dashboard,

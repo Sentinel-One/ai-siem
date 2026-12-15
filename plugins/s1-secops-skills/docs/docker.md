@@ -1,6 +1,6 @@
 # Docker reference
 
-The **Docker quick start** (one `install` command that sets up the launcher, the Claude Desktop config, the image and your credentials; a restart; the plugin), plus a verify step, lives in the [README → Quick start (Docker)](../README.md#1-quick-start-docker). That is the path to follow for a normal install.
+The **Docker quick start** (one `install` command that sets up the launcher, the Claude Desktop config, the image and your credentials; a restart; the plugin), plus a verify step, lives in the [installation guide](./installation.md). That is the path to follow for a normal install.
 
 This page is the full Docker reference for everything beyond those steps: the launcher, prerequisites, the troubleshooting flowchart, hand-testing the container, overriding CLAUDE.md, upgrading, and building the image from source.
 
@@ -76,7 +76,8 @@ Launcher options go **before** the server name; everything after the server name
 ```powershell
 $f = "$env:TEMP\s1-secops-mcp-launch.ps1"; Invoke-WebRequest https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/docker/s1-secops-mcp-launch.ps1 -OutFile $f -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File $f install
 ```
- It has no keychain timeout: Credential Manager reads do not wait on a prompt.
+
+It has no keychain timeout: Credential Manager reads do not wait on a prompt.
 
 Claude Desktop config, as `install` writes it and `config` prints it (`<home>` is your home folder; the real file holds the full path, because JSON does not expand `~` or `$HOME`):
 
@@ -144,7 +145,7 @@ docker buildx imagetools inspect sentinelone/secops-mcps:1.6.9 --format '{{ json
 
 Apple Silicon and Intel are both supported; the image is multi-arch (`linux/amd64` + `linux/arm64`) so qemu emulation is never used.
 
-The install command, the plugin install, and the verify step are all in the [README Quick start (Docker)](../README.md#1-quick-start-docker).
+The install command, the plugin install, and the verify step are all in the [installation guide](./installation.md).
 
 Claude Desktop starts the MCP server itself, in one container, when it opens, and removes it when it quits. Docker Desktop only has to be running; a container started from Docker Desktop has no credentials and no connection to Claude.
 
@@ -182,6 +183,7 @@ Common signatures:
 | `Couldn't start for Cowork and Code sessions. Error: Request timed out` (`shared-pool`) | On Windows, run `install` again to get the current launcher. Earlier Windows launchers held each request until Claude Desktop closed stdin, so `Message from server: id=0 result` appears right after `notifications/cancelled`. Check with `mcp/docker/launcher-test.ps1`: its last case sends `initialize` with stdin held open and expects the reply within seconds (0.6 s on Windows 11). Piping one line and closing stdin does not test this, because closing stdin releases the held request. If the current launcher passes and the error persists, see [anthropics/claude-code#92758](https://github.com/anthropics/claude-code/issues/92758). |
 | `/bin/sh: .../s1-secops-mcp-launch.sh: Operation not permitted` (macOS) | The config points at a launcher under `~/Documents`, `~/Desktop` or `~/Downloads`, where macOS blocks Claude Desktop's shell from running it. Run `install` again (see [the launcher](#secrets-the-launcher-never--e)): it copies the launcher to `~/.local/bin/` and rewrites the config. |
 | `ENOENT`, `No such file or directory` or `spawn ... s1-secops-mcp-launch` | The `command` path in the config does not exist, usually a hand-typed `/Users/you/...`. Run `install` again, which writes the real path. |
+| Windows: Settings → Developer shows "No servers added" after the config was edited | Claude Desktop from the claude.ai installer is an MSIX package that reads `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\`, not the `%APPDATA%\Claude\` file that **Edit config** opens. Some builds keep user data in `%LOCALAPPDATA%\Claude-Data\<package id>\` instead. Run `install` again: it writes all three locations. If the servers still do not appear, open **Edit config**, note the path of the file it opens, and run `install -ConfigPath "<that path>"`. |
 | `Unable to find image ... pulling from docker.io` | First-launch pull, normal, takes 30 to 90 s |
 | `denied` or `manifest unknown` from docker.io | Normally a typo in the image name or tag, or a proxy intercepting Docker Hub. The reference must be exactly `sentinelone/secops-mcps:1.6.9`. Check with `docker manifest inspect sentinelone/secops-mcps:1.6.9`. |
 | A tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)` | Expected from 1.5.5 for any call that changes the tenant. To allow writes, run `install --read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. See [read-only.md](./read-only.md). |

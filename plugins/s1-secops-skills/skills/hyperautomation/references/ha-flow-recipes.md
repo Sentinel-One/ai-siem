@@ -128,7 +128,8 @@ populated from `finding_info.related_events[]` with nothing sent to `/v1/indicat
 `"attacks":[{"tactic":{"uid":"TA0002","name":"Execution"},"technique":{"uid":"T1059.001","name":"PowerShell"},"version":"18"}]`.
 UAM then shows `mitreTactics ["Execution"]` and `mitreTechniques ["T1059.001 PowerShell"]`. The
 same array on `finding_info.attacks` is ignored (tested side by side, 2026-10-05, S-26.3.4). This is
-the only way a custom detection's alert carries MITRE, because STAR rules have no MITRE field. The
+how a custom detection's alert carries MITRE on a console scope that does not offer native MITRE on
+rules. The
 packaged version, with a renderer and example specs, is the sdl-solutions "Custom detections with MITRE
 mapping" solution. UAM renders TA0005 as "Stealth" (ATT&CK v18); match on tactic ids.
 

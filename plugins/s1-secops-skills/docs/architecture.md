@@ -1,14 +1,15 @@
 # Architecture
 
-This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the umbrella sdl-solutions skill that orchestrates whole-solution deploys, the primitive Claude skills, and the MCP servers that reach the live APIs.
+This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the three orchestrator skills (`sdl-solutions`, `soc-investigator` and `threat-hunter`), the primitive Claude skills, and the MCP server that reaches the live APIs.
 
 ---
 
 ## The layers
 
-The stack runs top-down: CLAUDE.md decides what to do and invokes skills; the umbrella
-`sdl-solutions` skill orchestrates the primitive skills for whole-solution work; the skills reach the
-live APIs through the MCP servers.
+The stack runs top-down: CLAUDE.md decides what to do and invokes skills. Three orchestrator
+skills drive the primitive skills: `sdl-solutions` for whole solutions, `soc-investigator` for one
+alert or case, and `threat-hunter` for hunting with no alert. The skills reach the live APIs through
+the MCP server.
 
 ```text
 CLAUDE.md                       Main instruction layer: SOC Analyst persona, session protocol,
@@ -17,10 +18,16 @@ CLAUDE.md                       Main instruction layer: SOC Analyst persona, ses
                                 to do and invokes skills as needed.
        |  invokes skills
        v
-sdl-solutions       Umbrella orchestrator. On a "deploy / onboard / monitor a whole
+Orchestrator skills (SKILL.md)
+  sdl-solutions                 Packaged solutions. On a "deploy / onboard / monitor a whole
                                 solution" request it runs first, collects parameters, previews,
                                 then drives the primitive skills below in dependency order.
                                 (Skipped when the ask is a single query, parser, or workflow.)
+  soc-investigator              Investigation: staged triage of one alert or case to a verdict,
+                                or an alert-agnostic sweep of a time window for MITRE-mapped TTPs.
+  threat-hunter                 Hunting: every ATT&CK tactic across every source with no alert,
+                                plus hunts from the tenant's own exploitable CVEs. Hands what it
+                                confirms to soc-investigator.
        |  orchestrates
        v
 Primitive skills (SKILL.md)     Procedural knowledge Claude reads when a request triggers them:
@@ -34,7 +41,8 @@ Primitive skills (SKILL.md)     Procedural knowledge Claude reads when a request
        v
 MCP Server                      Live API access, outside the Cowork sandbox proxy:
   s1-secops-mcp                 PowerQuery, SDL API, Hyperautomation, Mgmt REST, UAM, UAM ingest,
-                                Purple AI questions, built-in VirusTotal and Shodan lookups
+                                Case Management, Detection as Code, Asset Inventory, Purple AI
+                                questions, built-in VirusTotal and Shodan lookups
   optional (your choice)        other MCP servers from their official sources, e.g. another
                                 threat-intel provider (see connect-optional-tools.md)
 ```
@@ -77,9 +85,9 @@ It registers 73 MCP tools across nine groups. The four VirusTotal and Shodan too
 | Asset Inventory | `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values` | Asset Inventory GraphQL (`/web/api/v2.1/graphql`) |
 | Case Management | `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_files`, `case_watchers`, `case_assets`, `case_rule_apply`, `case_rules_scope` | Case Management GraphQL (`/web/api/v2.1/cases/graphql`) |
 
-Two credentials split the ingest surface. `hec_ingest` posts raw logs to the event collector and authenticates with an SDL Log Write Key (`S1_HEC_TOKEN`), which returns `HTTP 200 {"text":"Success","code":0}` with no `S1-Scope` header. The console API token is not a reliable substitute there: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. The UAM Ingest tools post alerts to `/v1/alerts` and keep using the console API token (`S1_CONSOLE_API_TOKEN`). Indicators have no separate ingest path: they ride inside the alert, in `finding_info.related_events[]`.
+Two credentials split the ingest surface: `hec_ingest` uses the SDL Log Write Key (`S1_HEC_TOKEN`), and the UAM Ingest tools use the console API token (see [credentials.md](./credentials.md)). Indicators have no separate ingest path: they ride inside the alert, in `finding_info.related_events[]`.
 
-**Read-only by default (1.5.5).** One gate in the server (`lib/access.js`) classifies every tool as Read (35), Write (33) or Conditional (5: `s1_api_post`, `powerquery_run`, `case_post_message`, `case_files`, `case_watchers`). Unless `S1_READ_ONLY=false` is set, any call that would change the tenant is refused before a network request is made; read and query calls always run. When write is enabled, a write is still refused if no console token is configured (except `hec_ingest`) or the token is a JWT that has expired, and each allowed write logs one stderr audit line with no bodies or tokens. The console role of the token's user remains the authoritative control. Details: [read-only.md](./read-only.md); per-tool access: [mcp-tools.md](./mcp-tools.md).
+**Read-only by default.** One gate in the server (`lib/access.js`) classifies every tool as Read (35), Write (33) or Conditional (5). Unless `S1_READ_ONLY=false` is set, any call that would change the tenant is refused before a network request is made; read and query calls always run. When write is enabled, a write is still refused if no console token is configured (except `hec_ingest`) or the token is a JWT that has expired, and each allowed write logs one stderr audit line with no bodies or tokens. The console role of the token's user remains the authoritative control. Details and the per-tool lists: [read-only.md](./read-only.md).
 
 Full tool reference: [mcp-tools.md](./mcp-tools.md)
 
@@ -108,7 +116,7 @@ Each skill folder contains a `SKILL.md` that Claude reads when a relevant reques
 
 The skills are read-only procedural knowledge. They do not execute API calls directly when loaded: they instruct Claude on *how* to use the MCP tools (and, on the host, the scripts) to execute operations correctly.
 
-`sdl-solutions` is the umbrella skill in this layer: for a whole-solution request (onboard a source, asset enrichment, UEBA, ingest health monitoring, or custom detection exclusions) it runs first, collects parameters, previews, and orchestrates the primitive skills in dependency order, instead of each skill being invoked independently.
+`sdl-solutions` is the umbrella skill in this layer: for a request to deploy one of the 16 packaged solutions ([list](./solutions/README.md)) it runs first, collects parameters, previews, and orchestrates the primitive skills in dependency order, instead of each skill being invoked independently.
 
 ---
 
@@ -130,7 +138,7 @@ VIRUSTOTAL_API_KEY    ──► VirusTotal API v3    (optional, ti_vt_* tools)
 SHODAN_API_KEY        ──► Shodan API           (optional, ti_shodan_* tools)
 ```
 
-`S1_CONSOLE_API_TOKEN` authorises every SDL config read, config write and log read, plus UAM alert ingest on `/v1/alerts` (which additionally requires an `S1-Scope` header) and the IOC endpoints. `hec_ingest` is the one surface it does not reliably cover: raw log ingest to the event collector uses the SDL Log Write Key (`S1_HEC_TOKEN`) and sends no `S1-Scope` header. The console token there gets `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without a scope header, and with one it is accepted on some consoles and refused on others (`HTTP 403 {"text":"User token not allowed for this endpoint","code":4}`); the write key returns `HTTP 200 {"text":"Success","code":0}`. The two ingest paths are separate; do not substitute one credential for the other.
+`S1_CONSOLE_API_TOKEN` authorises every SDL config read, config write and log read, plus UAM alert ingest on `/v1/alerts` (which also needs an `S1-Scope` header) and the IOC endpoints. Raw log ingest to the event collector uses the SDL Log Write Key (`S1_HEC_TOKEN`) instead; [credentials.md](./credentials.md) explains why the two are not interchangeable.
 
 Credential resolution, per value (highest priority first):
 

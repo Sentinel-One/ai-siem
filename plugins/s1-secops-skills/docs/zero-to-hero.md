@@ -82,17 +82,11 @@ Continue to [Section 3: Install](#3-install-in-30-minutes) to set this up.
 
 ## 3. Install in 30 minutes
 
-The install is a Docker quick start: one image runs the `s1-secops-mcp` server, so the host needs Docker plus a small launcher script that reads your OS keychain. Rather than repeat it here, follow the steps in the **[installation guide](./installation.md)**:
+The install is a Docker quick start: one image runs the `s1-secops-mcp` server, and a small launcher script reads your OS keychain. Follow the **[installation guide](./installation.md)**. It installs the MCP server and the skills plugin, and stores your credentials in the OS keychain ([credentials.md](./credentials.md)).
 
-1. **Run the one install command** for your OS. It installs the launcher, adds the `s1-secops-mcp` entry to `claude_desktop_config.json` with your real path (the config holds no secrets), pulls the image, and asks for your credentials, which go into the OS keychain, never a file; the full reference is [`docs/credentials.md`](./credentials.md). The VirusTotal and Shodan API keys are optional: press Enter to skip either. Each one you store turns on the matching built-in lookup tools.
-2. **Quit and reopen Claude Desktop.** It starts the MCP server itself; there is nothing to start in Docker Desktop.
-3. **Install the plugin** (the latest `s1-secops-skills-v*.plugin` in the `dist/` folder) via Cowork → Customize → Browse plugins.
+Then create a Cowork project named `PrincipalSOCAnalyst` and select a folder for it. The image ships a default [`CLAUDE.md`](../CLAUDE.md); to use your own, see [CLAUDE.md customization](./docker.md#claudemd-customization). Never put tokens in the project folder.
 
-Then create a Cowork project named `PrincipalSOCAnalyst`, select a folder for it, and (optionally) drop your own [`CLAUDE.md`](https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/plugins/s1-secops-skills/CLAUDE.md) into the folder to customise the persona; the Docker image ships a default, so this is optional (to override it, set `S1_CLAUDE_MD_PATH`, see [`docs/docker.md`](./docker.md#claudemd-customization)). Never put tokens in the project folder.
-
-For the same steps at full length, with project creation and the upgrade path, see [`docs/installation.md`](./installation.md). Every credential value is documented in [`docs/credentials.md`](./credentials.md). To add other MCP servers, such as your organisation's threat-intel provider, see [`docs/connect-optional-tools.md`](./connect-optional-tools.md).
-
-**Read-only by default.** From release 1.5.5, s1-secops-mcp refuses any tool call that would change your tenant. Hunting, investigation and reporting need nothing more. Deploying dashboards, parsers, detections or workflows, ingesting data, and changing alert status, verdicts or notes need write access: run `install` again with `--read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. Until then, Claude tells you what was refused and can hand you the deliverable as a file. See [`docs/read-only.md`](./read-only.md).
+**Read-only by default.** Hunting, investigation and reporting work out of the box. Deploying, ingesting and changing alerts need write access: see [read-only.md](./read-only.md).
 
 ### Verify
 
@@ -176,9 +170,9 @@ If a response is missing any of these, push back. Claude will recheck and recali
 
 Each subsection has a sample prompt and what to expect. Run them in your `PrincipalSOCAnalyst` project.
 
-### Threat hunting
+### Ad hoc PowerQuery hunt
 
-Skill: `powerquery` (plus `mgmt-console-api` for execution).
+Skill: `powerquery`. For a proactive hunt across every source and ATT&CK tactic, use `threat-hunter` ([threat-hunter.md](./threat-hunter.md)).
 
 ```text
 Find PowerShell scripts that encoded a Base64 command, group by endpoint,
@@ -208,6 +202,8 @@ Use day-of-week stratification.
 ```
 
 What you'll get: schema auto-discovery to pick the right `principal_field` (e.g. `actor.user.email_addr` for Okta) and `action_field`, 30 daily slices run in parallel, a 24-hour live slice, and three anomaly classes returned: matched z-score deviations (spike or drop), silent pairs (active in baseline, zero today), and new-behaviour pairs (active today, no baseline at all).
+
+The packaged UEBA solution goes further: robust percentile scoring by default and ten behavioural detections, deployed as rules and a dashboard. See [UEBA anomaly detection](./solutions/ueba-anomaly-detection.md).
 
 For a recurring detection, ask Claude to productionise it as a PowerQuery Alert rule with a `| savelookup` baseline and `| lookup` join.
 
@@ -269,7 +265,7 @@ If a skill should have triggered and didn't, ask Claude `which skills are loaded
 
 ### MCP server not connecting (red dot in Cowork)
 
-Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the [Docker troubleshooting table](./docker.md#2-tail-the-mcp-log-file) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from before 1.6.0: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
+Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the [Docker troubleshooting table](./docker.md#2-tail-the-mcp-log-file) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from an older release: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
 
 ### "s1-secops-mcp is in read-only mode"
 
@@ -321,13 +317,17 @@ It runs through the MCP server and every skill, reports what's healthy, and give
 | [`docs/connect-optional-tools.md`](./connect-optional-tools.md) | Add other MCP servers from their official sources: VirusTotal hosted MCP, SentinelOne purple-mcp, other threat-intel providers |
 | [`docs/sdl-dashboard.md`](./sdl-dashboard.md) | Every supported panel type with confirmed JSON examples |
 | [`docs/testing.md`](./testing.md) | Test coverage matrix and confirmed API field requirements |
+| [`docs/threat-hunter.md`](./threat-hunter.md) | What the threat hunter does and how far it reaches |
+| [`docs/read-only.md`](./read-only.md) | Read-only mode, and how to turn on write access |
+| [`docs/solutions/README.md`](./solutions/README.md) | The packaged solutions, one guide each |
+| [`docs/example-prompts.md`](./example-prompts.md) | Example prompts by task |
 | [`mgmt-console-api/SKILL.md`](../skills/mgmt-console-api/SKILL.md) | Confirmed field schemas and required parameters per endpoint |
 
 ### Operate at scale
 
 Once you're past first-run, the next leverage points are:
 
-- **Schedule recurring tasks** with `coworkScheduledTasksEnabled: true` (it's already in the config snippet above). Examples: nightly behavioural baseline refresh, hourly alert digest to Slack, weekly threat summary as a `.docx`.
+- **Schedule recurring tasks** in Cowork. Examples: nightly behavioural baseline refresh, hourly alert digest to Slack, weekly threat summary as a `.docx`.
 - **Productionise hunts as detection rules.** Anything you find useful in chat can be promoted to a recurring detection.
 - **Add custom data sources.** Author a parser, deploy it, and the skills handle every other source the same way (auto-discovery means no per-source hardcoding).
 

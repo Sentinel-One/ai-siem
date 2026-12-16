@@ -6,7 +6,7 @@ Tests were run against a live SentinelOne demo tenant. Specific tenant URL, site
 
 Full test scripts live in `mgmt-console-api/tests/`. All lifecycle tests are reversible: they clean up after themselves.
 
-`tools/live_learnings_check.mjs` re-checks, against a console you choose, every API behaviour the skills document as measured live on 2026-10-09 (detection-library paging and labels, UAM query shapes, Hyperautomation list/run/deactivate/delete/connections, functions, `addEvents` scoping, per-scope datatables, collector auth, the scheduled-rule toggle). It prints PASS, FAIL or INFO per check and exits 1 on any FAIL. Read-only by default; `--lab <accountId>:<siteId>` adds reversible writes in that site (objects named `zz-live-check-*`, all deleted). Credentials resolve as for the MCP server. Last run: every check passed on three consoles (42 to 44 checks each).
+`tools/live_learnings_check.mjs` re-checks, against a console you choose, every API behaviour the skills document as measured live (detection-library paging and labels, UAM query shapes, Hyperautomation list/run/deactivate/delete/connections, functions, `addEvents` scoping, per-scope datatables, collector auth, the scheduled-rule toggle). It prints PASS, FAIL or INFO per check and exits 1 on any FAIL. Read-only by default; `--lab <accountId>:<siteId>` adds reversible writes in that site (objects named `zz-live-check-*`, all deleted). Credentials resolve as for the MCP server.
 
 The Python tests are host-only: run them from a terminal or Claude Code on your machine, not from the Cowork sandbox. They read credentials from environment variables, then the OS keychain (service `sentinelone-mcp`, stored with `s1-secops-mcp setup`); there is no credentials file. The credential resolution itself is covered offline by `mgmt-console-api/tests/test_credential_resolution.py`, `test_s1_keystore.py` and their `sdl-api/tests/` twins, which run with `S1_KEYCHAIN=off` or a stubbed backend and need no tenant. The MCP server's own suite runs with `npm test` in `s1-secops-mcp/`.
 
@@ -31,15 +31,15 @@ The Python tests are host-only: run them from a terminal or Claude Code on your 
 | Detection rule ENABLE/DISABLE | CREATE (disabled) → ENABLE → VERIFY_ON → DISABLE → VERIFY_OFF → DELETE → VERIFY (scheduled + events) | `tests/test_detection_rule_activate_lifecycle.py` | Yes (demo site; 24h window prevents real firing) | PASSED |
 | XDR Graph Query | FORMAT DISCOVERY → SAVE → LIST → UPDATE → DELETE → VERIFY | `tests/test_xdr_graph_query_lifecycle.py` | Yes (skips gracefully if no saved queries exist for format template) | PASSED (skipped on demo: no saved queries) |
 | STAR rules (events-type detection) | CREATE (Draft) → LIST → UPDATE → DELETE → VERIFY | `tests/test_star_rule_lifecycle.py` | Yes (Draft status, never activates) | PASSED |
-| Parser lint rules (sdl-log-parser `scripts/parser_rules.py`) | per rule: deploy a bad and a good parser → HEC ingest a sample → query fields → delete (2026-10-13, 11 rules with an observable engine effect) | via MCP tools (`sdl_put_file`, `hec_ingest`, `powerquery_run`, `sdl_delete_file`) | Yes | PASSED; corrected three prior claims (v0 `constants` key, v0 same-name rename, anchored lazy prefix) |
+| Parser lint rules (sdl-log-parser `scripts/parser_rules.py`) | per rule: deploy a bad and a good parser → HEC ingest a sample → query fields → delete (11 rules with an observable engine effect) | via MCP tools (`sdl_put_file`, `hec_ingest`, `powerquery_run`, `sdl_delete_file`) | Yes | PASSED |
 | PowerQuery Scheduled Detection lifecycle | CREATE → GET → ENABLE → verify activating → DISABLE → GET → DELETE → verify gone | via MCP tools directly | Yes | PASSED |
-| Case Management (s1-secops-mcp 1.6.4) | ingest test alerts → CREATE case → LIST / GET / case for alert → add an alert held by another case (reported) → UPDATE (read-then-write) → TRIAGE → note, tasks, IOCs, messages → creation rule CREATE → automatic case from a test alert → rule UPDATE / DISABLE / DELETE → CLOSE with and without `alsoAlerts` → read-only refusal | `s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>` | Partly: rules and IOCs are deleted; test alerts and closed cases remain (cases cannot be deleted). Needs a scope with its own creation rules | PASSED (47/47) |
+| Case Management | ingest test alerts → CREATE case → LIST / GET / case for alert → add an alert held by another case (reported) → UPDATE (read-then-write) → TRIAGE → note, tasks, IOCs, messages → creation rule CREATE → automatic case from a test alert → rule UPDATE / DISABLE / DELETE → CLOSE with and without `alsoAlerts` → read-only refusal | `s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>` | Partly: rules and IOCs are deleted; test alerts and closed cases remain (cases cannot be deleted). Needs a scope with its own creation rules | PASSED (47/47) |
 
 ---
 
 ## MCP tools validated (s1-secops-mcp)
 
-The s1-secops-mcp tools were exercised against the live demo tenant. The 1.5.x live A/B regression covered the 35 tools of that release, both natively and in the Docker image. The five tools added in 1.6.0 (`purple_ai_query`, `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host`, `ti_shodan_dns`) were verified live with real keys on 2026-11-05. The seven Detection as Code and Asset Inventory tools were verified live on 2026-11-09, for 47 in total. From 1.5.5 the server is read-only by default, so re-running the write rows below needs `S1_READ_ONLY=false` ([read-only.md](./read-only.md)):
+The s1-secops-mcp tools are exercised against a live demo tenant, natively and in the Docker image. The table below lists 47 tools with their tested operation. The eight `sdl_datatable_*` tools run in `s1-secops-mcp/tests/e2e-live.mjs`, and 17 of the 18 case tools (all but `case_metadata`) run in `s1-secops-mcp/tests/case_lifecycle.py`. The server is read-only by default, so the write rows need `S1_READ_ONLY=false` ([read-only.md](./read-only.md)):
 
 | Tool | Tested operation | Result |
 |---|---|---|
@@ -112,10 +112,9 @@ Field schemas and usage patterns confirmed through live testing that are essenti
 
 Two paths share the ingest host and take different credentials.
 
-- **UAM alert ingest** (`POST /v1/alerts`) uses the console JWT (`S1_CONSOLE_API_TOKEN`) as the Bearer, posted to `S1_HEC_INGEST_URL`, with the `S1-Scope` header (accountId or accountId:siteId). Unchanged.
-- **Raw log ingest** over the event collector (`/services/collector/raw` and `/event`) uses an SDL Log Write Key, carried in `S1_HEC_TOKEN`, which returns `HTTP 200 {"text":"Success","code":0}`. The console API token is not a reliable substitute: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. Mint the key at Console > Singularity Data Lake > API Keys > Log Write Key; no API creates one.
-- **The ingest scope cannot be overridden.** A Log Write Key is minted for one account or site and writes only there. No `S1-Scope` header is sent for log ingest, and with a write key sending one does not change where events land. To write elsewhere, use a key minted for that scope.
-- **Indicators cannot be ingested separately.** `POST /v1/indicators` refuses the console user token and the SDL Log Write Key alike, so no credential can drive it. Carry indicators inline in the alert, in `finding_info.related_events[]`, in a single `POST /v1/alerts`. That inline copy populates `alert.indicators`, the field the console Indicators tab renders, so the sleep and ordering contract of the old two-call flow are gone. `tests/test_uam_alert_interface_single.py` and `tests/test_uam_alert_interface_batch.py` both drive the single POST, and each asserts that exactly one request went out so a regression back to the two-call flow fails the test.
+- **UAM alert ingest** (`POST /v1/alerts`) uses the console JWT (`S1_CONSOLE_API_TOKEN`) as the Bearer, posted to `S1_HEC_INGEST_URL`, with the `S1-Scope` header (accountId or accountId:siteId).
+- **Raw log ingest** over the event collector (`/services/collector/raw` and `/event`) uses an SDL Log Write Key in `S1_HEC_TOKEN`, and the key's own scope fixes where events land. Why the console token is not a substitute: [credentials.md](./credentials.md).
+- **Indicators cannot be ingested separately.** `POST /v1/indicators` refuses the console user token and the SDL Log Write Key alike. Carry indicators inline in the alert, in `finding_info.related_events[]`, in a single `POST /v1/alerts`; that inline copy populates `alert.indicators`, the field the console Indicators tab renders. `tests/test_uam_alert_interface_single.py` and `tests/test_uam_alert_interface_batch.py` both drive the single POST and assert that exactly one request went out.
 - Ingested alerts do not populate `assets[].agentUuid`; real agent linkage comes from S1 agent detections, not synthetic ingest
 - The `metadata.product.name` + `metadata.product.vendor_name` envelope controls alert categorization
 
@@ -136,7 +135,7 @@ Two paths share the ingest host and take different credentials.
 - Import response uses `id` (not `workflowId`) and `version_id` (not `versionId`)
 - List response shape: `{id, workflow: {id, name, state, version_id, ...}, actions: []}`; `workflow.id` == top-level `id`
 
-#### Full lifecycle: validated end to end (2026-06-13, account scope)
+#### Full lifecycle: validated end to end (account scope)
 
 | Step | Call | Result |
 |---|---|---|
@@ -246,7 +245,7 @@ sh mcp/docker/launcher-test.sh                # macOS and Linux: every case unde
 pwsh -NoProfile -File mcp/docker/launcher-test.ps1   # Windows launcher, PowerShell 7 on any OS
 ```
 
-They cover: printed JSON is valid, carries the launcher's absolute path and holds the one `s1-secops-mcp` entry, `--with-shodan` / `-WithShodan` accepted with no effect, the removed server names exiting 78, read-only by default (no `S1_READ_ONLY` written) and `--read-write` / `-ReadWrite` writing `"S1_READ_ONLY": "false"` on the `s1-secops-mcp` entry only, plus the write NOTICE on `install`, `S1_READ_ONLY` forwarded to `docker run` only when the client sets it, `--profile`/`--output-dir`/`--claude-md`/`--image`, a fresh install, a merge that keeps other servers and settings (including a user's own purple-mcp that does not run this launcher), writes the `s1-secops-mcp` entry and drops the pre-1.6.0 `purple-mcp`, `virustotal` and `shodan` entries and older launcher entries, the `Built-in tools:` summary line, a backup identical to the previous file, idempotent re-runs, an invalid config left untouched, `--config-path`, a script piped into the shell refused without copying anything, (Linux) the fallback that prints the entry when no JSON tool exists, `--claude-code` against a stub `claude` (one user-scope entry, the write opt-out on `s1-secops-mcp` only, older entries removed only when they run this launcher, `MCP_TIMEOUT` merged into settings with a larger value and a symlinked file preserved, automatic selection inside Claude Code), (Linux) the WSL credential path against a stand-in `powershell.exe` (timeout on a hung call, concurrent reads, `setup` write and read-back, with pwsh), and, with Docker and the image present, the `initialize` handshake over a pipe and over a Unix socket, which is how Claude Code connects. On Windows, also run the `.ps1` test under Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File mcp\docker\launcher-test.ps1`).
+They cover: printed JSON is valid, carries the launcher's absolute path and holds the one `s1-secops-mcp` entry, `--with-shodan` / `-WithShodan` accepted with no effect, the removed server names exiting 78, read-only by default (no `S1_READ_ONLY` written) and `--read-write` / `-ReadWrite` writing `"S1_READ_ONLY": "false"` on the `s1-secops-mcp` entry only, plus the write NOTICE on `install`, `S1_READ_ONLY` forwarded to `docker run` only when the client sets it, `--profile`/`--output-dir`/`--claude-md`/`--image`, a fresh install, a merge that keeps other servers and settings (including a user's own purple-mcp that does not run this launcher), writes the `s1-secops-mcp` entry and drops older `purple-mcp`, `virustotal` and `shodan` entries and older launcher entries, the `Built-in tools:` summary line, a backup identical to the previous file, idempotent re-runs, an invalid config left untouched, `--config-path`, a script piped into the shell refused without copying anything, (Linux) the fallback that prints the entry when no JSON tool exists, `--claude-code` against a stub `claude` (one user-scope entry, the write opt-out on `s1-secops-mcp` only, older entries removed only when they run this launcher, `MCP_TIMEOUT` merged into settings with a larger value and a symlinked file preserved, automatic selection inside Claude Code), (Linux) the WSL credential path against a stand-in `powershell.exe` (timeout on a hung call, concurrent reads, `setup` write and read-back, with pwsh), and, with Docker and the image present, the `initialize` handshake over a pipe and over a Unix socket, which is how Claude Code connects. On Windows, also run the `.ps1` test under Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File docker\launcher-test.ps1`).
 
 ### Read-only mode and image checks
 
@@ -254,7 +253,7 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 - **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.6.9` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
   - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
   - T12 and T13: `tools/list` returns 69 tools with no threat-intel keys and 73 with both keys;
-  - T22: the server names removed in 1.6.0 exit 78 with the update instruction;
+  - T22: retired server names exit 78 with the update instruction;
   - T32: a write tool is refused in the default read-only mode, run with `--network none`, and the refusal says how to enable write;
   - T33: with `S1_READ_ONLY=false` the same call reaches its handler;
   - T34: a `powerquery_run` query containing `| savelookup` is refused;
@@ -263,6 +262,10 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
   The full list is in [`docker/README.md`](../../../mcp/docker/README.md#build-locally).
 
 ---
+
+## Dependency and code scan baseline
+
+The warn-only Snyk workflow reports against the findings recorded in [SNYK_BASELINE.md](./SNYK_BASELINE.md).
 
 ## Known limitations
 

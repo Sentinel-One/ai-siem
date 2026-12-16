@@ -1,9 +1,9 @@
 # Solution: Custom Detections with MITRE Mapping
 
 Solution for custom detections to carry MITRE mapping. SentinelOne library (platform) rules arrive in
-Unified Alert Management with MITRE ATT&CK tactics and techniques. Custom Detection (STAR) rules do
-not: the rule API has no MITRE field, so every custom alert shows an empty MITRE column, MITRE
-dashboards undercount, and multi-tactic risk scoring ignores your own detections.
+Unified Alert Management with MITRE ATT&CK tactics and techniques. Native MITRE on a Custom Detection (STAR)
+rule depends on the console scope. Where a scope does not offer it, custom alerts show an empty MITRE
+column, MITRE dashboards undercount, and multi-tactic risk scoring leaves your own detections out.
 
 This solution gives a custom detection a real, queryable MITRE mapping. It runs the detection's
 PowerQuery from a Hyperautomation watchdog and has the watchdog raise the UAM alert itself, with the

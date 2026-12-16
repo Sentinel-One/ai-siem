@@ -63,6 +63,7 @@ Do not invent function names; if a function is not in `references/functions-refe
 **Valid date/time functions only:** `strftime`, `simpledateformat`, `strptime`, `simpledateparse`, `timebucket`, `querystart`, `queryend`, `queryspan`.
 
 **Core correctness rules:**
+
 1. **Record-set reset:** After `columns` or `group`, unprojected fields disappear. Carry needed attributes via `any(field)` or group keys.
 2. **Duplicate `let` names fail (HTTP 400):** Never assign the same name twice across `let` stages; assign a temp name and rename in `columns`.
 3. **Guard division by zero:** `n / 0` returns string `'Infinity'` with no error. Write `(d > 0 ? n / d : 0)`.
@@ -113,18 +114,18 @@ src.process.name in:anycase ('powershell.exe', 'powershell', 'pwsh.exe', 'pwsh')
 | Parameter | Use |
 |---|---|
 | `query` | PQ pipeline, or filter expression only (no pipes) when `queryType: "LOG"`. |
-| `hours` or `startTime` / `endTime` | Window (default `24` h). Use ISO-8601 UTC bounds for fixed or historical windows. On `powerquery_enumerate_sources` and `powerquery_schema_discover`, `startTime` / `endTime` need s1-secops-mcp 1.6.5 or later; 1.6.4 takes `hours` only there. |
+| `hours` or `startTime` / `endTime` | Window (default `24` h). Use ISO-8601 UTC bounds for fixed or historical windows. On `powerquery_enumerate_sources` and `powerquery_schema_discover`, `startTime` / `endTime` need s1-secops-mcp 1.6.5 or later; an older server ignores them and uses `hours`. |
 | `scope` | `"<accountId>"` or `"<accountId>:<siteId>"`; narrows global/multi-account tokens and selects lookup-table scope. |
 | `queryType` + `logLimit` | `"PQ"` (default) or `"LOG"` (every parsed field per event, server cap `logLimit` max 5,000 per query/slice; inspect `truncatedByServerCap` / `anySliceTruncated` and subdivide capped intervals). |
 | `slices` + `merge` | 2-15 parallel time slices. For PQ group-by, pass `merge: {"keys": [...], "sum": [...], "min": [...], "max": [...]}` (`count()` is a sum). The runner validates keys/columns preflight and post-flight, applies trailing `\| sort` / `\| limit` after merging, and refuses non-additive aggregates and any sliced `savelookup`. Without `merge`, slice rows concatenate. |
 | `maxRows` | Caps inline rows (default 1,000). With `outputFile`, every row returned by the engine is written. |
 | `edrStrict` | Sends top-level `scheme: "edr"` so unknown/miscased EDR fields fail with HTTP 400 instead of silent 0 rows. |
 | `outputFile` (+ `overwrite`) | Absolute path on the user's machine; `.csv`, `.jsonl`/`.ndjson`, or JSON. The full result is written there (mode 0600, must be inside `S1_OUTPUT_DIRS`, default home and temp; under the Docker launcher, inside the mounted `S1_OUTPUT_DIR`) and returns a summary with a configurable preview (default 5 rows), `bytesWritten`, `sha256`, and (for LOG) `observedStart`/`observedEnd`/`undatedRows`. If the server refuses the path because no folder is shared with the container, tell the user to run `~/.local/bin/s1-secops-mcp-launch.sh install --output-dir <folder>` (Windows: `-OutputDir`) and restart Claude Desktop; do not ask them to set `S1_OUTPUT_DIRS`, which never reaches the container. |
-| `previewRows` | *Needs s1-secops-mcp 1.6.5 or later.* With `outputFile`, 0 to 50 preview rows (default 5). Set `0` for summary-only receipts (`preview: []`). |
-| `logRowFormat` | *Needs s1-secops-mcp 1.6.5 or later.* LOG only. `"lrq"` (default) preserves the raw match. `"event"` returns `{timestamp, severity, values}` with `serverInfo` session fields merged into `values` (event fields win) for offline JSONL readers. |
+| `previewRows` | With `outputFile`, 0 to 50 preview rows (default 5). Set `0` for summary-only receipts (`preview: []`). |
+| `logRowFormat` | LOG only. `"lrq"` (default) preserves the raw match. `"event"` returns `{timestamp, severity, values}` with `serverInfo` session fields merged into `values` (event fields win) for offline JSONL readers. |
 | `includeMetering` | Keep SDL `tag='logVolume'` ingest-metering rows (excluded by default). The predicate goes in at the first top-level `\|`, outside any subquery in the initial filter, and so does the site term for a site `scope`. See `references/lrq-api.md#ingest-metering-and-site-scope`. |
 
-**Outputs and failure diagnostics:** *Needs s1-secops-mcp 1.6.5 or later.* (1.6.4 returns none of `elapsedMs`, the completeness-flag passthrough, `previewRows` and `logRowFormat`; on 1.6.4 rely on `truncatedByServerCap` and wall-clock time, and do not branch on these fields.) Successful runs return `elapsedMs` (client-observed LRQ lifecycle time; parallel `sliceSummary[].elapsedMs` entries overlap) plus any backend completeness flags SDL returned (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`). If any slice fails, the runner identifies the failed slice index and UTC bounds and cancels active/queued sibling slices. Also 1.6.5 or later: a query that opens with a typed join (`| left join`, `| inner join`, `| outer join`) is sent unchanged, so on 1.6.4 the metering filter is added in front and SDL returns HTTP 400; and a sliced `| savelookup` is refused even without `merge`.
+**Outputs and failure diagnostics:** Successful runs return `elapsedMs` (client-observed LRQ lifecycle time; parallel `sliceSummary[].elapsedMs` entries overlap) plus any backend completeness flags SDL returned (`partialResultsDueToTimeLimit`, `omittedEvents`, `discardedArrayItems`, `warnings`). If any slice fails, the runner identifies the failed slice index and UTC bounds and cancels active/queued sibling slices. A sliced `| savelookup` is refused even without `merge`. A query that opens with a typed join (`| left join`, `| inner join`, `| outer join`) needs s1-secops-mcp 1.6.5 or later: an older server adds the metering filter in front and SDL returns HTTP 400.
 
 **Runner.** `powerquery_run` is the runner (rate limiting, slice runner, aggregate merge). For a host-only Python runner (Claude Code or a terminal) use `mgmt-console-api/scripts/pq.py` or `sdl-solutions/scripts/lrq_sliced.py` (design in `references/lrq-api.md`). Do not write a new runner from scratch.
 
@@ -144,7 +145,8 @@ src.process.name in:anycase ('powershell.exe', 'powershell', 'pwsh.exe', 'pwsh')
 }
 ```
 
-**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). Every query runs, except that `powerquery_run` refuses a query containing `| savelookup`, because it writes a lookup table. Deploying a detection rule through `s1_api_post` is refused as well. Before a hunt or deployment that builds lookup tables, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). Every query runs, except that `powerquery_run` refuses a query containing `| savelookup`, because it writes a lookup table. Deploying a detection rule through `s1_api_post` is refused as well. Before a hunt or deployment that builds lookup tables, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
+
 - If a call returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (another MCP server's query tool with `| savelookup`, `s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Offer the query or rule body as a local file via `outputFile` or the Write tool. A read-only alternative often exists: drop the `| savelookup` and return the rows instead.

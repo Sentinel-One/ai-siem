@@ -242,7 +242,7 @@ post-mortem for a multi-host incident. Do not re-run the hunt queries there; cit
 
 ## Read-only mode
 
-From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). This skill is
+s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). This skill is
 read-only end to end: PowerQuery, schema discovery, the vulnerability GraphQL (`query` operations
 only), `uam_list_alerts` and local files all run in read-only mode. Only the optional follow-ups need
 write: deploying a promoted detection, an alert note or verdict, or a case. Before offering one,

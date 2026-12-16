@@ -8,7 +8,7 @@ prompts under "Run it with one prompt".
 |---|---|
 | [Data source onboarding](./data-source-onboarding.md) | Onboard a raw source end to end (OCSF, enrichment, dashboard, detections, threat-response flow) from one prompt |
 | [Asset enrichment](./asset-enrichment.md) | Enrich raw logs with device/user/vuln/alert context from the Asset Inventory |
-| [UEBA anomaly detection](./ueba-anomaly-detection.md) | Baseline ANY signal per (action, principal) and detect z-score anomalies (SPIKE/DROP/SILENT/NEW), deployed as a baseline lookup, scheduled rule, nightly refresh, and dashboard |
+| [UEBA anomaly detection](./ueba-anomaly-detection.md) | Baseline ANY signal per (action, principal) and detect ten classes of behavioural anomaly (robust percentile scoring by default), deployed as a baseline lookup, scheduled rule, nightly refresh, and dashboard |
 | [Ingest health monitoring](./ingest-health-monitoring.md) | Per-device ingest health (per firewall/endpoint/server) on a 7-day hour-of-day baseline: volume spike/drop, ingest lag, ingest loss, parser drift, with a dashboard and email notifications |
 | [Custom detection exclusions](./custom-detection-exclusions.md) | Suppress known-good noise in a STAR Custom Detection rule, built as a single-event or correlation rule (inline hardcoded exclusion) or a scheduled rule (CSV lookup anti-join + effectiveness dashboard); asks the rule type first |
 | [Risk-based alerting](./risk-based-alerting.md) | Risk-Based Alerting in SDL, publish noisy observations as risk events into a `risk` index, accumulate risk per user/host object amplified by asset risk factors, and fire one high-fidelity alert on a 24h cumulative-score or 7d multi-MITRE-tactic threshold; deploys contributors, factor table, collector flow, four incident rules, and a dashboard |
@@ -17,7 +17,7 @@ prompts under "Run it with one prompt".
 | [Unprotected endpoints report](./unprotected-endpoints.md) | Unprotected endpoints report. Network Discovery devices with no SentinelOne agent, split into deploy-ready, agent support unknown and cannot take an agent, with Sentinel Deploy remediation; read-only, with an optional dashboard |
 | [Custom detections with MITRE mapping](./custom-detection-mitre-mapping.md) | Custom detections that carry MITRE ATT&CK mapping, through a watchdog alert, where a rule cannot carry it natively |
 | [Query slicing](./query-slicing.md) | Run a long-window PowerQuery as parallel time slices and merge the results |
-| [Case Management onboarding](./case-management-onboarding.md) | Turn on automatic case creation for an account or site with starter rules, tested end to end |
+| [Case Management onboarding](./case-management-onboarding.md) | Turn on automatic case creation for an account or site with starter rules |
 | [Detection testing](./detection-testing.md) | Prove a detection on real data, synthetic events and an alert before it goes live |
 | [PQC readiness](./pqc-readiness.md) | PQC readiness, where quantum-vulnerable cryptography sits, from EDR runtime signals and a RemoteOps inventory |
 | [RemoteOps results to SDL](./remoteops-to-sdl.md) | Land RemoteOps Data Collection script output in the Data Lake as structured events |

@@ -1033,7 +1033,7 @@ Full tool reference: [mcp-tools.md](./mcp-tools.md).
 
 ## Older: 1.2.x / 1.3.x to 1.4.x
 
-Keep this section only if you are coming from a release older than 1.4.0. Apply these changes, then continue with [1.4.x to 1.5.0](#14x-to-150) for the credential and config steps; do not stop at the 1.4.x `env`-block config.
+Keep this section only if you are coming from a release older than 1.4.0. Image tags at or below `1.3.3` were republished with different contents and do not reliably identify what is inside; move to a current tag. Apply these changes, then continue with [1.4.x to 1.5.0](#14x-to-150) for the credential and config steps; do not stop at the 1.4.x `env`-block config.
 
 ### The plugin
 

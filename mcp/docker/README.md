@@ -44,7 +44,7 @@ Inside the image:
 /usr/share/doc/secops-mcps/THIRD_PARTY_NOTICES.md
 ```
 
-The dispatcher accepts `s1-secops-mcp` (alias `s1`), `versions`, `notices` (aliases `licenses`, `license`) and `help`. An unknown command exits 64. The server names removed in 1.6.0 (`purple-mcp`, `virustotal-mcp`, `shodan-mcp` and their aliases) exit 78 with one line telling the user to run the launcher's `install` again, so an MCP client still configured for an old entry logs a clear instruction.
+The dispatcher accepts `s1-secops-mcp` (alias `s1`), `versions`, `notices` (aliases `licenses`, `license`) and `help`. An unknown command exits 64. Retired server names (`purple-mcp`, `virustotal-mcp`, `shodan-mcp` and their aliases) exit 78 with one line telling the user to run the launcher's `install` again, so an MCP client still configured for an old entry logs a clear instruction.
 
 ## The stdin secrets contract
 

@@ -1,6 +1,6 @@
 # Read-Only Mode and Write Access
 
-**Applies to:** s1-secops-mcp 1.5.5 and later, image `sentinelone/secops-mcps:1.5.5` and later (current: `1.6.9`), plugin 1.3.16 and later
+**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.6.9`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
 
 > **WARNING: WRITE ACCESS CHANGES YOUR SENTINELONE TENANT**
 >
@@ -17,7 +17,7 @@
 
 ## 1. Default behaviour
 
-From 1.5.5, s1-secops-mcp starts in **read-only mode**. All tools remain listed, so the assistant can explain what it would do, but any tool call that would change the tenant is refused **before a network request is made**. The refusal tells the user how to enable write access.
+s1-secops-mcp starts in **read-only mode**. All tools remain listed, so the assistant can explain what it would do, but any tool call that would change the tenant is refused **before a network request is made**. The refusal tells the user how to enable write access.
 
 Read-only mode covers every s1-secops-mcp tool. `purple_ai_query` and the built-in VirusTotal and Shodan tools are read-only, so they always run. Other MCP servers you add yourself ([connect-optional-tools.md](./connect-optional-tools.md)) are outside this setting.
 
@@ -97,10 +97,6 @@ Recommended practice:
 1. Investigation, hunting and reporting: read-only mode, token from a service user with a read-only role.
 2. Content deployment (dashboards, parsers, detections, workflows) or alert triage: write enabled, token from a service user whose role covers only those actions, scoped to the account or site concerned.
 3. Return to read-only mode when the change is complete.
-
-## 6. Upgrading from 1.5.4 or earlier
-
-Earlier versions allowed every tool to write. After upgrading, tools that change the tenant are refused until you opt in as described in section 2. Skills and workflows that deploy content (dashboards, parsers, detections, Hyperautomation workflows, alert status and notes) will report the refusal with instructions; no data is changed while read-only.
 
 ---
 

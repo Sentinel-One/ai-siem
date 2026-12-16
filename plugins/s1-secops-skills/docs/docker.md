@@ -11,7 +11,7 @@ Tags: full semver only. `1.6.9` is the current tag; earlier tags stay published.
 
 The image is built on a distroless Node 24 base (`gcr.io/distroless/nodejs24-debian13`, pinned by digest). It contains Node and the server code and nothing else: no shell, no package manager, no npm, no Python, and no init. Nothing in the build resolves a package from any registry, because `s1-secops-mcp` has no runtime dependencies. It runs as the unprivileged `nonroot` user (uid 65532). This matters if you are reviewing the supply chain of what runs in your environment.
 
-The image version is its own counter and does not encode the versions inside it: image `1.6.1` bundles s1-secops-mcp 1.6.1. From 1.3.4 onward a version tag strictly increases and is never republished, so a pin is stable. Tags at or below `1.3.3` were republished with different contents and do not reliably identify what is inside. To know what you have, ask the image:
+The image version is its own counter and does not encode the versions inside it: image `1.6.9` bundles s1-secops-mcp 1.6.9. A version tag strictly increases and is never republished, so a pin is stable (for very old tags, see [upgrading.md](./upgrading.md#older-12x--13x-to-14x)). To know what you have, ask the image:
 
 ```bash
 docker run --rm sentinelone/secops-mcps:1.6.9 versions
@@ -19,7 +19,7 @@ docker run --rm sentinelone/secops-mcps:1.6.9 versions
 
 The output includes the image version, the server version, the Node version (`node`), the base image and the list of built-in tools.
 
-**Read-only by default.** From 1.5.5, s1-secops-mcp refuses every tool call that would change your tenant until you opt in with `install --read-write` (Windows: `-ReadWrite`). See [Read-only mode and write access](#read-only-mode-and-write-access) below and the full reference in [read-only.md](./read-only.md).
+**Read-only by default.** s1-secops-mcp refuses every tool call that would change your tenant until you opt in with `install --read-write` (Windows: `-ReadWrite`). See [Read-only mode and write access](#read-only-mode-and-write-access) below and the full reference in [read-only.md](./read-only.md).
 
 - [Secrets: the launcher, never `-e`](#secrets-the-launcher-never--e)
 - [Read-only mode and write access](#read-only-mode-and-write-access)
@@ -36,7 +36,7 @@ Credential values, the keychain model and its limits: [credentials.md](./credent
 
 ## Secrets: the launcher, never `-e`
 
-Values passed to `docker run` with `-e NAME=value`, or with `-e NAME` from an MCP client `env` block, are stored in the container's configuration: anyone who can reach the Docker daemon sees them with `docker inspect`, and the client config file holds them in plaintext. From 1.5.0 the documented configs do neither.
+Values passed to `docker run` with `-e NAME=value`, or with `-e NAME` from an MCP client `env` block, are stored in the container's configuration: anyone who can reach the Docker daemon sees them with `docker inspect`, and the client config file holds them in plaintext. The documented configs do neither.
 
 The host launcher reads each value from the OS keychain (service `sentinelone-mcp`, account `<profile>:<NAME>`) and writes them to the container's stdin; the server reads them when `S1_SECRETS_STDIN=1`, before it handles any MCP request. Nothing secret appears in the client config, `docker inspect`, or the host process list.
 
@@ -59,7 +59,7 @@ s1-secops-mcp-launch.sh --help
 # install/config options: --image IMG  --profile P  --output-dir DIR  --claude-md FILE  --read-write  (install only: --config-path FILE, --claude-code)
 ```
 
-`--with-shodan` (Windows: `-WithShodan`) is still accepted so older scripts keep working, but it does nothing: the launcher prints that Shodan is built in. Running the launcher with a server name removed in 1.6.0 (`purple-mcp`, `virustotal-mcp`, `shodan-mcp`) exits 78 with a message to run `install` again.
+`--with-shodan` (Windows: `-WithShodan`) does nothing: Shodan is built in, and the launcher says so. The launcher runs one server, `s1-secops-mcp`; any other server name exits 78 with a message to run `install` again.
 
 Install it with one command, which needs no clone (from a clone, run `sh mcp/docker/s1-secops-mcp-launch.sh install` instead):
 
@@ -101,18 +101,11 @@ A headless Linux host with no Secret Service has no keychain for the launcher to
 
 ## Read-only mode and write access
 
-From 1.5.5, s1-secops-mcp is read-only by default. Tools that change the tenant (writes through the Mgmt API, UAM triage, SDL files and dashboards, HEC ingest, Hyperautomation import and delete, and PowerQuery `| savelookup`) are refused before any network call, with a message that explains how to enable write. Read and query tools always run, including `purple_ai_query` and the built-in VirusTotal and Shodan tools, which are read-only.
+s1-secops-mcp is read-only by default. Tools that change the tenant (writes through the Mgmt API, UAM triage, SDL files and dashboards, HEC ingest, Hyperautomation import and delete, and PowerQuery `| savelookup`) are refused before any network call, with a message that explains how to enable write. Read and query tools always run, including `purple_ai_query` and the built-in VirusTotal and Shodan tools, which are read-only.
 
-| To | Run, then restart Claude Desktop |
-|---|---|
-| Enable write (macOS, Linux) | `~/.local/bin/s1-secops-mcp-launch.sh install --read-write` |
-| Enable write (Windows) | `powershell -NoProfile -ExecutionPolicy Bypass -File $HOME\bin\s1-secops-mcp-launch.ps1 install -ReadWrite` |
-| Return to read-only | Run `install` again without the flag |
-| Plain `docker run` | Add `-e S1_READ_ONLY=false` |
+To enable write, run the launcher's `install --read-write` (Windows: `install -ReadWrite`) and restart Claude Desktop; run `install` again without the flag to return to read-only. The launcher forwards `S1_READ_ONLY` to the container only when the client config sets it.
 
-`install --read-write` writes `"S1_READ_ONLY": "false"` into the `s1-secops-mcp` entry's `env` block and prints a NOTICE that write is enabled; without the flag it prints a read-only notice. At runtime the launcher forwards `S1_READ_ONLY` to the container only when the client config sets it, so the server default (read-only) applies otherwise. `status` shows an `S1_READ_ONLY` line stating that the setting lives in the client config, not the keychain. Pass your other options (`--profile`, `--output-dir`, `--claude-md`) again with `--read-write`.
-
-Accepted values, refused tools, the controls that apply when write is enabled, and the recommended token roles: [read-only.md](./read-only.md).
+The command for every install path, accepted values, refused tools, the controls that apply when write is enabled, and the recommended token roles: [read-only.md](./read-only.md).
 
 ## Licenses, notices and attestations
 
@@ -125,7 +118,7 @@ docker run --rm sentinelone/secops-mcps:1.6.9 notices    # aliases: licenses, li
 
 In the image, [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) is at `/usr/share/doc/secops-mcps/THIRD_PARTY_NOTICES.md` and the s1-secops-mcp license (AGPL-3.0) is at `/opt/s1-secops-mcp/LICENSE`.
 
-From 1.5.5, each pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists these as an extra `unknown/unknown` platform entry; `docker pull` ignores it. To inspect them:
+Each pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists these as an extra `unknown/unknown` platform entry; `docker pull` ignores it. To inspect them:
 
 ```bash
 docker buildx imagetools inspect sentinelone/secops-mcps:1.6.9 --format '{{ json .SBOM }}'
@@ -186,8 +179,8 @@ Common signatures:
 | Windows: Settings → Developer shows "No servers added" after the config was edited | Claude Desktop from the claude.ai installer is an MSIX package that reads `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\`, not the `%APPDATA%\Claude\` file that **Edit config** opens. Some builds keep user data in `%LOCALAPPDATA%\Claude-Data\<package id>\` instead. Run `install` again: it writes all three locations. If the servers still do not appear, open **Edit config**, note the path of the file it opens, and run `install -ConfigPath "<that path>"`. |
 | `Unable to find image ... pulling from docker.io` | First-launch pull, normal, takes 30 to 90 s |
 | `denied` or `manifest unknown` from docker.io | Normally a typo in the image name or tag, or a proxy intercepting Docker Hub. The reference must be exactly `sentinelone/secops-mcps:1.6.9`. Check with `docker manifest inspect sentinelone/secops-mcps:1.6.9`. |
-| A tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)` | Expected from 1.5.5 for any call that changes the tenant. To allow writes, run `install --read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. See [read-only.md](./read-only.md). |
-| `purple-mcp`, `virustotal` or `shodan` shows failed after upgrading; its log says `'purple-mcp' was removed in 1.6.0` (or the same for another name) | The entry is from before 1.6.0. Run `install` again: it removes the old entries and writes the `s1-secops-mcp` entry. Then restart Claude Desktop. To keep using one of those servers, install it from its official source: [connect-optional-tools.md](./connect-optional-tools.md). |
+| A tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)` | Expected for any call that changes the tenant. To allow writes, run `install --read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. See [read-only.md](./read-only.md). |
+| `purple-mcp`, `virustotal` or `shodan` shows failed after upgrading | The entry belongs to an older release of the launcher. Run `install` again: it removes the old entries and writes the `s1-secops-mcp` entry. Then restart Claude Desktop. To keep using one of those servers, install it from its official source: [connect-optional-tools.md](./connect-optional-tools.md). |
 | `Threat intel: ... VirusTotal off (no VIRUSTOTAL_API_KEY)` or `Shodan off (no SHODAN_API_KEY)`, and the `ti_vt_*` or `ti_shodan_*` tools are missing | The key is not in the keychain, or the launcher could not read it. Check with `~/.local/bin/s1-secops-mcp-launch.sh status` (or `s1-secops-mcp status`), which shows a stored secret as a length only, then run the launcher's `setup` and restart Claude Desktop. |
 | `Purple AI off (no console token)` | `S1_CONSOLE_URL` or `S1_CONSOLE_API_TOKEN` did not reach the container; `purple_ai_query` needs both. Same check as above. |
 | `outputFile ... refused: no output folder is shared with this container`, or `... is outside the allowed output directories` | Under Docker, run `~/.local/bin/s1-secops-mcp-launch.sh install --output-dir <folder>` (Windows: `-OutputDir`), restart Claude Desktop, and write inside that folder (Windows: under `/output`). `S1_OUTPUT_DIRS` in the client config has no effect under Docker. With the Node server, write inside your home or temp directory, or set `S1_OUTPUT_DIRS`. |
@@ -261,9 +254,9 @@ Confirm the override took effect by reading the `sentinelone://soc-context` reso
 
 Upgrading is deliberate: run the install command again (macOS/Linux one-liner above, or the Windows one) and restart Claude Desktop. It fetches the current launcher, whose default image is the current release, rewrites the `s1-secops-mcp` entry with that tag, removes entries from older releases that ran this launcher, pulls the image, and keeps your credentials. `install` rewrites the `s1-secops-mcp` entry, so pass `--read-write` again if you use write access. To pick a specific tag, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`.
 
-The documented config pins `1.6.1`, so restarting does **not** move you to a newer image, by design. An immutable tag cannot change underneath you, which is what makes a pin forensically meaningful: the bytes you validated are the bytes you keep running. The trade is that nothing upgrades on its own, so watch the releases rather than expecting a restart to do it.
+The documented config pins the release you installed (`1.6.9` today), so restarting does **not** move you to a newer image, by design. An immutable tag cannot change underneath you, which is what makes a pin forensically meaningful: the bytes you validated are the bytes you keep running. The trade is that nothing upgrades on its own, so watch the releases rather than expecting a restart to do it.
 
-Coming from 1.5.x: run `install` again so the old `purple-mcp`, `virustotal` and `shodan` entries are removed. Coming from 1.4.x: the `-e`/`env` configs no longer apply. Run `install`, which stores the values with `setup` and writes the `s1-secops-mcp` entry, then remove any tokens left in other entries of the config file. Full checklist: [upgrading.md](./upgrading.md).
+If you are several releases behind, follow the checklist for each step in [upgrading.md](./upgrading.md).
 
 To prune old image layers after a few upgrades:
 

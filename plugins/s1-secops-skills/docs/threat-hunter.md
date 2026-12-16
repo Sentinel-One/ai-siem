@@ -54,7 +54,7 @@ MDR or analyst verdict, or corroboration from a second independent source.
 |---|---|
 | Hunts | 402, covering 137 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 272 of them hunt agentic attack frameworks: 215 framework hunts over 82 frameworks (ARTEX among them) and 57 agent behaviour hunts |
 | DFIR queries | 83, in 16 packs (evasion, identity, exfiltration, collection, cloud, persistence, impact and more) |
-| CVE playbooks | 11 classes of exposure, plus a generic exploitation set |
+| CVE playbooks | 10 classes of exposure, plus a generic exploitation set |
 | Hunt shapes | match, first seen, distinct count, burst, filter, volume, beacon, fail then success, impossible travel |
 
 Hunts per tactic:

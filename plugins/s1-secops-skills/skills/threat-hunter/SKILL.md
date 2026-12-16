@@ -30,6 +30,15 @@ Python 3.10+ for the local scripts (standard library only, no network). Threat i
 On the SentinelOne hosted MCP server, CVE ranking and the affected-asset reads in Loop B run with
 `--target hosted` (`vuln_search`); the hunts need a PowerQuery tool, which that server does not provide.
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## What it reuses (do not duplicate)
 
 | Need | Reused from |

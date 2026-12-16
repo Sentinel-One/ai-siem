@@ -6,7 +6,7 @@ Why this module exists
 ----------------------
 Every time an LRQ is rolled inline with `requests.post(...)`, something
 goes wrong: wrong auth prefix, wrong endpoint path, missing
-`X-Dataset-Query-Forward-Tag`, missing `tenant: true`, no retry on
+`X-Dataset-Query-Forward-Tag`, a wrong or missing scope, no retry on
 transient 5xx, no 0-rows debugging. This module encapsulates the
 entire launch-poll-cancel lifecycle so the caller writes one line:
 
@@ -44,6 +44,11 @@ Key behaviors
                  found") is relaunched with backoff, up to 4 times
                  (LRQ_RELAUNCHES). A 400 is the query itself and is
                  raised at once. The result carries `relaunches`.
+* Scope:         scope_guard.resolve_scope() runs before the launch. On a
+                 token that reaches more than one account an unscoped
+                 query is refused (scope_required / tenant_wide_blocked);
+                 pass scope= "<accountId>[:<siteId>]", a list, or "all"
+                 when the user asked for every account.
 * Cancel:        always called, even on success or error path, to
                  release the per-account concurrent query budget.
 * Discovery:     list_data_sources(c, hours=24) is the FIRST call you
@@ -76,6 +81,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
 import requests
+
+from scope_guard import ScopeError, add_site_filter, resolve_scope, site_token_fallback  # noqa: F401 (re-exported)
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
@@ -253,12 +260,18 @@ def _request_with_retry(
 
 # ------------------------------------------------------------ core LRQ calls
 
-def _launch(base_url: str, jwt: str, body: Dict[str, Any], timeout: float
-            ) -> tuple[str, str]:
-    """POST /sdl/v2/api/queries. Returns (queryId, forward_tag)."""
+def _launch(base_url: str, jwt: str, body: Dict[str, Any], timeout: float,
+            scope_header: Optional[str] = None) -> tuple[str, str]:
+    """POST /sdl/v2/api/queries. Returns (queryId, forward_tag).
+
+    `scope_header` sets S1-Scope: lookup tables are per scope, and | dataset /
+    | lookup read the copy at the header's scope."""
     url = f"{base_url.rstrip('/')}/sdl/v2/api/queries"
+    headers = _bearer_headers(jwt)
+    if scope_header:
+        headers["S1-Scope"] = scope_header
     r = _request_with_retry(
-        "POST", url, headers=_bearer_headers(jwt), json_body=body,
+        "POST", url, headers=headers, json_body=body,
         timeout=timeout)
     if r.status_code >= 400:
         raise PQError(f"LRQ launch failed: HTTP {r.status_code} "
@@ -396,6 +409,7 @@ def run_pq(
     end_time: Optional[str] = None,
     tenant: bool = True,
     account_ids: Optional[List[str]] = None,
+    scope: Optional[str] = None,
     priority: str = "HIGH",
     result_type: str = "TABLE",
     poll_interval_s: float = 1.0,
@@ -428,13 +442,19 @@ def run_pq(
         defaults to 24 hours.
     start_time / end_time : ISO-8601 string, optional
         Absolute window. Must be passed together. Z-suffixed UTC.
+    scope : str, optional
+        "<accountId>", "<accountId>:<siteId>", "<a1>,<a2>" or "all".
+        Default: the S1_SCOPE setting. The scope guard (scope_guard.py)
+        decides before anything is launched: on a token that reaches more
+        than one account an unscoped query raises ScopeError
+        (scope_required or tenant_wide_blocked). Use "all" only when the
+        user asked for every account. A site adds site.id='<siteId>' to
+        the initial filter. The result carries `scopeApplied`.
     tenant : bool, default True
-        Query the full tenant scope. Set False and pass `account_ids`
-        to scope to specific accounts. LRQ rejects `tenant=true` with
-        `accountIds` populated, so this helper clears `tenant` when
-        `account_ids` is provided.
+        Kept for older callers. False needs `account_ids` or `scope`:
+        tenant=false without accountIds returns only global-level rows.
     account_ids : list[str], optional
-        Account IDs to scope to. Implies tenant=false.
+        Account IDs to scope to, the same as scope "<a1>,<a2>".
     priority : "HIGH" | "LOW", default "HIGH"
     result_type : "TABLE" (default) | other LRQ result types
     poll_interval_s : float, default 1.0
@@ -482,6 +502,13 @@ def run_pq(
         hours=hours, days=days,
         start_time=start_time, end_time=end_time)
 
+    if not tenant and not account_ids and not scope:
+        raise ValueError("tenant=False needs account_ids or scope: without accountIds "
+                         "LRQ returns only global-level rows")
+    scoped = resolve_scope(base_url, jwt, scope, account_ids=account_ids)
+    if scoped["siteId"]:
+        query = add_site_filter(query, scoped["siteId"])
+
     if include_metering:
         metering_applied, metering_reason = False, "include_metering=True"
     else:
@@ -496,16 +523,22 @@ def run_pq(
     }
     if edr_strict:
         body["scheme"] = "edr"
-    if account_ids:
-        body["accountIds"] = list(account_ids)
-        body["tenant"] = False
-    else:
-        body["tenant"] = bool(tenant)
+    body.update(scoped["body"])
 
     t0 = time.time()
 
     def _attempt() -> Tuple[str, Dict[str, Any]]:
-        qid, ftag = _launch(base_url, jwt, body, timeout=request_timeout_s)
+        try:
+            qid, ftag = _launch(base_url, jwt, body, timeout=request_timeout_s,
+                                scope_header=scoped["header"])
+        except PQError as e:
+            fallback = site_token_fallback(scoped, e.status, e.body, base_url, jwt)
+            if fallback is None:
+                raise
+            body.pop("accountIds", None)
+            body.update(fallback)
+            qid, ftag = _launch(base_url, jwt, body, timeout=request_timeout_s,
+                                scope_header=scoped["header"])
         last_seen = 0
         last_data: Dict[str, Any] = {}
         deadline = time.time() + poll_deadline_s
@@ -565,7 +598,9 @@ def run_pq(
         "rows": rows,
         "data": data_block,
         "meteringExcluded": metering_applied,
-        **({"effectiveQuery": query} if metering_applied else {"meteringNote": metering_reason}),
+        "scopeApplied": scoped["scopeApplied"],
+        **({"effectiveQuery": query} if metering_applied or scoped["siteId"] else {}),
+        **({} if metering_applied else {"meteringNote": metering_reason}),
     }
 
 
@@ -575,6 +610,7 @@ def list_data_sources(
     hours: float = 24,
     limit: int = 200,
     include_category: bool = True,
+    scope: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Enumerate the `dataSource.name` values visible on this tenant.
 
@@ -606,7 +642,7 @@ def list_data_sources(
                  "| group ct = count() by dataSource.name "
                  "| sort -ct "
                  f"| limit {limit}")
-    res = run_pq(client, query, hours=hours)
+    res = run_pq(client, query, hours=hours, scope=scope)
     rows = res["rows"]
     # The LRQ engine can return null for count() on some category-bucketed rows.
     # Normalise here so callers never receive ct=None.

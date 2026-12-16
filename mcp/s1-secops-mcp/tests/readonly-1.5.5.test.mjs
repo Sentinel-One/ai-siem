@@ -137,6 +137,8 @@ test('s1_api_post read-only allowlist: GraphQL queries and listed query endpoint
     ['/web/api/v2.1/dv/init-query', { query: 'EventType = "Process Creation"' }],
     ['/web/api/v2.1/cloud-funnel/validate-query', {}],
     ['/web/api/v2.1/xdr/graph-explorer/query/explorer/v2', {}],
+    ['/web/api/v2.1/xdr/graph-explorer/query/subgraph', {}],
+    ['/web/api/v2.1/xdr/graph-explorer/query/builder/tag/autocomplete', {}],
     ['/web/api/v2.1/xdr/assets/server/available-actions/with-status', {}],
   ];
   for (const [p, b] of read) assert.equal(access.callWrites('s1_api_post', { path: p, body: b }), false, `${p} should be a read`);
@@ -149,6 +151,9 @@ test('s1_api_post read-only allowlist: GraphQL queries and listed query endpoint
     ['/web/api/v2.1/unifiedalerts/graphql', { query: 'fragment F on X { y }' }],
     ['/web/api/v2.1/unifiedalerts/graphql', {}],
     ['/web/api/v2.1/filters', { name: 'saved filter' }],
+    ['/web/api/v2.1/xdr/graph-explorer/query/management/query', { name: 'saved graph query' }],
+    ['/web/api/v2.1/xdr/graph-explorer/query/management', {}],
+    ['/web/api/v2.1/graphql', { query: 'mutation CreateSavedQuery { createEntityDbSavedQuery { __typename } }' }],
     ['/web/api/v2.1/agents/actions/initiate-scan', {}],
     ['/web/api/v2.1/cloud-detection/rules', {}],
     ['/web/api/v2.1/hyper-automate/api/public/workflow-import-export/import', {}],

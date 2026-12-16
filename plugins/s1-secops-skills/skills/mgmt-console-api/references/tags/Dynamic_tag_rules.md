@@ -60,7 +60,9 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Create new tag rule**
 `operationId`: `_web_api_xdr_assets_tags_rules_post`
 
-Create new tag rule
+Create new tag rule The Operations Center creates dynamic tag rules through the console GraphQL endpoint (`POST /web/api/v2.1/graphql?opname=CreateTagRule`, mutation `createTagRule`), with the tag created first through `/web/api/v2.1/unifiedtags/graphql` (`createTag`).
+
+**Create rules through GraphQL, as the console does.** A rule carries asset inventory tags, which are separate from Tag Manager endpoint tags. Create the tag with `createTag(input: {key, value, description}, scope: {scopeType: SITE|ACCOUNT, scopeIds: [<id>]})` on `POST /web/api/v2.1/unifiedtags/graphql`, then the rule with `createTagRule(input: TagRuleCreateInput!, scope: AssetInventoryScopeSelectorInput)` on `POST /web/api/v2.1/graphql?opname=CreateTagRule`. The input takes `name`, `description`, `status` (`ENABLED`/`DISABLED`), `surface` (`ENDPOINT`), `tags` (tag ids), `scopes` (`{scopeType: SITE, scopeIds: {accounts, sites, groups}}`) and `conditions` (`{operand: AND, properties: [{type: STRING, string: {name: "ACTIVE_COVERAGE", operand: EQUALS, values: [...]}}]}`). Delete with `deleteTagRules(ids, scope) { affected }` on the same endpoint and `deleteTags(ids, scope)` on the unified tags endpoint. `GET` on this path lists the rules GraphQL creates. `mgmt-console-api/tests/test_tag_lifecycle.py` runs the round trip.
 
 Required permissions: `XDR Inventory.create`
 

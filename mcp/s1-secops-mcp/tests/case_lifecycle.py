@@ -11,9 +11,11 @@ action, file upload, download (original and password ZIP), update and delete, wa
 the batch case_for_alert, and the new creation rule fields. Every step is written to a JSONL file;
 the run continues after a failed step. --new-only runs just the 1.6.9 block.
 
-What it leaves on the tenant: five test alerts and six closed test cases named with the run tag
-(cases cannot be deleted). Creation rules, IOCs, files, notes and tasks it creates are deleted, and the run fails
-unless none is left. It needs a scope whose
+What it leaves on the tenant: five test alerts, set RESOLVED at the end, and six closed test cases named with
+the run tag (alerts and cases cannot be deleted). Creation rules, IOCs, files, notes and tasks it creates are
+deleted, and the run fails unless none is left. Cleanup runs in a finally block, so a crash mid-run still removes
+the tagged rules and the IOCs made so far and strips and closes the tagged cases. Exit code is 0 only when every
+step passed. It needs a scope whose
 creation rules are NOT inherited (case_rules shows linked: false); it does not change inheritance.
 
 Credentials: S1_CONSOLE_URL, S1_CONSOLE_API_TOKEN and S1_HEC_INGEST_URL (for uam_ingest_alert), from the
@@ -315,145 +317,232 @@ def leftovers():
     return open_cases, rules, left
 
 
-print('TAG', TAG)
-titles = {k: f'{TAG} {k}' for k in ('a1', 'a2', 'a3', 'a4', 'a5')}
-for k in ('a1', 'a2', 'a3', 'a5'):
-    ingest(titles[k])
-ids = {k: find_alert(titles[k]) for k in ('a1', 'a2', 'a3', 'a5')}
-print('alerts', ids)
-if not all(ids.values()):
-    sys.exit('alerts did not appear')
+def ioc_count(uuids):
+    """How many of these IOC ids are still on the account; -1 when the read fails."""
+    if not uuids:
+        return 0
+    ok, d = m.call('s1_api_get', {'path': '/web/api/v2.1/threat-intelligence/iocs', 'params': {'uuids': ','.join(uuids), 'accountIds': ACCT, 'limit': 100}})
+    return len(d.get('data') or []) if ok and isinstance(d, dict) else -1
 
-if cli.new_only:
-    c1 = step('case_create c1 (a1)', 'case_create', {'name': f'{TAG} case one', 'alertIds': [ids['a1']], 'severity': 'LOW'}, check=lambda d: d['processingState'] == 'READY')
-    c2 = step('case_create c2 (a3)', 'case_create', {'name': f'{TAG} case two', 'alertIds': [ids['a3']], 'severity': 'LOW'}, check=lambda d: d['processingState'] == 'READY')
-    C1, C2 = (c1 or {}).get('caseId'), (c2 or {}).get('caseId')
-    made = new_169(ids, C1, C2)
-    strip([C1, C2] + made)
-    step('close all test cases', 'case_triage', {'caseIds': [x for x in [C1, C2] + made if x], 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} live test'},
-         check=lambda d: all(c['after']['status'] == 'CLOSED' for c in d['cases']))
-    created, AUTO = [], None
 
-if not cli.new_only:
-    # Reads
-    step('case_for_alert: none yet', 'case_for_alert', {'alertId': ids['a1']}, check=lambda d: d['case'] is None)
-
-    # Create
-    c1 = step('case_create c1 (a1, types, assignee)', 'case_create', {'name': f'{TAG} case one', 'alertIds': [ids['a1']], 'severity': 'MEDIUM',
-              'caseTypes': ['Investigation', f'  {TAG} custom '], 'assigneeUserId': USER},
-              check=lambda d: d['processingState'] == 'READY' and d['case']['alertIds'] == [ids['a1']] and d['scope']['scopeType'] == 'SITE')
-    C1 = c1.get('caseId') if isinstance(c1, dict) else None
-    c2 = step('case_create c2 (a3)', 'case_create', {'name': f'{TAG} case two', 'alertIds': [ids['a3']], 'severity': 'LOW'},
-              check=lambda d: d['processingState'] == 'READY')
-    C2 = c2.get('caseId') if isinstance(c2, dict) else None
-    step('case_create refuses 6 case types', 'case_create', {'name': 'x', 'alertIds': [ids['a2']], 'severity': 'LOW', 'caseTypes': list('abcdef')}, expect_ok=False)
-
-    step('case_for_alert: a1 -> c1', 'case_for_alert', {'alertId': ids['a1']}, check=lambda d: d['case']['id'] == C1)
-    step('case_list by name', 'case_list', {'scopeIds': [ACCT], 'name': TAG, 'first': 10}, check=lambda d: {C1, C2} <= {x['id'] for x in d['cases']})
-    step('case_list by assignee', 'case_list', {'scopeIds': [ACCT], 'assigneeUserId': USER, 'first': 10}, check=lambda d: C1 in {x['id'] for x in d['cases']})
-    step('case_list by case type', 'case_list', {'scopeIds': [ACCT], 'caseTypes': ['Investigation'], 'first': 50}, check=lambda d: C1 in {x['id'] for x in d['cases']})
-
-    # Alerts
-    step('case_alerts add a2 -> added', 'case_alerts', {'action': 'add', 'caseId': C1, 'alertIds': [ids['a2']]}, check=lambda d: d['added'] == [ids['a2']])
-    step('case_alerts add a3 (in c2) -> notAdded', 'case_alerts', {'action': 'add', 'caseId': C1, 'alertIds': [ids['a3']]},
-         check=lambda d: d['added'] == [] and d['notAdded'][0]['inCase']['id'] == C2)
-
-    # Update
-    step('case_update rename + types, assignee kept', 'case_update', {'caseId': C1, 'name': f'{TAG} case one renamed', 'caseTypes': ['Incident', f'{TAG} custom']},
-         check=lambda d: d['after']['assignee'] and d['after']['assignee']['id'] == USER and d['after']['name'].endswith('renamed'))
-    step('case_update unassign', 'case_update', {'caseId': C1, 'unassign': True}, check=lambda d: d['after']['assignee'] is None)
-    step('case_update status RESOLVED + verdict', 'case_update', {'caseId': C1, 'status': 'RESOLVED', 'analystVerdict': 'TRUE_POSITIVE_BENIGN'},
-         check=lambda d: d['after']['status'] == 'RESOLVED')
-    step('case_update refuses CLOSED', 'case_update', {'caseId': C1, 'status': 'CLOSED'}, expect_ok=False)
-
-    # Triage
-    step('case_triage c1+c2 IN_PROGRESS HIGH verdict assign', 'case_triage', {'caseIds': [C1, C2], 'status': 'IN_PROGRESS', 'severity': 'HIGH',
-         'analystVerdict': 'TRUE_POSITIVE_MALWARE', 'assigneeUserId': USER},
-         check=lambda d: all(c['after']['status'] == 'IN_PROGRESS' and c['after']['severity'] == 'HIGH' for c in d['cases']) and 'alerts' not in d)
-
-    # Notes, tasks, messages
-    note = f'{TAG} finding: VT 0/94 on 203.0.113.9 (documentation range, no reputation data).\n\nNext: <check> host & "proxy" logs.'
-    step('case_add_note (special chars, paragraphs)', 'case_add_note', {'caseId': C1, 'note': note}, check=lambda d: d['noteId'])
-    t = step('case_task create', 'case_task', {'action': 'create', 'caseId': C1, 'name': f'{TAG} collect triage package', 'assigneeUserId': USER, 'dueDate': '2026-12-15'},
-             check=lambda d: d['task']['status'] == 'TO_DO')
-    TID = t['task']['id'] if isinstance(t, dict) and t.get('task') else None
-    step('case_task update DONE (keeps name, due)', 'case_task', {'action': 'update', 'caseId': C1, 'taskId': TID, 'status': 'DONE'},
-         check=lambda d: d['after']['status'] == 'DONE' and d['after']['name'] == d['before']['name'] and str(d['after'].get('dueDate', ''))[:10] == '2026-12-15')
-    t2 = step('case_task create DONE', 'case_task', {'action': 'create', 'caseId': C1, 'name': f'{TAG} temp', 'status': 'DONE'}, check=lambda d: d['task']['status'] == 'DONE')
-    step('case_task delete', 'case_task', {'action': 'delete', 'taskId': t2['task']['id'] if isinstance(t2, dict) and t2.get('task') else 'x'}, check=lambda d: d['deleted'])
-    msg = step('case_post_message', 'case_post_message', {'caseId': C1, 'message': f'{TAG}: containment done, 1 host isolated'}, check=lambda d: d['messageId'])
-    step('case_post_message reply', 'case_post_message', {'caseId': C1, 'message': f'{TAG}: ack', 'parentId': msg.get('messageId') if isinstance(msg, dict) else None}, check=lambda d: d['messageId'])
-
-    # IOCs
-    iocs = step('case_iocs link createMissing', 'case_iocs', {'action': 'link', 'caseId': C1, 'createMissing': True, 'validDays': 2,
-                'iocs': [{'type': 'IPV4', 'value': '203.0.113.29'}, {'type': 'DNS', 'value': f'{TAG.lower()}.example'}]},
-                check=lambda d: len(d['created']) == 2 and len(d['caseIocs']) >= 2)
-    created = [x['ioCId'] for x in iocs.get('created', [])] if isinstance(iocs, dict) else []
-    step('case_iocs link refuses missing id without createMissing', 'case_iocs', {'action': 'link', 'caseId': C1, 'iocs': [{'type': 'IPV4', 'value': '203.0.113.30'}]}, expect_ok=False)
+def delete_iocs():
     if created:
-        step('case_iocs relink (idempotent)', 'case_iocs', {'action': 'link', 'caseId': C1, 'iocs': [{'ioCId': created[0], 'type': 'IPV4', 'value': '203.0.113.29'}]})
-        step('case_iocs unlink one', 'case_iocs', {'action': 'unlink', 'caseId': C1, 'ioCIds': [created[1]]}, check=lambda d: all(i['ioCId'] != created[1] for i in d['remaining']))
+        ok, _ = m.call('s1_api_delete', {'path': '/web/api/v2.1/threat-intelligence/iocs', 'body': {'filter': {'uuids': created, 'accountIds': [ACCT]}}})
+        print('delete IOCs', ok)
 
-    # Full read
-    step('case_get with alerts', 'case_get', {'caseId': C1, 'includeAlerts': True},
-         check=lambda d: len(d['case']['alertIds']) == 2 and len(d['alerts']) == 2 and d['notes'] and d['tasks'] and d['messages'] and d['iocs'])
 
-    made = new_169(ids, C1, C2)
+def sweep():
+    """After a crash: delete the tagged creation rules and the IOCs made so far, strip and close the tagged cases.
+    A fresh server is started, since the crash may have been the server exiting."""
+    global m
+    m.close()
+    m = Mcp()
+    ok, r = m.call('case_rules', {'scopeIds': [ACCT]})
+    for x in (r.get('rules') or []) if ok and isinstance(r, dict) else []:
+        if TAG in (x.get('name') or ''):
+            m.call('case_rule_apply', {'action': 'disable', 'scopeIds': [ACCT], 'ruleId': x['id']})
+            step('cleanup: delete tagged rule', 'case_rule_apply', {'action': 'delete', 'scopeIds': [ACCT], 'ruleId': x['id']}, check=lambda d: d['deleted'])
+    ok, d = m.call('case_list', {'scopeIds': [ACCT], 'name': TAG, 'first': 50, 'includeClosed': True})
+    cases = d.get('cases', []) if ok and isinstance(d, dict) else []
+    strip([c['id'] for c in cases])
+    still_open = [c['id'] for c in cases if c.get('status') != 'CLOSED']
+    if still_open:
+        step('cleanup: close tagged cases', 'case_triage', {'caseIds': still_open, 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} live test cleanup'},
+             check=lambda d: all(c['after']['status'] == 'CLOSED' for c in d['cases']))
+    delete_iocs()
 
-    step('case_alerts remove a2', 'case_alerts', {'action': 'remove', 'caseId': C1, 'alertIds': [ids['a2']]}, check=lambda d: d['removed'] == [ids['a2']])
 
-    # Rules
-    step('case_rules list (unlinked)', 'case_rules', {'scopeIds': [ACCT]}, check=lambda d: d['linked'] is False)
-    step('case_rules_scope needs confirm', 'case_rules_scope', {'linked': False, 'confirm': False, 'scopeIds': [ACCT]}, expect_ok=False)
-    step('case_rules_scope already unlinked -> no change', 'case_rules_scope', {'linked': False, 'confirm': True, 'scopeIds': [ACCT]}, check=lambda d: d['changed'] is False)
-    step('case_rule_apply bad expression refused', 'case_rule_apply', {'action': 'create', 'scopeIds': [ACCT], 'name': f'{TAG} bad', 'severity': 'LOW',
-         'expression': {'conditions': [{'property': 'ALERT_SEVERITY', 'operation': 'CONTAINS', 'value': 'x'}]}}, expect_ok=False)
-    r = step('case_rule_apply create (enabled, rank 1)', 'case_rule_apply', {'action': 'create', 'scopeIds': [ACCT], 'name': f'{TAG} rule', 'severity': 'HIGH',
-             'enabled': True, 'rank': 1, 'caseScopeLevel': 'SITE', 'defaultTasks': [f'{TAG} isolate asset', f'{TAG} find patient zero'],
-             'grouping': {'properties': ['ASSET_NAME'], 'windowMinutes': 60},
-             'expression': {'match': 'all', 'conditions': [{'property': 'ALERT_NAME', 'operation': 'CONTAINS', 'value': f'{TAG} a4'}]}},
-             check=lambda d: d['rule']['enabled'] and len(d['rule']['defaultTasks']) == 2)
-    RID = r.get('ruleId') if isinstance(r, dict) else None
-    step('case_rules get rule', 'case_rules', {'scopeIds': [ACCT], 'ruleId': RID}, check=lambda d: d['rule']['name'] == f'{TAG} rule')
-    ingest(titles['a4'])
-    a4 = find_alert(titles['a4'])
-    auto = None
-    for _ in range(24):
-        ok, d = m.call('case_list', {'scopeIds': [ACCT], 'creationRuleId': RID, 'first': 5})
-        if ok and d['cases']:
-            auto = d['cases'][0]; break
+def resolve_alerts(alert_ids):
+    """Test alerts cannot be deleted: set them RESOLVED and return the ids not RESOLVED on read-back."""
+    for aid in alert_ids:
+        m.call('uam_set_status', {'alertId': aid, 'status': 'RESOLVED'})
+    left = list(alert_ids)
+    for _ in range(12):
+        nxt = []
+        for aid in left:
+            ok, d = m.call('uam_get_alert', {'alertId': aid})
+            if not (ok and isinstance(d, dict) and (d.get('status') or (d.get('alert') or {}).get('status')) == 'RESOLVED'):
+                nxt.append(aid)
+        left = nxt
+        if not left:
+            break
         time.sleep(5)
-    summary.append(('auto case from rule', bool(auto)))
-    print(f"{'PASS' if auto else 'FAIL'} auto case from rule {auto['name'] if auto else ''}")
-    AUTO = auto['id'] if auto else None
-    if AUTO:
-        step('auto case has rule tasks + alert', 'case_get', {'caseId': AUTO}, check=lambda d: a4 in d['case']['alertIds'] and len(d['tasks']) == 2)
-    step('case_rule_apply update severity (grouping kept)', 'case_rule_apply', {'action': 'update', 'scopeIds': [ACCT], 'ruleId': RID, 'severity': 'MEDIUM'},
-         check=lambda d: d['after']['severity'] == 'MEDIUM' and d['after']['groupingConfig']['autoGroupingEnabled'] and len(d['after']['defaultTasks']) == 2)
-    step('case_rule_apply disable', 'case_rule_apply', {'action': 'disable', 'scopeIds': [ACCT], 'ruleId': RID}, check=lambda d: d['enabled'] is False)
-    step('case_rule_apply delete', 'case_rule_apply', {'action': 'delete', 'scopeIds': [ACCT], 'ruleId': RID}, check=lambda d: d['deleted'])
+    return left
 
-    # Close everything; c1 with alsoAlerts
-    strip([C1, C2, AUTO] + made)
-    step('case_triage CLOSED needs reason', 'case_triage', {'caseIds': [C1], 'status': 'CLOSED'}, expect_ok=False)
-    step('case_triage close c1 alsoAlerts', 'case_triage', {'caseIds': [C1], 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} case tools live test',
-         'analystVerdict': 'FALSE_POSITIVE_BENIGN', 'alsoAlerts': True},
-         check=lambda d: d['cases'][0]['after']['status'] == 'CLOSED' and all(x.get('status') in ('applied', 'already_set', 'scheduled') and x.get('verdict') in ('applied', 'already_set', 'scheduled') for x in d['alerts']))
-    step('alert a1 now RESOLVED', 'uam_get_alert', {'alertId': ids['a1']}, check=lambda d: (d.get('status') or d.get('alert', {}).get('status')) == 'RESOLVED')
-    others = [x for x in [C2, AUTO] + made if x]
-    step('case_triage close c2 + auto (alerts untouched)', 'case_triage', {'caseIds': others, 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} live test'},
-         check=lambda d: all(c['after']['status'] == 'CLOSED' for c in d['cases']) and 'alerts' not in d)
-    step('alert a3 still NEW', 'uam_get_alert', {'alertId': ids['a3']}, check=lambda d: (d.get('status') or d.get('alert', {}).get('status')) == 'NEW')
-    step('case_update on CLOSED needs a status', 'case_update', {'caseId': C2, 'name': 'x'}, expect_ok=False)
 
-    # Cleanup: created IOCs
+def finish():
+    print(f"\n{sum(p for _, p in summary)}/{len(summary)} passed; TAG {TAG}; cases {C1} {C2} {AUTO}")
+    for n, p in summary:
+        if not p:
+            print('  FAILED:', n)
+    sys.exit(0 if all(p for _, p in summary) else 1)
+
+
+# Created objects, kept here so the finally block can remove them after a crash.
+created, C1, C2, AUTO, made, ids, a4 = [], None, None, None, [], {}, None
+finished, crash = False, None
+try:
+    print('TAG', TAG)
+    titles = {k: f'{TAG} {k}' for k in ('a1', 'a2', 'a3', 'a4', 'a5')}
+    for k in ('a1', 'a2', 'a3', 'a5'):
+        ingest(titles[k])
+    for k in ('a1', 'a2', 'a3', 'a5'):
+        ids[k] = find_alert(titles[k])
+    print('alerts', ids)
+    if not all(ids.values()):
+        sys.exit('alerts did not appear')
+
+    if cli.new_only:
+        c1 = step('case_create c1 (a1)', 'case_create', {'name': f'{TAG} case one', 'alertIds': [ids['a1']], 'severity': 'LOW'}, check=lambda d: d['processingState'] == 'READY')
+        c2 = step('case_create c2 (a3)', 'case_create', {'name': f'{TAG} case two', 'alertIds': [ids['a3']], 'severity': 'LOW'}, check=lambda d: d['processingState'] == 'READY')
+        C1, C2 = (c1 or {}).get('caseId'), (c2 or {}).get('caseId')
+        made = new_169(ids, C1, C2)
+        strip([C1, C2] + made)
+        step('close all test cases', 'case_triage', {'caseIds': [x for x in [C1, C2] + made if x], 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} live test'},
+             check=lambda d: all(c['after']['status'] == 'CLOSED' for c in d['cases']))
+        created, AUTO = [], None
+
+    if not cli.new_only:
+        # Reads
+        step('case_for_alert: none yet', 'case_for_alert', {'alertId': ids['a1']}, check=lambda d: d['case'] is None)
+
+        # Create
+        c1 = step('case_create c1 (a1, types, assignee)', 'case_create', {'name': f'{TAG} case one', 'alertIds': [ids['a1']], 'severity': 'MEDIUM',
+                  'caseTypes': ['Investigation', f'  {TAG} custom '], 'assigneeUserId': USER},
+                  check=lambda d: d['processingState'] == 'READY' and d['case']['alertIds'] == [ids['a1']] and d['scope']['scopeType'] == 'SITE')
+        C1 = c1.get('caseId') if isinstance(c1, dict) else None
+        c2 = step('case_create c2 (a3)', 'case_create', {'name': f'{TAG} case two', 'alertIds': [ids['a3']], 'severity': 'LOW'},
+                  check=lambda d: d['processingState'] == 'READY')
+        C2 = c2.get('caseId') if isinstance(c2, dict) else None
+        step('case_create refuses 6 case types', 'case_create', {'name': 'x', 'alertIds': [ids['a2']], 'severity': 'LOW', 'caseTypes': list('abcdef')}, expect_ok=False)
+
+        step('case_for_alert: a1 -> c1', 'case_for_alert', {'alertId': ids['a1']}, check=lambda d: d['case']['id'] == C1)
+        step('case_list by name', 'case_list', {'scopeIds': [ACCT], 'name': TAG, 'first': 10}, check=lambda d: {C1, C2} <= {x['id'] for x in d['cases']})
+        step('case_list by assignee', 'case_list', {'scopeIds': [ACCT], 'assigneeUserId': USER, 'first': 10}, check=lambda d: C1 in {x['id'] for x in d['cases']})
+        step('case_list by case type', 'case_list', {'scopeIds': [ACCT], 'caseTypes': ['Investigation'], 'first': 50}, check=lambda d: C1 in {x['id'] for x in d['cases']})
+
+        # Alerts
+        step('case_alerts add a2 -> added', 'case_alerts', {'action': 'add', 'caseId': C1, 'alertIds': [ids['a2']]}, check=lambda d: d['added'] == [ids['a2']])
+        step('case_alerts add a3 (in c2) -> notAdded', 'case_alerts', {'action': 'add', 'caseId': C1, 'alertIds': [ids['a3']]},
+             check=lambda d: d['added'] == [] and d['notAdded'][0]['inCase']['id'] == C2)
+
+        # Update
+        step('case_update rename + types, assignee kept', 'case_update', {'caseId': C1, 'name': f'{TAG} case one renamed', 'caseTypes': ['Incident', f'{TAG} custom']},
+             check=lambda d: d['after']['assignee'] and d['after']['assignee']['id'] == USER and d['after']['name'].endswith('renamed'))
+        step('case_update unassign', 'case_update', {'caseId': C1, 'unassign': True}, check=lambda d: d['after']['assignee'] is None)
+        step('case_update status RESOLVED + verdict', 'case_update', {'caseId': C1, 'status': 'RESOLVED', 'analystVerdict': 'TRUE_POSITIVE_BENIGN'},
+             check=lambda d: d['after']['status'] == 'RESOLVED')
+        step('case_update refuses CLOSED', 'case_update', {'caseId': C1, 'status': 'CLOSED'}, expect_ok=False)
+
+        # Triage
+        step('case_triage c1+c2 IN_PROGRESS HIGH verdict assign', 'case_triage', {'caseIds': [C1, C2], 'status': 'IN_PROGRESS', 'severity': 'HIGH',
+             'analystVerdict': 'TRUE_POSITIVE_MALWARE', 'assigneeUserId': USER},
+             check=lambda d: all(c['after']['status'] == 'IN_PROGRESS' and c['after']['severity'] == 'HIGH' for c in d['cases']) and 'alerts' not in d)
+
+        # Notes, tasks, messages
+        note = f'{TAG} finding: VT 0/94 on 203.0.113.9 (documentation range, no reputation data).\n\nNext: <check> host & "proxy" logs.'
+        step('case_add_note (special chars, paragraphs)', 'case_add_note', {'caseId': C1, 'note': note}, check=lambda d: d['noteId'])
+        t = step('case_task create', 'case_task', {'action': 'create', 'caseId': C1, 'name': f'{TAG} collect triage package', 'assigneeUserId': USER, 'dueDate': '2026-12-15'},
+                 check=lambda d: d['task']['status'] == 'TO_DO')
+        TID = t['task']['id'] if isinstance(t, dict) and t.get('task') else None
+        step('case_task update DONE (keeps name, due)', 'case_task', {'action': 'update', 'caseId': C1, 'taskId': TID, 'status': 'DONE'},
+             check=lambda d: d['after']['status'] == 'DONE' and d['after']['name'] == d['before']['name'] and str(d['after'].get('dueDate', ''))[:10] == '2026-12-15')
+        t2 = step('case_task create DONE', 'case_task', {'action': 'create', 'caseId': C1, 'name': f'{TAG} temp', 'status': 'DONE'}, check=lambda d: d['task']['status'] == 'DONE')
+        step('case_task delete', 'case_task', {'action': 'delete', 'taskId': t2['task']['id'] if isinstance(t2, dict) and t2.get('task') else 'x'}, check=lambda d: d['deleted'])
+        msg = step('case_post_message', 'case_post_message', {'caseId': C1, 'message': f'{TAG}: containment done, 1 host isolated'}, check=lambda d: d['messageId'])
+        step('case_post_message reply', 'case_post_message', {'caseId': C1, 'message': f'{TAG}: ack', 'parentId': msg.get('messageId') if isinstance(msg, dict) else None}, check=lambda d: d['messageId'])
+
+        # IOCs
+        iocs = step('case_iocs link createMissing', 'case_iocs', {'action': 'link', 'caseId': C1, 'createMissing': True, 'validDays': 2,
+                    'iocs': [{'type': 'IPV4', 'value': '203.0.113.29'}, {'type': 'DNS', 'value': f'{TAG.lower()}.example'}]},
+                    check=lambda d: len(d['created']) == 2 and len(d['caseIocs']) >= 2)
+        created = [x['ioCId'] for x in iocs.get('created', [])] if isinstance(iocs, dict) else []
+        step('case_iocs link refuses missing id without createMissing', 'case_iocs', {'action': 'link', 'caseId': C1, 'iocs': [{'type': 'IPV4', 'value': '203.0.113.30'}]}, expect_ok=False)
+        if created:
+            step('case_iocs relink (idempotent)', 'case_iocs', {'action': 'link', 'caseId': C1, 'iocs': [{'ioCId': created[0], 'type': 'IPV4', 'value': '203.0.113.29'}]})
+            step('case_iocs unlink one', 'case_iocs', {'action': 'unlink', 'caseId': C1, 'ioCIds': [created[1]]}, check=lambda d: all(i['ioCId'] != created[1] for i in d['remaining']))
+
+        # Full read
+        step('case_get with alerts', 'case_get', {'caseId': C1, 'includeAlerts': True},
+             check=lambda d: len(d['case']['alertIds']) == 2 and len(d['alerts']) == 2 and d['notes'] and d['tasks'] and d['messages'] and d['iocs'])
+
+        made = new_169(ids, C1, C2)
+
+        step('case_alerts remove a2', 'case_alerts', {'action': 'remove', 'caseId': C1, 'alertIds': [ids['a2']]}, check=lambda d: d['removed'] == [ids['a2']])
+
+        # Rules
+        step('case_rules list (unlinked)', 'case_rules', {'scopeIds': [ACCT]}, check=lambda d: d['linked'] is False)
+        step('case_rules_scope needs confirm', 'case_rules_scope', {'linked': False, 'confirm': False, 'scopeIds': [ACCT]}, expect_ok=False)
+        step('case_rules_scope already unlinked -> no change', 'case_rules_scope', {'linked': False, 'confirm': True, 'scopeIds': [ACCT]}, check=lambda d: d['changed'] is False)
+        step('case_rule_apply bad expression refused', 'case_rule_apply', {'action': 'create', 'scopeIds': [ACCT], 'name': f'{TAG} bad', 'severity': 'LOW',
+             'expression': {'conditions': [{'property': 'ALERT_SEVERITY', 'operation': 'CONTAINS', 'value': 'x'}]}}, expect_ok=False)
+        r = step('case_rule_apply create (enabled, rank 1)', 'case_rule_apply', {'action': 'create', 'scopeIds': [ACCT], 'name': f'{TAG} rule', 'severity': 'HIGH',
+                 'enabled': True, 'rank': 1, 'caseScopeLevel': 'SITE', 'defaultTasks': [f'{TAG} isolate asset', f'{TAG} find patient zero'],
+                 'grouping': {'properties': ['ASSET_NAME'], 'windowMinutes': 60},
+                 'expression': {'match': 'all', 'conditions': [{'property': 'ALERT_NAME', 'operation': 'CONTAINS', 'value': f'{TAG} a4'}]}},
+                 check=lambda d: d['rule']['enabled'] and len(d['rule']['defaultTasks']) == 2)
+        RID = r.get('ruleId') if isinstance(r, dict) else None
+        step('case_rules get rule', 'case_rules', {'scopeIds': [ACCT], 'ruleId': RID}, check=lambda d: d['rule']['name'] == f'{TAG} rule')
+        ingest(titles['a4'])
+        a4 = find_alert(titles['a4'])
+        auto = None
+        for _ in range(24):
+            ok, d = m.call('case_list', {'scopeIds': [ACCT], 'creationRuleId': RID, 'first': 5})
+            if ok and d['cases']:
+                auto = d['cases'][0]; break
+            time.sleep(5)
+        summary.append(('auto case from rule', bool(auto)))
+        print(f"{'PASS' if auto else 'FAIL'} auto case from rule {auto['name'] if auto else ''}")
+        AUTO = auto['id'] if auto else None
+        if AUTO:
+            step('auto case has rule tasks + alert', 'case_get', {'caseId': AUTO}, check=lambda d: a4 in d['case']['alertIds'] and len(d['tasks']) == 2)
+        step('case_rule_apply update severity (grouping kept)', 'case_rule_apply', {'action': 'update', 'scopeIds': [ACCT], 'ruleId': RID, 'severity': 'MEDIUM'},
+             check=lambda d: d['after']['severity'] == 'MEDIUM' and d['after']['groupingConfig']['autoGroupingEnabled'] and len(d['after']['defaultTasks']) == 2)
+        step('case_rule_apply disable', 'case_rule_apply', {'action': 'disable', 'scopeIds': [ACCT], 'ruleId': RID}, check=lambda d: d['enabled'] is False)
+        step('case_rule_apply delete', 'case_rule_apply', {'action': 'delete', 'scopeIds': [ACCT], 'ruleId': RID}, check=lambda d: d['deleted'])
+
+        # Close everything; c1 with alsoAlerts
+        strip([C1, C2, AUTO] + made)
+        step('case_triage CLOSED needs reason', 'case_triage', {'caseIds': [C1], 'status': 'CLOSED'}, expect_ok=False)
+        step('case_triage close c1 alsoAlerts', 'case_triage', {'caseIds': [C1], 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} case tools live test',
+             'analystVerdict': 'FALSE_POSITIVE_BENIGN', 'alsoAlerts': True},
+             check=lambda d: d['cases'][0]['after']['status'] == 'CLOSED' and all(x.get('status') in ('applied', 'already_set', 'scheduled') and x.get('verdict') in ('applied', 'already_set', 'scheduled') for x in d['alerts']))
+        step('alert a1 now RESOLVED', 'uam_get_alert', {'alertId': ids['a1']}, check=lambda d: (d.get('status') or d.get('alert', {}).get('status')) == 'RESOLVED')
+        others = [x for x in [C2, AUTO] + made if x]
+        step('case_triage close c2 + auto (alerts untouched)', 'case_triage', {'caseIds': others, 'status': 'CLOSED', 'closingReason': 'Test', 'closingNote': f'{TAG} live test'},
+             check=lambda d: all(c['after']['status'] == 'CLOSED' for c in d['cases']) and 'alerts' not in d)
+        step('alert a3 still NEW', 'uam_get_alert', {'alertId': ids['a3']}, check=lambda d: (d.get('status') or d.get('alert', {}).get('status')) == 'NEW')
+        step('case_update on CLOSED needs a status', 'case_update', {'caseId': C2, 'name': 'x'}, expect_ok=False)
+
+        # Cleanup: created IOCs. The count before the delete proves the read-back filter finds them.
+        if created:
+            summary.append(('cleanup: created IOCs found by the read-back before delete', ioc_count(created) == len(created)))
+            delete_iocs()
+    finished = True
+except BaseException as e:   # SystemExit and KeyboardInterrupt too: cleanup must still run
+    crash = e
+    summary.append(('harness: run completed without an exception', False))
+    print(f'FAIL harness error: {e!r}'[:300])
+finally:
+    if not finished:
+        sweep()
+    open_cases, rules, left = leftovers()
+    iocs_left = ioc_count(created)
+    summary.append(('cleanup: no open tagged case, no tagged rule, no note, task or file left', not open_cases and not rules and not left))
     if created:
-        ok, d = m.call('s1_api_delete', {'path': '/web/api/v2.1/threat-intelligence/iocs', 'body': {'filter': {'uuids': created, 'accountIds': [ACCT]}}})
-        print('delete IOCs', ok, json.dumps(d)[:200])
-open_cases, rules, left = leftovers()
-summary.append(('cleanup: no open tagged case, no tagged rule, no note, task or file left', not open_cases and not rules and not left))
-print('leftover open cases:', len(open_cases), '| leftover rules:', len(rules), '| leftover notes, tasks, files:', left)
-m.close()
+        summary.append(('cleanup: created IOCs deleted (read-back)', iocs_left == 0))
+    print('leftover open cases:', len(open_cases), '| leftover rules:', len(rules), '| leftover notes, tasks, files:', left, '| leftover IOCs:', iocs_left)
+    # Known ids plus any tagged alert found by name, so alerts ingested before a crash are resolved too.
+    ok, d = m.call('uam_list_alerts', {'searchText': TAG, 'scopeIds': [ACCT], 'first': 20})
+    tagged = [a['id'] for a in (d.get('alerts') or []) if TAG in (a.get('name') or '')] if ok and isinstance(d, dict) else []
+    test_alerts = sorted({x for x in list(ids.values()) + [a4] + tagged if x})
+    if test_alerts:
+        unresolved = resolve_alerts(test_alerts)
+        summary.append(('cleanup: test alerts RESOLVED (read-back)', not unresolved))
+        print('test alerts:', len(test_alerts), '| not resolved:', len(unresolved))
+    m.close()
+if crash is not None:
+    finish()
 
 # Read-only refusal
 ro = Mcp(read_only=True)
@@ -488,7 +577,4 @@ ro.close()
 shutil.rmtree(WORK, ignore_errors=True)
 print('read-only refuse:', not ok, '| read allowed:', ok2)
 
-print(f"\n{sum(p for _, p in summary)}/{len(summary)} passed; TAG {TAG}; cases {C1} {C2} {AUTO}")
-for n, p in summary:
-    if not p:
-        print('  FAILED:', n)
+finish()

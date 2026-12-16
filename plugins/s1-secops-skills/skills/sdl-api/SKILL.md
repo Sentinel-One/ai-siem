@@ -26,6 +26,15 @@ The SDL API lives under `<console>/sdl` on the Management Console host. It speak
 >
 > **`SDLClient` and `scripts/sdl_cli.py` are host-only.** They run from Claude Code or a terminal on the user's machine, with the same environment variables or keychain entries. They cannot reach the tenant from the Cowork sandbox; never treat a proxy error there as an empty result, because that is how a fabricated schema gets into every downstream panel.
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## IMPORTANT: the V1 query methods are deprecated; run queries through LRQ
 
 The query methods on the host-only Python client (`query`, `powerQuery`, `facetQuery`, `timeseriesQuery`, `numericQuery`) wrap the V1 SDL endpoints (`/api/query`, `/api/powerQuery`, etc.) under `<console>/sdl`. Those endpoints are **deprecated and sunset on 2027-02-15** (also applies to the Deep Visibility `/web/api/v2.1/dv/events/pq` endpoint).

@@ -1,6 +1,6 @@
 ## Querying logs via the mgmt console API: the foolproof procedure
 
-Every time somebody rolls their own `requests.post(...)` for a PowerQuery, one of the same six things goes wrong: wrong auth prefix, wrong endpoint path, missing `tenant: true`, missing `X-Dataset-Query-Forward-Tag`, no retry on transient 5xx, or 0 rows and the wrong debugging reflex. The fix is: do not hand-roll the call. Use the `powerquery_run` MCP tool from `s1-secops-mcp`. It runs on the user's machine, so it works from Cowork, where the sandbox cannot reach `*.sentinelone.net`. On the user's host (Claude Code or a terminal), `scripts/pq.py` is the Python equivalent; it reads credentials from environment variables or the OS keychain.
+Every time somebody rolls their own `requests.post(...)` for a PowerQuery, one of the same six things goes wrong: wrong auth prefix, wrong endpoint path, a wrong or missing scope, missing `X-Dataset-Query-Forward-Tag`, no retry on transient 5xx, or 0 rows and the wrong debugging reflex. The fix is: do not hand-roll the call. Use the `powerquery_run` MCP tool from `s1-secops-mcp`. It runs on the user's machine, so it works from Cowork, where the sandbox cannot reach `*.sentinelone.net`. On the user's host (Claude Code or a terminal), `scripts/pq.py` is the Python equivalent; it reads credentials from environment variables or the OS keychain.
 
 ### Step 0: pick the right surface before you write a query
 
@@ -55,7 +55,7 @@ The tool and the helper do ALL of this for you, so there is nothing to remember:
 - `Authorization: Bearer <jwt>` (flipped from the REST `ApiToken` prefix; same JWT, different scheme).
 - `POST /sdl/v2/api/queries` on the tenant console host. **NOT** `/web/api/v2.1/sdl/v2/api/queries`, **NOT** `xdr.<region>.sentinelone.net`. Do not "fix" a 404 by adding `/web/api/v2.1`; that path does not exist; the fix is the shorter path.
 - Captures `X-Dataset-Query-Forward-Tag` from the POST response and echoes it on every GET / DELETE (mandatory for shard routing; without it you get rejections).
-- Sets `queryType: "PQ"`, `tenant: true`, `pq: {query, resultType: "TABLE"}` (omit `tenant` and you silently get `matchCount=0`).
+- Sets `queryType: "PQ"`, the scope and `pq: {query, resultType: "TABLE"}`. With a `scope` it sends `tenant: false` and `accountIds` (plus a `site.id` term for a site). Without one it sends `tenant: true` on a single-account token and refuses on a token that reaches more than one account, so ask the user which account or site to use. Omit the scope fields entirely and you silently get `matchCount=0`.
 - Polls at 1s (query expires 30s after the last poll: slower polling means you lose the query).
 - Retries 5xx / 429 / connection errors with exponential backoff. Honors `Retry-After`. The DNS-cache-overflow 503s behind some egress proxies are exactly what this is for.
 - Cancels on every exit path (success, deadline, failure) to release the per-account concurrent-query budget.

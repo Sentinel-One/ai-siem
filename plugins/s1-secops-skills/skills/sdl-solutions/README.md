@@ -82,5 +82,5 @@ and summarise the deployed artifacts. Full loop and conventions are in
 
 Add `references/<solution>.md` (a self-contained playbook), its templates under `assets/`, a row
 in the `SKILL.md` router table, and name the solution in the `SKILL.md` frontmatter
-description so it triggers. A human guide under `docs/solutions/<solution>.md`, listed in
-`docs/solutions/README.md`, is recommended.
+description so it triggers. A human guide in the repository docs (one page per solution, listed in the
+solutions index), is recommended.

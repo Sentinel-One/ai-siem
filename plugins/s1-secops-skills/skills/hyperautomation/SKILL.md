@@ -34,6 +34,15 @@ JSON, explain the logic behind workflows, and optionally submit them to a live c
 
 > **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Minimum viable workflow JSON (smoke test)
 
 Before building production workflows, validate your token + scope using the

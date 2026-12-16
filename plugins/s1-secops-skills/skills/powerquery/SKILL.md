@@ -10,6 +10,15 @@ PowerQuery (PQ) is SentinelOne's pipeline query language for the Singularity Dat
 
 > **Tools:** Run queries through the `s1-secops-mcp` tools (`powerquery_run` for PQ/LOG via the LRQ API, `powerquery_enumerate_sources` for active sources, `powerquery_schema_discover` for sample fields). `purple_ai_query` drafts a starting PQ in 5-15 s but does not run it; review its grammar and schema before calling `powerquery_run`. If the tools are missing, point the user to the `s1-secops-mcp` README (`s1-secops-mcp/README.md` in `s1-secops-skills`, `mcp/s1-secops-mcp/README.md` in `ai-siem`; not shipped inside the plugin) and ask them to run `s1-secops-mcp setup` if credentials are absent. Never ask for a token in chat. For SDL config files (dashboards, parsers, lookups), address dashboards by `udoId` with `expectedVersion` via GraphQL rather than REST (`sdl-api` skill).
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Workflow
 
 1. **Pin intent, scope, and window.** Ask only when ambiguous. Pass explicit `scope` (`"<accountId>"` or `"<accountId>:<siteId>"`) on multi-account tokens and fixed UTC `startTime`/`endTime` for historical or comparable runs. Call `powerquery_enumerate_sources` and `powerquery_schema_discover` (both accept `startTime`/`endTime` for historical windows) when a source's presence or exact fields are unverified.

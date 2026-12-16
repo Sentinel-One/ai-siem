@@ -1,6 +1,6 @@
 # Read-Only Mode and Write Access
 
-**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.6.9`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
+**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.7.0`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
 
 > **WARNING: WRITE ACCESS CHANGES YOUR SENTINELONE TENANT**
 >
@@ -61,7 +61,7 @@ To check the active mode, look for the `Mode:` line in the server log at startup
 
 | Tool | Allowed in read-only mode | Refused in read-only mode |
 |---|---|---|
-| `s1_api_post` | GraphQL documents that contain only `query` operations; under `/web/api/v2.1/` only: Deep Visibility query launch (`/dv/init-query`); query validation (`/cloud-funnel/validate-query`); graph explorer queries; `available-actions`; tag counts | Every other POST, including GraphQL `mutation` and any endpoint not on the allowlist. An endpoint missing from the allowlist is treated as a write. The check uses the path the request is actually sent to: a path containing a `#` fragment, `;` parameters, a backslash, whitespace, percent-encoded separators or dots, or `.` / `..` segments is treated as a write. |
+| `s1_api_post` | GraphQL documents that contain only `query` operations; under `/web/api/v2.1/` only: Deep Visibility query launch (`/dv/init-query`); query validation (`/cloud-funnel/validate-query`); graph explorer queries (saving a query under `/xdr/graph-explorer/query/management/` is a write); `available-actions`; tag counts | Every other POST, including GraphQL `mutation` and any endpoint not on the allowlist. An endpoint missing from the allowlist is treated as a write. The check uses the path the request is actually sent to: a path containing a `#` fragment, `;` parameters, a backslash, whitespace, percent-encoded separators or dots, or `.` / `..` segments is treated as a write. |
 | `powerquery_run` | Every query that does not write | Queries containing `\| savelookup`, which creates or overwrites a lookup table |
 | `case_post_message` | Actions `thread`, `pinned` and `search` | Every other action: post, edit, delete, pin, unpin, react, unreact |
 | `case_files` | Actions `list` and `download` (a download writes only to this machine, under the output folder rules) | `upload`, `update` and `delete` |

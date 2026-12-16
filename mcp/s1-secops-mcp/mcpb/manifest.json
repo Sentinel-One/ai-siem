@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "s1-secops-mcp",
   "display_name": "SentinelOne SecOps MCP",
-  "version": "1.6.9",
+  "version": "1.7.0",
   "description": "PowerQuery, Management Console API, Unified Alert Management, Case Management, Purple AI, Singularity Data Lake and Hyperautomation tools for a SentinelOne tenant, with built-in VirusTotal and Shodan lookups.",
   "long_description": "Runs the s1-secops-mcp server (stdio) inside Claude Desktop. Enter the console URL and API token in the extension settings; Claude Desktop stores fields marked sensitive in the OS secure store (Keychain on macOS, Credential Manager on Windows) and passes them to the server as environment variables at launch. The server is started with S1_KEYCHAIN=off, so the values in these settings are the only credentials it uses.\n\nRead-only by default: tools that change the tenant are refused until you turn off Read-only mode in the extension settings.\n\n73 tools: PowerQuery (LRQ) hunts and schema discovery, generic Mgmt Console and SDL REST calls, UAM alert triage (status, analyst verdict, assignee, notes), Case Management (cases, triage, notes, tasks, IOCs, messages, files, watchers, assets, creation rules), Detection as Code, Asset Inventory, Purple AI questions and alert summaries, SDL configuration files, dashboards and datatables, HEC log ingest, UAM test-alert ingest, Hyperautomation workflow import and export, and threat-intelligence lookups: VirusTotal (listed when a VirusTotal API key is set) and Shodan (listed when a Shodan API key is set). Also serves the soc_analyst and session_init prompts.",
   "author": {
@@ -190,8 +190,8 @@
     },
     "scope": {
       "type": "string",
-      "title": "Default S1-Scope (optional)",
-      "description": "Default S1-Scope for SDL requests: \"<accountId>\" or \"<accountId>:<siteId>\". Leave blank to use the token default.",
+      "title": "Default scope (optional)",
+      "description": "Default account or site for queries, alerts, cases, inventory, Data Lake, Hyperautomation and Detection as Code: \"<accountId>\" or \"<accountId>:<siteId>\". On a token that reaches more than one account, a call with no scope is refused unless this is set or the request names one.",
       "required": false,
       "default": ""
     },

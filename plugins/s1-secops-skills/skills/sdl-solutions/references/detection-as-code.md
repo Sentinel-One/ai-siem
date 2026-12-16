@@ -80,7 +80,10 @@ duplicating them.
    the console, not as code: a First Seen file in the bundle fails the diff with `First seen
    rules are not supported through Detection-as-Code. Create them in the console.` Leave those
    files out of the repository (the `dac_export` summary counts them under `byQueryType`).
-7. Each `rules/<scopeLevel>-<scopeId>/` folder becomes one target in the manifest (Step 2).
+7. Rules already managed as code (`"source": "DAC"`) are not in the export, by id or by scope.
+   A Draft rule created by `dac_apply` was left out of both, while a rule created through the
+   rule API at the same site was exported.
+8. Each `rules/<scopeLevel>-<scopeId>/` folder becomes one target in the manifest (Step 2).
 
 `s1_api_download` on `/web/api/v2.1/cloud-detection/rules/export-vcs` (with `cursor` for later
 pages) returns the same ZIP when the `dac_*` tools are not available.

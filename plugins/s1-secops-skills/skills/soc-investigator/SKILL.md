@@ -24,6 +24,15 @@ Customer-owned HTML reports: for a multi-host incident post-mortem, or to publis
 
 ---
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Evidence discipline and verdict gates (non-negotiable)
 
 Inherited from the Purple SOC Analyst operating standard and the SDL threat-hunt-and-correlation method, these apply to every mode and phase below. Full detail in `references/evidence-and-verdict-discipline.md` and `references/correlation-and-hunt-methodology.md`; the essentials:

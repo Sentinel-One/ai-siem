@@ -12,7 +12,7 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 **What it provides:**
 
-- Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 834 Management Console operations across 120 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
+- Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 843 Management Console operations across 120 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
 - Unified Alert Management (UAM): GraphQL-based multi-source alert inbox with filter, triage, note, status, and verdict mutations
 - Purple AI: natural-language questions with `purple_ai_query` (a written answer, or a suggested PowerQuery that Claude reviews and runs with `powerquery_run`), and alert summaries with `purple_ai_alert_summary`
 - Hyperautomation: workflow list/get/import/export/delete

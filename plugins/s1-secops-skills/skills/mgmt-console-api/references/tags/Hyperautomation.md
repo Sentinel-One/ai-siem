@@ -1,6 +1,6 @@
 # Hyperautomation
 
-19 endpoints.
+24 endpoints.
 
 ## `GET /web/api/v2.1/hyper-automate/api/public/custom-integration-import-export/export`
 
@@ -384,3 +384,80 @@ Parameters:
   Body fields: `data` (version_description, timeout, daily_max_executions, max_concurrency, notify_to, time_saved, time_saved_unit, is_snippet, dimensions); `filter` (type, value).
 
 Responses: 204 Successful Response, 422 Validation Error
+
+## `POST /web/api/v2.1/hyper-automate/api/v1/connections`
+
+**Create a connection**
+`operationId`: `_web_api_hyper-automate_api_v1_connections_post`
+
+Create a connection for an integration at a site or account. The response carries the connection `id`.
+
+Parameters:
+
+- `siteIds` [query, string]: Site id (name a site or an account).
+- `accountIds` [query, string]: Account id (name a site or an account).
+- `body` [body, hyperautomation.ConnectionSchema] **required**:
+  Body fields: `data` (name, description, integration_id, scope_id, scope_level, is_default, is_pna, protocol, url, port, authentication_type, authentication_data).
+
+Responses: 200 The new connection., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 403 User is not allowed to perform this operation.
+
+## `GET /web/api/v2.1/hyper-automate/api/v1/connections/scope`
+
+**List connections at a scope**
+`operationId`: `_web_api_hyper-automate_api_v1_connections_scope_get`
+
+List the connections at a site or account. Returns a JSON array.
+
+Parameters:
+
+- `siteIds` [query, string]: Site id (name a site or an account).
+- `accountIds` [query, string]: Account id (name a site or an account).
+
+Responses: 200 Array of connections., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 403 User is not allowed to perform this operation.
+
+## `DELETE /web/api/v2.1/hyper-automate/api/v1/connections/{connection_id}`
+
+**Delete a connection**
+`operationId`: `_web_api_hyper-automate_api_v1_connections_{connection_id}_delete`
+
+Delete a connection. It leaves the scope's connection list and reads back with a state other than `active`.
+
+Parameters:
+
+- `connection_id` [path, string] **required**: Connection id.
+- `siteIds` [query, string]: Site id (name a site or an account).
+- `accountIds` [query, string]: Account id (name a site or an account).
+
+Responses: 200 The connection is deleted., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 403 User is not allowed to perform this operation.
+
+## `GET /web/api/v2.1/hyper-automate/api/v1/connections/{connection_id}`
+
+**Get a connection**
+`operationId`: `_web_api_hyper-automate_api_v1_connections_{connection_id}_get`
+
+Read one connection.
+
+Parameters:
+
+- `connection_id` [path, string] **required**: Connection id.
+- `siteIds` [query, string]: Site id (name a site or an account).
+- `accountIds` [query, string]: Account id (name a site or an account).
+
+Responses: 200 The connection., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 403 User is not allowed to perform this operation.
+
+## `PATCH /web/api/v2.1/hyper-automate/api/v1/connections/{connection_id}`
+
+**Update a connection**
+`operationId`: `_web_api_hyper-automate_api_v1_connections_{connection_id}_patch`
+
+Update a connection, as Edit Connection in the console does: send the editable fields (`id`, `integration_id`, `name`, `is_default`, `url`, `protocol`, `port`, `authentication_type`, `authentication_data`, `is_pna`) in `data`.
+
+Parameters:
+
+- `connection_id` [path, string] **required**: Connection id.
+- `siteIds` [query, string]: Site id (name a site or an account).
+- `accountIds` [query, string]: Account id (name a site or an account).
+- `body` [body, hyperautomation.ConnectionSchema] **required**:
+  Body fields: `data` (name, description, integration_id, scope_id, scope_level, is_default, is_pna, protocol, url, port, authentication_type, authentication_data).
+
+Responses: 200 The updated connection., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry., 403 User is not allowed to perform this operation.

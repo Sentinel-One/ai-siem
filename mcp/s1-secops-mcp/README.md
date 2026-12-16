@@ -94,6 +94,8 @@ Each user runs their own instance on their own machine, with their own credentia
 
 **Case Management.** `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` read cases, their notes, tasks, IOCs and messages, and the creation rules. The case writes open cases (with or without alerts, at site or account level) and triage them, add and edit notes, tasks, IOCs and messages, attach files, manage watchers and assets, move alerts in and out, and manage creation rules; each re-reads what it changed. `case_post_message`, `case_files` and `case_watchers` also read: message threads, pins and search, the file list and downloads, and the watcher list. Case state and alert state are independent: no case tool changes an alert unless `case_triage` is called with `alsoAlerts: true`. Reference: `mgmt-console-api/references/CASE_MANAGEMENT.md`.
 
+**Scope guard.** On a token that reaches more than one account, the PowerQuery, SDL, UAM list, case list, asset inventory, Hyperautomation and Detection as Code tools need a scope. An unscoped call is refused with `scope_required` and the accounts the token reaches, or with `tenant_wide_blocked` above `S1_MAX_TENANT_ACCOUNTS` (default 100). `S1_SCOPE` sets the default. Results report what ran in `scopeApplied`. Details: [docs/scope.md](../../plugins/s1-secops-skills/docs/scope.md).
+
 **SDL datatables.** `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota` and `sdl_datatable_get_content` read lookup tables through the SDL REST API (`/sdl/v2/api/datatables`); `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update` and `sdl_datatable_delete` change them. A PowerQuery reads a table with `| dataset 'config://datatables/<id>'`. The `s1_api_*` tools also accept `/sdl/v2/api/` paths and send them with `Authorization: Bearer`.
 
 Per-tool parameters and usage notes are in **[docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md)**.
@@ -161,7 +163,9 @@ There is deliberately no file fallback. Backends: macOS login keychain via `/usr
 | `S1_CONSOLE_API_TOKEN` | Every Mgmt, PowerQuery, UAM, Purple AI (`purple_ai_alert_summary`, `purple_ai_query`), Hyperautomation and SDL config-file tool, plus UAM alert ingest |
 | `S1_HEC_INGEST_URL` | `uam_ingest_alert`, `uam_post_alert`, `hec_ingest` |
 | `S1_HEC_TOKEN` | `hec_ingest` only: the SDL Log Write Key ([why it is separate](../../plugins/s1-secops-skills/docs/credentials.md)) |
-| `S1_SCOPE` | Optional default `S1-Scope` for SDL calls: `<accountId>` or `<accountId>:<siteId>` |
+| `S1_SCOPE` | Optional default scope, `<accountId>` or `<accountId>:<siteId>`. On a multi-account token it applies to every guarded tool (PowerQuery, SDL, UAM list, cases, asset inventory, Hyperautomation, Detection as Code); on a one-account token only the PowerQuery and SDL tools read it. See [scope.md](../../plugins/s1-secops-skills/docs/scope.md) |
+| `S1_MAX_TENANT_ACCOUNTS` | Optional. Most accounts one call may cover, through `"all"` or a list (default 100, inclusive) |
+| `S1_ALLOW_TENANT_WIDE` | Optional, operator only. `true` allows `"all"` and account lists above the cap; a call with no scope is still refused |
 | `VIRUSTOTAL_API_KEY` | Optional. `ti_vt_lookup` and `ti_vt_relationship`, which are listed only when it is stored (alias `VT_API_KEY`). A free key allows 4 lookups per minute and 500 per day |
 | `SHODAN_API_KEY` | Optional. `ti_shodan_host` and `ti_shodan_dns`, which are listed only when it is stored. Neither tool spends query credits |
 

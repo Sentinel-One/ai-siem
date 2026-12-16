@@ -24,6 +24,16 @@
 import { resolveScope } from './sdl.js';
 import { firstTopLevelPipe, PASSTHROUGH_COMMANDS } from './metering.js';
 
+/** A comma-separated account list ("a1,a2") as an array of numeric ids; null when not a list. */
+export function parseAccountList(scope) {
+  if (typeof scope !== 'string' || !scope.includes(',')) return null;
+  const ids = [...new Set(scope.split(',').map(s => s.trim()).filter(Boolean))];
+  const bad = ids.find(x => !/^\d+$/.test(x));
+  if (bad !== undefined) throw new Error(`scope list entry ${JSON.stringify(bad).slice(0, 40)} is not a numeric account id.`);
+  if (!ids.length) throw new Error('scope list is empty.');
+  return ids;
+}
+
 /**
  * Resolve the effective scope (explicit, else S1_SCOPE, else none) into the
  * LRQ launch-body fields. Returns
@@ -32,7 +42,16 @@ import { firstTopLevelPipe, PASSTHROUGH_COMMANDS } from './metering.js';
  * { tenant: false, accountIds: [accountId] } when scoped.
  */
 export function lrqScope(scope) {
+  // A comma-separated account list ("<a1>,<a2>") is tenant:false + accountIds:[...]. It has no
+  // single S1-Scope, so lrqRun sends no S1-Scope header for it (`list` is set).
+  const list = parseAccountList(scope);
+  if (list && list.length > 1) {
+    return { resolved: list.join(','), accountId: null, siteId: null, list, body: { tenant: false, accountIds: list } };
+  }
+  if (list) scope = list[0];
   const resolved = resolveScope(scope);
+  // tenant:true is reached only with no scope at all. lrqRun refuses that on a token that
+  // reaches more than one account unless the caller passed scope "all" (null here).
   if (!resolved) return { resolved: null, accountId: null, siteId: null, body: { tenant: true } };
   const [accountId, siteId = null] = resolved.split(':');
   return { resolved, accountId, siteId, body: { tenant: false, accountIds: [accountId] } };

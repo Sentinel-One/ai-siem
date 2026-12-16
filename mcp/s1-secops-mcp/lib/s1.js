@@ -81,16 +81,19 @@ function safeUrl(path) {
 }
 
 /**
- * Authorization header for a resolved request URL. The SDL REST API under /sdl/v2/api/
- * (datatables, saved searches, LRQ) accepts only "Bearer <token>" and answers "ApiToken" with
- * HTTP 500 "Header must start with Bearer". Everything else on the console takes "ApiToken".
- * Same token, same pinned origin; only the prefix differs. Decided on the parsed pathname, the
- * URL that is actually fetched.
+ * Authorization header for a resolved request URL. Two API families accept only
+ * "Bearer <token>": the SDL REST API under /sdl/v2/api/ (datatables, saved searches, LRQ),
+ * which answers "ApiToken" with HTTP 500 "Header must start with Bearer", and the console's
+ * saved table filters under /web/api/v2.1/saved-filters/ (Inventory and alert-table filters),
+ * which answer it with HTTP 401 "No token provided". Everything else on the console takes
+ * "ApiToken". Same token, same pinned origin; only the prefix differs. Decided on the parsed
+ * pathname, the URL that is actually fetched.
  */
 export const SDL_REST_PREFIX = '/sdl/v2/api/';
+export const BEARER_PREFIXES = [SDL_REST_PREFIX, '/web/api/v2.1/saved-filters/'];
 export function authHeaderFor(u) {
   const pathname = typeof u === 'string' ? new URL(u).pathname : u.pathname;
-  return pathname.startsWith(SDL_REST_PREFIX) ? `Bearer ${jwt()}` : `ApiToken ${jwt()}`;
+  return BEARER_PREFIXES.some((p) => pathname.startsWith(p)) ? `Bearer ${jwt()}` : `ApiToken ${jwt()}`;
 }
 
 async function doFetch(url, opts, retries = 3, { allowRetry = null } = {}) {
@@ -424,11 +427,20 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
         pq: { query, resultType: 'TABLE' },
       };
   // What the caller asked for and how it was applied; returned with the result.
+  // No scope at all is tenant:true. On a token that reaches more than one account that is
+  // refused unless the caller asked for every account (scope null, from scope "all").
+  if (!lrqScopeInfo.resolved && scope !== null) {
+    const { assertUnscopedLrqAllowed } = await import('./scope-guard.js');
+    await assertUnscopedLrqAllowed();
+  }
+  const reach = (await import('./scope-guard.js')).peekReach();
   const scopeApplied = lrqScopeInfo.resolved
-    ? { scope: lrqScopeInfo.resolved, mode: 'accountIds', accountIds: launchBody.accountIds,
+    ? { scope: lrqScopeInfo.resolved, mode: 'accountIds', accountIds: launchBody.accountIds, accountCount: launchBody.accountIds.length,
+        ...(lrqScopeInfo.list ? { note: 'Account list: no S1-Scope header is sent, and without it | dataset and | lookup can find no lookup table. Use one account for a query that reads a lookup table.' } : {}),
         siteFilter: site.applied ? `site.id='${lrqScopeInfo.siteId}'` : null,
         ...(lrqScopeInfo.siteId ? { siteFilterApplied: site.applied ? site.reason : `none: ${site.reason}` } : {}) }
-    : { scope: null, mode: 'tenant', note: 'Unscoped: runs across every account this token can reach. Pass scope "<accountId>" or "<accountId>:<siteId>" to narrow.' };
+    : { scope: scope === null ? 'all' : null, mode: 'tenant', accountCount: reach?.known ? reach.accountCount : null,
+        note: 'Runs across every account this token can reach. Pass scope "<accountId>" or "<accountId>:<siteId>" to narrow.' };
   // Top-level scheme=edr (platform S-26.2.6): an unknown or wrongly cased EDR field is
   // HTTP 400 "Unknown EDR field" instead of a silent matchCount=0. It must be top level;
   // inside pq it is HTTP 400 "Invalid JSON". Correct fields return the same rows.
@@ -437,7 +449,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
   // S1-Scope is still sent. It narrows an account-level token, it is ignored for
   // event rows on a multi-account one (accountIds does that), and on every token it
   // picks which scope's copy of a lookup table `| dataset` / `| lookup` reads.
-  const scopeHdrs = scopeHeaders(scope);
+  const scopeHdrs = lrqScopeInfo.list ? {} : scopeHeaders(lrqScopeInfo.resolved ? lrqScopeInfo.resolved : scope);
 
   // Launch. A launch only creates a read-only query, so retrying a 429/5xx is
   // safe; measured limits put 429s on launches only (never polls or cancels).
@@ -480,9 +492,11 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     if (!launchRes.ok) {
       const body = errText ?? await launchRes.text();
       if (isAccountAccessRefusal(launchRes.status, body) && launchBody.tenant === false) {
-        if (lrqScopeInfo.siteId && site.applied) {
+        const fallbackReach = (await import('./scope-guard.js')).peekReach();
+        if (lrqScopeInfo.siteId && site.applied && fallbackReach?.known && fallbackReach.accountCount <= 1) {
           // A site-level user cannot name the account. tenant:true covers only what
-          // the token can reach, and the site.id term still narrows to the site.
+          // the token can reach (one account at most, checked above), and the site.id
+          // term still narrows to the site.
           delete launchBody.accountIds;
           launchBody.tenant = true;
           scopeApplied.mode = 'tenant+siteFilter';

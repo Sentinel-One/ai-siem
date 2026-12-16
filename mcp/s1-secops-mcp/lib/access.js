@@ -100,7 +100,7 @@ export function accessOf(name) {
 const READ_POST_PATHS = [
   /^\/web\/api\/v2\.1\/dv\/init-query$/,                               // Deep Visibility query launch
   /^\/web\/api\/v2\.1\/cloud-funnel\/validate-query$/,                 // query syntax validation
-  /^\/web\/api\/v2\.1\/xdr\/graph-explorer\/query(\/[a-z0-9/_-]+)?$/i, // graph explorer queries
+  /^\/web\/api\/v2\.1\/xdr\/graph-explorer\/query(?!\/management(\/|$))(\/[a-z0-9/_-]+)?$/i, // graph explorer queries, not the saved-query store
   /^\/web\/api\/v2\.1\/.*\/available-actions(\/with-status)?$/,        // which actions are offered
   /^\/web\/api\/v2\.1\/xdr\/assets\/tags\/count$/,                     // counts
 ];

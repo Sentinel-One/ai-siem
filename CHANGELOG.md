@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.7.0 and s1-secops-skills plugin 1.4.12: scope guard, lifecycle tests, API reference additions
+
+- s1-secops-mcp: scope guard. On a token that reaches more than one account, a query, alert listing, inventory call or other guarded tool names the account or site it is for; an unscoped call is refused with `scope_required` (listing the reachable accounts) or `tenant_wide_blocked` above `S1_MAX_TENANT_ACCOUNTS`. `scope: "all"` asks for every account explicitly, `S1_SCOPE` sets a default, and results report what ran in `scopeApplied`. Account- and site-level tokens are unchanged. Guide: [scope](plugins/s1-secops-skills/docs/scope.md).
+- s1-secops-mcp: the `s1_api_*` tools send `Authorization: Bearer` on `/web/api/v2.1/saved-filters/` (saved table filters); saving a Graph Explorer query counts as a write in read-only mode; `ha_get_workflow` returns an error when a workflow is not found.
+- Skills: `pq.py`, `lrq_sliced.py`, `inspect_source.py` and the SDL client apply the same scope rules; CLAUDE.md and every skill start with a token scope step and ask which account or site to use on a multi-account token.
+- mgmt-console-api: the bundled specification adds the saved table filter and Hyperautomation connection routes, the scope field on saved endpoint filters and the Tag Manager type value (843 operations); new reversible lifecycle tests for threat triage, blocklist, asset tags and dynamic tag rules, groups, saved filters, Hyperautomation connections and runs, platform detection rules and RemoteOps scripts.
+- hyperautomation: editing a connection (`PATCH`) and deleting one.
+- Image: base unchanged; no critical, high or medium finding, and no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.7.0](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.0.md).
+
 ### Added - s1-secops-mcp 1.6.9 and s1-secops-skills plugin 1.4.12: Case Management, Data Lake tables, S-26.4.2 API references
 
 - s1-secops-mcp: Case Management end to end. New `case_files` (upload, list, download, update and delete evidence files), `case_watchers` and `case_assets` tools; `case_create` opens an empty case or an account-level case that holds alerts from several sites; tasks, notes, mentions and the collaboration space (edit, delete, pin, reactions, threads, search); `case_for_alert` looks up the cases of up to 100 alerts at once.

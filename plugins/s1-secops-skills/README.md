@@ -101,3 +101,7 @@ More prompts by use case: [docs/example-prompts.md](./docs/example-prompts.md).
 | [Credentials](./docs/credentials.md) | [Dashboards](./docs/sdl-dashboard.md) | [Detection rule types](./docs/detection-rule-types.md) |
 | [Read-only mode](./docs/read-only.md) | [Optional tools](./docs/connect-optional-tools.md) | [Docker reference](./docs/docker.md) |
 | | | [Testing](./docs/testing.md) |
+
+## Contributing
+
+See [CONTRIBUTING.md](../../CONTRIBUTING.md) for how to open issues and pull requests.

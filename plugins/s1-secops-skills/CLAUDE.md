@@ -17,6 +17,13 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 
 **This Step 0 rule supersedes any "every session" / "discover fresh each session" phrasing elsewhere in this document (Core Mindset, Sections 6-7):** enumerate and discover once per project, reuse from the versioned cache, refresh on expiry or per-source on demand. Schemas still drift (parser edits, reserved-field rewrites, ingestion changes), which is exactly what `ttl_days` and per-source re-discovery guard against.
 
+**Token scope (before the first query or console call):**
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass that as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` in the server environment sets the default scope.
+
 **Step 1, enumerate data sources (ONLY on cache miss/stale):**
 
 ```text
@@ -692,9 +699,12 @@ DELETE https://<console>.sentinelone.net/sdl/v2/api/queries/{id}
   "endTime":   "<iso-z>",
   "queryPriority": "HIGH",
   "pq": { "query": "<pq string>", "resultType": "TABLE" },
-  "tenant": true
+  "tenant": false,
+  "accountIds": ["<accountId>"]
 }
 ```
+
+Scope every launch to the account the user named. Send `"tenant": true` only on a single-account token, or when the user asked for every account.
 
 Query string goes inside `pq.query`, NOT top level. `queryType` must be uppercase `"PQ"`; omitting it returns HTTP 400.
 
@@ -710,7 +720,7 @@ Measured with one service-user token from one egress IP: about 30 calls/s sustai
 
 ### LRQ scoping on a global or multi-account token
 
-`tenant: true` covers every account the token is authorized for: one account on an account-level token, ALL of them on a global or multi-account token. The `S1-Scope` header does not narrow a multi-account token. For one account send `tenant: false, accountIds: ["<accountId>"]` (array); for one site also add `site.id='<siteId>'` to the initial filter (there is no `siteIds` field). `tenant: false` without `accountIds` returns only global-level rows. Keep sending `S1-Scope` too: lookup tables are per scope and `| dataset` / `| lookup` read the copy at the header's scope, on any token. The MCP does this from `scope: "<accountId>[:<siteId>]"` and reports `scopeApplied`. When the user names an account or site, pass it as `scope` on every PowerQuery, SDL, UAM (`scopeIds`) and Hyperautomation (`accountIds`/`siteIds`) call; unscoped calls on a global token span every account. Discover account IDs via `GET /web/api/v2.1/accounts`.
+`tenant: true` covers every account the token is authorized for: one account on an account-level token, ALL of them on a global or multi-account token. The `S1-Scope` header does not narrow a multi-account token. For one account send `tenant: false, accountIds: ["<accountId>"]` (array); for one site also add `site.id='<siteId>'` to the initial filter (there is no `siteIds` field). `tenant: false` without `accountIds` returns only global-level rows. Keep sending `S1-Scope` too: lookup tables are per scope and `| dataset` / `| lookup` read the copy at the header's scope, on any token. The MCP does this from `scope: "<accountId>[:<siteId>]"` and reports `scopeApplied`. When the user names an account or site, pass it as `scope` on every PowerQuery, SDL, UAM (`scopeIds`) and Hyperautomation (`accountIds`/`siteIds`) call. On a token that reaches more than one account, the MCP tools and the skill scripts refuse an unscoped query with `scope_required` and the reachable accounts, or with `tenant_wide_blocked` above `S1_MAX_TENANT_ACCOUNTS` (default 100), which also blocks `"all"`. Discover account IDs via `GET /web/api/v2.1/accounts`.
 
 ### `merge_aggregate`: non-additive aggregates
 

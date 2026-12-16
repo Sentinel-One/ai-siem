@@ -172,6 +172,35 @@ async function cmdSetup(flags) {
   }
   const r = storeAll(pairs, profile);
   err(`Done: ${r.stored} stored, ${r.failed} skipped or failed.`);
+  if (!flags.name || flags.name === 'S1_CONSOLE_API_TOKEN') {
+    const s = await offerDefaultScope(profile);
+    if (s === 130) return 130;
+  }
+  return r.failed ? 1 : 0;
+}
+
+/**
+ * On a token that reaches more than one account, a call with no scope is refused (see
+ * docs/scope.md). Offer to store S1_SCOPE as the default when it is not set.
+ */
+async function offerDefaultScope(profile) {
+  const { values } = loadCredentials({ refresh: true });
+  if (!values.S1_CONSOLE_URL || !values.S1_CONSOLE_API_TOKEN || values.S1_SCOPE) return 0;
+  let reach;
+  try {
+    const sg = await import('./scope-guard.js');
+    sg.resetReachCache();
+    reach = await sg.tokenReach();
+  } catch (e) { err(`Could not check how many accounts the token reaches: ${e.message}`); return 0; }
+  if (!reach.known) { err(`Could not check how many accounts the token reaches (${reach.error}).`); return 0; }
+  if (reach.accountCount <= 1) return 0;
+  err(`This token reaches ${reach.accountCount} accounts. A query, alert listing or inventory call with no scope is refused on it.`);
+  err('Set S1_SCOPE to the account (<accountId>) or site (<accountId>:<siteId>) you use most, or press Enter to name one per call.');
+  let v;
+  try { v = await prompt('S1_SCOPE [not set, optional]: ', { hidden: false }); }
+  catch { err('Cancelled. Nothing further stored.'); return 130; }
+  if (!v.trim()) return 0;
+  const r = storeAll({ S1_SCOPE: v }, profile);
   return r.failed ? 1 : 0;
 }
 

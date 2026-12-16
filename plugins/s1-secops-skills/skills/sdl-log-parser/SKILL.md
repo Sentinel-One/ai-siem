@@ -21,6 +21,15 @@ This skill turns raw log samples into deployed, validated SDL parser definitions
 
 > **Deploy and validate through the `s1-secops-mcp` MCP tools.** `sdl_get_file` / `sdl_put_file` read and deploy the parser, `powerquery_run` validates on the live stream, and `hec_ingest` runs the synthetic-ingest fallback. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Gate 0: can an SDL parser run on this source at all? (check this first)
 
 The SDL parser sees exactly **two** attributes on an event: `message` and `parser`. Every other attribute on the event is invisible to it. The value of the `parser` attribute names which parser to apply, and that parser is applied to the content of `message`. That one fact decides whether writing a parser is the right move, so settle it before you invest in authoring.

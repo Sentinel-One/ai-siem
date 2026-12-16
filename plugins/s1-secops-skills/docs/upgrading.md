@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.6.9`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.6.8 to 1.6.9](#168-to-169-plugin-1412).
+`-Image`). The current release is image `1.7.0`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.6.9 to 1.7.0](#169-to-170-plugin-1412).
 
-- [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412) (current release: image `1.6.9`, s1-secops-mcp `1.6.9`, plugin `1.4.12`)
+- [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412) (current release: image `1.7.0`, s1-secops-mcp `1.7.0`, plugin `1.4.12`)
+- [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412)
 - [1.6.7 to 1.6.8 (plugin 1.4.11)](#167-to-168-plugin-1411)
 - [1.6.6 to 1.6.7 (plugin 1.4.11)](#166-to-167-plugin-1411)
 - [1.6.5 to 1.6.6 (plugin 1.4.11)](#165-to-166-plugin-1411)
@@ -34,6 +35,47 @@ sections in between for what changed, then follow [1.6.8 to 1.6.9](#168-to-169-p
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.6.9 to 1.7.0 (plugin 1.4.12)
+
+**A token that reaches more than one account needs a scope.** On such a token, a query, alert
+listing, inventory, Data Lake configuration, Hyperautomation listing or Detection as Code export
+with no scope is refused before it runs. Up to `S1_MAX_TENANT_ACCOUNTS` (default 100) the error
+lists the accounts the token reaches. Account-level and site-level tokens work as before. See [scope.md](./scope.md).
+
+**s1-secops-mcp 1.7.0 and the image:**
+
+- `scope_required` (up to `S1_MAX_TENANT_ACCOUNTS`, default 100) and `tenant_wide_blocked` (above
+  it) refuse a guarded call with no scope on a multi-account token.
+- `"all"` asks for every account explicitly. Above the cap only the operator setting
+  `S1_ALLOW_TENANT_WIDE=true` allows it.
+- `powerquery_run` and `powerquery_enumerate_sources` take a comma-separated account list in `scope`.
+- On a multi-account token `S1_SCOPE` is the default for every guarded tool (on a one-account
+  token only the PowerQuery and Data Lake tools read it), and `setup` offers to store it.
+- Requests carry `User-Agent: s1-secops-mcp/1.7.0`.
+- The Docker launchers pass `S1_MAX_TENANT_ACCOUNTS` and `S1_ALLOW_TENANT_WIDE` to the container
+  when they are set.
+
+**Plugin 1.4.12 skills:** the Python runners (`pq.py`, `inspect_source.py`, `lrq_sliced.py`,
+`SDLClient` queries) apply the same rules and take a scope (`--scope` on the command line,
+`scope=` in `pq.run_pq` and `SDLClient`). They read `S1_SCOPE` from the environment or the OS
+keychain.
+
+**Upgrade:**
+
+1. **If your token reaches more than one account**, decide on a default scope and store it:
+   `s1-secops-mcp setup --name S1_SCOPE` (value `<accountId>` or `<accountId>:<siteId>`), or name
+   the account or site in each request.
+2. **Point the launcher at the 1.7.0 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.0` (Windows `-Image`).
+3. **Install plugin `1.4.12`** again from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**). Its skills ask which account or site to use on a multi-account token.
+4. **Restart the client** (quit Claude Desktop completely and open it again, or restart Claude Code).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.0 versions` shows `image_version` `1.7.0`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.0`.
 
 ---
 
@@ -1001,7 +1043,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
   | ~/.local/bin/s1-secops-mcp-launch.sh s1-secops-mcp
 ```
 
-Expect `serverInfo.name = "s1-secops-mcp-server"`, `version = "1.6.9"`, a `Tools:` line on stderr (73 registered; 69 to 73 listed depending on the threat-intel keys you stored), and `configured` for each surface whose values you stored. Confirm no token remains in your client config:
+Expect `serverInfo.name = "s1-secops-mcp-server"`, `version = "1.7.0"`, a `Tools:` line on stderr (73 registered; 69 to 73 listed depending on the threat-intel keys you stored), and `configured` for each surface whose values you stored. Confirm no token remains in your client config:
 
 ```bash
 grep -E 'eyJ|S1_CONSOLE_API_TOKEN|S1_HEC_TOKEN|VIRUSTOTAL_API_KEY' ~/Library/Application\ Support/Claude/claude_desktop_config.json || echo "clean"
@@ -1060,7 +1102,7 @@ done
 |---|---|---|
 | Server key | `"sentinelone-mcp"` | `"s1-secops-mcp"` |
 | Dispatcher argument | `sentinelone-mcp` | `s1-secops-mcp` |
-| Image | `s1-mcps:1.2.x` | `sentinelone/secops-mcps:1.6.9` via the launcher |
+| Image | `s1-mcps:1.2.x` | `sentinelone/secops-mcps:1.7.0` via the launcher |
 | purple-mcp variables | `PURPLEMCP_CONSOLE_BASE_URL`, `PURPLEMCP_CONSOLE_TOKEN` | `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN` in the keychain. purple-mcp is no longer in the image; Purple AI questions are the built-in `purple_ai_query` tool |
 
 Delete outright: `SDL_XDR_URL`, `SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_READ_KEY`, `SDL_LOG_WRITE_KEY`. Nothing replaces them. The console API token authorises every SDL operation, and the SDL base is derived from `S1_CONSOLE_URL` as `<console>/sdl`.
@@ -1110,4 +1152,4 @@ cp claude_desktop_config.json.bak claude_desktop_config.json
 
 **Back to 1.5.7.** Restore the `.bak-` config copy that `install` saved before the 1.6.0 upgrade (it still has the `purple-mcp`, `virustotal` and `shodan` entries), or run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:1.5.7` for the `s1-secops-mcp` entry alone. Then restart the client. The 1.6.0 launcher refuses the removed server names, so restoring those three entries also needs the 1.5.7 launcher.
 
-**Rollback target: `1.4.10`.** `sentinelone/secops-mcps` carries `1.6.9`, `1.6.8`, `1.6.7`, `1.6.6`, `1.6.5`, `1.6.4`, `1.6.3`, `1.6.2`, `1.6.1`, `1.6.0`, `1.5.7`, `1.5.6`, `1.5.5`, `1.5.4`, `1.5.3`, `1.5.2`, `1.5.1`, `1.5.0` and `1.4.10`; tags are immutable, so `:1.4.10` is the exact earlier build. Any image before `1.5.5` has no read-only mode: every tool can write, whatever `S1_READ_ONLY` says. Note that 1.4.10 reads tokens from the config `env` block or a `credentials.json`, so rolling back puts plaintext tokens back on disk. Once you return to 1.5.x, delete the backup and run `s1-secops-mcp forget` only if you also want the keychain entries gone.
+**Rollback target: `1.4.10`.** `sentinelone/secops-mcps` carries `1.7.0`, `1.6.9`, `1.6.8`, `1.6.7`, `1.6.6`, `1.6.5`, `1.6.4`, `1.6.3`, `1.6.2`, `1.6.1`, `1.6.0`, `1.5.7`, `1.5.6`, `1.5.5`, `1.5.4`, `1.5.3`, `1.5.2`, `1.5.1`, `1.5.0` and `1.4.10`; tags are immutable, so `:1.4.10` is the exact earlier build. Any image before `1.5.5` has no read-only mode: every tool can write, whatever `S1_READ_ONLY` says. Note that 1.4.10 reads tokens from the config `env` block or a `credentials.json`, so rolling back puts plaintext tokens back on disk. Once you return to 1.5.x, delete the backup and run `s1-secops-mcp forget` only if you also want the keychain entries gone.

@@ -368,7 +368,7 @@ export const tools = [
   // ─── uam_list_alerts ──────────────────────────────────────────────────────
   {
     name: 'uam_list_alerts',
-    description: `List UAM (Unified Alert Management) alerts via GraphQL. The PRIMARY alert API in S1, covers all alert types (EDR, STAR, cloud, identity, third-party). Uses the correct FilterInput schema: dateTimeRange { start, end } for time windows (epoch ms). For time-scoped searches pass startTime/endTime: this tool sends dateTimeRange, the field the UAM schema actually accepts (date_range or dateRange is rejected).Convenience params (status, severity, startTime, endTime) build FilterInputs automatically. SCOPE: with a global or multi-account token an unscoped listing spans every account; pass scopeIds (and scopeType SITE for sites) for the account or site the user named. Each alert carries accountId, accountName, siteId and siteName (where the alert is now). For deeper analysis, follow up with uam_get_alert.`,
+    description: `List UAM (Unified Alert Management) alerts via GraphQL. The PRIMARY alert API in S1, covers all alert types (EDR, STAR, cloud, identity, third-party). Uses the correct FilterInput schema: dateTimeRange { start, end } for time windows (epoch ms). For time-scoped searches pass startTime/endTime: this tool sends dateTimeRange, the field the UAM schema actually accepts (date_range or dateRange is rejected).Convenience params (status, severity, startTime, endTime) build FilterInputs automatically. SCOPE: on a token that reaches more than one account pass scopeIds (and scopeType SITE for sites) for the account or site the user named; a listing with none is refused (scope guard), and scopeIds ["all"] lists every account only on an explicit user request. Each alert carries accountId, accountName, siteId and siteName (where the alert is now). For deeper analysis, follow up with uam_get_alert.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -414,7 +414,7 @@ export const tools = [
         scopeIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional. Account (or site) ids to list alerts for. A global or multi-account token lists alerts from EVERY account it can reach when this is omitted; pass the account the user named. Each alert in the response carries accountId, accountName, siteId and siteName.',
+          description: 'Optional. Account (or site) ids to list alerts for. Required on a token that reaches more than one account (the scope guard refuses a listing without it); pass the account the user named. ["all"] lists every account, only on an explicit user request. Each alert in the response carries accountId, accountName, siteId and siteName.',
         },
         scopeType: {
           type: 'string',

@@ -26,6 +26,15 @@ primitive skills, and validates.
 Use this skill when the user wants to deploy or tailor a whole solution. For a single query,
 parser, dashboard, or workflow, use the matching primitive skill directly.
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Solution catalog
 
 | Solution | What it does | Playbook |

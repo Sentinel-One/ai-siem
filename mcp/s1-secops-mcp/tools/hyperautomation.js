@@ -36,7 +36,7 @@ export const tools = [
   // ─── ha_list_workflows ────────────────────────────────────────────────────
   {
     name: 'ha_list_workflows',
-    description: `List SentinelOne Hyperautomation workflows. Returns workflow ID, version_id (revisionId for ha_get_workflow), name, state, status, trigger types, action types, scope, and timestamps. Supports filtering by accountIds or siteIds, state, and sorting. Use accountIds for one account (account- and site-level workflows) and siteIds for specific sites; with neither, a global token lists every account's workflows. State values: active, inactive, deactivated, draft. Requires Hyper Automate.view permission.`,
+    description: `List SentinelOne Hyperautomation workflows. Returns workflow ID, revisionId (pass it to ha_get_workflow), name, state, status, trigger types, action types, scope, and timestamps. Supports filtering by accountIds or siteIds, state, and sorting. Use accountIds for one account (account- and site-level workflows) and siteIds for specific sites; on a token that reaches more than one account a call with neither is refused (scope guard). State values: active, inactive, deactivated, draft. Requires Hyper Automate.view permission.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -52,7 +52,7 @@ export const tools = [
         },
         accountIds: {
           type: 'string',
-          description: 'Comma-separated account IDs to scope results to. A global or multi-account token lists workflows from EVERY account it can reach when both accountIds and siteIds are omitted; pass the account the user named. siteIds alone misses account-level workflows.',
+          description: 'Comma-separated account IDs to scope results to. On a token that reaches more than one account, pass accountIds or siteIds (the scope guard refuses a call with neither); "all" lists every account and is only for an explicit user request. siteIds alone misses account-level workflows.',
         },
         nameContains: {
           type: 'string',
@@ -123,7 +123,7 @@ export const tools = [
   // ─── ha_get_workflow ──────────────────────────────────────────────────────
   {
     name: 'ha_get_workflow',
-    description: `Get a single Hyperautomation workflow by workflowId and revisionId. The revisionId (= workflow.version_id) is returned by ha_list_workflows; always pass both IDs for a direct fetch. If revisionId is omitted, the tool will scan the first page of workflows to find the current revision, which is slower. Returns the full workflow object including trigger configuration, action steps, integration dependencies, scope, and version metadata.`,
+    description: `Get a single Hyperautomation workflow by workflowId and revisionId. The revisionId is returned by ha_list_workflows; always pass both IDs for a direct fetch. If revisionId is omitted, the tool will scan the first page of workflows to find the current revision, which is slower. Returns the full workflow object including trigger configuration, action steps, integration dependencies, scope, and version metadata.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -133,7 +133,7 @@ export const tools = [
         },
         revisionId: {
           type: 'string',
-          description: 'Workflow version/revision UUID (= workflow.version_id from ha_list_workflows). Provide this to avoid an extra list call.',
+          description: 'Workflow revision UUID (revisionId from ha_list_workflows). Provide this to avoid an extra list call.',
         },
       },
       required: ['workflowId'],
@@ -154,10 +154,8 @@ export const tools = [
         });
         const found = (listResult?.data || []).find(item => item.id === workflowId);
         if (!found) {
-          return JSON.stringify({
-            error: `Workflow ${workflowId} not found in the first 200 results. ` +
-              'Provide revisionId directly (from ha_list_workflows) for an exact fetch.',
-          });
+          throw new Error(`Workflow ${workflowId} not found in the first 200 results. ` +
+            'Provide revisionId directly (from ha_list_workflows) for an exact fetch.');
         }
         resolvedRevisionId = found.workflow?.version_id;
       }
@@ -296,7 +294,7 @@ export const tools = [
   // ─── ha_export_workflow ───────────────────────────────────────────────────
   {
     name: 'ha_export_workflow',
-    description: `Export Hyperautomation workflows as a ZIP archive. Returns metadata about the ZIP (size, content-type) plus the first 200 bytes of the base64-encoded content. NOTE: there is no per-workflow filter; the API returns every workflow in scope. Use ha_get_workflow to read a specific workflow's JSON definition instead. Scope with accountIds or siteIds: on a scoped tenant an unscoped call can return a 403 "Insufficient permissions" that is really a scoping problem, the same misleading failure ha_import_workflow documents. On a global or multi-account token an unscoped export succeeds and holds EVERY account's workflows (measured 253 KB against 26 KB for one account), so pass the account the user named. Requires Hyper Automate.view permission.`,
+    description: `Export Hyperautomation workflows as a ZIP archive. Returns metadata about the ZIP (size, content-type) plus the first 200 bytes of the base64-encoded content. NOTE: there is no per-workflow filter; the API returns every workflow in scope. Use ha_get_workflow to read a specific workflow's JSON definition instead. Scope with accountIds or siteIds: on a scoped tenant an unscoped call can return a 403 "Insufficient permissions" that is really a scoping problem, the same misleading failure ha_import_workflow documents. On a token that reaches more than one account an unscoped export is refused (scope guard); pass the account the user named. Requires Hyper Automate.view permission.`,
     inputSchema: {
       type: 'object',
       properties: {

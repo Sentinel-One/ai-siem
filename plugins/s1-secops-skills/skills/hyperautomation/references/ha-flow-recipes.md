@@ -17,7 +17,9 @@ wait fails BOTH ways: too short returns `data: null` (still running); too long r
 the query is done. Required pattern (tenant-validated 2026-06-25):
 
 1. **Launch**: `POST {{Connection.protocol}}{{Connection.url}}/sdl/v2/api/queries` with body
-   `{"queryType":"PQ","tenant":true,"startTime":...,"endTime":...,"queryPriority":"HIGH","pq":{"query":...,"resultType":"TABLE"}}`.
+   `{"queryType":"PQ","tenant":false,"accountIds":["<accountId>"],"startTime":...,"endTime":...,"queryPriority":"HIGH","pq":{"query":...,"resultType":"TABLE"}}`.
+   Scope it to the account the workflow serves. Use `"tenant":true` only when the connection's token
+   reaches a single account, or the workflow is meant to cover every account.
    Capture `body.id` AND the `X-Dataset-Query-Forward-Tag` response header (mandatory, session-scoped,
    echoed on every GET/DELETE) into local vars. Extract the header case-insensitively with JQ:
    `{{Function.JQ(launch-slug.headers, "to_entries | map(select(.key|ascii_downcase==\"x-dataset-query-forward-tag\")) | .[0].value", true)}}`.

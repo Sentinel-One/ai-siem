@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.7.0 (image `sentinelone/secops-mcps:1.7.0`, plugin 1.4.12), 2026-12-16
+
+### s1-secops-mcp: added
+
+- Scope guard (`lib/scope-guard.js`, [docs/scope.md](../../plugins/s1-secops-skills/docs/scope.md)). The server reads what the token reaches (`GET /web/api/v2.1/user` and `GET /web/api/v2.1/accounts?countOnly=true`) and keeps the answer for five minutes. On a token that reaches more than one account, a guarded tool with no scope is refused before any request: `scope_required` lists the reachable accounts when there are up to `S1_MAX_TENANT_ACCOUNTS` (default 100), and `tenant_wide_blocked` refuses above that. Account-level and site-level tokens are unchanged.
+- The scope value `"all"` asks for every account explicitly (`scope: "all"`, `scopeIds: ["all"]`, `accountIds: "all"`, `filters.accountIds: "all"`). It runs up to `S1_MAX_TENANT_ACCOUNTS` accounts; above that only `S1_ALLOW_TENANT_WIDE=true` in the server environment allows it. `"all"` skips `S1_SCOPE` for that call.
+- `powerquery_run` and `powerquery_enumerate_sources` take a comma-separated account list in `scope`, sent as `tenant: false` with `accountIds`. A list longer than `S1_MAX_TENANT_ACCOUNTS` is refused on any token.
+- `S1_SCOPE` is the default scope for every guarded tool on a multi-account token (on a one-account token only the PowerQuery and Data Lake tools read it), including `uam_list_alerts`, `case_list`, the asset inventory tools, `ha_list_workflows`, `ha_import_workflow`, `ha_export_workflow` and `dac_export`.
+- Guarded results carry `scopeApplied.guard` (mode, scope, `accountIds` or `ids`, account count where known). `scopeApplied` from `powerquery_run` reports `accountCount`.
+- `lrqRun` refuses a launch with no scope on a multi-account token even when it is reached without the tool gate.
+- `s1_api_post` to `/sdl/v2/api/queries` follows the `powerquery_run` rule: on a multi-account token it needs numeric `accountIds` and `tenant: false`. Encoded or unusual spellings of the path are held to the same rule.
+- Scope ids must be numeric; a blank value counts as no scope, and `"all"` cannot be combined with ids. `scopeType` must be `ACCOUNT` or `SITE`. `ha_import_workflow` refuses `"all"`. `dac_export` with rule or group ids needs no account scope.
+- `s1_api_get` and `s1_api_post` add a `scopeWarning` on a multi-account token to a request that names no account or site: `agents`, `threats` or `cloud-detection/alerts` requests (a query string in the path counts; one object by id is not warned), and console GraphQL queries sent with `s1_api_post` (mutations are not warned). Group, agent and computer-name filters also count as a scope.
+- `s1-secops-mcp setup` offers to store `S1_SCOPE` when the token reaches more than one account.
+
+### s1-secops-mcp: changed
+
+- Every tool is classified in `lib/scope-guard.js`; `tests/scope-guard-1.7.0.test.mjs` fails on a tool with no class and covers account, site and multi-account tokens, the cap at exactly 100 and at 101, `"all"`, account lists, the operator setting, `S1_SCOPE` defaults and a token whose reach cannot be read.
+- Guarded tool descriptions state the scope rule.
+- Read-only mode treats `POST /web/api/v2.1/xdr/graph-explorer/query/management/query` (save a graph query) as a write. Graph explorer query and subgraph POSTs stay allowed.
+- The Docker launchers (`s1-secops-mcp-launch.sh`, `s1-secops-mcp-launch.ps1`) pass `S1_MAX_TENANT_ACCOUNTS` and `S1_ALLOW_TENANT_WIDE` to the container when the client sets them.
+- The `s1_api_*` tools send `Authorization: Bearer` on `/web/api/v2.1/saved-filters/` paths (saved table filters, such as Inventory and alert views), which refuse `ApiToken`.
+- `ha_get_workflow` returns an error when the workflow is not found without a `revisionId`. `ha_list_workflows` and `ha_get_workflow` describe the id as `revisionId`.
+- `dac_export` states that rules already managed as code are not exported.
+- `tests/lifecycle-live.mjs` (`npm run test:lifecycle-live`) runs create, read, update and delete round trips through the MCP tools against a lab site and checks that nothing is left behind.
+
+### Skills (plugin 1.4.12)
+
+- `scope_guard.py` (in `mgmt-console-api`, `sdl-api` and `sdl-solutions`) applies the same rules to the Python runners: `pq.py`, `inspect_source.py`, `lrq_sliced.py`, the `SDLClient` query methods and `tools/mgmt_api_notes_retest.py`. They take `--scope` (`scope=` in `pq.run_pq`), refuse an unscoped query on a multi-account token with `scope_required` or `tenant_wide_blocked`, and return `scopeApplied`. They read `S1_SCOPE` from the environment or the OS keychain and keep the reach for five minutes. On a site-level token, when the launch that names the account is refused, `pq.py` and `lrq_sliced.py` rerun it with `tenant: true` and the `site.id` filter. `tests/test_scope_guard.py` covers it.
+- `S1Client` sends `Authorization: Bearer` on `/sdl/v2/api/` and `/web/api/v2.1/saved-filters/` paths and `ApiToken` elsewhere.
+- New reversible lifecycle tests in `mgmt-console-api/tests`: threat triage, blocklist (restrictions), asset tags and dynamic tag rules, groups, Deep Visibility and Inventory saved filters, Hyperautomation connections (create, rename, delete) and workflow runs, platform detection rules and RemoteOps scripts. Every lifecycle test names its scope, fails on a refusal and cleans up in `finally`. Coverage and run commands: [docs/testing.md](../../plugins/s1-secops-skills/docs/testing.md).
+- The bundled Management Console API specification adds the saved table filter routes (`/saved-filters/filters`) and the Hyperautomation connection routes, the scope field on saved endpoint filters and the Tag Manager type value, and points `/xdr/filters` and asset tag rule creation to the routes the Operations Center uses: 843 operations, all confirmed against a live console.
+- `hyperautomation/references/connections.md` documents editing a connection (`PATCH`) and deleting one. The Filters and Dynamic tag rules notes in `mgmt-console-api` cover the routes the console uses for Inventory saved filters and tag rules.
+- CLAUDE.md and every SKILL.md start with a token scope step: read what the token reaches, and on a multi-account token ask which account or site to use.
+- LRQ examples send `tenant: false` with `accountIds` instead of `tenant: true`.
+
 ## 1.6.9 (image `sentinelone/secops-mcps:1.6.9`, plugin 1.4.12), 2026-12-16
 
 ### s1-secops-mcp: added

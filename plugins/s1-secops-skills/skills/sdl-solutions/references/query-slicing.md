@@ -129,7 +129,7 @@ command line):
 ```bash
 python3 sdl-solutions/scripts/lrq_sliced.py \
   --query "dataSource.name='FortiGate' | group n=count(), first=min(timestamp), last=max(timestamp) by src_ip" \
-  --days 30 --slices 15 --workers 15 \
+  --days 30 --slices 15 --workers 15 --scope "<accountId>" \
   --keys src_ip --sum n --min first --max last --limit 100
 ```
 
@@ -137,14 +137,15 @@ Output is JSON: `columns`, `values` (merged, sorted by the first `--sum` column)
 (summed), and `stats` (`slices`, `calls`, `launches`, `launch_429`, `splits`, `retries`,
 `wall_s`). Add
 `--edr-strict` on SentinelOne EDR queries so a mistyped field fails with HTTP 400 instead of
-returning nothing; `--account-ids` scopes the query explicitly (`tenant: true` spans every
-account the token can reach, all of them on a global or multi-account token).
+returning nothing. `--scope` takes `"<accountId>"`, `"<accountId>:<siteId>"`, a comma list or
+`"all"` (default: `S1_SCOPE`). On a token that reaches more than one account the runner refuses
+to start without one; ask the user which account or site to use.
 
 As a library:
 
 ```python
 from lrq_sliced import LRQClient, run_sliced, Merge
-c = LRQClient(console_url, token)                       # 25 calls/s, shared by all slices
+c = LRQClient(console_url, token, scope="<accountId>")  # 25 calls/s, shared by all slices
 res = run_sliced(c, query, start, end, slices=15, workers=15,
                  merge=Merge(keys=["src_ip"], sum=["n"], min=["first"], max=["last"]))
 ```
@@ -168,8 +169,8 @@ vs 14,131,685 (the window moved between runs).
   together exceed it.
 - **A slice is bound to the forward tag of its own launch.** Poll and cancel with that tag only.
 - **Scope every slice explicitly.** `tenant: true` spans every account the token can reach, and
-  the `S1-Scope` header does not narrow a multi-account token. Pass `account_ids` (Python) or a
-  `scope` (MCP, 1.5.3+, which sends `tenant: false` + `accountIds` on every slice) for one
-  account.
+  the `S1-Scope` header does not narrow a multi-account token. Pass `scope` (Python or MCP); both
+  send `tenant: false` + `accountIds` on every slice and refuse an unscoped run on a
+  multi-account token.
 - **The SDL per-IP limit (60 burst / 30 req/s, published for 2026-09-10) covers this host too.**
   It was not enforced when measured, which is one more reason to stay at 25 calls/s.

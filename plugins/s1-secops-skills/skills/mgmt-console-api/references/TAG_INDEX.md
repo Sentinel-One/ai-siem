@@ -1,6 +1,6 @@
 # SentinelOne API: Tag Index
 
-120 tags, 834 operations total. Spec: S-26.4.2 build 23, downloaded 2026-12-15.
+120 tags, 843 operations total. Spec: S-26.4.2 build 23, downloaded 2026-12-15.
 
 Read the reference file for the tag(s) relevant to the user's task. Each file lists every endpoint in that group with params, top-level body fields, descriptions, and required permissions. For one operation's full request body, run `scripts/describe_endpoint.py METHOD PATH`.
 
@@ -33,7 +33,7 @@ Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets,
 | Exclusion Hits | 2 | `references/tags/Exclusion_Hits.md` |
 | Exclusions and Blocklist | 16 | `references/tags/Exclusions_and_Blocklist.md` |
 | Exclusions v2.1 | 8 | `references/tags/Exclusions_v2_1.md` |
-| Filters | 14 | `references/tags/Filters.md` |
+| Filters | 18 | `references/tags/Filters.md` |
 | Firewall Control | 17 | `references/tags/Firewall_Control.md` |
 | Forensics | 4 | `references/tags/Forensics.md` |
 | Gateways | 3 | `references/tags/Gateways.md` |
@@ -42,7 +42,7 @@ Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets,
 | Graph Query Management | 6 | `references/tags/Graph_Query_Management.md` |
 | Groups | 10 | `references/tags/Groups.md` |
 | Hashes | 1 | `references/tags/Hashes.md` |
-| Hyperautomation | 19 | `references/tags/Hyperautomation.md` |
+| Hyperautomation | 24 | `references/tags/Hyperautomation.md` |
 | Identity AD Service - Actions | 2 | `references/tags/Identity_AD_Service_Actions.md` |
 | Identity AD Service - Configuration | 7 | `references/tags/Identity_AD_Service_Configuration.md` |
 | Identity AD Service - Connector | 5 | `references/tags/Identity_AD_Service_Connector.md` |

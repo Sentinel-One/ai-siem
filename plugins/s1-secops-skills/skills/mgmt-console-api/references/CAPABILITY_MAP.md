@@ -1,6 +1,6 @@
 # Capability map
 
-Compact per-tag capability summary showing the common verb+resource shapes across all 834 operations. Use this as your first stop when you know *what* you want to do ("list", "count", "isolate") but not the exact path. For a specific endpoint use `search_endpoints.py` instead.
+Compact per-tag capability summary showing the common verb+resource shapes across all 843 operations. Use this as your first stop when you know *what* you want to do ("list", "count", "isolate") but not the exact path. For a specific endpoint use `search_endpoints.py` instead.
 
 Symbols: L=list (GET collection), G=get-one (GET /{id}), C=count (GET /count or GET list?countOnly=true, always GET, never POST), E=export (GET /export, always GET, never POST), A=action (POST /actions/…), F=filters/facets, S=search (POST free-text or autocomplete), X=create/update/delete (mutating), ✓=confirmed working on this tenant (see tenant_capabilities.md).
 
@@ -41,6 +41,7 @@ Symbols: L=list (GET collection), G=get-one (GET /{id}), C=count (GET /count or 
 | Exclusions and Blocklist | `restrictions` | 7 | GLX | 2/7✓ |
 | Exclusions v2.1 | `unified-exclusions` | 8 | ELX | 2/8✓ |
 | Filters | `filters` | 9 | FX | 2/9✓ |
+| Filters | `saved-filters` | 4 | FX | 0/4✓ |
 | Filters | `xdr` | 5 | FX | 0/5✓ |
 | Firewall Control | `firewall-control` | 17 | EGLX | 3/17✓ |
 | Forensics | `applications` | 4 | EGL | 0/4✓ |
@@ -50,7 +51,7 @@ Symbols: L=list (GET collection), G=get-one (GET /{id}), C=count (GET /count or 
 | Graph Query Management | `xdr` | 6 | LX | 0/6✓ |
 | Groups | `groups` | 10 | GLX | 2/10✓ |
 | Hashes | `hashes` | 1 | L | 1/1✓ |
-| Hyperautomation | `hyper-automate` | 19 | EGLX | 2/19✓ |
+| Hyperautomation | `hyper-automate` | 24 | EGLX | 2/24✓ |
 | Identity AD Service - Actions | `identity` | 2 | A | 0/2✓ |
 | Identity AD Service - Configuration | `identity` | 7 | LX | 0/7✓ |
 | Identity AD Service - Connector | `identity` | 5 | LX | 0/5✓ |

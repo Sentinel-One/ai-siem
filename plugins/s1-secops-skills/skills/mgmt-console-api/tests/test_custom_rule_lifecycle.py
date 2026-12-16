@@ -1,32 +1,37 @@
 """
 Custom Detection Rule lifecycle round-trip test, REVERSIBLE.
 
-Exercises the full rule CRUD pattern against /cloud-detection/rules:
+Exercises the full rule CRUD pattern against /cloud-detection/rules, with the
+account or site named on every call:
 
-    CREATE  POST   /web/api/v2.1/cloud-detection/rules
-    LIST    GET    /web/api/v2.1/cloud-detection/rules?name__contains=<run_tag>
-    UPDATE  PUT    /web/api/v2.1/cloud-detection/rules/{rule_id}
-    DELETE  DELETE /web/api/v2.1/cloud-detection/rules  (body filter: {ids: [...]})
-    VERIFY  GET    /web/api/v2.1/cloud-detection/rules?name__contains=<run_tag>
+    CREATE  POST   /web/api/v2.1/cloud-detection/rules        (filter: {accountIds|siteIds})
+    LIST    GET    /web/api/v2.1/cloud-detection/rules?name__contains=<run_tag>&isLegacy=false&<scope>
+    READ    GET    /web/api/v2.1/cloud-detection/rules?ids=<id>&isLegacy=false&<scope>
+    UPDATE  PUT    /web/api/v2.1/cloud-detection/rules/{rule_id}   (read back by id)
+    DELETE  DELETE /web/api/v2.1/cloud-detection/rules        (body filter: {ids: [...], <scope>})
+    VERIFY  GET    /web/api/v2.1/cloud-detection/rules?ids=<id>&isLegacy=false&<scope>
 
 The rule is created with ``status: "Disabled"`` so it never fires against
-live telemetry, meaning zero blast radius: no alerts generated, no
-analyst inboxes touched, no SOC noise. The test asserts the server keeps
-status=="Draft" (Draft is the server-side name for a rule that has never
-been activated) throughout the lifecycle.
+live telemetry: no alerts generated, no analyst inboxes touched. The server
+stores a never-activated rule as status "Draft".
 
 Scope
 -----
-The rule is scoped to the **first account** visible to the token. This
-avoids the "Filter args is not compatible with user scope" 403 that
-tenant-scope (filter={}) produces on multi-account tokens.
+A rule write or list that names no account or site is treated as global
+scope, and an account- or site-level token then gets a 403. The test resolves
+one scope: --site-id wins, then --account-id; with neither flag the token must
+reach exactly one account, which is used. VERIFY reads by id at that scope,
+and the same read is first proven to return the rule, so an absent rule after
+DELETE means it is gone, not that the read could not see it.
 
 Usage
 -----
-    python tests/test_custom_rule_lifecycle.py
-    python tests/test_custom_rule_lifecycle.py --keep    # leave the rule
+    python tests/test_custom_rule_lifecycle.py --site-id <site id>
+    python tests/test_custom_rule_lifecycle.py --account-id <account id>
+    python tests/test_custom_rule_lifecycle.py --site-id <id> --keep    # leave the rule
 
-Exit code 0 on full round-trip success, non-zero on any step failure.
+Exit code 0 on full round-trip success, non-zero on any step failure. The
+created rule is deleted in a finally block unless --keep is set.
 """
 from __future__ import annotations
 
@@ -57,155 +62,192 @@ def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def _pick_account_id(client: S1Client) -> str:
-    resp = client.get("/web/api/v2.1/accounts", params={"limit": 1})
-    data = resp.get("data") or []
-    if not data:
-        raise RuntimeError("No accounts visible to this token")
-    return data[0]["id"]
+def resolve_scope(client: S1Client, account_id: Optional[str],
+                  site_id: Optional[str]) -> Dict[str, List[str]]:
+    if site_id:
+        return {"siteIds": [site_id]}
+    if account_id:
+        return {"accountIds": [account_id]}
+    resp = client.get("/web/api/v2.1/accounts", params={"limit": 2})
+    accts = resp.get("data") or []
+    total = (resp.get("pagination") or {}).get("totalItems") or len(accts)
+    if total != 1:
+        raise SystemExit(f"token reaches {total} accounts: pass --site-id or --account-id")
+    return {"accountIds": [accts[0]["id"]]}
 
 
-def create_rule(client: S1Client, name: str, account_id: str) -> Dict[str, Any]:
-    body = {
+def _scope_params(scope: Dict[str, List[str]]) -> Dict[str, str]:
+    return {k: ",".join(v) for k, v in scope.items()}
+
+
+def _rule_body(name: str, description: str, severity: str,
+               scope: Dict[str, List[str]]) -> Dict[str, Any]:
+    return {
         "data": {
             "name": name,
-            "description": f"Smoke-test rule run_tag={RUN_TAG}. Safe to delete.",
-            "severity": "Low",
+            "description": description,
+            "severity": severity,
             "expirationMode": "Permanent",
             "queryType": "events",
             "status": "Disabled",
             "s1ql": SAFE_QUERY,
         },
-        "filter": {"accountIds": [account_id]},
+        "filter": dict(scope),
     }
+
+
+def create_rule(client: S1Client, name: str, scope: Dict[str, List[str]]) -> Dict[str, Any]:
+    body = _rule_body(name, f"Smoke-test rule run_tag={RUN_TAG}. Safe to delete.",
+                      "Low", scope)
     resp = client.post("/web/api/v2.1/cloud-detection/rules", json_body=body)
     data = resp.get("data") or {}
     if not data.get("id"):
-        raise RuntimeError(f"CREATE returned no id. Response: {resp}")
+        raise RuntimeError(f"CREATE returned no id. Response keys: {sorted(resp)}")
     return data
 
 
 def update_rule(client: S1Client, rule_id: str, name: str,
-                account_id: str, new_description: str) -> Dict[str, Any]:
-    body = {
-        "data": {
-            "name": name,
-            "description": new_description,
-            "severity": "Medium",   # changed field
-            "expirationMode": "Permanent",
-            "queryType": "events",
-            "status": "Disabled",
-            "s1ql": SAFE_QUERY,
-        },
-        "filter": {"accountIds": [account_id]},
-    }
+                scope: Dict[str, List[str]], new_description: str) -> Dict[str, Any]:
+    body = _rule_body(name, new_description, "Medium", scope)   # severity changes
     return client.put(f"/web/api/v2.1/cloud-detection/rules/{rule_id}",
                       json_body=body)
 
 
 def list_by_name_contains(client: S1Client, needle: str,
-                          account_id: str) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    for item in client.iter_items(
-        "/web/api/v2.1/cloud-detection/rules",
-        params={"name__contains": needle, "accountIds": account_id,
-                "limit": 100},
-    ):
-        out.append(item)
-    return out
+                          scope: Dict[str, List[str]]) -> List[Dict[str, Any]]:
+    params: Dict[str, Any] = {"name__contains": needle, "isLegacy": "false",
+                              "limit": 100}
+    params.update(_scope_params(scope))
+    return list(client.iter_items("/web/api/v2.1/cloud-detection/rules", params=params))
+
+
+def get_by_id(client: S1Client, rule_id: str,
+              scope: Dict[str, List[str]]) -> Optional[Dict[str, Any]]:
+    params: Dict[str, Any] = {"ids": rule_id, "isLegacy": "false", "limit": 10}
+    params.update(_scope_params(scope))
+    resp = client.get("/web/api/v2.1/cloud-detection/rules", params=params)
+    return next((r for r in (resp.get("data") or []) if r.get("id") == rule_id), None)
 
 
 def delete_rule(client: S1Client, rule_id: str,
-                account_id: str) -> Dict[str, Any]:
-    body = {"filter": {"accountIds": [account_id], "ids": [rule_id]}}
-    return client.request("DELETE", "/web/api/v2.1/cloud-detection/rules",
-                          json_body=body)
+                scope: Dict[str, List[str]]) -> Dict[str, Any]:
+    body = {"filter": {"ids": [rule_id], **scope}}
+    return client.delete("/web/api/v2.1/cloud-detection/rules", json_body=body)
+
+
+def _lifecycle(client: S1Client, rule_id: str, scope: Dict[str, List[str]],
+               keep: bool) -> int:
+    """LIST, READ, UPDATE, DELETE, VERIFY for an already created rule."""
+    # --- 2. LIST (name__contains at the scope) ---
+    time.sleep(1)
+    _log(f"LIST: rules where name__contains={RUN_TAG!r}")
+    try:
+        hits = list_by_name_contains(client, RUN_TAG, scope)
+    except S1APIError as e:
+        _log(f"LIST FAILED: HTTP {e.status} {e}")
+        return 6
+    if not any(h.get("id") == rule_id for h in hits):
+        _log(f"LIST FAILED: created rule {rule_id} not listed at its scope; "
+             f"{len(hits)} hit(s)")
+        return 6
+    _log(f"LIST ok: {len(hits)} hit(s); created rule present")
+
+    # --- 3. READ by id (proves the VERIFY read can see the rule) ---
+    try:
+        rule = get_by_id(client, rule_id, scope)
+    except S1APIError as e:
+        _log(f"READ FAILED: HTTP {e.status} {e}")
+        return 7
+    if not rule:
+        _log(f"READ FAILED: rule {rule_id} not returned by ids at its scope")
+        return 7
+    _log(f"READ ok: status={rule.get('status')!r} severity={rule.get('severity')!r}")
+    if rule.get("status") not in ("Draft", "Disabled"):
+        _log(f"READ FAILED: status {rule.get('status')!r}, expected Draft or Disabled")
+        return 7
+
+    # --- 4. UPDATE, then read back ---
+    new_desc = f"Smoke-test rule run_tag={RUN_TAG}, updated at " \
+               f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}"
+    _log(f"UPDATE: PUT /cloud-detection/rules/{rule_id} (severity -> Medium)")
+    try:
+        update_rule(client, rule_id, RULE_NAME, scope, new_desc)
+    except S1APIError as e:
+        _log(f"UPDATE FAILED: HTTP {e.status} {e}")
+        return 3
+    after = get_by_id(client, rule_id, scope) or {}
+    if after.get("severity") != "Medium" or after.get("description") != new_desc:
+        _log(f"UPDATE FAILED: read-back severity={after.get('severity')!r}, "
+             f"description updated={after.get('description') == new_desc}")
+        return 3
+    _log("UPDATE ok: severity and description read back")
+
+    if keep:
+        _log(f"KEEP flag set. Leaving rule {rule_id} (name={RULE_NAME!r})")
+        return 0
+
+    # --- 5. DELETE ---
+    _log(f"DELETE: rule_id={rule_id}")
+    try:
+        del_resp = delete_rule(client, rule_id, scope)
+    except S1APIError as e:
+        _log(f"DELETE FAILED: HTTP {e.status} {e}")
+        return 4
+    affected = (del_resp.get("data") or {}).get("affected")
+    if affected != 1:
+        _log(f"DELETE FAILED: affected={affected}, expected 1")
+        return 4
+    _log(f"DELETE ok: affected={affected}")
+
+    # --- 6. VERIFY by id at the same scope ---
+    time.sleep(1)
+    if get_by_id(client, rule_id, scope):
+        _log(f"VERIFY FAILED: rule {rule_id} still present after delete")
+        return 5
+    _log("VERIFY ok: rule removed")
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--keep", action="store_true",
                     help="do not delete the test rule after the run")
+    ap.add_argument("--account-id", help="create the rule at this account")
+    ap.add_argument("--site-id", help="create the rule at this site")
     args = ap.parse_args()
 
     client = S1Client(timeout=30)
-    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}")
-
-    try:
-        account_id = _pick_account_id(client)
-    except Exception as e:
-        _log(f"could not resolve account id: {e}")
-        return 1
-    _log(f"account_id={account_id}  rule_name={RULE_NAME!r}")
+    scope = resolve_scope(client, args.account_id, args.site_id)
+    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}  scope={sorted(scope)[0]}")
 
     # --- 1. CREATE ---
-    _log("CREATE: POST /cloud-detection/rules (status=Disabled)")
+    _log(f"CREATE: POST /cloud-detection/rules (status=Disabled) name={RULE_NAME!r}")
     try:
-        created = create_rule(client, RULE_NAME, account_id)
+        created = create_rule(client, RULE_NAME, scope)
     except S1APIError as e:
         _log(f"CREATE FAILED: HTTP {e.status} {e}")
         return 2
     rule_id = created["id"]
     _log(f"CREATE ok: rule_id={rule_id}  status={created.get('status')!r}")
-    if created.get("status") not in ("Draft", "Disabled"):
-        _log(f"WARN: unexpected rule status {created.get('status')!r}, "
-             "expected Draft/Disabled; continuing")
 
-    # --- 2. LIST (name__contains) ---
-    time.sleep(1)
-    _log(f"LIST: rules where name__contains={RUN_TAG!r}")
-    hits = list_by_name_contains(client, RUN_TAG, account_id)
-    list_ok = any(h.get("id") == rule_id for h in hits)
-    if not list_ok:
-        _log(f"LIST consistency issue: created rule {rule_id} not surfaced "
-             f"by name__contains={RUN_TAG!r}. Hits: "
-             f"{[h.get('id') for h in hits]}")
-    else:
-        _log(f"LIST ok: {len(hits)} hit(s); created rule present")
-
-    # --- 3. UPDATE ---
-    new_desc = f"Smoke-test rule run_tag={RUN_TAG}, updated at " \
-               f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}"
-    _log(f"UPDATE: PUT /cloud-detection/rules/{rule_id} (bump severity → Medium)")
+    rc = 1
     try:
-        update_rule(client, rule_id, RULE_NAME, account_id, new_desc)
-    except S1APIError as e:
-        _log(f"UPDATE FAILED: HTTP {e.status} {e}")
-        _log(f"Manual cleanup: rule_id={rule_id}")
-        return 3
-    _log("UPDATE ok")
-
-    # --- 4. DELETE (unless --keep) ---
-    if args.keep:
-        _log(f"KEEP flag set. Leaving rule {rule_id} (name={RULE_NAME!r})")
-        return 0
-
-    _log(f"DELETE: rule_id={rule_id}")
-    try:
-        del_resp = delete_rule(client, rule_id, account_id)
-    except S1APIError as e:
-        _log(f"DELETE FAILED: HTTP {e.status} {e}")
-        _log(f"Manual cleanup: rule_id={rule_id}")
-        return 4
-    affected = (del_resp.get("data") or {}).get("affected")
-    _log(f"DELETE ok: affected={affected}")
-
-    # --- 5. VERIFY ---
-    time.sleep(1)
-    remaining = [h for h in list_by_name_contains(client, RUN_TAG, account_id)
-                 if h.get("id") == rule_id]
-    if remaining:
-        _log(f"VERIFY FAILED: rule {rule_id} still present after delete")
-        return 5
-    _log("VERIFY ok: rule removed")
-
-    if not list_ok:
-        _log("NOTE: LIST stage flagged a consistency issue earlier; "
-             "CREATE/UPDATE/DELETE/VERIFY still passed. Returning 0 but "
-             "investigate name__contains search indexing if this repeats.")
-
-    _log("Custom-rule lifecycle: CREATE → LIST → UPDATE → DELETE → VERIFY, ALL OK")
-    return 0
+        rc = _lifecycle(client, rule_id, scope, args.keep)
+    finally:
+        if not args.keep and rc != 0:
+            _log(f"CLEANUP (finally): delete rule {rule_id}")
+            try:
+                delete_rule(client, rule_id, scope)
+                time.sleep(1)
+                if get_by_id(client, rule_id, scope):
+                    _log(f"CLEANUP FAILED: rule still listed. Manual cleanup: rule_id={rule_id}")
+                else:
+                    _log("CLEANUP ok: rule absent")
+            except Exception as e:  # noqa: BLE001 - cleanup must not mask the real error
+                _log(f"CLEANUP FAILED: {e}. Manual cleanup: rule_id={rule_id}")
+    if rc == 0:
+        _log("Custom-rule lifecycle: CREATE -> LIST -> READ -> UPDATE -> DELETE -> VERIFY, ALL OK")
+    return rc
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Create a new endpoint tag**
 `operationId`: `_web_api_tag-manager_post`
 
-Each tag must contain a type (endpoints) and key, Value is optional but recommended. A description is optional.
+Each tag must contain a type (`agents`) and key, Value is optional but recommended. A description is optional.
 
 Required permissions: `Tag Management.create`
 

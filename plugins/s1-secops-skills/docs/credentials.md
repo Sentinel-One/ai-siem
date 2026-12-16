@@ -14,7 +14,8 @@ There is **no credentials file**. Values come from environment variables or the 
 | `S1_CONSOLE_API_TOKEN` | Mgmt Console REST, PowerQuery LRQ, UAM GraphQL, Purple AI GraphQL (including `purple_ai_query`), SDL config operations, UAM alert ingest, IOCs | Settings → Users → Service Users → Create Service User → copy the API token. |
 | `S1_HEC_INGEST_URL` | UAM alert ingest, raw log ingest | Region-specific ingest host, e.g. `https://ingest.us1.sentinelone.net`. Look up yours at [SentinelOne Endpoint URLs by Region](https://community.sentinelone.com/s/article/000004961). |
 | `S1_HEC_TOKEN` | Optional. Raw log ingest over the event collector (`hec_ingest`) | The SDL Log Write Key: Console → Singularity Data Lake → API Keys → Log Write Key. No API mints one. |
-| `S1_SCOPE` | Optional. Default `S1-Scope` for SDL calls when the token spans several sites or accounts | `<accountId>` or `<accountId>:<siteId>`. Most tools also take a per-call `scope`. |
+| `S1_SCOPE` | Optional. Default scope for the PowerQuery, SDL, UAM list, case list, asset inventory, Hyperautomation and Detection as Code tools when the token reaches more than one account | `<accountId>` or `<accountId>:<siteId>`. Most tools also take a per-call `scope`. `s1-secops-mcp setup` offers to set it. See [scope.md](scope.md). |
+| `S1_MAX_TENANT_ACCOUNTS`, `S1_ALLOW_TENANT_WIDE` | Optional. Scope guard limits | See [scope.md](scope.md). |
 | `VIRUSTOTAL_API_KEY` | Optional. The built-in `ti_vt_lookup` and `ti_vt_relationship` tools, which are listed only when it is stored | A VirusTotal API key from [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey). A free key allows 4 lookups a minute and 500 a day; some relationships (`related_threat_actors`, `similar_files`) need a premium key, and a 403 says so. Stored by `setup` (press Enter to skip). |
 | `SHODAN_API_KEY` | Optional. The built-in `ti_shodan_host` and `ti_shodan_dns` tools, which are listed only when it is stored | A Shodan API key from [account.shodan.io](https://account.shodan.io) (Account page, API key). Neither tool spends query credits. A free key may get "Requires membership or higher" for some hosts; a membership or higher key gives dependable results. Stored by `setup` (press Enter to skip). |
 
@@ -195,8 +196,8 @@ Use the host launcher instead. It reads the keychain on the host and hands the v
 
 | Host | Launcher |
 |---|---|
-| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.6.9] [--profile P] s1-secops-mcp` |
-| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.6.9] [-Profile P] s1-secops-mcp` |
+| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.0] [--profile P] s1-secops-mcp` |
+| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.0] [-Profile P] s1-secops-mcp` |
 
 Launcher options go before the server name; anything after it is passed to the server inside the container.
 
@@ -213,7 +214,7 @@ The resulting Claude Desktop config (`~/.local/bin/s1-secops-mcp-launch.sh confi
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.6.9", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.0", "s1-secops-mcp"] }
   }
 }
 ```

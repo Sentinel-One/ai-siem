@@ -17,6 +17,7 @@ Responses: 200 Successes, 401 Unauthorized access - please sign in and retry.
 `operationId`: `_web_api_remote-ops_forensics_collection-file-url_get`
 
 Returns collection file download pre-signed url
+
 Optional permissions: `Remote Ops Forensics.view`
 
 Parameters:
@@ -41,6 +42,7 @@ Required permissions: `Remote Ops Forensics.delete`
 Parameters:
 
 - `body` [body, v2_1.forensics.schema_DeleteProfilesRequestSchema]:
+  Body fields: `data`; `filter` (ids, accountIds, siteIds).
 
 Responses: 200 Delete was completed or partially completed., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -77,11 +79,13 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_remote-ops_forensics_collection-profiles_post`
 
 Create a Forensics Collection profile with provided artifacts on the specified scope. The profile name must be unique inside the scope, if the name already exists, Bad request error is returned.
+
 Optional permissions: `Remote Ops Forensics.create, Remote Ops Forensics.upload`
 
 Parameters:
 
 - `body` [body, v2_1.forensics.schema_CollectionProfileRequestSchema]:
+  Body fields: `data` required (description, artifacts, scopeLevel, name, scopeId).
 
 Responses: 200 Collection profile is created, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -113,6 +117,7 @@ Parameters:
 
 - `profile_id` [path, string] **required**: Profile ID. Example: "225494730938493804".
 - `body` [body, v2_1.forensics.schema_PutCollectionProfileRequestSchema]:
+  Body fields: `data` required (description, name, artifacts).
 
 Responses: 403 User has insufficient permission to perform such action, 404 Collection profile was not found, 200 Collection profile is updated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -144,6 +149,7 @@ Required permissions: `Remote Ops Forensics.view, Remote Ops Forensics.runForens
 Parameters:
 
 - `body` [body, remote_ops.schemas_StartCollectionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data` required (description, tag, collectionProfileId, destination).
 
 Responses: 202 Forensics collection has been started, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

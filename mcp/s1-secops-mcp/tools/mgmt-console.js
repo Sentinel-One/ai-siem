@@ -112,7 +112,7 @@ export const tools = [
   // ─── s1_api_get ───────────────────────────────────────────────────────────
   {
     name: 's1_api_get',
-    description: `Generic GET request to the SentinelOne Management Console REST API (v2.1). Use for ALL read operations: listing, counting, and exporting. The S1 API uses GET for every read: listing, counting, and exporting are always GET, never POST. The path should start with /web/api/v2.1/. Returns raw JSON response. For paginated endpoints, use the cursor or skip/limit params. Count examples: path="/web/api/v2.1/agents/count" returns {"data":{"total":N}}; path="/web/api/v2.1/threats" params={"countOnly":true} returns pagination.totalItems. Export example: path="/web/api/v2.1/threats/export" (no extra params). Get agents by IDs: path="/web/api/v2.1/agents" params={"ids":"<id1>,<id2>"} (comma-separated query param).
+    description: `Generic GET request to the SentinelOne Management Console REST API (v2.1). Use for ALL read operations: listing, counting, and exporting. The S1 API uses GET for every read: listing, counting, and exporting are always GET, never POST. The path starts with /web/api/v2.1/. Paths under /sdl/v2/api/ (the SDL REST API: datatables, saved searches) also work: the server sends them with "Bearer" auth, which that API requires, and "ApiToken" everywhere else. Returns raw JSON response. For paginated endpoints, use the cursor or skip/limit params. Count examples: path="/web/api/v2.1/agents/count" returns {"data":{"total":N}}; path="/web/api/v2.1/threats" params={"countOnly":true} returns pagination.totalItems. Export example: path="/web/api/v2.1/threats/export" (no extra params). Get agents by IDs: path="/web/api/v2.1/agents" params={"ids":"<id1>,<id2>"} (comma-separated query param).
 
 ⚠️ CLOUD-DETECTION RULES, MANDATORY isLegacy=false: For any GET listing on /cloud-detection/rules (name search, queryType filter, scope filter) or a single rule at /cloud-detection/rules/<id> you MUST pass params.isLegacy=false. Without it the API silently omits queryType="scheduled" PowerQuery rules and returns only events-type rules; there is no error, no warning, the response just lies by omission. This handler auto-injects isLegacy=false on those two path forms when the caller forgot it (other sub-paths such as /rules/export-vcs reject the parameter and are left alone), but always pass it explicitly so it shows up in audit logs. Promoting "empty response" to "tenant has zero scheduled detections" without isLegacy=false is the failure mode this guard exists to prevent. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
     inputSchema: {
@@ -120,8 +120,8 @@ export const tools = [
       properties: {
         path: {
           type: 'string',
-          pattern: '^/web/api/v2\\.1/',
-          description: 'API path starting with /web/api/v2.1/, e.g. "/web/api/v2.1/agents".',
+          pattern: '^/(web/api/v2\\.1|sdl/v2/api)/',
+          description: 'API path starting with /web/api/v2.1/ or /sdl/v2/api/, e.g. "/web/api/v2.1/agents" or "/sdl/v2/api/datatables".',
         },
         params: {
           type: 'object',
@@ -154,14 +154,14 @@ export const tools = [
   // ─── s1_api_post ──────────────────────────────────────────────────────────
   {
     name: 's1_api_post',
-    description: `Generic POST request to the SentinelOne Management Console REST API (v2.1). Use ONLY for write and action operations: create IOC, isolate agent, add exclusion, create custom detection rule, trigger RemoteOps, etc. The path should start with /web/api/v2.1/. NEVER use POST for listing, counting, or exporting; all reads are GET. POST to a read path returns HTTP 404 because the path does not exist in the API (e.g. POST /agents/ids, POST /threats/summary, POST /export/threats are all wrong). Before calling, verify the path exists with: python3 scripts/search_endpoints.py "<keyword>". The body is NOT auto-wrapped; pass the complete envelope, e.g. {"data": {...}, "filter": {...}}. IOC writes (/threat-intelligence/iocs) refuse a token whose user spans several accounts (HTTP 403, code 4030010): run them from an MCP entry whose token was minted at a single account or site (a separate keychain profile selected with S1_PROFILE).`,
+    description: `Generic POST request to the SentinelOne Management Console REST API (v2.1). Use ONLY for write and action operations: create IOC, isolate agent, add exclusion, create custom detection rule, trigger RemoteOps, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/; use powerquery_run for LRQ and the sdl_datatable_* tools for datatables). NEVER use POST for listing, counting, or exporting; all reads are GET. POST to a read path returns HTTP 404 because the path does not exist in the API (e.g. POST /agents/ids, POST /threats/summary, POST /export/threats are all wrong). Before calling, find the path with python3 scripts/search_endpoints.py "<keyword>" and read its body fields with python3 scripts/describe_endpoint.py POST <path> (mgmt-console-api skill). The body is NOT auto-wrapped; pass the complete envelope, e.g. {"data": {...}, "filter": {...}}. IOC writes (/threat-intelligence/iocs) refuse a token whose user spans several accounts (HTTP 403, code 4030010): run them from an MCP entry whose token was minted at a single account or site (a separate keychain profile selected with S1_PROFILE).`,
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          pattern: '^/web/api/v2\\.1/',
-          description: 'API path starting with /web/api/v2.1/, e.g. "/web/api/v2.1/threats/mark-as-threats".',
+          pattern: '^/(web/api/v2\\.1|sdl/v2/api)/',
+          description: 'API path starting with /web/api/v2.1/ or /sdl/v2/api/, e.g. "/web/api/v2.1/threats/analyst-verdict".',
         },
         body: {
           type: 'object',
@@ -198,14 +198,14 @@ export const tools = [
   // ─── s1_api_put ───────────────────────────────────────────────────────────
   {
     name: 's1_api_put',
-    description: `Generic PUT request to the SentinelOne Management Console REST API (v2.1). Use for full-replacement updates: update agent policies, replace exclusion rules, set system configuration, update firewall/device control rules, update group settings, etc. The path should start with /web/api/v2.1/. The body replaces the resource in full; include all required fields, not just the changed ones. Consult the swagger reference at references/tags/ in the mgmt-console-api skill before calling. Examples: path="/web/api/v2.1/accounts/{id}/policy" body={"data":{...policy fields...}}, path="/web/api/v2.1/system/configuration" body={"data":{...}}.`,
+    description: `Generic PUT request to the SentinelOne Management Console REST API (v2.1). Use for full-replacement updates: update agent policies, replace exclusion rules, set system configuration, update firewall/device control rules, update group settings, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/). The body replaces the resource in full; include all required fields, not just the changed ones. To see an endpoint's parameters, body fields and permissions before calling, run python3 scripts/describe_endpoint.py <METHOD> <path> in the mgmt-console-api skill. Examples: path="/web/api/v2.1/accounts/{id}/policy" body={"data":{...policy fields...}}, path="/web/api/v2.1/system/configuration" body={"data":{...}}.`,
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          pattern: '^/web/api/v2\\.1/',
-          description: 'API path starting with /web/api/v2.1/, e.g. "/web/api/v2.1/accounts/123/policy".',
+          pattern: '^/(web/api/v2\\.1|sdl/v2/api)/',
+          description: 'API path starting with /web/api/v2.1/ or /sdl/v2/api/, e.g. "/web/api/v2.1/accounts/123/policy".',
         },
         body: {
           type: 'object',
@@ -224,14 +224,14 @@ export const tools = [
   // ─── s1_api_delete ────────────────────────────────────────────────────────
   {
     name: 's1_api_delete',
-    description: `Generic DELETE request to the SentinelOne Management Console REST API (v2.1). Use for delete operations: delete IOCs (DELETE /web/api/v2.1/threat-intelligence/iocs), delete unified exclusions, delete custom detection rules, delete remote scripts, delete firewall/device control rules, delete tags, etc. The path should start with /web/api/v2.1/. Many S1 DELETE endpoints accept a filter body (e.g. IOCDeleteSchema uses accountId + one other field); pass it as the body param. Some accept query params only (body can be omitted). Consult the swagger reference at references/tags/ in the mgmt-console-api skill for the exact filter schema before calling. WARNING: deletions are irreversible. Confirm the target ID/filter before executing.`,
+    description: `Generic DELETE request to the SentinelOne Management Console REST API (v2.1). Use for delete operations: delete IOCs (DELETE /web/api/v2.1/threat-intelligence/iocs), delete unified exclusions, delete custom detection rules, delete remote scripts, delete firewall/device control rules, delete tags, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/). Many S1 DELETE endpoints accept a filter body (e.g. IOCDeleteSchema uses accountId + one other field); pass it as the body param. Some accept query params only (body can be omitted). Read the exact filter schema with python3 scripts/describe_endpoint.py DELETE <path> (mgmt-console-api skill) before calling. WARNING: deletions are irreversible. Confirm the target ID/filter before executing.`,
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          pattern: '^/web/api/v2\\.1/',
-          description: 'API path starting with /web/api/v2.1/, e.g. "/web/api/v2.1/threat-intelligence/iocs".',
+          pattern: '^/(web/api/v2\\.1|sdl/v2/api)/',
+          description: 'API path starting with /web/api/v2.1/ or /sdl/v2/api/, e.g. "/web/api/v2.1/threat-intelligence/iocs".',
         },
         body: {
           type: 'object',
@@ -250,14 +250,14 @@ export const tools = [
   // ─── s1_api_patch ─────────────────────────────────────────────────────────
   {
     name: 's1_api_patch',
-    description: `Generic PATCH request to the SentinelOne Management Console REST API (v2.1). Use for partial updates where only specific fields need to change without replacing the full resource. Less common in the S1 API than PUT, but used by some endpoints for partial config updates and field-level changes. The path should start with /web/api/v2.1/. Pass only the fields to change in the body. Consult the swagger reference at references/tags/ in the mgmt-console-api skill to confirm whether a given endpoint expects PUT (full replace) or PATCH (partial update).`,
+    description: `Generic PATCH request to the SentinelOne Management Console REST API (v2.1). Use for partial updates where only specific fields need to change without replacing the full resource. Rare in this API: most updates are PUT. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/). Pass only the fields to change in the body. Confirm the endpoint takes PATCH with python3 scripts/describe_endpoint.py PATCH <path> (mgmt-console-api skill).`,
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          pattern: '^/web/api/v2\\.1/',
-          description: 'API path starting with /web/api/v2.1/.',
+          pattern: '^/(web/api/v2\\.1|sdl/v2/api)/',
+          description: 'API path starting with /web/api/v2.1/ or /sdl/v2/api/.',
         },
         body: {
           type: 'object',
@@ -276,14 +276,14 @@ export const tools = [
   // ─── s1_api_download ──────────────────────────────────────────────────────
   {
     name: 's1_api_download',
-    description: `Download a BINARY response from the Management Console REST API (v2.1) and save it to a file on the machine running this MCP server. Use for anything the JSON tools cannot carry: RemoteOps fetched files (/web/api/v2.1/remote-scripts/fetch-files), threat file fetch (/web/api/v2.1/threats/fetch-file), exports that return CSV or ZIP, download-from-cloud links. Returns path, size, sha256 and content type only; the bytes never enter the context window. GET only, same origin pinning as s1_api_get.`,
+    description: `Download a BINARY response from the Management Console REST API (v2.1) and save it to a file on the machine running this MCP server. Use for anything the JSON tools cannot carry: RemoteOps fetched files (/web/api/v2.1/remote-scripts/fetch-files), threat file fetch (/web/api/v2.1/threats/fetch-file), exports that return CSV or ZIP, download-from-cloud links. Returns path, size, sha256 and content type only; the bytes never enter the context window. GET only, same origin pinning and auth choice as s1_api_get (Bearer for /sdl/v2/api/).`,
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          pattern: '^/web/api/v2\\.1/',
-          description: 'API path starting with /web/api/v2.1/.',
+          pattern: '^/(web/api/v2\\.1|sdl/v2/api)/',
+          description: 'API path starting with /web/api/v2.1/ or /sdl/v2/api/.',
         },
         params: {
           type: 'object',
@@ -368,7 +368,7 @@ export const tools = [
   // ─── uam_list_alerts ──────────────────────────────────────────────────────
   {
     name: 'uam_list_alerts',
-    description: `List UAM (Unified Alert Management) alerts via GraphQL. The PRIMARY alert API in S1, covers all alert types (EDR, STAR, cloud, identity, third-party). Uses the correct FilterInput schema: dateTimeRange { start, end } for time windows (epoch ms). For time-scoped searches pass startTime/endTime: this tool sends dateTimeRange, the field the UAM schema actually accepts (date_range or dateRange is rejected).Convenience params (status, severity, startTime, endTime) build FilterInputs automatically. SCOPE: with a global or multi-account token an unscoped listing spans every account; pass scopeIds (and scopeType SITE for sites) for the account or site the user named. Each alert carries accountId, accountName, siteId and siteName (where the alert is now). For deeper analysis, follow up with uam_get_alert.`,
+    description: `List UAM (Unified Alert Management) alerts via GraphQL. The PRIMARY alert API in S1, covers all alert types (EDR, STAR, cloud, identity, third-party). Uses the correct FilterInput schema: dateTimeRange { start, end } for time windows (epoch ms). For time-scoped searches pass startTime/endTime: this tool sends dateTimeRange, the field the UAM schema actually accepts (date_range or dateRange is rejected).Convenience params (status, severity, startTime, endTime) build FilterInputs automatically. SCOPE: on a token that reaches more than one account pass scopeIds (and scopeType SITE for sites) for the account or site the user named; a listing with none is refused (scope guard), and scopeIds ["all"] lists every account only on an explicit user request. Each alert carries accountId, accountName, siteId and siteName (where the alert is now). For deeper analysis, follow up with uam_get_alert.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -414,7 +414,7 @@ export const tools = [
         scopeIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional. Account (or site) ids to list alerts for. A global or multi-account token lists alerts from EVERY account it can reach when this is omitted; pass the account the user named. Each alert in the response carries accountId, accountName, siteId and siteName.',
+          description: 'Optional. Account (or site) ids to list alerts for. Required on a token that reaches more than one account (the scope guard refuses a listing without it); pass the account the user named. ["all"] lists every account, only on an explicit user request. Each alert in the response carries accountId, accountName, siteId and siteName.',
         },
         scopeType: {
           type: 'string',

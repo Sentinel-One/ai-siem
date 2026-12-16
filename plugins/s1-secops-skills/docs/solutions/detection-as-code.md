@@ -7,7 +7,7 @@ reviewed, versioned and traceable to a commit.
 
 This is part of the `sdl-solutions` skill. CI runs the official SentinelOne `detection-as-code`
 reference repository (GitHub Actions); Claude uses the s1-secops-mcp tools `dac_export`,
-`dac_diff` and `dac_apply` (1.6.1 or later) to bootstrap the repository and review changes.
+`dac_diff` and `dac_apply` (needs s1-secops-mcp 1.6.1 or later) to bootstrap the repository and review changes.
 
 ## Features
 

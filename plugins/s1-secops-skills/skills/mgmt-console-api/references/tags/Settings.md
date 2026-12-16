@@ -30,6 +30,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_AdSettingsPutSchema]:
+  Body fields: `data` required (enabled, host, port, username, rootDn, ssl, password).
 
 Responses: 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -61,6 +62,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_AdFqdnsPutSchema]:
+  Body fields: `data` required (admin, viewer); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -76,6 +78,7 @@ Required permissions: `Integrations.create`
 Parameters:
 
 - `body` [body, settings_AdSettingsPutSchema]:
+  Body fields: `data` required (enabled, host, port, username, rootDn, ssl, password).
 
 Responses: 404 Scope does not exist, 400 Invalid user input received. See error details for further i, 200 Data retrieved successfully, 401 Unauthorized access - please sign in and retry.
 
@@ -107,6 +110,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_MicrosoftSettingsPutSchema]:
+  Body fields: `data` required (enabled, url, inherits, expiryDate); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -122,6 +126,7 @@ Required permissions: `Integrations.create`
 Parameters:
 
 - `body` [body, settings_MicrosoftSettingsPutSchema]:
+  Body fields: `data` required (enabled, url, inherits, expiryDate); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 200 Data retrieved successfully, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -153,6 +158,7 @@ Required permissions: `Notifications.edit`
 Parameters:
 
 - `body` [body, notifications_schemas_NotificationSettingsPutSchema]:
+  Body fields: `data` required (configurations, notifications, lastModified); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -168,6 +174,7 @@ Required permissions: `Notifications.delete`
 Parameters:
 
 - `body` [body, notifications_schemas_CancelPendingEmailNotificationsPostSchema]:
+  Body fields: `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -204,6 +211,7 @@ Optional permissions: `Notifications.create`
 Parameters:
 
 - `body` [body, settings_NotificationRecipientSettingsPutSchema]:
+  Body fields: `data` required (id, name, email, sms, createdAt, updatedAt); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -250,6 +258,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_SmsSettingsPutSchema]:
+  Body fields: `data` required (enabled); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -281,6 +290,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_SmtpSettingsPutSchema]:
+  Body fields: `data` required (inherits, enabled, host, port, encryption, username, password, noReplyEmail); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -296,6 +306,7 @@ Required permissions: `Integrations.create`
 Parameters:
 
 - `body` [body, settings_SmtpSettingsTestSchema]:
+  Body fields: `data` required (inherits, enabled, host, port, encryption, username, password, noReplyEmail); `filter` (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 200 Data retrieved successfully, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -327,6 +338,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_SsoSettingsPutSchema]:
+  Body fields: `data` required (enabled, idpSsoUrl, idpEntityId, idpCertName, idpCertContent, defaultUserRole, defaultUserRoleId, autoProvisioning, domains, ssoPropagateDomainsToChildren, ssoInheritDomainsFrom, ssoElevatedSessionReauthType, signRequest); `filter` required (siteIds, accountIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -374,6 +386,7 @@ Required permissions: `Integrations.create`
 Parameters:
 
 - `body` [body, settings_SsoSettingsPutSchema]:
+  Body fields: `data` required (enabled, idpSsoUrl, idpEntityId, idpCertName, idpCertContent, defaultUserRole, defaultUserRoleId, autoProvisioning, domains, ssoPropagateDomainsToChildren, ssoInheritDomainsFrom, ssoElevatedSessionReauthType, signRequest); `filter` required (siteIds, accountIds).
 
 Responses: 200 The url to redirect too., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -405,6 +418,7 @@ Required permissions: `Integrations.edit`
 Parameters:
 
 - `body` [body, settings_SyslogSettingsPutSchema]:
+  Body fields: `data` required (enabled, host, port, ssl, format, serverCertName, serverCertContent, clientCertName, clientCertContent, clientKeyName, clientKeyContent, token); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 403 User is not allowed in this scope, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -420,5 +434,6 @@ Required permissions: `Integrations.create`
 Parameters:
 
 - `body` [body, settings_SyslogSettingsPutSchema]:
+  Body fields: `data` required (enabled, host, port, ssl, format, serverCertName, serverCertContent, clientCertName, clientCertContent, clientKeyName, clientKeyContent, token); `filter` required (siteIds, accountIds).
 
 Responses: 404 Scope does not exist, 200 Data retrieved successfully, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

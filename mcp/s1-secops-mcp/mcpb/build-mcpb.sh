@@ -47,8 +47,10 @@ MAN_VERSION="$(node -p "require('$HERE/manifest.json').version")"
 [ "$PKG_VERSION" = "$MAN_VERSION" ] || die "manifest version $MAN_VERSION != package.json version $PKG_VERSION"
 VERSION="$PKG_VERSION"
 
-# The manifest's tools array must match what the server registers, name for name.
-( cd "$MCP_DIR" && S1_KEYCHAIN=off node --input-type=module -e "
+# The manifest's tools array must match what the server registers, name for name. The
+# threat-intelligence tools register only when their key is set, so the check sets placeholder
+# keys; they are never sent anywhere.
+( cd "$MCP_DIR" && S1_KEYCHAIN=off VIRUSTOTAL_API_KEY=placeholder SHODAN_API_KEY=placeholder node --input-type=module -e "
   const { TOOL_DEFS } = await import('./lib/server-core.js');
   const { readFileSync } = await import('fs');
   const man = JSON.parse(readFileSync('$HERE/manifest.json', 'utf-8'));

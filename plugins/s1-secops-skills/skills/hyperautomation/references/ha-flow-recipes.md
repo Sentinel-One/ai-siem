@@ -17,7 +17,9 @@ wait fails BOTH ways: too short returns `data: null` (still running); too long r
 the query is done. Required pattern (tenant-validated 2026-06-25):
 
 1. **Launch**: `POST {{Connection.protocol}}{{Connection.url}}/sdl/v2/api/queries` with body
-   `{"queryType":"PQ","tenant":true,"startTime":...,"endTime":...,"queryPriority":"HIGH","pq":{"query":...,"resultType":"TABLE"}}`.
+   `{"queryType":"PQ","tenant":false,"accountIds":["<accountId>"],"startTime":...,"endTime":...,"queryPriority":"HIGH","pq":{"query":...,"resultType":"TABLE"}}`.
+   Scope it to the account the workflow serves. Use `"tenant":true` only when the connection's token
+   reaches a single account, or the workflow is meant to cover every account.
    Capture `body.id` AND the `X-Dataset-Query-Forward-Tag` response header (mandatory, session-scoped,
    echoed on every GET/DELETE) into local vars. Extract the header case-insensitively with JQ:
    `{{Function.JQ(launch-slug.headers, "to_entries | map(select(.key|ascii_downcase==\"x-dataset-query-forward-tag\")) | .[0].value", true)}}`.
@@ -128,7 +130,8 @@ populated from `finding_info.related_events[]` with nothing sent to `/v1/indicat
 `"attacks":[{"tactic":{"uid":"TA0002","name":"Execution"},"technique":{"uid":"T1059.001","name":"PowerShell"},"version":"18"}]`.
 UAM then shows `mitreTactics ["Execution"]` and `mitreTechniques ["T1059.001 PowerShell"]`. The
 same array on `finding_info.attacks` is ignored (tested side by side, 2026-10-05, S-26.3.4). This is
-the only way a custom detection's alert carries MITRE, because STAR rules have no MITRE field. The
+how a custom detection's alert carries MITRE on a console scope that does not offer native MITRE on
+rules. The
 packaged version, with a renderer and example specs, is the sdl-solutions "Custom detections with MITRE
 mapping" solution. UAM renders TA0005 as "Stealth" (ATT&CK v18); match on tactic ids.
 

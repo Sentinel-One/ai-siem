@@ -2,7 +2,7 @@
 
 This is the canonical credentials reference for every install path (Docker, individual MCP install, Claude Code, host-only Python scripts). It covers every value, where to get it, how it is stored, how each install path reads it, and the limits of that protection.
 
-As of s1-secops-mcp 1.5.0 (plugin 1.3.12) there is **no credentials file**. Values come from environment variables or the OS keychain, nothing else. If you are upgrading from a release that used `credentials.json`, see [Migrating from a credentials file](#migrating-from-a-credentials-file).
+There is **no credentials file**. Values come from environment variables or the OS keychain, nothing else. If you are upgrading from a release that used `credentials.json`, see [Migrating from a credentials file](#migrating-from-a-credentials-file).
 
 ---
 
@@ -14,7 +14,8 @@ As of s1-secops-mcp 1.5.0 (plugin 1.3.12) there is **no credentials file**. Valu
 | `S1_CONSOLE_API_TOKEN` | Mgmt Console REST, PowerQuery LRQ, UAM GraphQL, Purple AI GraphQL (including `purple_ai_query`), SDL config operations, UAM alert ingest, IOCs | Settings → Users → Service Users → Create Service User → copy the API token. |
 | `S1_HEC_INGEST_URL` | UAM alert ingest, raw log ingest | Region-specific ingest host, e.g. `https://ingest.us1.sentinelone.net`. Look up yours at [SentinelOne Endpoint URLs by Region](https://community.sentinelone.com/s/article/000004961). |
 | `S1_HEC_TOKEN` | Optional. Raw log ingest over the event collector (`hec_ingest`) | The SDL Log Write Key: Console → Singularity Data Lake → API Keys → Log Write Key. No API mints one. |
-| `S1_SCOPE` | Optional. Default `S1-Scope` for SDL calls when the token spans several sites or accounts | `<accountId>` or `<accountId>:<siteId>`. Most tools also take a per-call `scope`. |
+| `S1_SCOPE` | Optional. Default scope for the PowerQuery, SDL, UAM list, case list, asset inventory, Hyperautomation and Detection as Code tools when the token reaches more than one account | `<accountId>` or `<accountId>:<siteId>`. Most tools also take a per-call `scope`. `s1-secops-mcp setup` offers to set it. See [scope.md](scope.md). |
+| `S1_MAX_TENANT_ACCOUNTS`, `S1_ALLOW_TENANT_WIDE` | Optional. Scope guard limits | See [scope.md](scope.md). |
 | `VIRUSTOTAL_API_KEY` | Optional. The built-in `ti_vt_lookup` and `ti_vt_relationship` tools, which are listed only when it is stored | A VirusTotal API key from [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey). A free key allows 4 lookups a minute and 500 a day; some relationships (`related_threat_actors`, `similar_files`) need a premium key, and a 403 says so. Stored by `setup` (press Enter to skip). |
 | `SHODAN_API_KEY` | Optional. The built-in `ti_shodan_host` and `ti_shodan_dns` tools, which are listed only when it is stored | A Shodan API key from [account.shodan.io](https://account.shodan.io) (Account page, API key). Neither tool spends query credits. A free key may get "Requires membership or higher" for some hosts; a membership or higher key gives dependable results. Stored by `setup` (press Enter to skip). |
 
@@ -22,9 +23,9 @@ As of s1-secops-mcp 1.5.0 (plugin 1.3.12) there is **no credentials file**. Valu
 
 When the server starts it logs which built-in threat-intel tools are on, for example `Threat intel: Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`.
 
-Raw log ingest is the one path the console API token does not reliably cover. `/services/collector/raw` and `/event` take the SDL Log Write Key in `S1_HEC_TOKEN` (`Splunk` or `Bearer` prefix), which returns `HTTP 200 {"text":"Success","code":0}`. The console token's behaviour there differs per console: on some it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. A key is minted for exactly one account or site and writes only there, so the key fixes the ingest destination; no `S1-Scope` header is sent, and sending one does not change where the key's events land. UAM alert ingest and IOCs still use `S1_CONSOLE_API_TOKEN`.
+Raw log ingest is the one path the console API token does not reliably cover. `/services/collector/raw` and `/event` take the SDL Log Write Key in `S1_HEC_TOKEN` (`Splunk` or `Bearer` prefix), which returns `HTTP 200 {"text":"Success","code":0}`. The console token's behaviour there differs per console: on some it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. A key is minted for exactly one account or site and writes only there, so the key fixes the ingest destination; no `S1-Scope` header is sent, and sending one does not change where the key's events land. A key minted for a different scope still returns `200 Success` and discards every event, so read an event back before you trust an ingest. UAM alert ingest and IOCs still use `S1_CONSOLE_API_TOKEN`.
 
-The scoped SDL keys (`SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_READ_KEY`, `SDL_LOG_WRITE_KEY`, `SDL_XDR_URL`) are retired and are no longer read.
+The scoped SDL keys (`SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_READ_KEY`, `SDL_LOG_WRITE_KEY`, `SDL_XDR_URL`) are not read.
 
 ---
 
@@ -45,7 +46,7 @@ Each value resolves independently, highest wins:
    `setup` also maps `PURPLEMCP_CONSOLE_BASE_URL` and `PURPLEMCP_CONSOLE_TOKEN` from an imported purple-mcp config.
 2. **OS keychain**, service `sentinelone-mcp`, account `<profile>:<NAME>`. The profile comes from `S1_PROFILE` and defaults to `default`, so the console token lives at account `default:S1_CONSOLE_API_TOKEN`.
 
-There is no third step. The old file discovery (`S1_CREDS_FILE`, `COWORK_WORKSPACE`, the working-directory walk-up, `~/mnt/*`, `CLAUDE_CONFIG_DIR`, `~/.config/sentinelone`, `~/.claude/sentinelone`) and the SessionStart hook that copied a file into the session are gone. `S1_KEYCHAIN=off` disables the keychain step entirely, which is what CI, containers and tests use.
+There is no third step. No file location is searched (`S1_CREDS_FILE`, `COWORK_WORKSPACE`, the working-directory walk-up, `~/mnt/*`, `CLAUDE_CONFIG_DIR`, `~/.config/sentinelone`, `~/.claude/sentinelone` are all ignored), and no hook copies a file into the session. `S1_KEYCHAIN=off` disables the keychain step entirely, which is what CI, containers and tests use.
 
 ### Keychain backends
 
@@ -183,7 +184,7 @@ s1-secops-mcp status                                           # confirm each va
 rm /path/to/credentials.json                                   # then delete the file
 ```
 
-Also delete any copies the old SessionStart hook made (for example under `~/.claude/sentinelone/` or `~/.config/sentinelone/`), and remove the file from any Cowork project's **Add files** list. Nothing in 1.5.0 reads them.
+Also delete any copies the old SessionStart hook made (for example under `~/.claude/sentinelone/` or `~/.config/sentinelone/`), and remove the file from any Cowork project's **Add files** list. Nothing reads them.
 
 ---
 
@@ -195,8 +196,8 @@ Use the host launcher instead. It reads the keychain on the host and hands the v
 
 | Host | Launcher |
 |---|---|
-| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.6.8] [--profile P] s1-secops-mcp` |
-| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.6.8] [-Profile P] s1-secops-mcp` |
+| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.0] [--profile P] s1-secops-mcp` |
+| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.0] [-Profile P] s1-secops-mcp` |
 
 Launcher options go before the server name; anything after it is passed to the server inside the container.
 
@@ -213,7 +214,7 @@ The resulting Claude Desktop config (`~/.local/bin/s1-secops-mcp-launch.sh confi
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.6.8", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.0", "s1-secops-mcp"] }
   }
 }
 ```

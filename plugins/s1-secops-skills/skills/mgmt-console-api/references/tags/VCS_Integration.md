@@ -43,6 +43,7 @@ Parameters:
 - `scopeIds` [query, string] **required**:
 - `integrationId` [path, string] **required**:
 - `body` [body, EnableDisableRepos] **required**:
+  Body fields: `data` required (repositoryIds).
 
 Responses: 200 Successfully disabled repositories, 400 Bad Request, 500 Internal Server Error
 
@@ -59,6 +60,7 @@ Parameters:
 - `scopeIds` [query, string] **required**:
 - `integrationId` [path, string] **required**:
 - `body` [body, EditReposTags] **required**:
+  Body fields: `data` required (action, repositoryIds, tagIds).
 
 Responses: 200 Tags updated successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -75,6 +77,7 @@ Parameters:
 - `scopeIds` [query, string] **required**:
 - `integrationId` [path, string] **required**:
 - `body` [body, EnableDisableRepos] **required**:
+  Body fields: `data` required (repositoryIds).
 
 Responses: 200 Successfully enabled repositories, 400 Bad Request, 500 Internal Server Error
 
@@ -91,6 +94,7 @@ Parameters:
 - `scopeIds` [query, string] **required**:
 - `integrationId` [path, string] **required**:
 - `body` [body, FetchReposTags] **required**:
+  Body fields: `data` required (repositoryIds).
 
 Responses: 200 Repositories tags fetched successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -122,6 +126,7 @@ Parameters:
 - `scopeIds` [query, string] **required**:
 - `vcsIntegrationId` [path, string] **required**:
 - `body` [body, UpdateVCSIntegration] **required**:
+  Body fields: `data` (tags, description, settings, title).
 
 Responses: 200 VCS integration updated successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -186,6 +191,7 @@ Parameters:
 - `scopeType` [query, string] **required**:
 - `scopeIds` [query, string] **required**:
 - `body` [body, EditIntegrationsTags] **required**:
+  Body fields: `data` required (action, integrationIds, tagIds).
 
 Responses: 200 Tags updated successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -201,6 +207,7 @@ Parameters:
 - `scopeType` [query, string] **required**:
 - `scopeIds` [query, string] **required**:
 - `body` [body, VCSOnboarding] **required**:
+  Body fields: `data` required (tags, azureOrganizationUrl, azurePersonalAccessToken, description, githubAppId, githubAppPrivateKey, githubInstallationId, gitlabPersonalAccessToken, provider, serverHost, serverPort, settings, title).
 
 Responses: 200 VCS onboarding completed successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -232,6 +239,7 @@ Parameters:
 - `scopeType` [query, string] **required**:
 - `scopeIds` [query, string] **required**:
 - `body` [body, AddScannerPolicy] **required**:
+  Body fields: `data` required (branch, description, name, priority, scope).
 
 Responses: 200 Scanner policy created successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -294,6 +302,7 @@ Parameters:
 - `scopeIds` [query, string] **required**:
 - `policyId` [path, string] **required**:
 - `body` [body, UpdateVCSScannerPolicy] **required**:
+  Body fields: `data` required (branch, description, iacConfig, name, priority, secretConfig, tagIds, vulnerabilityConfig).
 
 Responses: 200 Scanner policy updated successfully, 400 Bad Request, 500 Internal Server Error
 
@@ -309,5 +318,6 @@ Parameters:
 - `scopeType` [query, string] **required**:
 - `scopeIds` [query, string] **required**:
 - `body` [body, TunnelUser] **required**:
+  Body fields: `data` required (gitlabPersonalAccessToken, provider, serverHost, serverPort).
 
 Responses: 200 Tunnel user registered successfully, 400 Bad Request, 500 Internal Server Error

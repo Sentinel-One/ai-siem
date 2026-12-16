@@ -214,6 +214,7 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.inventory.workstation.schemas_WorkstationViewInputSchema]:
+  Body fields: `data`; `filter` required (tagsKey__contains, agentOperationalState__nin, assetCriticality__nin, legacyIdentityPolicyName, missingCoverage, allTagsKeyValue, agentConsoleMigrationStatus__nin, tagsKey__nin, agentDiskMetricsFreePercentage__between, tagsKey__exists, cpu__contains, memoryReadable, ipAddress__contains, tagsKeyValue__contains, tagsKey, agentVssProtectionStatus__nin, riskFactors__nin, tagsKey__nexists, skip, identityAdMachine__contains, isAdConnector, agentLocation__nin, imageName__contains, agentMissingPermissions, os, +158 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -405,6 +406,7 @@ Parameters:
 - `infectionStatus__nin` [query, array]: The status alerts of the asset (not in)
 - `osNameVersion` [query, array]: The operating system name and version of the device
 - `body` [body, v2_1.inventory.workstation.schemas_WorkstationActionPayloadSchema]:
+  Body fields: `actionName` required; `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -596,6 +598,7 @@ Parameters:
 - `infectionStatus__nin` [query, array]: The status alerts of the asset (not in)
 - `osNameVersion` [query, array]: The operating system name and version of the device
 - `body` [body, v2_1.inventory.schemas_AffectedResourcesSchema]:
+  Body fields: `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

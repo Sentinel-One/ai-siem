@@ -22,6 +22,15 @@ This skill helps you design, author, and deploy Singularity Data Lake (SDL) dash
 
 > **Talk to the tenant through the `s1-secops-mcp` MCP tools.** `sdl_list_files` / `sdl_get_file` / `sdl_put_file` inspect and deploy dashboards, `powerquery_enumerate_sources` and `powerquery_schema_discover` drive pre-authoring discovery, and `powerquery_run` validates every panel query. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin). The local scripts in `scripts/` that make no network calls (`panel_safety_check.py`, `render_validation_pdf.py`) run anywhere; `validate_dashboard.py` calls the tenant and is host-only.
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Before you start: REST cannot SEE most dashboards
 
 `sdl_list_files` / `getFile` omit **every udoId-addressed `/dashboards/` file**. This is a
@@ -365,7 +374,8 @@ Source-by-source field patterns and starting-point queries (S1 internal OCSF sou
 
 Deployment via the `sdl_*` MCP tools (resolve the `udoId`, write with a CAS guard, verify by re-fetch with a canary grep, and handle name-vs-udoId duplicates) is documented in [`references/deployment.md`](references/deployment.md).
 
-**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_create_dashboard`, `sdl_put_file`, `sdl_share_dashboard`, `sdl_save_dashboard_layout` and `sdl_delete_dashboard` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `sdl_list_dashboards`, `sdl_get_dashboard` and every panel query still run. Check the mode before a create, share and layout sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_create_dashboard`, `sdl_put_file`, `sdl_share_dashboard`, `sdl_save_dashboard_layout` and `sdl_delete_dashboard` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `sdl_list_dashboards`, `sdl_get_dashboard` and every panel query still run. Check the mode before a create, share and layout sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Offer the dashboard JSON as a local file via the Write tool so the user can paste it into the console editor or deploy it later.

@@ -9,6 +9,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Never read the developer's OS keychain, even when this file runs on its own without
+// tests/setup.mjs: the threat-intel keys stored there change which tools are listed.
+process.env.S1_KEYCHAIN = 'off';
 process.env.S1_CONSOLE_URL ||= 'https://tenant.sentinelone.net';
 process.env.S1_CONSOLE_API_TOKEN ||= 'test-token-not-a-jwt';
 
@@ -58,6 +61,10 @@ const WRITE_ARGS = {
   sdl_share_dashboard: { id: '1' },
   sdl_save_dashboard_layout: { id: '1', tabName: 'T', graphs: '{}' },
   sdl_delete_dashboard: { id: '1' },
+  sdl_datatable_create: { id: 't1', columnNames: ['a'], rows: [['1']] },
+  sdl_datatable_put_content: { id: 't1', columnNames: ['a'], rows: [['1']] },
+  sdl_datatable_update: { id: 't1', description: 'd' },
+  sdl_datatable_delete: { id: 't1' },
   ha_import_workflow: { workflow: {} },
   ha_delete_workflow: { workflowId: '1' },
   dac_apply: { files: { 'deployments.yaml': 'x' }, vcsRepoId: 'r', vcsRepoName: 'n', vcsCommitId: 'c', expectedSummary: { totalChanges: 0 } },
@@ -67,8 +74,8 @@ const WRITE_ARGS = {
   case_add_note: { caseId: 'c1', note: 'n' },
   case_task: { action: 'create', caseId: 'c1', name: 't' },
   case_iocs: { action: 'unlink', caseId: 'c1', ioCIds: ['i1'] },
-  case_post_message: { caseId: 'c1', message: 'm' },
   case_alerts: { action: 'add', caseId: 'c1', alertIds: ['a1'] },
+  case_assets: { action: 'add', caseId: 'c1', assetIds: ['a1'] },
   case_rule_apply: { action: 'delete', ruleId: 'r1', scopeIds: ['1'] },
   case_rules_scope: { linked: false, confirm: true, scopeIds: ['1'] },
 };
@@ -130,6 +137,8 @@ test('s1_api_post read-only allowlist: GraphQL queries and listed query endpoint
     ['/web/api/v2.1/dv/init-query', { query: 'EventType = "Process Creation"' }],
     ['/web/api/v2.1/cloud-funnel/validate-query', {}],
     ['/web/api/v2.1/xdr/graph-explorer/query/explorer/v2', {}],
+    ['/web/api/v2.1/xdr/graph-explorer/query/subgraph', {}],
+    ['/web/api/v2.1/xdr/graph-explorer/query/builder/tag/autocomplete', {}],
     ['/web/api/v2.1/xdr/assets/server/available-actions/with-status', {}],
   ];
   for (const [p, b] of read) assert.equal(access.callWrites('s1_api_post', { path: p, body: b }), false, `${p} should be a read`);
@@ -142,6 +151,9 @@ test('s1_api_post read-only allowlist: GraphQL queries and listed query endpoint
     ['/web/api/v2.1/unifiedalerts/graphql', { query: 'fragment F on X { y }' }],
     ['/web/api/v2.1/unifiedalerts/graphql', {}],
     ['/web/api/v2.1/filters', { name: 'saved filter' }],
+    ['/web/api/v2.1/xdr/graph-explorer/query/management/query', { name: 'saved graph query' }],
+    ['/web/api/v2.1/xdr/graph-explorer/query/management', {}],
+    ['/web/api/v2.1/graphql', { query: 'mutation CreateSavedQuery { createEntityDbSavedQuery { __typename } }' }],
     ['/web/api/v2.1/agents/actions/initiate-scan', {}],
     ['/web/api/v2.1/cloud-detection/rules', {}],
     ['/web/api/v2.1/hyper-automate/api/public/workflow-import-export/import', {}],
@@ -230,9 +242,26 @@ test('token checks: an expired JWT refuses the write; a valid JWT and a non-JWT 
   assert.throws(() => access.gate('sdl_delete_file', { path: '/x' }), /no console API token/);
 }));
 
-test('tools/list: annotations on every tool; write tools marked disabled only in read-only mode', () => withEnv({ S1_READ_ONLY: 'true' }, async () => {
+const TI_KEYS_ABSENT = { VIRUSTOTAL_API_KEY: undefined, VT_API_KEY: undefined, SHODAN_API_KEY: undefined };
+const TI_TOOLS = ['ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns'];
+
+test('tools/list: the ti_* tools follow their keys, every other tool is always listed', () => withEnv({ S1_READ_ONLY: 'true', ...TI_KEYS_ABSENT }, async () => {
+  const none = (await dispatch('tools/list', {}, 1)).result.tools.map(t => t.name);
+  assert.equal(none.length, ALL_TOOLS.length - TI_TOOLS.length);
+  assert.ok(!none.some(n => TI_TOOLS.includes(n)));
+  await withEnv({ VIRUSTOTAL_API_KEY: 'vt-test-key-0000000000' }, async () => {
+    const vt = (await dispatch('tools/list', {}, 2)).result.tools.map(t => t.name);
+    assert.equal(vt.length, ALL_TOOLS.length - 2);
+    assert.ok(vt.includes('ti_vt_lookup') && !vt.includes('ti_shodan_host'));
+    await withEnv({ SHODAN_API_KEY: 'shodan-test-key-000000' }, async () => {
+      assert.equal((await dispatch('tools/list', {}, 3)).result.tools.length, ALL_TOOLS.length);
+    });
+  });
+}));
+
+test('tools/list: annotations on every tool; write tools marked disabled only in read-only mode', () => withEnv({ S1_READ_ONLY: 'true', ...TI_KEYS_ABSENT }, async () => {
   const ro = (await dispatch('tools/list', {}, 1)).result.tools;
-  assert.equal(ro.length, ALL_TOOLS.length - 4);   // the 4 ti_* tools need keys the suite does not set
+  assert.equal(ro.length, ALL_TOOLS.length - TI_TOOLS.length);   // keychain off and ti keys unset above
   for (const t of ro) {
     assert.equal(typeof t.annotations?.readOnlyHint, 'boolean', t.name);
     assert.equal(t.annotations.readOnlyHint, access.accessOf(t.name) === 'read', t.name);

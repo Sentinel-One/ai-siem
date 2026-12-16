@@ -34,6 +34,7 @@ Parameters:
 - `accountIds` [query, string]: List of account IDs separated by comma
 - `siteIds` [query, string]: List of site IDs separated by comma
 - `body` [body, v2_1.public_api.schemas_GetAffectedObjectsRequestSchema]:
+  Body fields: `filter` required (detectionName, domainName, forestName, objectType, detectionSrc, dn, runJobType).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -53,6 +54,7 @@ Parameters:
 - `accountIds` [query, string]: List of account IDs separated by comma
 - `siteIds` [query, string]: List of site IDs separated by comma
 - `body` [body, v2_1.public_api.schemas_GetExposuresRequestSchema]:
+  Body fields: `filter` (detectionStatus, detectionName, domainName, forestName, severity, source).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -70,6 +72,7 @@ Parameters:
 - `siteIds` [query, string]: List of site IDs separated by comma
 - `accountIds` [query, string]: List of account IDs separated by comma
 - `body` [body, v2_1.public_api.schemas_SetAckExposuresRequestSchema]:
+  Body fields: `filter` required (forestName, detectionName, domainName).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -87,6 +90,7 @@ Parameters:
 - `siteIds` [query, string]: List of site IDs separated by comma
 - `accountIds` [query, string]: List of account IDs separated by comma
 - `body` [body, v2_1.public_api.schemas_SetSkippedExposuresRequestSchema]:
+  Body fields: `filter` required (forestName, detectionName, domainName).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -104,5 +108,6 @@ Parameters:
 - `siteIds` [query, string]: List of site IDs separated by comma
 - `accountIds` [query, string]: List of account IDs separated by comma
 - `body` [body, v2_1.public_api.schemas_TriggerAssessmentRequestSchema]:
+  Body fields: `filter` required (domainName, isFullScan, scanSource, exposureList).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

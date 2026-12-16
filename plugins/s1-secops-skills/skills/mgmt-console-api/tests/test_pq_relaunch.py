@@ -73,6 +73,9 @@ class FakeLRQ:
 
 
 CLIENT = SimpleNamespace(base_url="https://console.invalid", api_token="t")
+# A single-account token, so the scope guard lets these unscoped queries run without a lookup.
+import scope_guard  # noqa: E402
+scope_guard.cache_reach(CLIENT.base_url, CLIENT.api_token, {"scope": "account", "accountCount": 1})
 
 
 class RunPqRelaunch(unittest.TestCase):

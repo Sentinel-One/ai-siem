@@ -20,7 +20,7 @@ every GET + curated safe POSTs.
 
 | Area | How it's tested | Script | Reversible? |
 |---|---|---|---|
-| Every GET + safe read-only POST | Non-destructive sweep across all 111 tags | `scripts/smoke_test_queries.py` | N/A (read-only) |
+| Every GET + safe read-only POST | Non-destructive sweep across all 120 tags | `scripts/smoke_test_queries.py` | N/A (read-only) |
 | Threat Intelligence IOCs | CREATE → LIST → DELETE → VERIFY | `tests/test_ioc_lifecycle.py` | Yes (requires a single-account token) |
 | Unified Alerts (UAM) GraphQL + REST | list → detail → addNote → list-notes → deleteNote → verify, plus parallel REST `/cloud-detection/alerts` read | `tests/test_alerts_dual_api.py` | Yes |
 | Saved filters (REST) | CREATE → LIST → UPDATE → DELETE → VERIFY | `tests/test_saved_filter_lifecycle.py` | Yes (needs token scope) |
@@ -598,8 +598,8 @@ VERIFY  GET    ids=<id> → data=[]
 - `"activeResponse"` in the CREATE body returns HTTP 400 "Unknown field": omit it.
 - Set `queryLang: "2.0"` on `events` rules whose filter uses 2.0 operators (`in:anycase`, `contains:anycase`, `starts_with`, `ends_with`, `matches:matchcase`); an omitted `queryLang` is stored as `1.0` and a 2.0 operator then matches nothing.
 - `treatAsThreat="UNDEFINED"` is accepted on input but stored as `null` in the response.
-- GET `nameSubstring` + `queryType` together returns HTTP 500: use only one filter per
-  request, or use `ids` for precise lookup after creation.
+- GET `nameSubstring` returns HTTP 500: search names with `name__contains` (2 or more
+  characters), or use `ids` for a precise lookup after creation.
 - Draft status = rule never fires even if agent telemetry matches the query.
 - `isLegacy=false` is NOT required for events rules (only needed for scheduled).
 - DELETE body uses top-level `filter` (no `"data"` wrapper): same as exclusion delete.

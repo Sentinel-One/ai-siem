@@ -59,6 +59,7 @@ Required permissions: `Service Users.create`
 Parameters:
 
 - `body` [body, service_users.schemas_CreateServiceUserSchema]:
+  Body fields: `data` required (name, description, expirationDate, scope, scopeRoles).
 
 Responses: 403 Not enough permissions to create service user., 200 Service User created successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -74,6 +75,7 @@ Required permissions: `Service Users.delete`
 Parameters:
 
 - `body` [body, service_users.schemas_BulkDeleteServiceUsersSchema]:
+  Body fields: `filter` required (siteIds, accountIds, ids, query, roleIds); `data`.
 
 Responses: 403 Insufficient permissions., 200 Service Users deleted successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -120,6 +122,7 @@ Parameters:
 
 - `service_user_id` [path, string] **required**: Service User ID. Example: "225494730938493804".
 - `body` [body, service_users.schemas_UpdateServiceUserSchema]:
+  Body fields: `data` required (description, scope, scopeRoles).
 
 Responses: 404 Service User not found., 403 Forbidden., 200 Service User updated successfully., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -136,5 +139,6 @@ Parameters:
 
 - `service_user_id` [path, string] **required**: Service User ID. Example: "225494730938493804".
 - `body` [body, service_users.schemas_GenerateServiceUserApiTokenSchema]:
+  Body fields: `data` (expirationDate).
 
 Responses: 409 API token creation conflict., 404 Service User not found., 403 Forbidden., 200 API token delivered to user., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

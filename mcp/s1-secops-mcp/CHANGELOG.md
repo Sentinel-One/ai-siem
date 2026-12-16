@@ -1,5 +1,91 @@
 # Changelog
 
+## 1.7.0 (image `sentinelone/secops-mcps:1.7.0`, plugin 1.4.12), 2026-12-16
+
+### s1-secops-mcp: added
+
+- Scope guard (`lib/scope-guard.js`, [docs/scope.md](../../plugins/s1-secops-skills/docs/scope.md)). The server reads what the token reaches (`GET /web/api/v2.1/user` and `GET /web/api/v2.1/accounts?countOnly=true`) and keeps the answer for five minutes. On a token that reaches more than one account, a guarded tool with no scope is refused before any request: `scope_required` lists the reachable accounts when there are up to `S1_MAX_TENANT_ACCOUNTS` (default 100), and `tenant_wide_blocked` refuses above that. Account-level and site-level tokens are unchanged.
+- The scope value `"all"` asks for every account explicitly (`scope: "all"`, `scopeIds: ["all"]`, `accountIds: "all"`, `filters.accountIds: "all"`). It runs up to `S1_MAX_TENANT_ACCOUNTS` accounts; above that only `S1_ALLOW_TENANT_WIDE=true` in the server environment allows it. `"all"` skips `S1_SCOPE` for that call.
+- `powerquery_run` and `powerquery_enumerate_sources` take a comma-separated account list in `scope`, sent as `tenant: false` with `accountIds`. A list longer than `S1_MAX_TENANT_ACCOUNTS` is refused on any token.
+- `S1_SCOPE` is the default scope for every guarded tool on a multi-account token (on a one-account token only the PowerQuery and Data Lake tools read it), including `uam_list_alerts`, `case_list`, the asset inventory tools, `ha_list_workflows`, `ha_import_workflow`, `ha_export_workflow` and `dac_export`.
+- Guarded results carry `scopeApplied.guard` (mode, scope, `accountIds` or `ids`, account count where known). `scopeApplied` from `powerquery_run` reports `accountCount`.
+- `lrqRun` refuses a launch with no scope on a multi-account token even when it is reached without the tool gate.
+- `s1_api_post` to `/sdl/v2/api/queries` follows the `powerquery_run` rule: on a multi-account token it needs numeric `accountIds` and `tenant: false`. Encoded or unusual spellings of the path are held to the same rule.
+- Scope ids must be numeric; a blank value counts as no scope, and `"all"` cannot be combined with ids. `scopeType` must be `ACCOUNT` or `SITE`. `ha_import_workflow` refuses `"all"`. `dac_export` with rule or group ids needs no account scope.
+- `s1_api_get` and `s1_api_post` add a `scopeWarning` on a multi-account token to a request that names no account or site: `agents`, `threats` or `cloud-detection/alerts` requests (a query string in the path counts; one object by id is not warned), and console GraphQL queries sent with `s1_api_post` (mutations are not warned). Group, agent and computer-name filters also count as a scope.
+- `s1-secops-mcp setup` offers to store `S1_SCOPE` when the token reaches more than one account.
+
+### s1-secops-mcp: changed
+
+- Every tool is classified in `lib/scope-guard.js`; `tests/scope-guard-1.7.0.test.mjs` fails on a tool with no class and covers account, site and multi-account tokens, the cap at exactly 100 and at 101, `"all"`, account lists, the operator setting, `S1_SCOPE` defaults and a token whose reach cannot be read.
+- Guarded tool descriptions state the scope rule.
+- Read-only mode treats `POST /web/api/v2.1/xdr/graph-explorer/query/management/query` (save a graph query) as a write. Graph explorer query and subgraph POSTs stay allowed.
+- The Docker launchers (`s1-secops-mcp-launch.sh`, `s1-secops-mcp-launch.ps1`) pass `S1_MAX_TENANT_ACCOUNTS` and `S1_ALLOW_TENANT_WIDE` to the container when the client sets them.
+- The `s1_api_*` tools send `Authorization: Bearer` on `/web/api/v2.1/saved-filters/` paths (saved table filters, such as Inventory and alert views), which refuse `ApiToken`.
+- `ha_get_workflow` returns an error when the workflow is not found without a `revisionId`. `ha_list_workflows` and `ha_get_workflow` describe the id as `revisionId`.
+- `dac_export` states that rules already managed as code are not exported.
+- `tests/lifecycle-live.mjs` (`npm run test:lifecycle-live`) runs create, read, update and delete round trips through the MCP tools against a lab site and checks that nothing is left behind.
+
+### Skills (plugin 1.4.12)
+
+- `scope_guard.py` (in `mgmt-console-api`, `sdl-api` and `sdl-solutions`) applies the same rules to the Python runners: `pq.py`, `inspect_source.py`, `lrq_sliced.py`, the `SDLClient` query methods and `tools/mgmt_api_notes_retest.py`. They take `--scope` (`scope=` in `pq.run_pq`), refuse an unscoped query on a multi-account token with `scope_required` or `tenant_wide_blocked`, and return `scopeApplied`. They read `S1_SCOPE` from the environment or the OS keychain and keep the reach for five minutes. On a site-level token, when the launch that names the account is refused, `pq.py` and `lrq_sliced.py` rerun it with `tenant: true` and the `site.id` filter. `tests/test_scope_guard.py` covers it.
+- `S1Client` sends `Authorization: Bearer` on `/sdl/v2/api/` and `/web/api/v2.1/saved-filters/` paths and `ApiToken` elsewhere.
+- New reversible lifecycle tests in `mgmt-console-api/tests`: threat triage, blocklist (restrictions), asset tags and dynamic tag rules, groups, Deep Visibility and Inventory saved filters, Hyperautomation connections (create, rename, delete) and workflow runs, platform detection rules and RemoteOps scripts. Every lifecycle test names its scope, fails on a refusal and cleans up in `finally`. Coverage and run commands: [docs/testing.md](../../plugins/s1-secops-skills/docs/testing.md).
+- The bundled Management Console API specification adds the saved table filter routes (`/saved-filters/filters`) and the Hyperautomation connection routes, the scope field on saved endpoint filters and the Tag Manager type value, and points `/xdr/filters` and asset tag rule creation to the routes the Operations Center uses: 843 operations, all confirmed against a live console.
+- `hyperautomation/references/connections.md` documents editing a connection (`PATCH`) and deleting one. The Filters and Dynamic tag rules notes in `mgmt-console-api` cover the routes the console uses for Inventory saved filters and tag rules.
+- CLAUDE.md and every SKILL.md start with a token scope step: read what the token reaches, and on a multi-account token ask which account or site to use.
+- LRQ examples send `tenant: false` with `accountIds` instead of `tenant: true`.
+
+## 1.6.9 (image `sentinelone/secops-mcps:1.6.9`, plugin 1.4.12), 2026-12-16
+
+### s1-secops-mcp: added
+
+- `s1_api_get`, `s1_api_post`, `s1_api_put`, `s1_api_patch`, `s1_api_delete` and `s1_api_download` accept paths under `/sdl/v2/api/` as well as `/web/api/v2.1/`. A path under `/sdl/v2/api/` is sent with `Authorization: Bearer`, the only form that API accepts; every other path keeps `Authorization: ApiToken`. The choice is made on the resolved path, so a dot-segment path cannot pick the wrong header, and the request still goes only to the configured console. Read-only mode is unchanged: a POST under `/sdl/v2/api/` is a write.
+- Eight datatable tools over `/sdl/v2/api/datatables`: `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota` and `sdl_datatable_get_content` (Read); `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update` and `sdl_datatable_delete` (Write; content replace and delete are destructive). Content is given as `columnNames` plus `rows` or as a `.csv` or `.json` `inputFile`, and is sent as the JSON document the API expects with `Content-Type: application/octet-stream`. `sdl_datatable_get_content` writes the whole table to a `.csv` or `.json` `outputFile`. `sdl_datatable_delete` reports success only once the table reads back as HTTP 404. A table created this way is read in PowerQuery with `| dataset 'config://datatables/<id>'`.
+- Three Case Management tools: `case_files`, `case_watchers` and `case_assets`. `case_files` lists, uploads, downloads, updates and deletes case files. An upload comes from a local `path` inside the allowed output folders (dot paths refused) or from base64 `content`, is checked against the console's upload limits and accepted file types, and is sent to the console's upload link with the console token; a failed upload removes the half-made file entry. A download is written to `outputFile` as `ORIGINAL` or `PASSWORD_ZIP` (the default, an AES-encrypted ZIP with the password `sentinel`). `case_watchers` lists watchers, adds or removes users by id or email, and watches or unwatches the case as the token's user. `case_assets` adds or removes inventory assets.
+- `case_create`: `alertIds` is optional. An empty case needs one site or account in `scopeIds` with `scopeType` `SITE` or `ACCOUNT`; an ACCOUNT case can also be opened from site alerts. `severityType` (`STATIC` or `DYNAMIC`) and `grouping` (`properties`, `deadline`, `lookbackMinutes`; the deadline is required, as the API requires it) are new. A DYNAMIC case reads severity `UNDETERMINED`.
+- `case_update` takes `severityType` and `grouping` (`{enabled: false}` turns grouping off). The API turns grouping off when an update leaves it out, so an update without `grouping` re-sends the case's grouping while its deadline is ahead. Switching an UNDETERMINED case to STATIC needs a severity.
+- `case_task` accepts `IN_PROGRESS`.
+- `case_add_note` writes with `createNote` and gains `update` and `delete` (by `noteId`) and `mentionUserIds`. Mentions carry the user's name, looked up among console users and then service users.
+- `case_post_message` takes `html`, `mentionUserIds` and `fileIds`, and gains the actions `edit`, `delete`, `pin`, `unpin`, `react`, `unreact`, `thread`, `pinned` and `search`.
+- `case_get` returns the case level, severity type, grouping, pinned messages and files.
+- `case_for_alert` takes `alertIds`, up to 100 alerts in one call.
+- `case_rule_apply` takes `severityType`, `caseTypes`, a default assignee (`defaultAssigneeUserId` or `defaultAssigneeEmail`; `clearDefaultAssignee` removes it) and `grouping.lookbackMinutes`. An update re-sends the current default assignee, so leaving it out keeps it.
+- `dac_export` takes `filters`, the console's export filters (ids, sites, accounts, groups, scopes, status, severity, query type and language, text and date filters, `countOnly`, `skip`, `limit` and others), sent on every page. Arrays are sent comma-separated. `isLegacy`, `cursor` and unknown keys are refused before any request. `countOnly` returns `totalItems` from one page without exporting rules.
+
+### s1-secops-mcp: changed
+
+- The `s1_api_*` descriptions point to `mgmt-console-api/scripts/describe_endpoint.py` for an endpoint's method, parameters and body, and the `s1_api_post` example uses `/threats/analyst-verdict`, an operation in the current API specification.
+- `tests/regressions-1.6.9.test.mjs` covers the datatable request shapes, content validation, CSV input and output, verified delete, the export filters and paging. `tests/ssrf-path.test.mjs` checks the header choice per path and method. `tests/e2e-live.mjs` runs the datatable REST reads, a datatable write cycle on `E2E_ACCOUNT_ID` with cleanup, and `dac_export` filter checks (count only, limit, ids, severity and query type narrowing the count, isLegacy refused).
+- Read-only mode classifies `case_post_message`, `case_files` and `case_watchers` per action: `thread`, `pinned`, `search`, file `list` and `download` and watcher `list` run; every other action is refused. `case_assets` is a write. `case_add_note`, `case_post_message` and `case_files` carry `destructiveHint`, as they can delete. `tests/cases-1.6.9.test.mjs` covers the new schemas, the upload request, mention markup, input path checks and the per-action gate; `tests/case_lifecycle.py` drives every new action on a live console (`--new-only` runs just these) and checks that no tagged case is left open and no tagged rule is left.
+- `tests/regressions-1.6.9.test.mjs` also checks read-only mode: the datatable reads and `/sdl/v2/api/` GETs run, and every datatable write tool, POST, PUT, PATCH and DELETE under `/sdl/v2/api/`, a GraphQL mutation, `dac_apply` and `| savelookup` are refused with no request sent. The `tools/list` test in `tests/readonly-1.5.5.test.mjs` turns the keychain off and unsets the threat-intelligence keys itself, so it passes on a machine that stores them, and checks that each `ti_*` tool is listed only with its key.
+
+### mgmt-console-api
+
+- The Management Console API references come from the S-26.4.2 specification: 834 operations in 120 tags. `tools/build_mgmt_api_refs.py` builds the endpoint index, tag files, `TAG_INDEX.md` and `CAPABILITY_MAP.md` from the spec plus a notes overlay, and `--check` fails when they drift. CI runs the check.
+- `scripts/describe_endpoint.py` prints one operation's method, path, parameters, body fields and notes. `search_endpoints.py` gains `--param` and `--field`.
+- `CASE_MANAGEMENT.md` covers case levels (site and account), empty cases, files, watchers, assets, task states, mentions and the case timeline, with the new case tools.
+
+### sdl-api and powerquery
+
+- The datatables REST API (`/sdl/v2/api/datatables`) is documented with the `sdl_datatable_*` tools: a table created there is read in PowerQuery with `| dataset` and `| lookup` by its id.
+
+### soc-investigator
+
+- Case investigations read pinned messages and attached files before the verdict, look up the cases of many alerts in one call, scope follow-ups per site on an account-level case, and can attach the report to the case. Reports open with a Case block.
+
+### hyperautomation
+
+- The Singularity Response Trigger documents `"event_type": "incident"` for cases created, the case fields in the trigger data, and that every filter group needs a condition. `validation-rules.md` checks both.
+
+### sdl-solutions
+
+- Case Management onboarding offers account-level cases and a default assignee per rule.
+
+### threat-hunter
+
+- `cve_rank.py --target hosted` runs the CVE ranking through the SentinelOne hosted MCP server. Its results carry no exploit maturity, so the HIGH and FUNCTIONAL maturity sets are passed in (`--maturity-high`, `--maturity-functional`). The default target is unchanged.
+
 ## 1.6.8 (image `sentinelone/secops-mcps:1.6.8`, plugin 1.4.11), 2026-12-14
 
 ### s1-secops-mcp: fixed

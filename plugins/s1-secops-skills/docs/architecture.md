@@ -1,14 +1,15 @@
 # Architecture
 
-This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the umbrella sdl-solutions skill that orchestrates whole-solution deploys, the primitive Claude skills, and the MCP servers that reach the live APIs.
+This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the three orchestrator skills (`sdl-solutions`, `soc-investigator` and `threat-hunter`), the primitive Claude skills, and the MCP server that reaches the live APIs.
 
 ---
 
 ## The layers
 
-The stack runs top-down: CLAUDE.md decides what to do and invokes skills; the umbrella
-`sdl-solutions` skill orchestrates the primitive skills for whole-solution work; the skills reach the
-live APIs through the MCP servers.
+The stack runs top-down: CLAUDE.md decides what to do and invokes skills. Three orchestrator
+skills drive the primitive skills: `sdl-solutions` for whole solutions, `soc-investigator` for one
+alert or case, and `threat-hunter` for hunting with no alert. The skills reach the live APIs through
+the MCP server.
 
 ```text
 CLAUDE.md                       Main instruction layer: SOC Analyst persona, session protocol,
@@ -17,10 +18,16 @@ CLAUDE.md                       Main instruction layer: SOC Analyst persona, ses
                                 to do and invokes skills as needed.
        |  invokes skills
        v
-sdl-solutions       Umbrella orchestrator. On a "deploy / onboard / monitor a whole
+Orchestrator skills (SKILL.md)
+  sdl-solutions                 Packaged solutions. On a "deploy / onboard / monitor a whole
                                 solution" request it runs first, collects parameters, previews,
                                 then drives the primitive skills below in dependency order.
                                 (Skipped when the ask is a single query, parser, or workflow.)
+  soc-investigator              Investigation: staged triage of one alert or case to a verdict,
+                                or an alert-agnostic sweep of a time window for MITRE-mapped TTPs.
+  threat-hunter                 Hunting: every ATT&CK tactic across every source with no alert,
+                                plus hunts from the tenant's own exploitable CVEs. Hands what it
+                                confirms to soc-investigator.
        |  orchestrates
        v
 Primitive skills (SKILL.md)     Procedural knowledge Claude reads when a request triggers them:
@@ -34,7 +41,8 @@ Primitive skills (SKILL.md)     Procedural knowledge Claude reads when a request
        v
 MCP Server                      Live API access, outside the Cowork sandbox proxy:
   s1-secops-mcp                 PowerQuery, SDL API, Hyperautomation, Mgmt REST, UAM, UAM ingest,
-                                Purple AI questions, built-in VirusTotal and Shodan lookups
+                                Case Management, Detection as Code, Asset Inventory, Purple AI
+                                questions, built-in VirusTotal and Shodan lookups
   optional (your choice)        other MCP servers from their official sources, e.g. another
                                 threat-intel provider (see connect-optional-tools.md)
 ```
@@ -63,23 +71,23 @@ Every request the server sends, to the console, SDL, HEC, VirusTotal and Shodan,
 
 Bulk results do not have to pass through the model's context: `powerquery_run`, `s1_api_get`, `s1_api_post`, `s1_api_download` and `ha_export_workflow` take an `outputFile` (an absolute path inside `S1_OUTPUT_DIRS`, default home and temp; files are created mode 0600 and never overwritten unless `overwrite` is true) and return a summary instead.
 
-It registers 62 MCP tools across nine groups. The four VirusTotal and Shodan tools are listed only when their API key is stored, so a client sees 58 tools with no threat-intel keys, 60 with VirusTotal only, and 62 with both:
+It registers 73 MCP tools across nine groups. The four VirusTotal and Shodan tools are listed only when their API key is stored, so a client sees 69 tools with no threat-intel keys, 71 with VirusTotal only, and 73 with both:
 
 | Group | Tools | API surface |
 |---|---|---|
 | PowerQuery | `powerquery_enumerate_sources`, `powerquery_run` (PQ or LOG, `slices` + `merge`, `outputFile`), `powerquery_schema_discover` | SDL LRQ API |
 | Mgmt Console | `s1_api_get`, `s1_api_post`, `s1_api_put`, `s1_api_patch`, `s1_api_delete`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query` | S1 REST API v2.1 + UAM GraphQL + Purple AI GraphQL |
 | Threat intelligence | `ti_vt_lookup`, `ti_vt_relationship` (with `VIRUSTOTAL_API_KEY`), `ti_shodan_host`, `ti_shodan_dns` (with `SHODAN_API_KEY`) | VirusTotal API v3, Shodan API |
-| SDL | `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `hec_ingest` | SDL config + dashboards + event collector |
+| SDL | `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete`, `hec_ingest` | SDL config, dashboards, datatables (`/sdl/v2/api/datatables`, Bearer) and event collector |
 | Hyperautomation | `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow`, `ha_delete_workflow` | HA public + v1 API |
 | UAM Ingest | `uam_ingest_alert`, `uam_post_alert` | UAM Alert Interface (`/v1/alerts`) |
 | Detection as Code | `dac_export`, `dac_diff`, `dac_apply` | Custom detection rules `export-vcs` and `parse-vcs` (REST v2.1) |
 | Asset Inventory | `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values` | Asset Inventory GraphQL (`/web/api/v2.1/graphql`) |
-| Case Management | `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply`, `case_rules_scope` | Case Management GraphQL (`/web/api/v2.1/cases/graphql`) |
+| Case Management | `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_files`, `case_watchers`, `case_assets`, `case_rule_apply`, `case_rules_scope` | Case Management GraphQL (`/web/api/v2.1/cases/graphql`) |
 
-Two credentials split the ingest surface. `hec_ingest` posts raw logs to the event collector and authenticates with an SDL Log Write Key (`S1_HEC_TOKEN`), which returns `HTTP 200 {"text":"Success","code":0}` with no `S1-Scope` header. The console API token is not a reliable substitute there: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. The UAM Ingest tools post alerts to `/v1/alerts` and keep using the console API token (`S1_CONSOLE_API_TOKEN`). Indicators have no separate ingest path: they ride inside the alert, in `finding_info.related_events[]`.
+Two credentials split the ingest surface: `hec_ingest` uses the SDL Log Write Key (`S1_HEC_TOKEN`), and the UAM Ingest tools use the console API token (see [credentials.md](./credentials.md)). Indicators have no separate ingest path: they ride inside the alert, in `finding_info.related_events[]`.
 
-**Read-only by default (1.5.5).** One gate in the server (`lib/access.js`) classifies every tool as Read (31), Write (29) or Conditional (2: `s1_api_post`, `powerquery_run`). Unless `S1_READ_ONLY=false` is set, any call that would change the tenant is refused before a network request is made; read and query calls always run. When write is enabled, a write is still refused if no console token is configured (except `hec_ingest`) or the token is a JWT that has expired, and each allowed write logs one stderr audit line with no bodies or tokens. The console role of the token's user remains the authoritative control. Details: [read-only.md](./read-only.md); per-tool access: [mcp-tools.md](./mcp-tools.md).
+**Read-only by default.** One gate in the server (`lib/access.js`) classifies every tool as Read (35), Write (33) or Conditional (5). Unless `S1_READ_ONLY=false` is set, any call that would change the tenant is refused before a network request is made; read and query calls always run. When write is enabled, a write is still refused if no console token is configured (except `hec_ingest`) or the token is a JWT that has expired, and each allowed write logs one stderr audit line with no bodies or tokens. The console role of the token's user remains the authoritative control. Details and the per-tool lists: [read-only.md](./read-only.md).
 
 Full tool reference: [mcp-tools.md](./mcp-tools.md)
 
@@ -108,7 +116,7 @@ Each skill folder contains a `SKILL.md` that Claude reads when a relevant reques
 
 The skills are read-only procedural knowledge. They do not execute API calls directly when loaded: they instruct Claude on *how* to use the MCP tools (and, on the host, the scripts) to execute operations correctly.
 
-`sdl-solutions` is the umbrella skill in this layer: for a whole-solution request (onboard a source, asset enrichment, UEBA, ingest health monitoring, or custom detection exclusions) it runs first, collects parameters, previews, and orchestrates the primitive skills in dependency order, instead of each skill being invoked independently.
+`sdl-solutions` is the umbrella skill in this layer: for a request to deploy one of the 16 packaged solutions ([list](./solutions/README.md)) it runs first, collects parameters, previews, and orchestrates the primitive skills in dependency order, instead of each skill being invoked independently.
 
 ---
 
@@ -130,7 +138,7 @@ VIRUSTOTAL_API_KEY    ──► VirusTotal API v3    (optional, ti_vt_* tools)
 SHODAN_API_KEY        ──► Shodan API           (optional, ti_shodan_* tools)
 ```
 
-`S1_CONSOLE_API_TOKEN` authorises every SDL config read, config write and log read, plus UAM alert ingest on `/v1/alerts` (which additionally requires an `S1-Scope` header) and the IOC endpoints. `hec_ingest` is the one surface it does not reliably cover: raw log ingest to the event collector uses the SDL Log Write Key (`S1_HEC_TOKEN`) and sends no `S1-Scope` header. The console token there gets `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without a scope header, and with one it is accepted on some consoles and refused on others (`HTTP 403 {"text":"User token not allowed for this endpoint","code":4}`); the write key returns `HTTP 200 {"text":"Success","code":0}`. The two ingest paths are separate; do not substitute one credential for the other.
+`S1_CONSOLE_API_TOKEN` authorises every SDL config read, config write and log read, plus UAM alert ingest on `/v1/alerts` (which also needs an `S1-Scope` header) and the IOC endpoints. Raw log ingest to the event collector uses the SDL Log Write Key (`S1_HEC_TOKEN`) instead; [credentials.md](./credentials.md) explains why the two are not interchangeable.
 
 Credential resolution, per value (highest priority first):
 
@@ -220,6 +228,6 @@ ai-siem/
     scripts/build.sh                Builds the plugin and the per-skill .skill files
     dist/                           The .plugin bundle and the nine .skill files
   mcp/
-    s1-secops-mcp/                  MCP server (Node.js): 62 tools, stdio
+    s1-secops-mcp/                  MCP server (Node.js): 73 tools, stdio
     docker/                         Image build (one server, distroless), dispatcher, host keychain launchers and their tests
 ```

@@ -60,7 +60,9 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Create new tag rule**
 `operationId`: `_web_api_xdr_assets_tags_rules_post`
 
-Create new tag rule
+Create new tag rule The Operations Center creates dynamic tag rules through the console GraphQL endpoint (`POST /web/api/v2.1/graphql?opname=CreateTagRule`, mutation `createTagRule`), with the tag created first through `/web/api/v2.1/unifiedtags/graphql` (`createTag`).
+
+**Create rules through GraphQL, as the console does.** A rule carries asset inventory tags, which are separate from Tag Manager endpoint tags. Create the tag with `createTag(input: {key, value, description}, scope: {scopeType: SITE|ACCOUNT, scopeIds: [<id>]})` on `POST /web/api/v2.1/unifiedtags/graphql`, then the rule with `createTagRule(input: TagRuleCreateInput!, scope: AssetInventoryScopeSelectorInput)` on `POST /web/api/v2.1/graphql?opname=CreateTagRule`. The input takes `name`, `description`, `status` (`ENABLED`/`DISABLED`), `surface` (`ENDPOINT`), `tags` (tag ids), `scopes` (`{scopeType: SITE, scopeIds: {accounts, sites, groups}}`) and `conditions` (`{operand: AND, properties: [{type: STRING, string: {name: "ACTIVE_COVERAGE", operand: EQUALS, values: [...]}}]}`). Delete with `deleteTagRules(ids, scope) { affected }` on the same endpoint and `deleteTags(ids, scope)` on the unified tags endpoint. `GET` on this path lists the rules GraphQL creates. `mgmt-console-api/tests/test_tag_lifecycle.py` runs the round trip.
 
 Required permissions: `XDR Inventory.create`
 
@@ -70,6 +72,7 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.inventory.tags.rules.schemas_TagRuleSchema]:
+  Body fields: `siteId`; `mgmtId`; `excludedAssets`; `scopes` (scopeType, scopeIds); `conditions` required (properties, operand); `updatedById`; `createdById`; `name` required; `description`; `tags`; `createdAt`; `id`; `accountId`; `status`; `createdByEmail`; `updatedAt`; `updatedByEmail`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -88,6 +91,7 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.inventory.tags.rules.schemas_TagRuleSchema]:
+  Body fields: `siteId`; `mgmtId`; `excludedAssets`; `scopes` (scopeType, scopeIds); `conditions` required (properties, operand); `updatedById`; `createdById`; `name` required; `description`; `tags`; `createdAt`; `id`; `accountId`; `status`; `createdByEmail`; `updatedAt`; `updatedByEmail`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -113,5 +117,6 @@ Parameters:
 - `skipCount` [query, boolean]: If true, total number of items will not be calculated, which speeds up execution time.
 - `sortBy` [query, string] (enum: s1UpdatedAt, name): The column to sort the results by.
 - `body` [body, v2_1.inventory.tags.rules.schemas_TagRuleSchema]:
+  Body fields: `siteId`; `mgmtId`; `excludedAssets`; `scopes` (scopeType, scopeIds); `conditions` required (properties, operand); `updatedById`; `createdById`; `name` required; `description`; `tags`; `createdAt`; `id`; `accountId`; `status`; `createdByEmail`; `updatedAt`; `updatedByEmail`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

@@ -14,6 +14,7 @@ Required permissions: `Exclusions.delete`
 Parameters:
 
 - `body` [body, exclusions.schemas_DeleteExclusionSchema]:
+  Body fields: `data` required (ids, type).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -22,7 +23,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Exclusions**
 `operationId`: `_web_api_exclusions_get`
 
-Get a list of all the Exclusions that match the filter. <br>Note: To filter the results for a scope: <br>*Global - Make sure "tenant" is "true" and no other scope ID is given.<br>* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>* Site - Make sure "tenant" is "false" and at least one Site ID is given.
+Get a list of all the Exclusions that match the filter. <br>Note: To filter the results for a scope: <br>\* Global - Make sure "tenant" is "true" and no other scope ID is given.<br>\* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>\* Site - Make sure "tenant" is "false" and at least one Site ID is given.
 
 Required permissions: `Exclusions.view`
 
@@ -54,7 +55,7 @@ Parameters:
 - `updatedAt__between` [query, string]: Date range for update time (format: <from_timestamp>-<to_timestamp>, inclusive). Example: "1514978890136-1514978650130".
 - `query` [query, string]: A free-text search term, will match applicable attributes
 - `type` [query, string] (enum: path, certificate, browser, file_type, white_hash, dv_exclusions): Type. Example: "path".
-- `osTypes` [query, array]: List of Os types to filter by. Example: "macos".
+- `osTypes` [query, array]: List of Os types to filter by. Example: "linux".
 - `source` [query, array]: List sources to filter by. Example: "user".
 - `userIds` [query, array]: List of user ids to filter by. Example: "225494730938493804,225494730938493915".
 - `recommendations` [query, array]: List of recommendations to filter by. Example: "Not recommended".
@@ -69,7 +70,7 @@ Parameters:
 - `imported` [query, array]: Filter by import status: true (imported), false (not imported), or both for multiselect
 - `applicationName__contains` [query, array]: Free-text filter by application name
 - `inAppInventory` [query, boolean]: Found or Not found - indicates if this exclusion is related to an application found in the scope's Application Inventory.
-- `modeType` [query, string] (enum: all, suppression, agent_interoperability, binary_vault): Mode type. Example: "all".
+- `modeType` [query, string] (enum: all, suppression, agent_interoperability, binary_vault, endpoint): Mode type. Example: "all".
 - `childProcess` [query, boolean]: Child process
 - `threatType` [query, array]: Threat type in. Example: "EDR".
 - `engines` [query, array]: Engine in. Example: "suppress".
@@ -93,6 +94,7 @@ Required permissions: `Exclusions.create`
 Parameters:
 
 - `body` [body, exclusions.schemas_PostExclusionSchema]:
+  Body fields: `data` required (description, osType, source, value, inject, mode, pathExclusionType, actions, type); `filter` required (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -108,6 +110,7 @@ Required permissions: `Exclusions.edit`
 Parameters:
 
 - `body` [body, exclusions.schemas_PutExclusionSchema]:
+  Body fields: `data` required (id, description, osType, source, value, sha256Value, type, inject, mode, pathExclusionType, actions).
 
 Responses: 404 Exclusion not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -122,7 +125,7 @@ Required permissions: `Exclusions.create`
 
 Parameters:
 
-- `filter` [formData, string]: The details of the scope where the entities will be imported, for example:  For Global - '{"tenant":true}' For an Account - '{"accountIds": ["225494730938493804"]}' For a Site  - '{"siteIds": ["225494730938493804"]}' For a Group - '{"groupIds": ["225494730938493804"]}'
+- `filter` [formData, string]: The details of the scope where the entities will be imported, for example: For Global - '{"tenant":true}' For an Account - '{"accountIds": ["225494730938493804"]}' For a Site  - '{"siteIds": ["225494730938493804"]}' For a Group - '{"groupIds": ["225494730938493804"]}'
 - `file` [formData, file] **required**: The input CSV file
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
@@ -147,13 +150,14 @@ Responses: 200 Success, 401 Unauthorized access - please sign in and retry.
 **Validate Exclusion Item**
 `operationId`: `_web_api_exclusions_validate_post`
 
-Check if an exclusion is on the list of SentinelOne items that are "Not Allowed" or "Not Recommended". This API returns one of the following statuses:<br> *Not Recommended: This item is not recommended by SentinelOne because it decreases security. For example, If you accidentally exclude a path that is too broad, malware can enter your environment.<br>* Not Allowed: This exclusion can harm the product and lead to unexpected functionality. From version North Pole SP3 you are prevented from creating Not Allowed exclusions.* None: This item is not on the list of SentinelOne items that are "Not Allowed" or "Not Recommended".
+Check if an exclusion is on the list of SentinelOne items that are "Not Allowed" or "Not Recommended". This API returns one of the following statuses:<br> \* Not Recommended: This item is not recommended by SentinelOne because it decreases security. For example, If you accidentally exclude a path that is too broad, malware can enter your environment.<br>\* Not Allowed: This exclusion can harm the product and lead to unexpected functionality. From version North Pole SP3 you are prevented from creating Not Allowed exclusions.* None: This item is not on the list of SentinelOne items that are "Not Allowed" or "Not Recommended".
 
 Required permissions: `Exclusions.create`
 
 Parameters:
 
 - `body` [body, exclusions.schemas_ValidateExclusionSchema]:
+  Body fields: `data` required (exclusionType, osType, value).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -187,7 +191,7 @@ Parameters:
 - `updatedAt__between` [query, string]: Date range for update time (format: <from_timestamp>-<to_timestamp>, inclusive). Example: "1514978890136-1514978650130".
 - `query` [query, string]: A free-text search term, will match applicable attributes
 - `type` [query, string] (enum: path, certificate, browser, file_type, white_hash, dv_exclusions): Type. Example: "path".
-- `osTypes` [query, array]: List of Os types to filter by. Example: "macos".
+- `osTypes` [query, array]: List of Os types to filter by. Example: "linux".
 - `source` [query, array]: List sources to filter by. Example: "user".
 - `userIds` [query, array]: List of user ids to filter by. Example: "225494730938493804,225494730938493915".
 - `recommendations` [query, array]: List of recommendations to filter by. Example: "Not recommended".
@@ -202,7 +206,7 @@ Parameters:
 - `imported` [query, array]: Filter by import status: true (imported), false (not imported), or both for multiselect
 - `applicationName__contains` [query, array]: Free-text filter by application name
 - `inAppInventory` [query, boolean]: Found or Not found - indicates if this exclusion is related to an application found in the scope's Application Inventory.
-- `modeType` [query, string] (enum: all, suppression, agent_interoperability, binary_vault): Mode type. Example: "all".
+- `modeType` [query, string] (enum: all, suppression, agent_interoperability, binary_vault, endpoint): Mode type. Example: "all".
 - `childProcess` [query, boolean]: Child process
 - `threatType` [query, array]: Threat type in. Example: "EDR".
 - `engines` [query, array]: Engine in. Example: "suppress".
@@ -244,7 +248,7 @@ Parameters:
 - `updatedAt__between` [query, string]: Date range for update time (format: <from_timestamp>-<to_timestamp>, inclusive). Example: "1514978890136-1514978650130".
 - `query` [query, string]: A free-text search term, will match applicable attributes
 - `type` [query, string] (enum: black_hash): Type. Example: "black_hash".
-- `osTypes` [query, array]: List of Os types to filter by. Example: "macos".
+- `osTypes` [query, array]: List of Os types to filter by. Example: "linux".
 - `source` [query, array]: List sources to filter by. Example: "user".
 - `userIds` [query, array]: List of user ids to filter by. Example: "225494730938493804,225494730938493915".
 - `recommendations` [query, array]: List of recommendations to filter by. Example: "Not recommended".
@@ -270,6 +274,7 @@ Required permissions: `Blacklist.delete`
 Parameters:
 
 - `body` [body, exclusions.schemas_DeleteRestrictionSchema]:
+  Body fields: `data` required (ids, type).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -278,7 +283,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Blocklist**
 `operationId`: `_web_api_restrictions_get`
 
-Get a list of all the items in the Blocklist that match the filter. <br>To filter the results for a scope:<br>*Global - Make sure "tenant" is "true" and no other scope ID is given.<br>* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>* Site - Make sure "tenant" is "false" and at least one Site ID is given.
+Get a list of all the items in the Blocklist that match the filter. <br>To filter the results for a scope:<br>\* Global - Make sure "tenant" is "true" and no other scope ID is given.<br>\* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>\* Site - Make sure "tenant" is "false" and at least one Site ID is given.
 
 Required permissions: `Blacklist.view`
 
@@ -310,7 +315,7 @@ Parameters:
 - `updatedAt__between` [query, string]: Date range for update time (format: <from_timestamp>-<to_timestamp>, inclusive). Example: "1514978890136-1514978650130".
 - `query` [query, string]: A free-text search term, will match applicable attributes
 - `type` [query, string] (enum: black_hash): Type. Example: "black_hash".
-- `osTypes` [query, array]: List of Os types to filter by. Example: "macos".
+- `osTypes` [query, array]: List of Os types to filter by. Example: "linux".
 - `source` [query, array]: List sources to filter by. Example: "user".
 - `userIds` [query, array]: List of user ids to filter by. Example: "225494730938493804,225494730938493915".
 - `recommendations` [query, array]: List of recommendations to filter by. Example: "Not recommended".
@@ -337,6 +342,7 @@ Required permissions: `Blacklist.create`
 Parameters:
 
 - `body` [body, exclusions.schemas_PostRestrictionSchema]:
+  Body fields: `data` required (description, osType, source, value, sha256Value, type); `filter` required (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -352,6 +358,7 @@ Required permissions: `Blacklist.edit`
 Parameters:
 
 - `body` [body, exclusions.schemas_PutRestrictionSchema]:
+  Body fields: `data` required (id, description, osType, source, value, sha256Value, type); `filter` (accountIds, siteIds, groupIds, tenant).
 
 Responses: 404 Blocklist not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -366,7 +373,7 @@ Required permissions: `Blacklist.create`
 
 Parameters:
 
-- `filter` [formData, string]: The details of the scope where the entities will be imported, for example:  For Global - '{"tenant":true}' For an Account - '{"accountIds": ["225494730938493804"]}' For a Site  - '{"siteIds": ["225494730938493804"]}' For a Group - '{"groupIds": ["225494730938493804"]}'
+- `filter` [formData, string]: The details of the scope where the entities will be imported, for example: For Global - '{"tenant":true}' For an Account - '{"accountIds": ["225494730938493804"]}' For a Site  - '{"siteIds": ["225494730938493804"]}' For a Group - '{"groupIds": ["225494730938493804"]}'
 - `file` [formData, file] **required**: The input CSV file
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
@@ -391,12 +398,13 @@ Responses: 200 Success, 401 Unauthorized access - please sign in and retry.
 **Validate Blocklist Item**
 `operationId`: `_web_api_restrictions_validate_post`
 
-Check if a hash is on the list of SentinelOne items that are "Not Allowed" or "Not Recommended". This API returns one of the following statuses:<br> *Not Recommended: This item is not recommended by SentinelOne because it decreases security. <br>* Not Allowed: This item can harm the product and lead to unexpected functionality. From version North Pole SP3 you are prevented from creating Not Allowed blocklist item. * None: This item is not on the list of SentinelOne items that are "Not Allowed" or "Not Recommended".
+Check if a hash is on the list of SentinelOne items that are "Not Allowed" or "Not Recommended". This API returns one of the following statuses:<br> \* Not Recommended: This item is not recommended by SentinelOne because it decreases security. <br>\* Not Allowed: This item can harm the product and lead to unexpected functionality. From version North Pole SP3 you are prevented from creating Not Allowed blocklist item. * None: This item is not on the list of SentinelOne items that are "Not Allowed" or "Not Recommended".
 
 Required permissions: `Blacklist.create`
 
 Parameters:
 
 - `body` [body, exclusions.schemas_ValidateRestrictionSchema]:
+  Body fields: `data` required (osType, value, sha256Value); `filter` (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

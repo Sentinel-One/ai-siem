@@ -5,17 +5,25 @@ The data comes from the SentinelOne platform (XSPM vulnerability findings over
 `s1_api_post /web/api/v2.1/xspm/findings/vulnerabilities/graphql`, a read). KEV is a filter on
 that API, not a field, so the KEV-flagged findings are fetched by their own request.
 
+`--target hosted` writes the same reads as `vuln_search` calls for the SentinelOne hosted MCP
+server. Its results carry neither KEV status nor exploit maturity, so maturity is read as two
+sets (HIGH, FUNCTIONAL) and each set's pages label their findings in `rank`.
+
 A large tenant carries hundreds of millions of open findings, so the sets are never paged in full.
 Each set is read CVE by CVE: pages sort by EPSS, highest first, and every request after the first
 excludes the CVEs already seen, so each page brings new CVEs. Then one read per prioritised CVE
 returns its affected assets, with container images left out.
 
 Subcommands:
-  requests [--since ISO] [--page-size N]   print the first request of each set
-  next --request NAME --pages P [P ...]    print the set's next request, or {"done": true}
-  rank --findings F [F ...] --kev-findings K [K ...] [--asset-pages A [A ...]] [--kev-catalog C]
-       [--state S] [--out O]               tier the CVEs and attach hunt playbooks
-  assets --cves C [--priorities P1,P2]     print one affected-asset request per prioritised CVE
+  requests [--since ISO] [--page-size N] [--target T]
+                                           print the first request of each set
+  next --request NAME --pages P [P ...] [--target T]
+                                           print the set's next request, or {"done": true}
+  rank --findings F [F ...] --kev-findings K [K ...] [--maturity-high H ...] [--maturity-functional F ...]
+       [--asset-pages A [A ...]] [--kev-catalog C] [--state S] [--out O]
+                                           tier the CVEs and attach hunt playbooks
+  assets --cves C [--priorities P1,P2] [--target T]
+                                           print one affected-asset request per prioritised CVE
   targets --cves C --registry R --out O [--priorities P1,P2]
                                            Tier 1 targets: each playbook hunt scoped to the affected hosts
 
@@ -54,19 +62,43 @@ NOT_HOST_TYPES = ["Container Image"]
 NOT_HOST = re.compile(r"image|repositor|registry|function|lambda|serverless", re.IGNORECASE)
 MAX_CVES = 500
 MAX_ASSET_READS = 30
+# s1-secops-mcp: XSPM GraphQL through s1_api_post. hosted: vuln_search on the SentinelOne hosted MCP server.
+TARGETS = ("s1-secops-mcp", "hosted")
 
 
-def requests(since=None, page_size=200):
+def read(name, filters, first, target="s1-secops-mcp", sorts=None, **extra):
+    """One findings read, shaped for the target's tool."""
+    args = {"first": first, "filters": filters}
+    if sorts:
+        args["sorts"] = sorts
+    if target == "hosted":
+        return {"name": name, **extra, "tool": "vuln_search", "arguments": args}
+    if target != "s1-secops-mcp":
+        raise SystemExit(f"Unknown target {target}; use one of {', '.join(TARGETS)}")
+    return {"name": name, **extra, "tool": "s1_api_post", "path": PATH, "body": {"query": QUERY, "variables": args}}
+
+
+def read_filters(request):
+    return (request["arguments"] if "arguments" in request else request["body"]["variables"])["filters"]
+
+
+def maturity_filter(*levels):
+    return {"fieldId": "cveExploitMaturity", "stringIn": {"values": list(levels)}}
+
+
+def requests(since=None, page_size=200, target="s1-secops-mcp"):
     """The first request of each set. `next_request` builds the following ones from the pages read."""
     def body(name, filters):
-        return {"name": name, "tool": "s1_api_post", "path": PATH,
-                "body": {"query": QUERY, "variables": {"first": page_size, "filters": [OPEN, *filters],
-                                                       "sorts": SORT}}}
+        return read(name, [OPEN, *filters], page_size, target, SORT)
+    # The hosted results do not say which maturity a finding has, so each level is its own set.
+    maturity = ([body("maturity_high", [maturity_filter("HIGH")]),
+                 body("maturity_functional", [maturity_filter("FUNCTIONAL")])] if target == "hosted"
+                else [body("maturity", [maturity_filter("HIGH", "FUNCTIONAL")])])
     out = [
         body("kev", [{"fieldId": "cveKevAvailable", "booleanEqual": {"value": True}}]),
         body("exploited", [{"fieldId": "cveExploitedInTheWild", "booleanEqual": {"value": True}}]),
         body("epss_high", [{"fieldId": "cveEpssScore", "stringIn": {"values": ["0.75-1.0"]}}]),
-        body("maturity", [{"fieldId": "cveExploitMaturity", "stringIn": {"values": ["HIGH", "FUNCTIONAL"]}}]),
+        *maturity,
         body("risk_critical", [{"fieldId": "cveRiskScore", "stringIn": {"values": ["9.0-10.0"]}}]),
     ]
     if since:
@@ -79,9 +111,9 @@ def not_seen(cves):
     return {"fieldId": "cveId", "match": {"values": list(cves), "operator": "exactMatch"}, "isNegated": True}
 
 
-def next_request(name, pages, since=None, page_size=200, max_cves=MAX_CVES):
+def next_request(name, pages, since=None, page_size=200, max_cves=MAX_CVES, target="s1-secops-mcp"):
     """The set's next request, or (None, reason) when it is complete or at the CVE cap."""
-    bodies = {b["name"]: b for b in requests(since, page_size)}
+    bodies = {b["name"]: b for b in requests(since, page_size, target)}
     if name not in bodies:
         raise SystemExit(f"Unknown request {name}; use one of {', '.join(bodies)}")
     seen, last = [], None
@@ -97,11 +129,11 @@ def next_request(name, pages, since=None, page_size=200, max_cves=MAX_CVES):
         return None, f"{name}: stopped at {len(seen)} CVEs (--max-cves {max_cves}); the rest have lower EPSS"
     body = json.loads(json.dumps(bodies[name]))
     if seen:
-        body["body"]["variables"]["filters"].append(not_seen(seen))
+        read_filters(body).append(not_seen(seen))
     return body, None
 
 
-def asset_requests(cves, priorities, first=500, max_reads=MAX_ASSET_READS):
+def asset_requests(cves, priorities, first=500, max_reads=MAX_ASSET_READS, target="s1-secops-mcp"):
     """One read per prioritised CVE, in rank order: its open findings on hosts, container images left out.
     Returns the reads and the CVEs over the budget, whose assets come from the findings pages alone."""
     out, over = [], []
@@ -113,8 +145,7 @@ def asset_requests(cves, priorities, first=500, max_reads=MAX_ASSET_READS):
             continue
         filters = [OPEN, {"fieldId": "cveId", "match": {"values": [record["cve"]], "operator": "exactMatch"}},
                    {"fieldId": "assetType", "stringIn": {"values": NOT_HOST_TYPES}, "isNegated": True}]
-        out.append({"name": f"assets:{record['cve']}", "cve": record["cve"], "tool": "s1_api_post", "path": PATH,
-                    "body": {"query": QUERY, "variables": {"first": first, "filters": filters}}})
+        out.append(read(f"assets:{record['cve']}", filters, first, target, cve=record["cve"]))
     return out, over
 
 
@@ -123,6 +154,8 @@ def total_count(path):
     if isinstance(data, dict) and isinstance(data.get("body"), dict):
         data = data["body"]
     vulns = (data.get("data") or {}).get("vulnerabilities") if isinstance(data, dict) else None
+    if not isinstance(vulns, dict) and isinstance(data, dict) and "edges" in data:
+        vulns = data  # vuln_search returns the connection itself
     return vulns.get("totalCount") if isinstance(vulns, dict) else None
 
 
@@ -147,6 +180,15 @@ def nodes_from(data):
     vulns = container.get("vulnerabilities", container) if isinstance(container, dict) else {}
     edges = vulns.get("edges", []) if isinstance(vulns, dict) else []
     return [edge["node"] for edge in edges if isinstance(edge, dict) and isinstance(edge.get("node"), dict)]
+
+
+def label_maturity(found, level):
+    """Findings from a single-maturity set (hosted target): record the level the set was filtered on."""
+    for node in found:
+        cve = node.get("cve")
+        if isinstance(cve, dict) and not cve.get("exploitMaturity"):
+            cve["exploitMaturity"] = level
+    return found
 
 
 def epss(value):
@@ -254,6 +296,8 @@ def rank(findings, kev_findings, kev_catalog, state, playbooks, top_assets=500, 
         if node.get("name"):
             entry["titles"].add(node["name"])
         software = node.get("software") or {}
+        if isinstance(software, str):
+            software = {"name": software}
         if software.get("name"):
             entry["software"].add(software["name"])
         if software.get("vendor"):
@@ -412,21 +456,28 @@ def main(argv=None):
     req = sub.add_parser("requests")
     req.add_argument("--since")
     req.add_argument("--page-size", type=int, default=200)
+    req.add_argument("--target", choices=TARGETS, default="s1-secops-mcp")
     nx = sub.add_parser("next")
     nx.add_argument("--request", required=True)
     nx.add_argument("--pages", type=Path, nargs="*", default=[])
     nx.add_argument("--since")
     nx.add_argument("--page-size", type=int, default=200)
     nx.add_argument("--max-cves", type=int, default=MAX_CVES)
+    nx.add_argument("--target", choices=TARGETS, default="s1-secops-mcp")
     asr = sub.add_parser("assets")
     asr.add_argument("--cves", type=Path, required=True)
     asr.add_argument("--priorities", default="P1,P2")
     asr.add_argument("--first", type=int, default=500)
     asr.add_argument("--max-reads", type=int, default=MAX_ASSET_READS,
                      help="Most CVEs to read assets for, in rank order; the rest keep the assets their findings show")
+    asr.add_argument("--target", choices=TARGETS, default="s1-secops-mcp")
     rk = sub.add_parser("rank")
     rk.add_argument("--findings", type=Path, nargs="*", default=[])
     rk.add_argument("--kev-findings", type=Path, nargs="*", default=[])
+    rk.add_argument("--maturity-high", type=Path, nargs="*", default=[],
+                    help="Pages of the maturity_high set (hosted target): their findings are labelled HIGH")
+    rk.add_argument("--maturity-functional", type=Path, nargs="*", default=[],
+                    help="Pages of the maturity_functional set (hosted target): their findings are labelled FUNCTIONAL")
     rk.add_argument("--asset-pages", type=Path, nargs="*", default=[],
                     help="Responses to the `assets` requests, one CVE each")
     rk.add_argument("--kev-catalog", type=Path, help="Optional CISA KEV catalogue JSON (dateAdded, ransomware use)")
@@ -454,15 +505,15 @@ def main(argv=None):
     if args.command in ("requests", "next") and not 1 <= args.page_size <= 500:
         raise SystemExit("Use a page size of 1 to 500")
     if args.command == "requests":
-        print(json.dumps(requests(args.since, args.page_size), indent=2))
+        print(json.dumps(requests(args.since, args.page_size, args.target), indent=2))
         return 0
     if args.command == "next":
-        body, reason = next_request(args.request, args.pages, args.since, args.page_size, args.max_cves)
+        body, reason = next_request(args.request, args.pages, args.since, args.page_size, args.max_cves, args.target)
         print(json.dumps(body if body else {"done": True, "reason": reason}, indent=2))
         return 0
     if args.command == "assets":
         reads, over = asset_requests(hc.read_json(args.cves), set(args.priorities.split(",")), args.first,
-                                     args.max_reads)
+                                     args.max_reads, args.target)
         print(json.dumps(reads, indent=2))
         if over:
             print(f"{len(over)} more {args.priorities} CVEs are over the asset-read budget (--max-reads "
@@ -470,6 +521,8 @@ def main(argv=None):
                   f"(assetsTruncated). Report them, do not stop.", file=sys.stderr)
         return 0
     findings = [n for path in args.findings for n in nodes(path)]
+    for level, paths in (("HIGH", args.maturity_high), ("FUNCTIONAL", args.maturity_functional)):
+        findings.extend(label_maturity([n for path in paths for n in nodes(path)], level))
     kev = [n for path in args.kev_findings for n in nodes(path)]
     if not kev:
         print("warning: no KEV findings were read (--kev-findings). KEV-listed CVEs are flagged only through "

@@ -14,6 +14,7 @@ Required permissions: `Policy Override.delete`
 Parameters:
 
 - `body` [body, config_overrides_ConfigOverrideDeleteSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, ids, agentIds, createdAt__lt, createdAt__lte, createdAt__gt, createdAt__gte, createdAt__between, name__like, description__like, osTypes, agentVersions, versionOption, query).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -48,7 +49,7 @@ Parameters:
 - `createdAt__between` [query, string]: Date range for creation time (format: <from_timestamp>-<to_timestamp>, inclusive). Example: "1514978890136-1514978650130".
 - `name__like` [query, string]: Match name partially (substring)
 - `description__like` [query, string]: Match description partially (substring)
-- `osTypes` [query, array]: Included OS types. Example: "macos".
+- `osTypes` [query, array]: Included OS types. Example: "linux".
 - `agentVersions` [query, array]: Included agent versions. Example: "2.5.1.1320".
 - `versionOption` [query, string] (enum: ALL, SPECIFIC): Version option. Example: "ALL".
 - `query` [query, string]: Free text search on fields name, description, agent_version, os_type, config
@@ -67,6 +68,7 @@ Required permissions: `Policy Override.create`
 Parameters:
 
 - `body` [body, config_overrides_CreateConfigOverrideSchema]:
+  Body fields: `data` required (name, description, osType, agentVersion, versionOption, config, scope, account, site, group); `filter`.
 
 Responses: 400 Invalid user input received. See error details for further i, 404 Scope not found., 403 Insufficient permissions, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -98,5 +100,6 @@ Parameters:
 
 - `override_id` [path, string] **required**: Config override object ID. Example: "225494730938493804".
 - `body` [body, config_overrides_PutConfigOverrideSchema]:
+  Body fields: `data` required (name, description, osType, agentVersion, versionOption, config, scope, site, group, account); `filter`.
 
 Responses: 404 Override not found., 403 Insufficient permissions., 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

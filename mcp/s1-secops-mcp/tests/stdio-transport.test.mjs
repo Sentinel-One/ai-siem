@@ -143,6 +143,9 @@ test('stdio: a refused LRQ poll returns isError and the HTTP status', async t =>
   const api = createServer((req, res) => {
     if (req.method === 'POST') return res.end('{"id":"synthetic-query"}');
     if (req.method === 'DELETE') return res.end('{}');
+    // The scope guard asks what the token reaches: an account-level token (one account).
+    if (req.url.startsWith('/web/api/v2.1/user')) return res.end('{"data":{"scope":"account","scopeRoles":[{"id":"1"}]}}');
+    if (req.url.startsWith('/web/api/v2.1/accounts')) return res.end('{"data":[],"pagination":{"totalItems":1}}');
     res.writeHead(403, { 'Retry-After': '120' });
     res.end();
   });

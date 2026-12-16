@@ -90,7 +90,8 @@ base = c.base_url.rstrip("/")  # tenant's own console host, not xdr.<region>.*
 
 body = {
     "queryType": "PQ",          # or "LOG" for S1QL log search
-    "tenant": True,             # query every account the token can reach
+    "tenant": False,            # with accountIds: the account the user named
+    "accountIds": [account_id], # tenant: True only on a single-account token
     "startTime": since, "endTime": now,
     "queryPriority": "HIGH",
     "pq": {

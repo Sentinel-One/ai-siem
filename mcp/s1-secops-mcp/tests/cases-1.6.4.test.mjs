@@ -115,9 +115,11 @@ test('buildExpression rejects bad node types, operations and depth', () => {
 
 test('case reads are read tools, writes are write tools, rule scope and rule writes are destructive', () => {
   for (const n of ['case_list', 'case_get', 'case_for_alert', 'case_metadata', 'case_rules']) assert.equal(access.accessOf(n), 'read', n);
-  for (const n of ['case_create', 'case_update', 'case_triage', 'case_add_note', 'case_task', 'case_iocs', 'case_post_message', 'case_alerts', 'case_rule_apply', 'case_rules_scope']) assert.equal(access.accessOf(n), 'write', n);
+  for (const n of ['case_create', 'case_update', 'case_triage', 'case_add_note', 'case_task', 'case_iocs', 'case_alerts', 'case_assets', 'case_rule_apply', 'case_rules_scope']) assert.equal(access.accessOf(n), 'write', n);
+  for (const n of ['case_post_message', 'case_files', 'case_watchers']) assert.equal(access.accessOf(n), 'conditional', n);
   assert.equal(access.annotationsFor('case_rules_scope').destructiveHint, true);
-  assert.equal(access.annotationsFor('case_add_note').destructiveHint, false);
+  assert.equal(access.annotationsFor('case_add_note').destructiveHint, true);
+  assert.equal(access.annotationsFor('case_create').destructiveHint, false);
 });
 
 test('casesGraphql refuses a mutation sent as a read', async () => {

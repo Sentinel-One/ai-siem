@@ -447,7 +447,7 @@ test('shareDashboard refuses site and global targets (deploy to a site with crea
 test('shareDashboard rejects a malformed target instead of silently sharing nothing', async () => {
   const calls = stubFetchH([]);
   await assert.rejects(shareDashboard({ id: '1', scopes: [{ scopeType: 'group', scopeId: ACCOUNT }] }), /scopeType must be one of/);
-  await assert.rejects(shareDashboard({ id: '1', scopes: [{ scopeType: 'account', scopeId: 'pmoses' }] }), /must be a numeric id/);
+  await assert.rejects(shareDashboard({ id: '1', scopes: [{ scopeType: 'account', scopeId: 'not-a-number' }] }), /must be a numeric id/);
   await assert.rejects(shareDashboard({ id: '1', scopes: [{ scopeType: 'account', scopeId: ACCOUNT, operation: 'GRANT' }] }), /must be ADD or REMOVE/);
   await assert.rejects(shareDashboard({ id: '1' }), /at least one scope or user/);
   assert.equal(calls.length, 0, 'validation must happen before the request');

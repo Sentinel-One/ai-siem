@@ -12,8 +12,9 @@
 Parameters:
 
 - `body` [body, ranger.enablement.schemas_UpdateEnablementPostSchema]:
+  Body fields: `data` required (enable); `filter` required (accountIds).
 
-Responses: 404 , 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 404, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## `GET /web/api/v2.1/ranger/enablement`
 
@@ -49,7 +50,7 @@ Parameters:
 - `ids` [query, array]: A list of ids to get. Example: "225494730938493804,225494730938493915".
 - `siteName__contains` [query, array]: Free-text filter by site name (supports multiple values)
 
-Responses: 404 , 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 404, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## `POST /web/api/v2.1/ranger/enablement`
 
@@ -61,8 +62,9 @@ Responses: 404 , 400 Invalid user input received. See error details for further 
 Parameters:
 
 - `body` [body, ranger.enablement.schemas_UpdateSelfEnablementFeaturesSchema]:
+  Body fields: `data` required (rangerProEnabled, rangerEnabled, roguesEnabled); `filter` required (accountIds, siteIds, groupIds, tenant, id, activeAgents, rangerProEnabled, rangerEnabled, roguesEnabled, activeAgents__lt, activeAgents__lte, activeAgents__gt, activeAgents__gte, activeAgents__between, siteName, ids, siteName__contains).
 
-Responses: 404 , 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 404, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## `GET /web/api/v2.1/ranger/enablement/defaults`
 
@@ -75,7 +77,7 @@ Parameters:
 
 - `accountIds` [query, array]: List of Account IDs to filter by. Example: "225494730938493804,225494730938493915".
 
-Responses: 404 , 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 404, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## `POST /web/api/v2.1/ranger/enablement/defaults`
 
@@ -87,5 +89,6 @@ Responses: 404 , 400 Invalid user input received. See error details for further 
 Parameters:
 
 - `body` [body, ranger.enablement.schemas_UpdateSelfEnablementFeaturesSchema]:
+  Body fields: `data` required (rangerProEnabled, rangerEnabled, roguesEnabled); `filter` required (accountIds, siteIds, groupIds, tenant, id, activeAgents, rangerProEnabled, rangerEnabled, roguesEnabled, activeAgents__lt, activeAgents__lte, activeAgents__gt, activeAgents__gte, activeAgents__between, siteName, ids, siteName__contains).
 
-Responses: 404 , 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 404, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

@@ -98,6 +98,12 @@ To replicate a connection from one site to another (e.g. copy Site A's setup to 
 `authentication_data` shape, and `POST` to the target site scope with the `api_key` filled in.
 Everything except the secret comes straight from the source connection.
 
+## Editing or deleting a connection
+
+Edit with `PATCH /web/api/v2.1/hyper-automate/api/v1/connections/{id}?siteIds=<id>` (or `accountIds`), the call the console's Edit Connection sends. The body is `{"data": {...}}` with the connection's editable fields: `id`, `integration_id`, `name`, `is_default`, `url`, `protocol`, `port`, `authentication_type`, `authentication_data`, `is_pna`. Read the connection first and change only the fields you mean to; the response is the updated connection. Use PATCH for edits.
+
+`DELETE /web/api/v2.1/hyper-automate/api/v1/connections/{id}?siteIds=<id>` is a soft delete: the connection leaves `GET .../connections/scope`, and a read by id returns it with `state: "disabled"`.
+
 ## Binding + activation
 
 Bind the **integration** id on `http_request` actions (`integration_id`), set

@@ -101,6 +101,7 @@ Required permissions: `Mobile Integrations.manage`
 Parameters:
 
 - `body` [body, v2_1.provisioning.schemas_ProvisionWithUserRequestWrapper]:
+  Body fields: `filter` (tenant, groupIds, accountIds, siteIds); `data` required (adminEmail, adminLastName, adminNotificationEmail, adminFirstName).
 
 Responses: 403 403 - You do not have authorization to complete request., 401 Unauthorized access - please sign in and retry., 400 Invalid user input received. See error details for further i, 201 MSSP partner provisioned and admin user created
 
@@ -152,6 +153,7 @@ Required permissions: `Mobile Integrations.manage`
 Parameters:
 
 - `body` [body, v2_1.provisioning.schemas_PartnerKeyRequestWrapper]:
+  Body fields: `filter` (tenant, groupIds, accountIds, siteIds); `data` required (secret, clientId).
 
 Responses: 403 403 - You do not have authorization to complete request., 401 Unauthorized access - please sign in and retry., 400 Invalid user input received. See error details for further i, 201 Partner key persisted successfully.
 
@@ -167,6 +169,7 @@ Required permissions: `Mobile Integrations.manage`
 Parameters:
 
 - `body` [body, v2_1.provisioning.schemas_PartnerKeyRequestWrapper]:
+  Body fields: `filter` (tenant, groupIds, accountIds, siteIds); `data` required (secret, clientId).
 
 Responses: 404 404 - Partner key not found., 403 403 - You do not have authorization to complete request., 401 Unauthorized access - please sign in and retry., 400 Invalid user input received. See error details for further i, 201 Partner key updated successfully.
 
@@ -183,6 +186,7 @@ Parameters:
 
 - `client_id` [path, string] **required**: Client id
 - `body` [body, v2_1.provisioning.schemas_DeletePartnerKeyRequestSchema]:
+  Body fields: `filter` (tenant, groupIds, accountIds, siteIds).
 
 Responses: 404 Partner key not found, 204 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -216,5 +220,6 @@ Required permissions: `Mobile Integrations.manage`
 Parameters:
 
 - `body` [body, v2_1.provisioning.schemas_ProvisionWithUserRequestWrapper]:
+  Body fields: `filter` (tenant, groupIds, accountIds, siteIds); `data` required (adminEmail, adminLastName, adminNotificationEmail, adminFirstName).
 
 Responses: 403 403 - You do not have authorization to complete request., 401 Unauthorized access - please sign in and retry., 400 Invalid user input received. See error details for further i, 201 Tenant provisioned and admin user created

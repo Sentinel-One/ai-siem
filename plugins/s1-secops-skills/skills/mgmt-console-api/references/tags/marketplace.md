@@ -14,6 +14,7 @@ Required permissions: `Singularity Marketplace.manage`
 Parameters:
 
 - `body` [body, DeleteApplicationRequest] **required**:
+  Body fields: `filter` required (accountIds, application_catalog_id, creator__contains, groupIds, id, name__contains, query, siteIds, tenant).
 
 Responses: 200 OK
 
@@ -56,6 +57,7 @@ Required permissions: `Singularity Marketplace.manage`
 Parameters:
 
 - `body` [body, InstallationRequest] **required**:
+  Body fields: `data` required (applicationInstanceName, configurations); `filter` required (accountIds, applicationCatalogId, groupIds, siteIds, tenant).
 
 Responses: 200 OK
 
@@ -71,6 +73,7 @@ Required permissions: `Singularity Marketplace.manage`
 Parameters:
 
 - `body` [body, UpdateConfigurationRequest] **required**:
+  Body fields: `data` required (applicationIdToNameMap, configurations); `filter` required (accountIds, groupIds, ids, siteIds, tenant).
 
 Responses: 200 OK
 
@@ -141,6 +144,7 @@ Parameters:
 
 - `applicationMode` [path, string] **required** (enum: enable, disable):
 - `body` [body, SwitchApplicationModeRequest] **required**:
+  Body fields: `filter` required (accountIds, applicationId, groupIds, siteIds, tenant).
 
 Responses: 200 OK
 

@@ -6,7 +6,7 @@
  * No required runtime dependencies (optional: @napi-rs/keyring, used for the
  * Windows Credential Manager).
  *
- * Exposes 62 tools across PowerQuery, Mgmt Console REST, UAM, Purple AI, SDL API,
+ * Exposes 73 tools across PowerQuery, Mgmt Console REST, UAM, Purple AI, SDL API,
  * Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and built-in threat intelligence (VirusTotal and Shodan
  * tools are listed only when their keys are set); plus 2 resources and 2 prompts.
  *

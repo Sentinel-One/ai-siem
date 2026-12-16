@@ -35,6 +35,51 @@ const CHANGE_LISTS = ['creates', 'updates', 'deletes', 'imports', 'retains'];
 const MAX_BUNDLE_FILES = 5000;
 const MAX_BUNDLE_BYTES = 50 * 1024 * 1024;
 const MAX_EXPORT_PAGES = 100;
+
+// export-vcs query filters (S-26.4.2 spec). Arrays go out comma-separated: measured, a repeated
+// parameter keeps only one value, while "scheduled,events" matches both. cursor is managed by the
+// tool, and isLegacy is refused by the API with 400 "Unknown field".
+const EXPORT_FILTER_ARRAYS = new Set([
+  'siteIds', 'accountIds', 'groupIds', 'ids', 'scopes', 'status', 'severity', 'queryType', 'queryLang',
+  'exclusionIds', 'name__contains', 'description__contains', 'creator__contains', 'updater__contains',
+  'scopeName__contains', 's1ql__contains', 'query',
+]);
+const EXPORT_FILTER_BOOLS = new Set(['countOnly', 'skipCount', 'expired', 'reachedLimit']);
+const EXPORT_FILTER_STRINGS = new Set(['expirationMode', 'createdAt__gte', 'createdAt__lte', 'updatedAt__gte', 'updatedAt__lte']);
+const EXPORT_FILTER_INTS = new Set(['skip', 'limit']);
+
+/** Validate dac_export filters and turn them into query parameters. Exported for tests. */
+export function exportFilterParams(filters) {
+  if (filters === undefined || filters === null) return {};
+  if (typeof filters !== 'object' || Array.isArray(filters)) throw new Error('filters must be an object');
+  const params = {};
+  for (const [k, v] of Object.entries(filters)) {
+    if (v === undefined || v === null) continue;
+    if (k === 'isLegacy' || k === 'is_legacy') throw new Error('export-vcs does not take isLegacy (HTTP 400 "Unknown field"); it already exports scheduled and events rules. Filter with queryType instead.');
+    if (k === 'cursor') throw new Error('cursor is managed by dac_export, which follows nextCursor; use maxPages to stop early.');
+    if (EXPORT_FILTER_ARRAYS.has(k)) {
+      const list = (Array.isArray(v) ? v : String(v).split(',')).map(x => String(x).trim()).filter(Boolean);
+      if (list.length === 0) throw new Error(`filters.${k} is empty`);
+      if (list.some(x => x.includes(','))) throw new Error(`filters.${k}: a value may not contain a comma`);
+      params[k] = list.join(',');
+    } else if (EXPORT_FILTER_BOOLS.has(k)) {
+      if (typeof v !== 'boolean') throw new Error(`filters.${k} must be true or false`);
+      params[k] = v ? 'true' : 'false';
+    } else if (EXPORT_FILTER_INTS.has(k)) {
+      const n = Number(v);
+      if (!Number.isInteger(n)) throw new Error(`filters.${k} must be an integer`);
+      if (k === 'limit' && (n < 1 || n > 500)) throw new Error('filters.limit must be 1 to 500 (rules per page)');
+      if (k === 'skip' && n < 0) throw new Error('filters.skip must be 0 or more');
+      params[k] = String(n);
+    } else if (EXPORT_FILTER_STRINGS.has(k)) {
+      if (k === 'expirationMode' && !['Permanent', 'Temporary'].includes(v)) throw new Error('filters.expirationMode must be Permanent or Temporary');
+      params[k] = String(v);
+    } else {
+      throw new Error(`filters.${k} is not an export-vcs filter. Allowed: ${[...EXPORT_FILTER_INTS, ...EXPORT_FILTER_BOOLS, ...EXPORT_FILTER_ARRAYS, ...EXPORT_FILTER_STRINGS].join(', ')}`);
+    }
+  }
+  return params;
+}
 const PARSE_TIMEOUT_MS = 120 * 1000;
 const ERROR_BODY_MAX = 20000;
 /** Retry timing; tests shorten it. */
@@ -82,10 +127,15 @@ export function resolveInputPath(p, kind, label) {
   if (rel.split('/').filter(Boolean).some(s => s.startsWith('.'))) {
     throw new Error(`${label} ${target} is a hidden (dot) path below ${root}, which the file policy refuses.`);
   }
+  // Application data holds browser profiles, keychains and app tokens: never read it for the tenant.
+  const segs = rel.split('/').filter(Boolean);
+  if (/^(Library|AppData)$/i.test(segs[0] || '') || segs.some(s => /^Keychains$/i.test(s))) {
+    throw new Error(`${label} ${target} is in an application data folder (${segs[0]}) below ${root}, which the file policy refuses.`);
+  }
   return real;
 }
 
-function readNoFollow(p) {
+export function readNoFollow(p) {
   const fd = openSync(p, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
   try { return readFileSync(fd); } finally { closeSync(fd); }
 }
@@ -374,19 +424,25 @@ const BUNDLE_PROPS = {
 export const tools = [
   {
     name: 'dac_export',
-    description: 'Export every custom detection rule this token can see as Detection as Code YAML (GET /web/api/v2.1/cloud-detection/rules/export-vcs). The console returns a ZIP per page of up to 500 rules: export-summary.json (exported, limit, nextCursor, totalItems) plus rules/<scopeLevel>-<scopeId>/exported-rule-<id>.yaml; this tool follows nextCursor. Each exported rule carries importCustomRuleId (the id of the existing console rule). Returns counts by scope folder and by queryType and the number of pages. With outputFile the raw ZIP is written (page 2 onward as <name>-page<N>.zip); with outputDir the archive is extracted there (unsafe entry names refused, files mode 0600). Without either, a short listing is returned. Read-only: writes only to the local machine.',
+    description: 'Export every custom detection rule this token can see as Detection as Code YAML (GET /web/api/v2.1/cloud-detection/rules/export-vcs). Rules already managed as code (source DAC) are not exported. The console returns a ZIP per page of up to 500 rules: export-summary.json (exported, limit, nextCursor, totalItems) plus rules/<scopeLevel>-<scopeId>/exported-rule-<id>.yaml; this tool follows nextCursor. Each exported rule carries importCustomRuleId (the id of the existing console rule). Optional filters narrow the export (status, severity, queryType, ids, scope ids, name and date filters; countOnly returns totalItems only). Returns counts by scope folder and by queryType and the number of pages. With outputFile the raw ZIP is written (page 2 onward as <name>-page<N>.zip); with outputDir the archive is extracted there (unsafe entry names refused, files mode 0600). Without either, a short listing is returned. Read-only: writes only to the local machine.',
     inputSchema: {
       type: 'object',
       properties: {
         outputFile: { type: 'string', description: 'Optional absolute path for the raw ZIP. Inside S1_OUTPUT_DIRS (default home and temp; under the Docker launcher only the `install --output-dir` folder).' },
         outputDir: { type: 'string', description: 'Optional absolute directory to extract the export into (same folder rules). Existing files are not replaced unless overwrite is true.' },
         overwrite: { type: 'boolean', description: 'Allow replacing existing files.' },
-        maxPages: { type: 'number', description: `Pages to fetch, 500 rules each (default and max ${MAX_EXPORT_PAGES}).` },
+        maxPages: { type: 'number', description: `Pages to fetch, 500 rules each unless filters.limit is set (default and max ${MAX_EXPORT_PAGES}).` },
         listLimit: { type: 'number', description: 'Rule paths listed when no output path is given (default 50, max 500).' },
+        filters: {
+          type: 'object',
+          additionalProperties: true,
+          description: 'Optional export-vcs filters, sent as query parameters. Lists (array or comma-separated string): ids, siteIds, accountIds, groupIds, scopes, status (e.g. Active, Disabled), severity (Low, Medium, High, Critical), queryType (events, scheduled, correlation), queryLang, exclusionIds, query, name__contains, description__contains, creator__contains, updater__contains, scopeName__contains, s1ql__contains. Booleans: countOnly (totalItems only, no rules), skipCount, expired, reachedLimit. Strings: expirationMode (Permanent or Temporary), createdAt__gte, createdAt__lte, updatedAt__gte, updatedAt__lte (ISO 8601). Integers: limit (rules per page, 1 to 500) and skip (a skip returns one page with no nextCursor). isLegacy and cursor are refused.',
+        },
       },
     },
-    async handler({ outputFile, outputDir, overwrite, maxPages, listLimit } = {}) {
+    async handler({ outputFile, outputDir, overwrite, maxPages, listLimit, filters } = {}) {
       if (outputFile && outputDir) throw new Error('Pass outputFile or outputDir, not both.');
+      const filterParams = exportFilterParams(filters);
       const ow = overwrite === true;
       const pagesCap = Math.max(1, Math.min(MAX_EXPORT_PAGES, Math.floor(Number(maxPages) || MAX_EXPORT_PAGES)));
       // Validate the destination before any network call.
@@ -413,7 +469,7 @@ export const tools = [
         ? 50 : Math.max(0, Math.min(500, Math.floor(Number(listLimit))));
 
       while (pages < pagesCap) {
-        const r = await apiGetBinary(EXPORT_PATH, cursor ? { cursor } : {});
+        const r = await apiGetBinary(EXPORT_PATH, cursor ? { ...filterParams, cursor } : filterParams);
         pages++;
         const entries = readZip(r.buffer);
         const sumEntry = entries.find(e => e.name === 'export-summary.json');
@@ -450,6 +506,7 @@ export const tools = [
           }
         }
 
+        if (filterParams.countOnly === 'true') { stopReason = 'no nextCursor'; break; }
         const next = decodeCursor(summary?.nextCursor);
         if (!next) { stopReason = 'no nextCursor'; break; }
         if (seenCursors.has(next)) { stopReason = 'nextCursor repeated'; break; }
@@ -465,6 +522,7 @@ export const tools = [
         totalItems: summaries.find(s => s && s.totalItems !== undefined)?.totalItems ?? null,
         complete: stopReason === 'no nextCursor' || stopReason === 'empty page',
         stopReason,
+        ...(Object.keys(filterParams).length ? { filters: filterParams } : {}),
         byScope,
         byQueryType,
         pageSummaries: summaries,

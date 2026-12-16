@@ -49,6 +49,7 @@ Required permissions: `Reports Page.create`
 Parameters:
 
 - `body` [body, reports_ReportTasksPostSchema]:
+  Body fields: `data` required (name, scheduleType, fromDate, toDate, frequency, day, insightTypes, attachmentTypes, recipients, isTrend); `filter` required (siteIds, accountIds).
 
 Responses: 404 Validation errors, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -65,6 +66,7 @@ Parameters:
 
 - `task_id` [path, string] **required**: Task ID. Example: "225494730938493804".
 - `body` [body, reports_ReportTasksPutSchema]:
+  Body fields: `data` (id, name, attachmentTypes, recipients).
 
 Responses: 404 Validation errors, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -116,6 +118,7 @@ Required permissions: `Reports Page.delete`
 Parameters:
 
 - `body` [body, reports_ReportDeleteSchema]:
+  Body fields: `filter` (siteIds, accountIds, groupIds, id, createdAt__lte, createdAt__gte, name, scope, frequency, interval, fromDate, toDate, query, scheduleType, ids); `data`.
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -131,6 +134,7 @@ Required permissions: `Reports Page.delete`
 Parameters:
 
 - `body` [body, reports_ReportTaskDeleteSchema]:
+  Body fields: `filter` (siteIds, accountIds, groupIds, id, createdAt__lte, createdAt__gte, name, scope, frequency, interval, query, scheduleType, ids, sites, isTrend); `data`.
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

@@ -4,24 +4,30 @@ Unified Exclusion lifecycle round-trip test, REVERSIBLE.
 Exercises the Exclusions v2.1 endpoint surface:
 
     CREATE  POST   /web/api/v2.1/unified-exclusions
-    LIST    GET    /web/api/v2.1/unified-exclusions?siteIds=...&exclusionName__contains=...
+            (filter: {siteIds|accountIds, scopeLevel: site|account, scopeLevelId})
+    LIST    GET    /web/api/v2.1/unified-exclusions?ids=<id>&siteIds|accountIds=<scope>
     DELETE  DELETE /web/api/v2.1/unified-exclusions  (body: {data: {exclusions: [{id, type}]}})
-    VERIFY  GET    (expect 0 hits)
+    VERIFY  GET    by ids and by name, at the same scope (expect 0 hits)
 
 The exclusion is an EDR path exclusion for a fictional path that will never
-exist on a real endpoint, scoped to the demo site. Zero blast radius.
+exist on a real endpoint. Zero blast radius.
 
 Scope
 -----
-Scoped to the first visible site by default, or --site-id to pin explicitly.
-If the token lacks "Exclusions write" scope the test will fail at CREATE with
-HTTP 403 and exit 1 (skipping cleanup, nothing was created).
+The create and every list name the site or account. Without it the console
+treats the call as global scope, and a site- or account-level token gets a
+misleading HTTP 403. Any 403 fails the test: it is never a skip. The DELETE
+body takes only exclusion ids and types; the spec gives it no scope filter.
+
+The DELETE runs in a `finally` block, so a failed LIST still cleans up.
 
 Usage
 -----
-    python tests/test_unified_exclusion_lifecycle.py
-    python tests/test_unified_exclusion_lifecycle.py --site-id <id>
-    python tests/test_unified_exclusion_lifecycle.py --keep
+    python tests/test_unified_exclusion_lifecycle.py --site-id <site id>
+    python tests/test_unified_exclusion_lifecycle.py --account-id <account id>
+    python tests/test_unified_exclusion_lifecycle.py --site-id <id> --keep
+
+With neither flag, the token must reach exactly one account, which is used.
 
 Exit code 0 on success, non-zero on any step failure.
 """
@@ -53,15 +59,24 @@ def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def _pick_site_id(client: S1Client) -> str:
-    resp = client.get("/web/api/v2.1/sites", params={"limit": 1, "state": "active"})
-    sites = (resp.get("data") or {}).get("sites") or []
-    if not sites:
-        raise RuntimeError("No active sites visible to this token")
-    return sites[0]["id"]
+def resolve_scope(client: S1Client, account_id: Optional[str], site_id: Optional[str]) -> Dict[str, list]:
+    if site_id:
+        return {"siteIds": [site_id]}
+    if account_id:
+        return {"accountIds": [account_id]}
+    resp = client.get("/web/api/v2.1/accounts", params={"limit": 2})
+    accts = resp.get("data") or []
+    total = (resp.get("pagination") or {}).get("totalItems") or len(accts)
+    if total != 1:
+        raise SystemExit(f"token reaches {total} accounts: pass --site-id or --account-id")
+    return {"accountIds": [accts[0]["id"]]}
 
 
-def create_exclusion(client: S1Client, site_id: str) -> Dict[str, Any]:
+def _scope_params(scope: Dict[str, list]) -> Dict[str, str]:
+    return {k: ",".join(v) for k, v in scope.items()}
+
+
+def create_exclusion(client: S1Client, scope: Dict[str, list]) -> Dict[str, Any]:
     # Confirmed required fields from swagger EDR schema: exclusionName, modeType,
     # osType, reason, threatType, type. pathExclusionType valid: file/folder/subfolders.
     # Path value goes in "value" not "pathValue".
@@ -80,9 +95,9 @@ def create_exclusion(client: S1Client, site_id: str) -> Dict[str, Any]:
             "recommendation": "NONE",
         },
         "filter": {
-            "siteIds": [site_id],
-            "scopeLevel": "site",       # required by live API
-            "scopeLevelId": site_id,    # required for non-tenant scopeLevel (camelCase)
+            **scope,
+            "scopeLevel": "site" if "siteIds" in scope else "account",  # required by live API
+            "scopeLevelId": next(iter(scope.values()))[0],  # required for non-tenant scopeLevel
         },
     }
     resp = client.post(EXCL_BASE, json_body=body)
@@ -97,14 +112,15 @@ def create_exclusion(client: S1Client, site_id: str) -> Dict[str, Any]:
     return item
 
 
-def list_exclusions(client: S1Client, site_id: str, name_fragment: str) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    for item in client.iter_items(
-        EXCL_BASE,
-        params={"siteIds": site_id, "exclusionName__contains": name_fragment, "limit": 100},
-    ):
-        out.append(item)
-    return out
+def list_by_id(client: S1Client, exclusion_id: str, scope: Dict[str, list]) -> List[Dict[str, Any]]:
+    params = {"ids": exclusion_id, "limit": 100, **_scope_params(scope)}
+    return [h for h in client.iter_items(EXCL_BASE, params=params)
+            if h.get("id") == exclusion_id]
+
+
+def list_by_name(client: S1Client, name_fragment: str, scope: Dict[str, list]) -> List[Dict[str, Any]]:
+    params = {"exclusionName__contains": name_fragment, "limit": 100, **_scope_params(scope)}
+    return list(client.iter_items(EXCL_BASE, params=params))
 
 
 def delete_exclusion(client: S1Client, exclusion_id: str) -> Any:
@@ -119,55 +135,8 @@ def delete_exclusion(client: S1Client, exclusion_id: str) -> Any:
     return client.delete(EXCL_BASE, json_body=body)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--site-id", default=None, help="pin to a specific site ID")
-    ap.add_argument("--keep", action="store_true", help="skip delete after run")
-    args = ap.parse_args()
-
-    client = S1Client(timeout=30)
-    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}")
-
-    # Resolve site ID
-    if args.site_id:
-        site_id = args.site_id
-    else:
-        try:
-            site_id = _pick_site_id(client)
-        except Exception as e:
-            _log(f"Could not resolve site ID: {e}")
-            return 1
-    _log(f"site_id={site_id}  exclusion_name={EXCLUSION_NAME!r}")
-
-    # --- 1. CREATE ---
-    _log(f"CREATE: POST {EXCL_BASE}")
-    try:
-        created = create_exclusion(client, site_id)
-    except S1APIError as e:
-        if e.status == 403:
-            _log(f"CREATE skipped: HTTP 403, token lacks Exclusions write scope")
-            return 0  # Not a test failure, capability gate
-        _log(f"CREATE FAILED: HTTP {e.status} {e}")
-        return 1
-    excl_id = created["id"]
-    _log(f"CREATE ok: exclusion_id={excl_id}  name={created.get('exclusionName')!r}")
-
-    # --- 2. LIST ---
-    time.sleep(1)
-    _log(f"LIST: GET {EXCL_BASE}?exclusionName__contains={RUN_TAG!r}")
-    hits = list_exclusions(client, site_id, RUN_TAG)
-    list_ok = any(h.get("id") == excl_id for h in hits)
-    if not list_ok:
-        _log(f"LIST consistency issue: exclusion_id={excl_id} not in results. "
-             f"Hits: {[h.get('id') for h in hits]}")
-    else:
-        _log(f"LIST ok: {len(hits)} hit(s); created exclusion present")
-
-    # --- 3. DELETE ---
-    if args.keep:
-        _log(f"KEEP flag set. Leaving exclusion {excl_id} (name={EXCLUSION_NAME!r})")
-        return 0
-
+def cleanup(client: S1Client, excl_id: str, scope: Dict[str, list]) -> int:
+    """Delete the exclusion and prove it is gone. Returns 0 or an exit code."""
     _log(f"DELETE: exclusion_id={excl_id}")
     try:
         del_resp = delete_exclusion(client, excl_id)
@@ -178,14 +147,63 @@ def main() -> int:
     affected = (del_resp.get("data") or {}).get("affected")
     _log(f"DELETE ok: affected={affected}")
 
-    # --- 4. VERIFY ---
     time.sleep(1)
-    remaining = list_exclusions(client, site_id, RUN_TAG)
-    if any(h.get("id") == excl_id for h in remaining):
+    remaining = list_by_id(client, excl_id, scope) + [
+        h for h in list_by_name(client, RUN_TAG, scope) if h.get("id") == excl_id]
+    if remaining:
         _log(f"VERIFY FAILED: exclusion {excl_id} still present after delete")
         return 4
     _log("VERIFY ok: exclusion removed")
+    if affected != 1:
+        _log(f"DELETE FAILED: expected affected=1, got {affected}")
+        return 3
+    return 0
 
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--account-id", help="create the exclusion at this account")
+    ap.add_argument("--site-id", help="create the exclusion at this site")
+    ap.add_argument("--keep", action="store_true", help="skip delete after run")
+    args = ap.parse_args()
+
+    client = S1Client(timeout=30)
+    scope = resolve_scope(client, args.account_id, args.site_id)
+    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}  scope={sorted(scope)[0]}")
+    _log(f"exclusion_name={EXCLUSION_NAME!r}")
+
+    # --- 1. CREATE ---
+    _log(f"CREATE: POST {EXCL_BASE}")
+    try:
+        created = create_exclusion(client, scope)
+    except S1APIError as e:
+        _log(f"CREATE FAILED: HTTP {e.status} {e}")
+        return 1
+    excl_id = created["id"]
+    _log(f"CREATE ok: exclusion_id={excl_id}  name={created.get('exclusionName')!r}")
+
+    rc = 0
+    try:
+        # --- 2. LIST (ids, at the same scope) ---
+        time.sleep(1)
+        _log(f"LIST: GET {EXCL_BASE}?ids={excl_id}")
+        hits = list_by_id(client, excl_id, scope)
+        list_ok = any(h.get("exclusionName") == EXCLUSION_NAME for h in hits)
+        if not list_ok:
+            _log(f"LIST FAILED: exclusion_id={excl_id} not listed at its scope "
+                 f"({len(hits)} hit(s))")
+            rc = 2
+        else:
+            _log(f"LIST ok: {len(hits)} hit(s); created exclusion present")
+    finally:
+        # --- 3/4. DELETE + VERIFY ---
+        if args.keep:
+            _log(f"KEEP flag set. Leaving exclusion {excl_id} (name={EXCLUSION_NAME!r})")
+        else:
+            rc = cleanup(client, excl_id, scope) or rc
+
+    if rc:
+        return rc
     _log("Unified exclusion lifecycle: CREATE → LIST → DELETE → VERIFY, ALL OK")
     return 0
 

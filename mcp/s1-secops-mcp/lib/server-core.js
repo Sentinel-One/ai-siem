@@ -29,6 +29,7 @@ import { hasHecCreds } from './uam-ingest.js';
 import { redact } from './redact.js';
 import { VERSION } from './version.js';
 import { gate, describe, annotationsFor, modeSummary, readOnlyMode, accessOf, ReadOnlyError } from './access.js';
+import { scopeGate, attachScopeApplied, attachScopeWarning, restScopeWarning, scopeNote, ScopeError } from './scope-guard.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
@@ -66,7 +67,16 @@ export function isListed(t) {
 for (const t of ALL_TOOLS) {
   if (t.__gated) continue;
   const inner = t.handler;
-  t.handler = async (args = {}) => { gate(t.name, args); return inner(args); };
+  t.handler = async (args = {}) => {
+    gate(t.name, args);
+    // Scope guard (lib/scope-guard.js): a call that would span every account needs a scope.
+    const { args: scoped, applied } = await scopeGate(t.name, args);
+    const warning = await restScopeWarning(t.name, scoped).catch(() => null);
+    let out = await inner(scoped);
+    if (applied) out = attachScopeApplied(out, applied);
+    if (warning) out = attachScopeWarning(out, warning);
+    return out;
+  };
   t.__gated = true;
 }
 
@@ -74,7 +84,7 @@ for (const t of ALL_TOOLS) {
 export function toolDefs() {
   return ALL_TOOLS.filter(isListed).map(t => ({
     name: t.name,
-    description: describe(t),
+    description: describe(t) + scopeNote(t.name),
     inputSchema: t.inputSchema,
     annotations: annotationsFor(t.name),
   }));
@@ -283,7 +293,7 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
           isError: false,
         });
       } catch (e) {
-        log(e instanceof ReadOnlyError ? `Refused (read-only) [${toolName}]` : `Tool error [${toolName}]:`, e.message);
+        log(e instanceof ReadOnlyError ? `Refused (read-only) [${toolName}]` : e instanceof ScopeError ? `Refused (${e.code}) [${toolName}]` : `Tool error [${toolName}]:`, e.message);
         return ok(id, {
           content: [{ type: 'text', text: redact(`Error: ${e.message}`) }],
           isError: true,

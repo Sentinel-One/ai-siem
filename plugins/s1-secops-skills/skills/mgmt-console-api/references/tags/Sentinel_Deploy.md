@@ -42,6 +42,7 @@ Required permissions: `Ranger.manageCredentials`
 Parameters:
 
 - `body` [body, ranger.auto_deploy_schemas_CredGroupsPostSchema]:
+  Body fields: `data` required (groupName, groupPassphrase, scopeId, domain, targetOs).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -85,6 +86,7 @@ Required permissions: `Ranger.manageCredentials`
 Parameters:
 
 - `body` [body, ranger.auto_deploy_schemas_CredGroupsDetailsPostSchema]:
+  Body fields: `data` (credGroupId, details).
 
 Responses: 404 Cred group not found., 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -116,6 +118,7 @@ Parameters:
 
 - `detail_id` [path, string] **required**: Cred group detail ID. Example: "225494730938493804".
 - `body` [body, ranger.auto_deploy_schemas_CredPutDetailsSchema]:
+  Body fields: `data` required (encryptedKey, encryptedCred, title, credType).
 
 Responses: 404 Cred group not found., 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

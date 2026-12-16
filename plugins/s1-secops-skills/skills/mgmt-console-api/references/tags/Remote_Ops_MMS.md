@@ -14,6 +14,7 @@ Required permissions: `Remote Script Orchestration.manageDestinationCredentials`
 Parameters:
 
 - `body` [body, v2_1.data_exporter.schema_DeleteDestinationProfilesRequestSchema]:
+  Body fields: `filter` (ids); `data`.
 
 Responses: 200 Delete was completed or partially completed., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -45,6 +46,7 @@ Required permissions: `Remote Script Orchestration.manageDestinationCredentials`
 Parameters:
 
 - `body` [body, v2_1.data_exporter.schema_PostDestinationProfileRequestSchema]:
+  Body fields: `name` required; `apiKey` required; `scopeLevel` required; `isDefault`; `apiUrl` required; `scopeId` required; `destination` required.
 
 Responses: 401 Unauthorized access - please sign in and retry., 200 Successes, 400 Invalid user input received. See error details for further i
 
@@ -60,6 +62,7 @@ Required permissions: `Remote Script Orchestration.manageDestinationCredentials`
 Parameters:
 
 - `body` [body, v2_1.data_exporter.schema_SetDefaultDestinationProfile]:
+  Body fields: `data` required (scopeLevel, scopeId, profileId).
 
 Responses: 403 User has insufficient permission to perform such action, 400 Invalid user input received. See error details for further i, 200 Get Destination profile, 401 Unauthorized access - please sign in and retry.
 
@@ -108,6 +111,7 @@ Parameters:
 
 - `profile_id` [path, string] **required**: Profile ID. Example: "225494730938493804".
 - `body` [body, v2_1.data_exporter.schema_PutDestinationProfileRequestSchema]:
+  Body fields: `data` required (name, isDefault, apiUrl, apiKey).
 
 Responses: 403 User has insufficient permission to perform such action, 404 Destination profile is not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -117,6 +121,7 @@ Responses: 403 User has insufficient permission to perform such action, 404 Dest
 `operationId`: `_web_api_remote-ops_data-exporter_results_get`
 
 Get results sent to data exporter
+
 Optional permissions: `Remote Script Orchestration.view, Remote Ops Forensics.view, Remote Script Orchestration.viewDestinationResults`
 
 Parameters:
@@ -139,6 +144,7 @@ Required permissions: `Remote Script Orchestration.createScheduledTasks, Remote 
 Parameters:
 
 - `body` [body, v2_1.scheduling.schema_ScheduleForensicsCollectionRequestSchema]:
+  Body fields: `filter` required (groupIds, accountIds, ids, tenant, siteIds); `data` required (scheduling, action).
 
 Responses: 401 Unauthorized access - please sign in and retry., 200 Success, 400 Invalid user input received. See error details for further i
 
@@ -155,6 +161,7 @@ Optional permissions: `Remote Script Orchestration.runActionScript, Remote Scrip
 Parameters:
 
 - `body` [body, v2_1.scheduling.schema_ScheduleRemoteScriptRequestSchema]:
+  Body fields: `filter` required (groupIds, accountIds, ids, tenant, siteIds); `data` required (scheduling, action).
 
 Responses: 401 Unauthorized access - please sign in and retry., 200 Success, 400 Invalid user input received. See error details for further i
 
@@ -170,6 +177,7 @@ Required permissions: `Remote Script Orchestration.deleteScheduledTasks`
 Parameters:
 
 - `body` [body, v2_1.scheduling.schema_DeleteScheduledTasksRequestSchema]:
+  Body fields: `filter` required (ids); `data`.
 
 Responses: 200 Delete was completed or partially completed., 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -224,5 +232,6 @@ Parameters:
 
 - `scheduled_task_id` [path, string] **required**: Scheduled Task ID. Example: "225494730938493804".
 - `body` [body, v2_1.scheduling.schema_PutScheduledTaskRequestSchema]:
+  Body fields: `data` required (scheduling).
 
 Responses: 403 User has insufficient permission to perform such action, 404 Scheduled task is not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

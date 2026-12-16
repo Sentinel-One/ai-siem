@@ -51,6 +51,7 @@ Required permissions: `Groups.create`
 Parameters:
 
 - `body` [body, groups_PostGroupSchema]:
+  Body fields: `data` required (name, description, filterId, source, rank, inherits, policy, isDefault, siteId, type).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -66,6 +67,7 @@ Required permissions: `Groups.edit`
 Parameters:
 
 - `body` [body, groups_PutRanksSchema]:
+  Body fields: `siteIds`; `accountIds`; `data` required (ranks); `filter` required (siteIds, accountIds).
 
 Responses: 403 Insufficient permissions, 204 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -112,6 +114,7 @@ Parameters:
 
 - `group_id` [path, string] **required**: Group ID. Example: "225494730938493804".
 - `body` [body, groups_PutGroupSchema]:
+  Body fields: `data` (id, name, description, filterId, source, rank, inherits, policy, isDefault, siteId).
 
 Responses: 404 Group not found., 403 Insufficient permissions., 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -128,6 +131,7 @@ Parameters:
 
 - `group_id` [path, string] **required**: Group ID. Example: "225494730938493804".
 - `body` [body, groups_PutAddAgentsSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +179 more).
 
 Responses: 409 Conflict, 403 Insufficient permissions, 204 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -159,6 +163,7 @@ Parameters:
 
 - `group_id` [path, string] **required**: Group ID. Example: "225494730938493804".
 - `body` [body, policies_schemas_RevertPolicySchema]:
+  Body fields: `data` (id).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

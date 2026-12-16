@@ -26,11 +26,11 @@ const README = resolve(__dir, '..', 'README.md');
 const TOOL_SKILL = {
   // PowerQuery
   powerquery_enumerate_sources:  'powerquery',
-  powerquery_run:                'powerquery',
-  powerquery_schema_discover:    'powerquery',
+  powerquery_run:                'powerquery / threat-hunter',
+  powerquery_schema_discover:    'powerquery / threat-hunter',
   // Mgmt Console
   s1_api_get:                    'mgmt-console-api',
-  s1_api_post:                   'mgmt-console-api',
+  s1_api_post:                   'mgmt-console-api / threat-hunter',
   s1_api_put:                    'mgmt-console-api',
   s1_api_delete:                 'mgmt-console-api',
   s1_api_patch:                  'mgmt-console-api',
@@ -56,6 +56,15 @@ const TOOL_SKILL = {
   sdl_share_dashboard:           'sdl-api / sdl-dashboard',
   sdl_save_dashboard_layout:     'sdl-api / sdl-dashboard',
   sdl_delete_dashboard:          'sdl-api / sdl-dashboard',
+  // SDL datatables (REST /sdl/v2/api/datatables)
+  sdl_datatable_list:            'sdl-api / powerquery',
+  sdl_datatable_get:             'sdl-api / powerquery',
+  sdl_datatable_quota:           'sdl-api / powerquery',
+  sdl_datatable_get_content:     'sdl-api / powerquery',
+  sdl_datatable_create:          'sdl-api / powerquery',
+  sdl_datatable_put_content:     'sdl-api / powerquery',
+  sdl_datatable_update:          'sdl-api / powerquery',
+  sdl_datatable_delete:          'sdl-api / powerquery',
   hec_ingest:                    'sdl-api / sdl-log-parser',
   // Hyperautomation
   ha_list_workflows:             'hyperautomation',
@@ -89,11 +98,14 @@ const TOOL_SKILL = {
   case_iocs:                     'mgmt-console-api / soc-investigator',
   case_post_message:             'mgmt-console-api / soc-investigator',
   case_alerts:                   'mgmt-console-api',
+  case_files:                    'mgmt-console-api / soc-investigator',
+  case_watchers:                 'mgmt-console-api',
+  case_assets:                   'mgmt-console-api',
   case_rule_apply:               'mgmt-console-api / sdl-solutions',
   case_rules_scope:              'mgmt-console-api / sdl-solutions',
   // Threat intelligence (1.6.0; listed only when the key is stored)
-  ti_vt_lookup:                  'soc-investigator (VIRUSTOTAL_API_KEY)',
-  ti_vt_relationship:            'soc-investigator (VIRUSTOTAL_API_KEY)',
+  ti_vt_lookup:                  'soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY)',
+  ti_vt_relationship:            'soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY)',
   ti_shodan_host:                'soc-investigator (SHODAN_API_KEY)',
   ti_shodan_dns:                 'soc-investigator (SHODAN_API_KEY)',
 };

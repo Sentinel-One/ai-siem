@@ -329,6 +329,7 @@ Parameters:
 - `scanStatus` [query, array]: The CDS malware scan status
 - `osNameVersion` [query, array]: The operating system name and version of the device
 - `body` [body, v2_1.inventory.surfaces.cloud.schemas_CloudActionPayloadSchema]:
+  Body fields: `actionName` required; `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -491,6 +492,7 @@ Parameters:
 - `scanStatus` [query, array]: The CDS malware scan status
 - `osNameVersion` [query, array]: The operating system name and version of the device
 - `body` [body, v2_1.inventory.schemas_AffectedResourcesSchema]:
+  Body fields: `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

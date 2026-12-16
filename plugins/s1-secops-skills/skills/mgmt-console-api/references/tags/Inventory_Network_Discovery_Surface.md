@@ -235,6 +235,7 @@ Parameters:
 - `infectionStatus__nin` [query, array]: The status alerts of the asset (not in)
 - `osNameVersion` [query, array]: The operating system name and version of the device
 - `body` [body, v2_1.inventory.surfaces.network_discovery.schemas_NetworkDiscoveryActionPayloadSchema]:
+  Body fields: `actionName` required; `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -350,6 +351,7 @@ Parameters:
 - `infectionStatus__nin` [query, array]: The status alerts of the asset (not in)
 - `osNameVersion` [query, array]: The operating system name and version of the device
 - `body` [body, v2_1.inventory.schemas_AffectedResourcesSchema]:
+  Body fields: `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

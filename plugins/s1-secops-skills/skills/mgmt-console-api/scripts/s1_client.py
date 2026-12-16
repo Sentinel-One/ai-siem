@@ -73,7 +73,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tupl
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.11"
+USER_AGENT = "s1-secops-skills/1.4.12"
 
 try:
     import requests
@@ -154,6 +154,13 @@ def _maybe_inject_islegacy(
         return out
     out["isLegacy"] = "false"
     return out
+
+
+# API families that take "Authorization: Bearer <token>" instead of ApiToken
+# (same token): the SDL REST API, and the console's saved table filters, which
+# answer ApiToken with HTTP 401 "No token provided". Mirrors BEARER_PREFIXES in
+# s1-secops-mcp/lib/s1.js.
+BEARER_PREFIXES = ("/sdl/v2/api/", "/web/api/v2.1/saved-filters/")
 
 
 # Endpoints where caching is safe: they change rarely during a session.
@@ -279,6 +286,16 @@ class S1Client:
         self._cache_lock = threading.Lock()
 
     # ------------------------------------------------------------------ core
+    def auth_header_for(self, path: str) -> str:
+        """The Authorization value a path expects. The SDL REST family under
+        /sdl/v2/api/ (datatables, saved searches) and the saved table filters
+        under /web/api/v2.1/saved-filters/ take the same token as `Bearer`;
+        with `ApiToken` they answer HTTP 500 "Header must start with Bearer"
+        and HTTP 401 "No token provided". Everything else takes `ApiToken`.
+        Mirrors authHeaderFor in s1-secops-mcp/lib/s1.js."""
+        scheme = "Bearer" if path.startswith(BEARER_PREFIXES) else "ApiToken"
+        return f"{scheme} {self.api_token}"
+
     def _cache_key(self, path: str, params: Optional[Dict[str, Any]]):
         return (path, tuple(sorted((params or {}).items())))
 
@@ -330,6 +347,7 @@ class S1Client:
                     url,
                     params=params,
                     json=json_body,
+                    headers={"Authorization": self.auth_header_for(path)},
                     timeout=self.timeout,
                     verify=self.verify_tls,
                 )

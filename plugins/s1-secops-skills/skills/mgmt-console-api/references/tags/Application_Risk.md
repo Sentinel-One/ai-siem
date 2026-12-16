@@ -17,8 +17,8 @@ Parameters:
 - `accountIds` [query, array]: List of Account IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `ids` [query, array]: Filter by application IDs. Example: "225494730938493804,225494730938493915".
-- `osTypes` [query, array]: Filter by OS types. Example: "macos".
-- `osTypesNin` [query, array]: Filter not by OS types. Example: "macos".
+- `osTypes` [query, array]: Filter by OS types. Example: "linux".
+- `osTypesNin` [query, array]: Filter not by OS types. Example: "linux".
 - `agentMachineTypes` [query, array]: Filter by endpoint machine types. Example: "unknown".
 - `agentMachineTypesNin` [query, array]: Filter not by endpoint machine types. Example: "unknown".
 - `installedAt__between` [query, string]: Filter by installation date range

@@ -7,7 +7,8 @@ RBA multi-tactic scoring, reports). Triggers: "map my custom detection to MITRE"
 MITRE tactic", "STAR rule MITRE", "my custom alerts have no MITRE", "add ATT&CK to a custom detection".
 Orchestration only; drives powerquery, hyperautomation, mgmt-console-api and sdl-api. Prove the detection's query first with the detection testing playbook (`references/detection-testing.md`).
 
-A Custom Detection (STAR) rule has no MITRE field, so the solution runs the custom detection's query
+Native MITRE on a Custom Detection (STAR) rule depends on the console scope (probe it first; see the
+powerquery skill's `references/detection-rules.md`). Where a scope does not offer it, the solution runs the custom detection's query
 from a Hyperautomation watchdog and has the watchdog raise the alert itself, with the MITRE mapping
 attached where UAM reads it.
 

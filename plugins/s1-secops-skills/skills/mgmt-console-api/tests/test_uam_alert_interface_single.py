@@ -166,23 +166,45 @@ def _pick_account_and_site(
     want_account: Optional[str],
     want_site: Optional[str],
 ) -> tuple[str, str, str]:
+    # A named site is looked up by id, wherever it sits, and its own account is
+    # used. A site the token cannot see, or one under another account than
+    # --account-id, is an error: the run never falls back to a different site.
+    site = None
+    if want_site:
+        found = (client.get(
+                    "/web/api/v2.1/sites",
+                    params={"siteIds": want_site, "limit": 1})
+                 .get("data") or {}).get("sites") or []
+        site = next((s for s in found if str(s.get("id")) == str(want_site)),
+                    None)
+        if site is None:
+            raise RuntimeError(f"Site {want_site} is not visible to this token")
+        if want_account and str(site.get("accountId")) != str(want_account):
+            raise RuntimeError(
+                f"Site {want_site} is not under account {want_account}")
+        want_account = str(site.get("accountId"))
     if want_account:
         accts = [a for a in (client.get(
                     "/web/api/v2.1/accounts",
-                    params={"ids": want_account}).get("data") or [])]
+                    params={"ids": want_account}).get("data") or [])
+                 if str(a.get("id")) == str(want_account)]
+        if not accts:
+            raise RuntimeError(
+                f"Account {want_account} is not visible to this token")
     else:
         accts = client.get("/web/api/v2.1/accounts",
                            params={"limit": 5}).get("data") or []
     if not accts:
         raise RuntimeError("No accounts visible to this token")
     acct = accts[0]
-    sites = (client.get(
-                "/web/api/v2.1/sites",
-                params={"accountIds": acct["id"], "limit": 5})
-             .get("data") or {}).get("sites") or []
-    if not sites:
-        raise RuntimeError(f"No sites under account {acct['id']}")
-    site = next((s for s in sites if s["id"] == want_site), sites[0])
+    if site is None:
+        sites = (client.get(
+                    "/web/api/v2.1/sites",
+                    params={"accountIds": acct["id"], "limit": 5})
+                 .get("data") or {}).get("sites") or []
+        if not sites:
+            raise RuntimeError(f"No sites under account {acct['id']}")
+        site = sites[0]
     return acct["id"], acct.get("name", "?"), site["id"]
 
 

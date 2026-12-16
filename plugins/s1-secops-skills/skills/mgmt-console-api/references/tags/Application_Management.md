@@ -613,5 +613,6 @@ Required permissions: `Applications Page.scanVulnerabilities`
 Parameters:
 
 - `body` [body, v2_1.application_management.application_management_schemas_ScanPostSchema]:
+  Body fields: `filter` required (tenant, siteIds, accountIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

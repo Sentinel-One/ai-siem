@@ -33,7 +33,8 @@ Service user tokens are preferred over personal user tokens: they do not expire 
 ```json
 {
   "queryType": "PQ",
-  "tenant": true,
+  "tenant": false,
+  "accountIds": ["<accountId>"],
   "startTime": "2026-04-21T00:00:00Z",
   "endTime":   "2026-04-22T00:00:00Z",
   "queryPriority": "HIGH",
@@ -44,12 +45,14 @@ Service user tokens are preferred over personal user tokens: they do not expire 
 }
 ```
 
+Pick the scope before the first launch. Read the token's reach with `GET /web/api/v2.1/user` (`data.scope`) and `GET /web/api/v2.1/accounts?countOnly=true` (`pagination.totalItems`). On a token that reaches more than one account, ask the user which account or site to query and send `tenant: false` with that `accountIds`. Send `tenant: true` only on a single-account token, or when the user asked for every account. The `powerquery_run` MCP tool and the mgmt-console-api `pq.py` runner enforce this and refuse an unscoped query on a multi-account token.
+
 ### Field-by-field
 
 | Field | Required | Notes |
 |---|---|---|
 | `queryType` | yes | `"PQ"` for PowerQuery, `"LOG"` for log search, also `TOP_FACETS`, `FACET_VALUES`, `PLOT`, `DISTRIBUTION`. Omit and you get HTTP 400 "Query type must be specified". |
-| `tenant` | conditional | `true` = query every account the token can reach: ALL of them on a global or multi-account token. Omit (and omit `accountIds`) and the query runs against a near-empty default scope and returns `matchCount=0` with 200 OK. `false` without `accountIds` returns only global-level rows. |
+| `tenant` | conditional | `true` = query every account the token can reach: ALL of them on a global or multi-account token. Use it only on a single-account token or when the user asked for every account. Omit (and omit `accountIds`) and the query runs against a near-empty default scope and returns `matchCount=0` with 200 OK. `false` without `accountIds` returns only global-level rows. |
 | `accountIds` | optional | Array of account IDs (a string is 400 "Invalid JSON"). Must pair with `tenant: false`. Passing `accountIds` with `tenant: true` (or true-by-default) returns 400 "tenant=false should be used when querying accountIds". This is how to scope a multi-account token to one account; there is no `siteIds` field, so narrow to a site with a `site.id='<siteId>'` term in the query. |
 | `startTime` / `endTime` | yes | ISO-8601 with `Z`. Relative forms like `"48h"` also accepted in the launch body. |
 | `queryPriority` | no | `"LOW"` / `"HIGH"`. Use `HIGH` for interactive work. |
@@ -145,7 +148,7 @@ LRQ returning `matchCount=0` with HTTP 200 is the most common silent-failure mod
 1. **Confirm the data source string.** Call `powerquery_enumerate_sources` (host-only Python: `list_data_sources(c, hours=24)`), or run `| group ct=count() by dataSource.name | sort -ct | limit 50`) on the same tenant scope. The exact spelling, capitalization, and punctuation must match what's in the index. `'SentinelOne'` and `'sentinelone'` are different strings to the engine.
 
 2. **Confirm the request body has the right scope.**
-   - `tenant: true` is required unless `accountIds` is passed. Without either, the query runs against a near-empty default scope and silently returns zero rows.
+   - The body needs `tenant: false` with `accountIds`, or `tenant: true`. Without either, the query runs against a near-empty default scope and silently returns zero rows.
    - `accountIds` must pair with `tenant: false`. Sending both `tenant: true` and `accountIds` returns HTTP 400.
    - **Scope goes in the body; the `S1-Scope` header is not enough.** `tenant: true` covers every account the token is authorized for: one account on an account-level token, all of them on a global or multi-account token (measured 2026-10-09: a 385-account service user returned 20 accounts in one hour). `S1-Scope` narrows an account-level token but is ignored for a multi-account one, so a "scoped" query silently answers for every account. To query one account send `tenant: false, accountIds: ["<accountId>"]`; for one site also add `site.id='<siteId>'` to the initial filter. An account the token cannot reach is HTTP 403 "Not allowed to access requested resource" (or 500 "You do not have access to this account"). The `powerquery_run`, `powerquery_enumerate_sources` and `powerquery_schema_discover` MCP tools do all of this from `scope: "<accountId>[:<siteId>]"` (s1-secops-mcp 1.5.3+) and report it as `scopeApplied`; for a leading `| join` or `| union` the site term goes into every subquery. **Keep sending `S1-Scope` anyway:** lookup tables are per scope (the same path at account and at site scope is two files), and `| dataset` / `| lookup` read the copy at the header's scope on every token. On a global token with `accountIds` and no header, the table was not found.
    - **`site.id` is stored as a string on some events and as a number on others**, so a `group ... by site.id` can show the same site twice, once as a rounded number. Filter with `site.id='<siteId>'`, which matches both forms.
@@ -253,7 +256,8 @@ For workflows that need every parsed field on every matching row (identity inves
 ```json
 {
   "queryType": "LOG",
-  "tenant": true,
+  "tenant": false,
+  "accountIds": ["<accountId>"],
   "startTime": "2026-04-01T00:00:00Z",
   "endTime":   "2026-04-02T00:00:00Z",
   "queryPriority": "HIGH",
@@ -336,9 +340,10 @@ audit   = [r for r in matches if not _row_fields(r).get("dataSource.name")]
 
 - [ ] Target the console host, not `xdr.<region>.sentinelone.net`
 - [ ] `Authorization: Bearer <jwt>` (same JWT as mgmt, different prefix)
-- [ ] PQ body: `queryType: "PQ"`, `tenant: true`, `pq: {query, resultType}`
-- [ ] LOG body: `queryType: "LOG"`, `tenant: true`, `log: {filter, limit}` (NOT `pq: {…, resultType: "LOG"}`)
-- [ ] One account on a multi-account token: `tenant: false, accountIds: ["<accountId>"]` instead of `tenant: true`; one site: also `site.id='<siteId>'` in the initial filter
+- [ ] Scope picked first: on a multi-account token the user named the account or site
+- [ ] PQ body: `queryType: "PQ"`, `tenant: false`, `accountIds: ["<accountId>"]`, `pq: {query, resultType}`
+- [ ] LOG body: `queryType: "LOG"`, `tenant: false`, `accountIds: ["<accountId>"]`, `log: {filter, limit}` (NOT `pq: {…, resultType: "LOG"}`)
+- [ ] One site: also `site.id='<siteId>'` in the initial filter. `tenant: true` only on a single-account token or when the user asked for every account
 - [ ] Query / filter starts with the EDR filter (for SentinelOne EDR data)
 - [ ] Grab `X-Dataset-Query-Forward-Tag` from POST response, echo on every GET and DELETE
 - [ ] Poll every 1-2s (query expires 30s after last poll)

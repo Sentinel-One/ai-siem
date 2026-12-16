@@ -40,6 +40,7 @@ Required permissions: `Upgrade Policy.edit`
 Parameters:
 
 - `body` [body, tasks.schemas_PutTaskSchema]:
+  Body fields: `data` required (inheritParentConcurrencyConfig, inheritParentMaintenanceConfig, maxConcurrent, timezoneGmt, maintenanceWindowsByDay); `filter` required (accountIds, siteIds, groupIds, tenant, taskType).
 
 Responses: 403 Operation is not allowed, 404 Configuration not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -101,6 +102,7 @@ Required permissions: `Upgrade Policy.edit`
 Parameters:
 
 - `body` [body, tasks.schemas_PutFlexibleTaskSchema]:
+  Body fields: `data` required (timezone, frequency, interval, startsOn, end, active, rules, inheritParentConcurrencyConfig, inheritParentMaintenanceConfig, maxConcurrent); `filter` required (accountIds, siteIds, groupIds, tenant, taskType).
 
 Responses: 400 Invalid user input received. See error details for further i, 403 Operation is not allowed or feature not enabled, 404 Configuration not found, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -130,12 +132,12 @@ Parameters:
 
 Responses: 403 User is not allowed in this scope, 404 Configuration not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
-## `GET /web/api/v2.1/tasks-configuration/maintenance-windows/export_mw`
+## `GET /web/api/v2.1/tasks-configuration/maintenance-windows/export`
 
 **Export Maintenance Windows as CSV**
-`operationId`: `_web_api_tasks-configuration_maintenance-windows_export_mw_get`
+`operationId`: `_web_api_tasks-configuration_maintenance-windows_export_get`
 
-Export all maintenance window occurrences for a specific scope as CSV. Supports both legacy (schedule_view) and flexible (policy_payload) maintenance window formats. When both schemas exist, all windows from both are included and deduplicated. Date range: policies with end dates generate up to that date; policies with no end date generate for 5 years from start date. Returns a CSV file with columns: Date, Start Time, End Time. Maximum report size: 5MB.
+Export all maintenance window occurrences for a specific scope as CSV. Only supports flexible (policy_payload) maintenance window format. Date range: policies with end dates generate up to that date; policies with no end date generate for 5 years from start date. Returns a CSV file with columns: Date, Start Time, End Time. Maximum report size: 5MB.
 
 Required permissions: `Upgrade Policy.view`
 
@@ -147,4 +149,4 @@ Parameters:
 - `tenant` [query, boolean]: Indicates a tenant scope request
 - `taskType` [query, string] **required** (enum: agents_upgrade, agent_version_change, auto_deploy, script_execution, cis_scan, gad, forensics_collection): Task type. Example: "agents_upgrade".
 
-Responses: 500 Report exceeds maximum size, 403 Insufficient permissions, 404 Configuration not found, 200 CSV file with maintenance windows, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+Responses: 500 Report exceeds maximum size, 400 Invalid user input received. See error details for further i, 403 Insufficient permissions, 404 Configuration not found, 200 CSV file with maintenance windows, 401 Unauthorized access - please sign in and retry.

@@ -15,10 +15,20 @@
  *   sdl_save_dashboard_layout Save panel positions (layout only) of one tab
  *   sdl_delete_dashboard      Delete a dashboard
  *
+ * Datatables (REST /sdl/v2/api/datatables, Bearer):
+ *   sdl_datatable_list        List datatables visible at a scope
+ *   sdl_datatable_get         Metadata of one datatable
+ *   sdl_datatable_quota       Account datatable quota and upload size limit
+ *   sdl_datatable_get_content Read a datatable's columns and rows
+ *   sdl_datatable_create      Create a datatable from rows, a CSV file or a JSON file
+ *   sdl_datatable_put_content Replace a datatable's content
+ *   sdl_datatable_update      Change a datatable's description
+ *   sdl_datatable_delete      Delete a datatable
+ *
  * Ingest:
  *   hec_ingest                Ingest raw logs/events into SDL via HEC
  *
- * Everything except hec_ingest runs on `POST /sdl/v2/graphql`. The legacy REST
+ * Config files and dashboards run on `POST /sdl/v2/graphql`. The legacy REST
  * `/sdl/api/*File` endpoints are NOT used: they silently omit every
  * udoId-addressed dashboard (1,914 vs 2,264 files on a live tenant) and return
  * `success/noSuchFile` for any of them.
@@ -28,7 +38,11 @@ import {
   configFiles, configFile, putConfigFile, deleteConfigFile,
   listDashboards, getDashboard, createDashboard, shareDashboard,
   saveDashboardLayout, deleteDashboard,
+  datatableList, datatableGet, datatableQuota, datatableGetContent, datatableCreate,
+  datatablePutContent, datatableUpdate, datatableDelete, datatableContent, parseCsv,
 } from '../lib/sdl.js';
+import { resolveInputPath, readNoFollow } from './dac.js';
+import { resolveOutputPath, writeOutput } from '../lib/output.js';
 import { hecIngest } from '../lib/hec.js';
 
 const UDOID_NOTE =
@@ -51,6 +65,27 @@ const scopeProp = {
   type: 'string',
   description: `Optional S1-Scope, e.g. "1234567890123456789:9876543210987654321". ${SCOPE_NOTE}`,
 };
+
+/** Datatable content from inline columnNames + rows, or a local .csv / .json file. */
+function contentFrom({ columnNames, rows, inputFile }) {
+  const inline = columnNames !== undefined || rows !== undefined;
+  if (inline && inputFile) throw new Error('Pass columnNames + rows or inputFile, not both.');
+  let doc;
+  if (inputFile) {
+    const real = resolveInputPath(inputFile, 'file', 'inputFile');
+    const text = readNoFollow(real).toString('utf-8');
+    if (/\.csv$/i.test(real)) doc = parseCsv(text);
+    else if (/\.json$/i.test(real)) {
+      try { doc = JSON.parse(text); } catch (e) { throw new Error(`inputFile is not valid JSON: ${e.message}`); }
+    } else throw new Error('inputFile must end in .csv or .json');
+  } else if (inline) {
+    doc = { columnNames, rows };
+  } else {
+    throw new Error('Give the content: columnNames + rows, or inputFile.');
+  }
+  const bytes = datatableContent(doc?.columnNames, doc?.rows);
+  return { bytes, columns: doc.columnNames.length, rowCount: doc.rows.length };
+}
 
 export const tools = [
   // ─── sdl_list_files ───────────────────────────────────────────────────────
@@ -365,6 +400,156 @@ export const tools = [
     async handler({ id, name, scope }) {
       const result = await deleteDashboard({ id, name, scope });
       return JSON.stringify(result, null, 2);
+    },
+  },
+
+  // ─── sdl_datatable_* ────────────────────────────────────────────────────────
+  {
+    name: 'sdl_datatable_list',
+    description: `List the datatables (lookup tables) visible at a scope through the SDL REST API (GET /sdl/v2/api/datatables). Returns {count, datatables: [{id, description, sizeBytes, createdAt, updatedAt}]}. A PowerQuery reads one with | dataset 'config://datatables/<id>' (the id exactly as listed, leading pipe required). THIS LISTING IS SCOPE-FILTERED: ${SCOPE_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prefix: { type: 'string', description: 'Optional id prefix, applied client-side.' },
+        scope: scopeProp,
+      },
+      required: [],
+    },
+    async handler({ prefix, scope } = {}) {
+      const all = await datatableList({ scope });
+      const list = Array.isArray(all) ? all : [];
+      const rows = prefix ? list.filter(d => String(d?.id || '').startsWith(prefix)) : list;
+      return JSON.stringify({ count: rows.length, total: list.length, datatables: rows }, null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_get',
+    description: 'Metadata of one datatable: {id, description, sizeBytes, createdAt, updatedAt} (GET /sdl/v2/api/datatables/{id}). A missing id is an error with HTTP 404. Use sdl_datatable_get_content for the rows.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Datatable id, as sdl_datatable_list returns it.' }, scope: scopeProp },
+      required: ['id'],
+    },
+    async handler({ id, scope }) {
+      return JSON.stringify(await datatableGet({ id, scope }), null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_quota',
+    description: 'Datatable limits for the account (GET /sdl/v2/api/datatables:account-quota): {datatables: {currentCount, maxCount, currentStorageBytes, maxStorageBytes}, fileUpload: {maxSizeBytes}}. Check it before a large create or content replace. Needs the Datatables manage permission.',
+    inputSchema: { type: 'object', properties: { scope: scopeProp }, required: [] },
+    async handler({ scope } = {}) {
+      return JSON.stringify(await datatableQuota({ scope }), null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_get_content',
+    description: 'Read a datatable\'s content (GET /sdl/v2/api/datatables/{id}/content). Returns {id, columnNames, rowCount, rows} with up to maxRows rows (default 100). With outputFile the full table is written to the local machine, as CSV when the name ends in .csv and as the JSON document otherwise, and only a summary is returned. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Datatable id.' },
+        maxRows: { type: 'number', description: 'Rows to return inline (default 100, max 1000). Ignored with outputFile.' },
+        outputFile: { type: 'string', description: 'Optional absolute path for the full table (.csv for CSV, anything else for JSON). Inside S1_OUTPUT_DIRS (default home and temp; under the Docker launcher only the install --output-dir folder).' },
+        overwrite: { type: 'boolean', description: 'Allow outputFile to replace an existing file.' },
+        scope: scopeProp,
+      },
+      required: ['id'],
+    },
+    async handler({ id, maxRows, outputFile, overwrite, scope }) {
+      if (outputFile) resolveOutputPath(outputFile, { overwrite: overwrite === true });
+      const doc = await datatableGetContent({ id, scope });
+      if (!doc || typeof doc !== 'object' || !Array.isArray(doc.columnNames)) {
+        throw new Error(`Datatable ${id}: content is not the expected {columnNames, rows} document`);
+      }
+      const rows = Array.isArray(doc.rows) ? doc.rows : [];
+      if (outputFile) {
+        const csv = /\.csv$/i.test(outputFile);
+        const cell = v => { const t = String(v ?? ''); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+        const data = csv
+          ? [doc.columnNames, ...rows].map(r => r.map(cell).join(',')).join('\n') + '\n'
+          : JSON.stringify(doc);
+        const out = writeOutput(outputFile, data, { overwrite: overwrite === true });
+        return JSON.stringify({ id, outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, columnNames: doc.columnNames, rowCount: rows.length }, null, 2);
+      }
+      const cap = Math.max(1, Math.min(1000, Math.floor(Number(maxRows) || 100)));
+      return JSON.stringify({ id, columnNames: doc.columnNames, rowCount: rows.length, truncated: rows.length > cap, rows: rows.slice(0, cap) }, null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_create',
+    description: 'Create a datatable (POST /sdl/v2/api/datatables). Give the content inline as columnNames + rows, or as inputFile: a .csv file (first line is the header) or a .json file holding {"columnNames": [...], "rows": [[...]]}. An existing id is refused with HTTP 409; replace content with sdl_datatable_put_content instead. Use lowercase snake_case ids. Datatables are account-level objects: create them at account scope when a detection rule reads them. Returns the new metadata.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'New datatable id, e.g. "known_admin_hosts".' },
+        description: { type: 'string', description: 'Optional description.' },
+        columnNames: { type: 'array', items: { type: 'string' }, description: 'Column names, unique. With rows.' },
+        rows: { type: 'array', items: { type: 'array' }, description: 'Rows, one value per column (string, number or boolean). With columnNames.' },
+        inputFile: { type: 'string', description: 'Absolute path to a .csv or .json file on the machine running this server, instead of columnNames + rows. Same folder rules as outputFile.' },
+        scope: scopeProp,
+      },
+      required: ['id'],
+    },
+    async handler({ id, description, columnNames, rows, inputFile, scope }) {
+      const content = contentFrom({ columnNames, rows, inputFile });
+      const meta = await datatableCreate({ id, description, content: content.bytes, scope });
+      return JSON.stringify({ created: meta, columns: content.columns, rowCount: content.rowCount }, null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_put_content',
+    description: 'Replace the whole content of an existing datatable (PUT /sdl/v2/api/datatables/{id}/content). Same input forms as sdl_datatable_create. Every row not in the new content is gone, so read the current rows first when you mean to add to them. The description is kept. Returns the updated metadata.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Datatable id.' },
+        columnNames: { type: 'array', items: { type: 'string' }, description: 'Column names. With rows.' },
+        rows: { type: 'array', items: { type: 'array' }, description: 'Rows, one value per column. With columnNames.' },
+        inputFile: { type: 'string', description: 'Absolute path to a .csv or .json file, instead of columnNames + rows.' },
+        scope: scopeProp,
+      },
+      required: ['id'],
+    },
+    async handler({ id, columnNames, rows, inputFile, scope }) {
+      const content = contentFrom({ columnNames, rows, inputFile });
+      const meta = await datatablePutContent({ id, content: content.bytes, scope });
+      return JSON.stringify({ updated: meta, columns: content.columns, rowCount: content.rowCount }, null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_update',
+    description: 'Change a datatable\'s description (PATCH /sdl/v2/api/datatables/{id}). Content is not touched. Returns the updated metadata.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Datatable id.' },
+        description: { type: 'string', description: 'New description.' },
+        scope: scopeProp,
+      },
+      required: ['id', 'description'],
+    },
+    async handler({ id, description, scope }) {
+      return JSON.stringify(await datatableUpdate({ id, description, scope }), null, 2);
+    },
+  },
+  {
+    name: 'sdl_datatable_delete',
+    description: 'Delete a datatable and its content (DELETE /sdl/v2/api/datatables/{id}). Permanent. A detection rule or query that reads the table stops matching, so check for readers first. Confirms by reading the table back and failing unless it is gone.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Datatable id.' }, scope: scopeProp },
+      required: ['id'],
+    },
+    async handler({ id, scope }) {
+      await datatableDelete({ id, scope });
+      try {
+        await datatableGet({ id, scope });
+      } catch (e) {
+        if (/→ 404/.test(String(e?.message))) return JSON.stringify({ deleted: id, verified: true }, null, 2);
+        throw e;
+      }
+      throw new Error(`Datatable ${id} still exists after the delete.`);
     },
   },
 

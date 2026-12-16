@@ -11,6 +11,8 @@ Usage:
     python scripts/search_endpoints.py "isolate endpoint"
     python scripts/search_endpoints.py "count threats"
     python scripts/search_endpoints.py --only-works       # only on this tenant
+    python scripts/search_endpoints.py --param siteIds "threats"
+    python scripts/search_endpoints.py --field scheduledParams --method PUT
     python scripts/search_endpoints.py --json "isolate"   # structured output
 
 Prints a compact table so Claude can pick the right endpoint without
@@ -19,7 +21,14 @@ loading the full spec.
 Options:
   --only-works   Restrict output to endpoints that returned 200 in the
                  most recent smoke test (references/tenant_capabilities.json).
+  --param NAME   Only operations with a query or path parameter whose name
+                 contains NAME (case-insensitive).
+  --field NAME   Only operations with a request-body field whose dotted path
+                 contains NAME (case-insensitive).
   --json         Emit JSON instead of the human-readable table.
+
+Rows marked "N" carry working notes in references/tags/. For the full
+request body of one operation, run scripts/describe_endpoint.py.
 """
 
 from __future__ import annotations
@@ -109,6 +118,10 @@ def _score(entry: Dict[str, Any], tokens: List[str]) -> float:
             score += 2.5
         if t in hay_tag:
             score += 4.0
+        if any(t == p.lower() for p in entry.get("params") or []):
+            score += 1.0
+        if any(t in f.lower().split(".") for f in entry.get("bodyFields") or []):
+            score += 1.0
         # verb/method intent: boost endpoints matching the implied method
         expected = VERB_MAP.get(t)
         if expected and entry["method"] == expected:
@@ -140,6 +153,8 @@ def main():
     ap.add_argument("--tag", help="exact tag filter (e.g. Threats)")
     ap.add_argument("--method", help="GET/POST/PUT/DELETE")
     ap.add_argument("--path", help="substring match on path")
+    ap.add_argument("--param", help="parameter name substring")
+    ap.add_argument("--field", help="request-body field path substring")
     ap.add_argument("--limit", type=int, default=30)
     ap.add_argument("--only-works", action="store_true",
                     help="only show endpoints that returned 200 in the last smoke test")
@@ -160,6 +175,12 @@ def main():
         if args.path and args.path.lower() not in e["path"].lower():
             return False
         if works is not None and f"{e['method']} {e['path']}" not in works:
+            return False
+        if args.param and not any(args.param.lower() in p.lower()
+                                  for p in e.get("params") or []):
+            return False
+        if args.field and not any(args.field.lower() in f.lower()
+                                  for f in e.get("bodyFields") or []):
             return False
         if tokens:
             return _score(e, tokens) > 0
@@ -182,7 +203,9 @@ def main():
         print("(filtered to endpoints confirmed working on this tenant)")
     for e in shown:
         sc = f"{_score(e, tokens):5.1f}" if tokens else "     "
-        print(f"  {sc}  {e['method']:6} {e['path']:60} [{e['tag']}]: {e['summary']}")
+        mark = "N" if e.get("hasNotes") else " "
+        dep = " (deprecated)" if e.get("deprecated") else ""
+        print(f"  {sc} {mark} {e['method']:6} {e['path']:60} [{e['tag']}]: {e['summary']}{dep}")
 
 
 if __name__ == "__main__":

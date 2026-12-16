@@ -54,7 +54,7 @@ MDR or analyst verdict, or corroboration from a second independent source.
 |---|---|
 | Hunts | 402, covering 137 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 272 of them hunt agentic attack frameworks: 215 framework hunts over 82 frameworks (ARTEX among them) and 57 agent behaviour hunts |
 | DFIR queries | 83, in 16 packs (evasion, identity, exfiltration, collection, cloud, persistence, impact and more) |
-| CVE playbooks | 11 classes of exposure, plus a generic exploitation set |
+| CVE playbooks | 10 classes of exposure, plus a generic exploitation set |
 | Hunt shapes | match, first seen, distinct count, burst, filter, volume, beacon, fail then success, impossible travel |
 
 Hunts per tactic:
@@ -148,7 +148,8 @@ between runs makes the sequence continuous.
 **Set it up once per tenant scope.**
 
 1. Connect s1-secops-mcp read-only (the default) with VirusTotal and, ideally, Shodan keys; connect
-   the detections.ai MCP for threat-led runs.
+   the detections.ai MCP for threat-led runs. With only the SentinelOne hosted MCP server connected,
+   the CVE ranking runs (`cve_rank.py --target hosted`) but the hunts do not: they need PowerQuery.
 2. Choose a hunter home folder for that scope and create its state:
    `python3 threat-hunter/scripts/hunt_state.py init --state <home>/state.json`. One home per tenant
    scope; never share a state file between scopes.

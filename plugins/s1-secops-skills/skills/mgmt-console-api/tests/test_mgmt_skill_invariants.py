@@ -157,9 +157,8 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
             self.assertIn(field, self.notes, f"settings read no longer lists {field}")
 
     def test_paging_limits_are_stated(self):
-        for frag in ("less than or equal to 1000", "4000080", "4000010",
-                     "Invalid cursor value received", "nextCursor",
-                     '400 "Unknown field"'):
+        for frag in ("`limit` max 1000", "`limit=1001` returns 400", "code 4000080",
+                     "code 4000010", "cursor paging does not work", '400 "Unknown field"'):
             self.assertIn(frag, self.notes, f"paging note lost {frag!r}")
 
     def test_full_catalog_recipe_pages_by_severity(self):
@@ -167,12 +166,12 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
             self.assertIn(sev, self.notes)
         self.assertIn("skip=1000", self.notes)
         self.assertIn("pagination.totalItems", self.notes)
-        self.assertRegex(self.notes, r"`sources`.*valid alternative")
+        self.assertRegex(self.notes, r"Filtering by `sources` \(array\) also works")
         self.assertNotIn("To reach the full catalog, filter by `sources`", self.notes,
-                         "the superseded sources-only full-catalog advice is back")
+                         "the refuted sources-only catalog recipe is back")
 
     def test_core_label_is_sentinelone_only(self):
-        self.assertRegex(self.notes, r"(?i)no third-party rule carries `core`")
+        self.assertRegex(self.notes, r"only SentinelOne-source rules carry `core`")
         self.assertRegex(self.notes, r"label `core` hides every third-party rule")
         self.assertIn("coreCount", self.notes)
 
@@ -180,13 +179,13 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
         self.assertIn("5000010", self.notes)
         self.assertIn('{"data":{"affected":1}}', self.notes)
         self.assertRegex(self.notes, r"own copy of every rule it inherited")
-        self.assertRegex(self.notes, r"stayed `Disabled` at the account")
+        self.assertRegex(self.notes, r"stays `Disabled` at the account")
 
     def test_activation_and_ingest_timing(self):
-        self.assertRegex(self.notes, r"`Activating`.*`Active` in 35 s")
+        self.assertRegex(self.notes, r"`Activating` and reaches `Active`")
         self.assertRegex(self.notes, r"only data ingested after the rule is `Active`")
-        self.assertRegex(self.notes, r"back-dated 2 h")
-        self.assertRegex(self.notes, r"ingest time, not the back-dated event time")
+        self.assertRegex(self.notes, r"back-dated")
+        self.assertRegex(self.notes, r"ingest time, not the event time")
 
     def test_audit_activity_and_asset_binding(self):
         self.assertIn("activityTypes=3776", self.notes)

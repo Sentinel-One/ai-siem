@@ -692,7 +692,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
 // purpleLaunchQuery (1.6.0): a synchronous NATURAL_LANGUAGE query works with a console API
 // token when the request carries the same tenantDetails block twice, at request.tenantDetails and
 // at request.inputContent.tenantDetails (the shape the official Sentinel-One/purple-mcp sends).
-// Measured 2026-11-05 on usea1-purple: HTTP 200 in about 6 s, resultType POWER_QUERY for a hunt
+// Measured 2026-11-05 on a test tenant: HTTP 200 in about 6 s, resultType POWER_QUERY for a hunt
 // question and MESSAGE for a knowledge question. The 2026-05-03 attempt that failed with
 // AsimovError / SERVICE_ERROR sent a different request shape. aiInvestigation/run still needs a
 // browser session and is not exposed.

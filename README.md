@@ -187,37 +187,17 @@ See [`workflows/community/README.md`](workflows/community/README.md) for the ful
 
 ## SentinelOne SecOps skills
 
-Nine Claude skills for SentinelOne SecOps, bundled in `plugins/s1-secops-skills/` for Cowork and Claude Code:
+Orchestrate the entire SentinelOne platform in natural language. Nine Claude skills and the
+`s1-secops-mcp` server, bundled in [`plugins/s1-secops-skills/`](plugins/s1-secops-skills/README.md)
+for Cowork and Claude Code, give Claude the console, the Singularity Data Lake, Hyperautomation,
+Purple AI and threat intelligence. Ask in plain English and Claude investigates alerts, hunts
+threats, writes detections, builds dashboards and parsers, and automates response on your tenant.
 
-- **powerquery**: author, debug, and run PowerQuery (Deep Visibility / SDL hunts, STAR rule bodies).
-- **mgmt-console-api**: query and act on the S1 Management Console API (threats, alerts, cases, agents, IOCs, RemoteOps, UAM).
-- **sdl-api**: read data and manage SDL configuration files (parsers, dashboards, lookups) via the SDL API.
-- **sdl-dashboard**: create, edit, and deploy SDL dashboard JSON.
-- **sdl-log-parser**: author and validate SDL log parsers.
-- **sdl-solutions**: deploy packaged SDL solutions from one prompt. Sixteen solutions, each with a guide in [`docs/solutions/`](plugins/s1-secops-skills/docs/solutions/):
-  - [Data source onboarding](plugins/s1-secops-skills/docs/solutions/data-source-onboarding.md): raw stream to OCSF, enrichment, dashboard, MITRE detections, threat response.
-  - [Asset enrichment](plugins/s1-secops-skills/docs/solutions/asset-enrichment.md): device and user context from the Asset Inventory.
-  - [UEBA anomaly detection](plugins/s1-secops-skills/docs/solutions/ueba-anomaly-detection.md): behavioural baselines with SPIKE, DROP, SILENT and NEW-BEHAVIOR detections.
-  - [Ingest health monitoring](plugins/s1-secops-skills/docs/solutions/ingest-health-monitoring.md): per-device volume, lag, loss and parser drift.
-  - [Custom detection exclusions](plugins/s1-secops-skills/docs/solutions/custom-detection-exclusions.md): suppress known-good noise in all three STAR rule types.
-  - [Risk-Based Alerting](plugins/s1-secops-skills/docs/solutions/risk-based-alerting.md): accumulate risk per user or host and alert on thresholds.
-  - [Detection as Code](plugins/s1-secops-skills/docs/solutions/detection-as-code.md): Custom Detection rules as YAML in Git, previewed and applied by the console's native Detection as Code engine.
-  - [Alert noise reduction](plugins/s1-secops-skills/docs/solutions/alert-noise-reduction.md): find noisy sources, filter ingestion, auto-resolve actioned noise.
-  - [Custom detections with MITRE mapping](plugins/s1-secops-skills/docs/solutions/custom-detection-mitre-mapping.md): STAR rules cannot carry ATT&CK, so an HA watchdog raises the alert with tactics and techniques attached.
-  - [Query slicing](plugins/s1-secops-skills/docs/solutions/query-slicing.md): run a long-window PowerQuery as parallel time slices (a 30-day aggregate in about 5 s instead of 21 to 40 s).
-  - [Unprotected endpoints report](plugins/s1-secops-skills/docs/solutions/unprotected-endpoints.md): Network Discovery devices with no SentinelOne agent, split into deploy-ready, agent support unknown and cannot take an agent, with an optional dashboard.
-  - [Case Management onboarding](plugins/s1-secops-skills/docs/solutions/case-management-onboarding.md): starter case creation rules mapped to MITRE ATT&CK tactics, with grouping and default tasks, proven end to end with a test alert.
-  - [Detection testing](plugins/s1-secops-skills/docs/solutions/detection-testing.md): prove a detection before it goes live: platform coverage, real-data validation, synthetic and real-telemetry proof, alert proof and A/B against the current rule.
-  - [PQC readiness](plugins/s1-secops-skills/docs/solutions/pqc-readiness.md): where quantum-vulnerable cryptography sits, from native EDR runtime signals and a RemoteOps crypto inventory in the Data Lake, with migration guidance.
-  - [RemoteOps results to SDL](plugins/s1-secops-skills/docs/solutions/remoteops-to-sdl.md): run a Data Collection script on explicit endpoints and land its results in the Data Lake as structured events, with no parser.
-  - [Incident post-mortem report](plugins/s1-secops-skills/docs/solutions/incident-postmortem.md): a customer-owned offline HTML report of an incident, built read-only from the console and the Data Lake.
-- **hyperautomation**: build and export Hyperautomation (SOAR) workflow JSON, using the packaged action library (3,690 actions across 226 integrations) and the 156 marketplace templates, searched locally.
-- **soc-investigator**: autonomous DFIR investigation over S1 alerts, cases and third-party sources.
-- **threat-hunter**: proactive, alert-free hunting across every connected source and ATT&CK tactic, plus threat-led hunting from the tenant's own exploitable CVEs, reported as an offline HTML report.
+- **Start here:** [plugin README](plugins/s1-secops-skills/README.md#quick-start) for what it does and the quick start.
+- **What's included:** [the nine skills](plugins/s1-secops-skills/docs/skills.md), [sixteen packaged solutions](plugins/s1-secops-skills/docs/solutions/README.md) and [example prompts](plugins/s1-secops-skills/docs/example-prompts.md).
+- **Install and upgrade:** [installation guide](plugins/s1-secops-skills/docs/installation.md) and [upgrading](plugins/s1-secops-skills/docs/upgrading.md).
 
-**Current release:** plugin **1.4.12** (a token scope step in every skill, Case Management in the SOC Investigator, Hyperautomation and onboarding skills, Management Console API references for S-26.4.2, and CVE ranking through the hosted MCP server in Threat Hunter; [what changed](plugins/s1-secops-skills/docs/upgrading.md#169-to-170-plugin-1412)), Docker image **`sentinelone/secops-mcps:1.7.0`** (runs `s1-secops-mcp` 1.7.0: a scope guard that asks for an account or site on a multi-account token, Case Management end to end with case files, watchers and assets, Data Lake tables, and `/sdl/v2/api/` paths in the `s1_api_*` tools, next to the PowerQuery, UAM, Detection as Code, Asset Inventory and built-in Purple AI, VirusTotal and Shodan tools). Credentials live in the OS keychain; coming from 1.5.x, re-run `install` and follow the [1.5.7 to 1.6.0 upgrade guide](plugins/s1-secops-skills/docs/upgrading.md#157-to-160). What changed: [release notes 1.7.0](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.0.md). Install and upgrade: [plugin README](plugins/s1-secops-skills/README.md), [docs/installation.md](plugins/s1-secops-skills/docs/installation.md), [docs/upgrading.md](plugins/s1-secops-skills/docs/upgrading.md).
-
-See [`plugins/s1-secops-skills/docs/skills.md`](plugins/s1-secops-skills/docs/skills.md) for details.
+**Current release:** plugin **1.4.12** and Docker image **`sentinelone/secops-mcps:1.7.0`**. What changed: [release notes 1.7.0](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.0.md).
 
 ## Getting help
 Open an issue. Office hours TBD based on requests.

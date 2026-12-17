@@ -350,7 +350,16 @@ function droppedBackslash(body) {
 }
 
 // ---------------------------------------------------------------- other helpers
-const EQ_PIN = /([A-Za-z_][\w.]*)\s*==?\s*('[^']*'|"[^"]*"|-?\d+(?:\.\d+)?(?![\w.]))/g;
+/** True when the text before position i ends in ! or the word not (spaces skipped). */
+function negatedBefore(s, i) {
+  let j = i - 1;
+  while (j >= 0 && /\s/.test(s[j])) j--;
+  if (j < 0) return false;
+  if (s[j] === '!') return true;
+  return /(?:^|[^\w])not$/i.test(s.slice(Math.max(0, j - 3), j + 1));
+}
+
+const EQ_PIN = /(?<![\w.])([A-Za-z_][\w.]*)\s*==?\s*('[^']*'|"[^"]*"|-?\d+(?:\.\d+)?(?![\w.]))/g;
 
 // str(float(x)) in Python, so numeric values compare as the Python engine does.
 function pyFloatStr(text) {
@@ -396,9 +405,8 @@ function contradiction(q) {
   const maskedS = depthMask(masked.join(''));
   const pins = new Map();
   for (const m of maskedS.matchAll(EQ_PIN)) {
-    const before = maskedS.slice(0, m.index).trimEnd();
     const prev = m.index > 0 ? maskedS[m.index - 1] : '';
-    if (before.endsWith('!') || /\bnot$/i.test(before) || prev === '.' || prev === '!') continue;
+    if (negatedBefore(maskedS, m.index) || prev === '.' || prev === '!') continue;
     const g2Start = m.index + m[0].length - m[2].length;
     const raw = initial.slice(g2Start, g2Start + m[2].length);
     const val = raw[0] === "'" || raw[0] === '"' ? raw.slice(1, -1) : raw;
@@ -416,7 +424,8 @@ function contradiction(q) {
   return null;
 }
 
-const LET_NUMERIC = /^(?:-?\d+(?:\.\d+)?|(?:number|len)\s*\([\s\S]*|[\s\S]*(?:[-+*/%]\s*-?\d|\d\s*[-+*/%])[\s\S]*)$/i;
+/** A let right-hand side that yields a number: a literal, number()/len(), or arithmetic with a digit. */
+const letNumeric = rhs => /^-?\d+(?:\.\d+)?$/.test(rhs) || /^(?:number|len)\s*\(/i.test(rhs) || /[-+*/%]\s*-?\d|\d\s*[-+*/%]/.test(rhs);
 
 // Names a | let stage sets to a computed number: a number literal, number(), len(), or
 // arithmetic with a number. A plain field copy is left out: SDL converts a quoted number for it.
@@ -438,7 +447,7 @@ function numericLets(blankText) {
     parts.push(body.slice(start));
     for (const part of parts) {
       const a = /^\s*([A-Za-z_][\w.]*)\s*=(?!=)\s*([\s\S]*?)\s*$/.exec(part);
-      if (a && LET_NUMERIC.test(a[2])) names.add(a[1]);
+      if (a && letNumeric(a[2])) names.add(a[1]);
     }
   }
   return names;
@@ -558,7 +567,7 @@ export function lintPowerQuery(query) {
     const lookups = lookupNames(pl);
     const joined = pl.length > 0 && cmd(!isSpace(pl[0]) ? pl[0] : (pl.length > 1 ? pl[1] : '')) === 'join';
     for (const [text] of filterContexts(pl, true)) {
-      for (const m of text.matchAll(/([A-Za-z_][\w.]*)\s*(?<![!<>=])==?\s*null\b/g)) {
+      for (const m of text.matchAll(/(?<![\w.])([A-Za-z_][\w.]*)\s*(?<![!<>=])==?\s*null\b/g)) {
         if (lookups.has(m[1]) || joined) continue;
         nullHit = true;
       }

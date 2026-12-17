@@ -212,6 +212,12 @@ class Scoped(Base):
         self.assertIsNone(r["header"])
         self.assertEqual(r["scopeApplied"]["mode"], "list")
 
+    def test_single_id_with_trailing_comma_is_one_account(self):
+        # Matches the MCP's parseAccountList, which reads "1001," as one account.
+        for text in ("1001,", "1001, "):
+            r = resolve(text)
+            self.assertEqual(r["body"], {"tenant": False, "accountIds": ["1001"]})
+
     def test_list_of_exactly_max_is_allowed(self):
         ids = ",".join(str(1000 + i) for i in range(100))
         self.assertEqual(len(resolve(ids)["body"]["accountIds"]), 100)
@@ -281,7 +287,8 @@ class SiteFilter(unittest.TestCase):
         self.assertEqual(sg.add_site_filter("a=1", None), "a=1")
 
     def test_join_union_refused(self):
-        for q in ("| join a=(x=1), b=(y=2) on k", "| union (a=1), (b=2)"):
+        for q in ("| join a=(x=1), b=(y=2) on k", "| sql join a=(x=1), b=(y=2) on k",
+                  "| sql inner join a=(x=1), b=(y=2) on k", "| union (a=1), (b=2)"):
             with self.assertRaises(ScopeError):
                 sg.add_site_filter(q, "22")
 

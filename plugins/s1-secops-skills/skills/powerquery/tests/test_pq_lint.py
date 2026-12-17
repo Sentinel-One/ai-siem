@@ -175,6 +175,17 @@ class EngineRules(unittest.TestCase):
         self.assertTrue(pq_lint.perf(S + "| group a=array_agg_distinct(endpoint.name)"))
 
 
+class Speed(unittest.TestCase):
+    def test_long_queries_lint_in_linear_time(self):
+        import time
+        for q in ("a=* | filter " + "a." * 50000,
+                  "a=* " + " ".join(f"f{i}='v'" for i in range(50000))):
+            t = time.time()
+            pq_lint.lint(q)
+            pq_lint.perf(q)
+            self.assertLess(time.time() - t, 5, f"lint took {time.time() - t:.1f}s on {len(q)} chars")
+
+
 class Catalogue(unittest.TestCase):
     def test_every_rule_is_complete(self):
         for rid, (sev, msg, fix, evidence, case) in pq_lint.RULES.items():

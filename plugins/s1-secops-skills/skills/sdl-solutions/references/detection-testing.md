@@ -246,7 +246,7 @@ An alert carries no event fields (a correlation alert's indicators do list the m
 Single-event, correlation and First Seen rules only see events that arrive after they are Active. Scheduled rules read their lookback on each run, so events sent while the rule activates count if they are still inside the lookback at the first run. Resend with the same principals and fresh times, near misses first:
 
 - **Single event and First Seen** judge each event on its own: resend every 10 minutes.
-- **Scheduled and correlation** judge a window: never send a second copy while the last copy is still inside it. A scheduled rule counts every row in its lookback, so a resent "5 large archives" near miss against a "more than 5" threshold becomes 10 and fires. A correlation rule reads arrival order, so a resent wrong-order pair (B, A) becomes B, A, B, A, which holds A then B. Wait out the whole window (the 120-minute lookback, or the correlation window) first.
+- **Scheduled and correlation** judge a window: never send a second copy while the last copy is still inside it. A scheduled rule counts every row in its lookback, so a resent "5 large archives" near miss against a "more than 5" threshold becomes 10 and fires. An ordered correlation rule reads arrival order, so a resent wrong-order pair (B, A) becomes B, A, B, A, which holds A then B. A correlation alert uses up the events that completed it, so after a pass send a whole new sequence, not one more leg. Wait out the whole window (the 120-minute lookback, or the correlation window) first.
 
 ### Await and judge the alert
 

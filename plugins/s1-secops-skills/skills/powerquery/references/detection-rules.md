@@ -64,7 +64,7 @@ There is no `lookup` in a single-event body (no pipes). To exclude known-good ac
 
 `s1ql` stays empty; the logic lives in `data.correlationParams`:
 
-- `entity`: the correlation key. Built-in API values `user`, `ip`, `process` and `storyline` are accepted (the field sets behind each preset are in "Custom correlation key" below); `device` is not an accepted API value (HTTP 400 `"device" is not a valid choice`), so read the Device preset's value from a rule created in the console before writing it. Set `custom` to key on field paths of your choosing. The field is required: omitting it, `""` and `null` are all HTTP 400. `entity: "none"` correlates across the whole rule scope with no key, so N matching events from unrelated hosts or users still fire (two events with different hosts fire one alert).
+- `entity`: the correlation key. Built-in API values `user`, `endpoint` (the console's Device preset), `ip`, `process` and `storyline` are accepted (the field sets behind each preset are in "Custom correlation key" below); `device` is HTTP 400 `"device" is not a valid choice`. Set `custom` to key on field paths of your choosing. The field is required: omitting it, `""` and `null` are all HTTP 400. `entity: "none"` correlates across the whole rule scope with no key, so N matching events from unrelated hosts or users still fire (two events with different hosts fire one alert).
 - `matchInOrder`: `false` = sub-queries may match in any order; `true` = ordered sequence (sub-query 1, then 2, and so on). An ordered rule fires only when stage 1 is timestamped before stage 2 **and** reaches the engine no later than stage 2: a stage-1 event that arrives in a later request than its stage-2 event does not complete the sequence even when its event time is earlier, and one that arrives first but is timestamped later does not either. Within one ingest batch, event time alone decides (table under "Custom correlation key"). An ordered rule does not fire on back-filled or lagging sources, and nothing reports it; use `matchInOrder: false` for them.
 - `timeWindow.windowMinutes`: the correlation window, one of `10`, `30`, `60`, `240`, `480`, `720` (10 minutes to 12 hours). Any other value is HTTP 400 `The window minutes size must be one of: 10, 30, 60, 240, 480, 720.` The console default is 60. Always send it: a rule created through the API without `timeWindow` stored 480.
 - `subQueries[]`: each `{ "matchesRequired": N, "subQuery": "<boolean S1QL, no pipes>" }`. A rule needs at least two sub-queries, or one with `matchesRequired` above 1: a single sub-query with `matchesRequired: 1` is HTTP 400 `must have at least 2 subqueries or 1 subquery with matches required > 1`, for any `entity` (use an events rule for a single-event match). At most 10 sub-queries: 11 is HTTP 400 `You must provide between 1 and 10 queries.` Each sub-query is at most 8,192 characters (HTTP 400 `sub_query exceeds maximum length of 8192 characters`; the cap is per sub-query, not on their sum). `matchesRequired` must be 1 to 1000; 1001 is HTTP 400 `The number of matches must be between 1 and 1000`. For larger thresholds use a scheduled rule (`| group n=count() by <key> | filter n > N`). One sub-query with `matchesRequired: N` is a threshold detection (N of the same event by entity in the window). Multiple sub-queries form a multi-stage / sequence detection.
@@ -92,23 +92,36 @@ There is no `lookup` in a single-event body (no pipes). To exclude known-good ac
 
 A single-subQuery correlation (`entity:"user"`, `matchInOrder:false`, `windowMinutes:60`, `matchesRequired:2`) is accepted. The existing "Abnormal Spike in SSH Login Failures" rule uses two sub-queries with `matchesRequired:500` each over a 60-minute window.
 
-#### Sizing `windowMinutes`: default to 60, and never below your ingestion lag
+#### Sizing `windowMinutes`: default to 60, sized on event time
 
-The window must comfortably exceed end-to-end ingestion lag, not just the
-attacker's tempo. Agents and integrations buffer, networks lag, and ingestion
-falls behind during bursts, so with a window of 10 minutes a late-arriving event
-lands outside the window even though the behaviours really did happen together,
-and the rule **does not fire**. Nothing reports this: it looks
-identical to "no such activity".
+**The window is judged on event time, not arrival time.** Measured on a 10-minute
+rule with synthetic events: two legs 1 minute apart by event time fired although
+they arrived 12 minutes apart, and two legs 26 minutes apart by event time did not
+fire although they arrived together. So size the window on how far apart the
+behaviours really happen, not on how late they arrive. Arrival gaps longer than
+12 minutes were not measured, and `matchInOrder: true` adds its own arrival-order
+condition (below).
 
-**Use 60 minutes as the default.** Reserve the 10 and 30 minute windows for
-sources you know ingest in near real time. Otherwise match the window to the
-threat's real tempo: brute force unfolds in minutes, lateral movement in hours,
-slow exfiltration up to the 12 hour maximum (beyond that, use a scheduled rule).
-Too long is its own failure, unrelated activity drifting into one alert.
+**The effective window is a little wider than `windowMinutes`.** On the same
+10-minute rule, legs 11 and 13 minutes apart by event time fired and 26 did not.
+Where the edge falls, and whether the extra time grows with the window, is not
+measured, so never rely on it: a rule that must catch a 12-minute gap needs a
+30-minute window.
+
+**Use 60 minutes as the default.** Match the window to the threat's real tempo:
+brute force unfolds in minutes, lateral movement in hours, slow exfiltration up to
+the 12 hour maximum (beyond that, use a scheduled rule). Too short and the second
+behaviour falls outside the window, and the rule does not fire; nothing reports
+this, so it looks identical to "no such activity". Too long is its own failure,
+unrelated activity drifting into one alert.
 
 This is the first thing to check when a correlation rule does not fire, ahead of
 the query itself.
+
+**An alert uses up the events that completed it.** After an alert, one more
+second-leg event inside the window, paired with the same first-leg event, did not
+fire again; a second full sequence did. To test a rule twice, send a whole new
+sequence each time.
 
 A window also does not deduplicate. On the platform rule
 "Okta Repeated MFA Push Notifications Denied" (`entity: ip`, `matchesRequired: 10`,
@@ -389,7 +402,7 @@ rule file.
 
 #### Troubleshooting a correlation rule
 
-- **Not firing.** Check, in order: the window against ingestion lag (above); the
+- **Not firing.** Check, in order: the window against the real gap between the behaviours by event time (above); the
   rule is `Active`, not Draft; every event carries a value for every AND group
   (an event missing one group's field never joins the entity); `matchInOrder:
   true` with late-arriving events; the per-event expansion cap dropping events;
@@ -545,6 +558,8 @@ This uses `lookup` with a config data table (`/datatables/allowlist_hosts`). A `
 "The first time this process runs on this host", "the first time this host talks to this
 destination". Build it as a native First Seen rule (`queryType: "uebafirstseen"`): the platform
 keeps the per-entity state and alerts once per new combination, with no lookup table to refresh.
+Newness is judged on the whole combination: a process already learned on one host still alerts
+the first time it runs on another.
 
 ```text
 s1ql:        event.type = 'Process Creation' AND endpoint.os = 'linux'
@@ -880,7 +895,7 @@ PUT /web/api/v2.1/cloud-detection/rules/disable     # same shape
 
 ### Activation and test timing (mandatory)
 
-- **Enable after create.** A new rule can be stored as `Draft` whatever `status` the POST sent. Always follow the create with `PUT /web/api/v2.1/cloud-detection/rules/enable` (`{"filter": {"ids": [...]}}`); it is harmless on a rule that is already activating. Then poll `status` (and `statusReason`) until `Active`, which can take up to an hour.
+- **Enable after create.** A new rule can be stored as `Draft` whatever `status` the POST sent. Always follow the create with `PUT /web/api/v2.1/cloud-detection/rules/enable` (`{"filter": {"ids": [...]}}`); it is harmless on a rule that is already activating. Then poll `status` (and `statusReason`) until `Active`, which can take up to an hour. Correlation rules went `Active` 45 seconds to 8 minutes after enable when measured, and their alerts reached UAM about 15 seconds after the completing event was ingested.
 - **When test events must arrive.** An `events` or `correlation` rule evaluates only events that arrive after it is `Active`. A `scheduled` rule reads its lookback window on each run, so events sent earlier count if they are still inside the lookback at the first run after activation; keep the lookback long enough, or send the events again while the rule activates.
 
 Poll the rule status before judging a test:

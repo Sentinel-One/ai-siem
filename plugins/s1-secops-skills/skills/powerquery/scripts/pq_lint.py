@@ -35,7 +35,7 @@ import json
 import re
 import sys
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 
 FACTS = {
     "correlation_subquery_max_chars": 8192,
@@ -517,7 +517,19 @@ def _dropped_backslash(body: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------- other helpers
-_EQ_PIN_RE = re.compile(r"([A-Za-z_][\w.]*)\s*==?\s*('[^']*'|\"[^\"]*\"|-?\d+(?:\.\d+)?(?![\w.]))")
+_EQ_PIN_RE = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\s*==?\s*('[^']*'|\"[^\"]*\"|-?\d+(?:\.\d+)?(?![\w.]))")
+
+
+def _negated_before(s: str, i: int) -> bool:
+    """True when the text before position i ends in ! or the word not (spaces skipped)."""
+    j = i - 1
+    while j >= 0 and s[j].isspace():
+        j -= 1
+    if j < 0:
+        return False
+    if s[j] == "!":
+        return True
+    return bool(re.search(r"(?:^|[^\w])not$", s[max(0, j - 3):j + 1], re.I))
 
 
 def _contradiction(q: str) -> tuple[str, str, str] | None:
@@ -538,8 +550,7 @@ def _contradiction(q: str) -> tuple[str, str, str] | None:
     masked_s = _depth_mask("".join(masked))
     pins: dict[str, dict[str, str]] = {}
     for m in _EQ_PIN_RE.finditer(masked_s):
-        before = masked_s[:m.start()].rstrip()
-        if before.endswith("!") or re.search(r"\bnot$", before, re.I) or masked_s[m.start() - 1:m.start()] in (".", "!"):
+        if _negated_before(masked_s, m.start()) or masked_s[m.start() - 1:m.start()] in (".", "!"):
             continue
         raw = initial[m.start(2):m.end(2)]
         val = raw[1:-1] if raw[:1] in "'\"" else raw
@@ -564,7 +575,14 @@ def _pins_non_metering_host(q: str) -> bool:
     return bool(hosts) and METERING_HOST not in [h.lower() for h in hosts]
 
 
-_LET_NUMERIC = re.compile(r"-?\d+(?:\.\d+)?|(?:number|len)\s*\(.*|.*(?:[-+*/%]\s*-?\d|\d\s*[-+*/%]).*", re.I | re.S)
+_LET_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+_LET_NUMERIC_CALL = re.compile(r"(?:number|len)\s*\(", re.I)
+_LET_ARITH = re.compile(r"[-+*/%]\s*-?\d|\d\s*[-+*/%]")
+
+
+def _let_numeric(rhs: str) -> bool:
+    """A let right-hand side that yields a number: a literal, number()/len(), or arithmetic with a digit."""
+    return bool(_LET_NUMBER.fullmatch(rhs) or _LET_NUMERIC_CALL.match(rhs) or _LET_ARITH.search(rhs))
 
 
 def _numeric_lets(blank: str) -> set[str]:
@@ -582,7 +600,7 @@ def _numeric_lets(blank: str) -> set[str]:
         parts.append(body[start:])
         for part in parts:
             a = re.match(r"\s*([A-Za-z_][\w.]*)\s*=(?!=)\s*(.*?)\s*$", part, re.S)
-            if a and _LET_NUMERIC.fullmatch(a.group(2)):
+            if a and _let_numeric(a.group(2)):
                 names.add(a.group(1))
     return names
 
@@ -689,7 +707,7 @@ def lint(q: str, rule_type: str | None = None, extra: tuple[str, ...] = ()) -> l
         lookups = _lookup_names(pl)
         joined = bool(pl) and _cmd(pl[0] if pl[0].strip() else (pl[1] if len(pl) > 1 else "")) == "join"
         for text, _ in _filter_contexts(pl, early_only=True):
-            for m in re.finditer(r"([A-Za-z_][\w.]*)\s*(?<![!<>=])==?\s*null\b", text):
+            for m in re.finditer(r"(?<![\w.])([A-Za-z_][\w.]*)\s*(?<![!<>=])==?\s*null\b", text):
                 if m.group(1) in lookups or joined:
                     continue
                 null_hit = True
@@ -945,7 +963,7 @@ def perf(q: str, s: str | None = None, top: list[str] | None = None) -> list[dic
     cmds = [x.strip() for x in stages[1:]]
     f: list[dict] = []
     bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", s)
-    if re.search(r"\b([A-Za-z_][\w.]*)\s+contains((?::matchcase|:anycase)?)\s+''\s+(?:or|\|\|)\s+\1\s+contains\2\s+''", bare, re.I):
+    if re.search(r"(?<![\w.])([A-Za-z_][\w.]*)\s+contains((?::matchcase|:anycase)?)\s+''\s+(?:or|\|\|)\s+\1\s+contains\2\s+''", bare, re.I):
         f.append(finding("PERF_OR_CONTAINS"))
     for m in re.finditer(r"\b(array_agg(?:_distinct)?)\s*\(([^()]*)\)", s, re.I):
         if len([a for a in m.group(2).split(",") if a.strip()]) == 1:
@@ -959,7 +977,7 @@ def perf(q: str, s: str | None = None, top: list[str] | None = None) -> list[dic
     if cmds and re.match(r"^datasource\s+(?:assets|alerts|vulnerabilities|misconfigurations)\b", cmds[0], re.I):
         if any(_cmd(c) == "top" for c in cmds[1:]):
             f.append(finding("PERF_TOP_ENTITY"))
-    if re.search(r"\b[A-Za-z_][\w.]*\s+regex\s+''", bare, re.I):
+    if re.search(r"(?<![\w.])[A-Za-z_][\w.]*\s+regex\s+''", bare, re.I):
         f.append(finding("PERF_REGEX_ALIAS"))
     return f
 

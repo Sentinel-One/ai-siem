@@ -25,6 +25,7 @@
  * browser session and is not exposed.
  */
 
+import { guardAlertsInMdrCases } from '../lib/cases.js';
 import { writeOutput, resolveOutputPath } from '../lib/output.js';
 import {
   apiGet, apiGetBinary, apiPost, apiPut, apiDelete, apiPatch, purpleAlertSummary, purpleLaunchQuery,
@@ -105,6 +106,11 @@ export function connectionSummary(result) {
   }
   if (result && Array.isArray(result.errors) && result.errors.length) out.errors = result.errors.length;
   return out;
+}
+
+/** Add the MDR case check to an alert write result. */
+function withMdrCheck(result, mdrCheck) {
+  return result && typeof result === 'object' && !Array.isArray(result) ? { ...result, mdrCheck } : { result, mdrCheck };
 }
 
 export const tools = [
@@ -408,7 +414,7 @@ export const tools = [
         },
         endTime: {
           type: 'string',
-          description: 'End of time window. ISO-8601 string or epoch ms. Defaults to now when startTime is provided.',
+          description: 'End of time window. ISO-8601 string or epoch ms. Needs startTime; defaults to now when only startTime is given. A time that does not parse is refused.',
         },
         scopeIds: {
           type: 'array',
@@ -504,13 +510,18 @@ export const tools = [
           description: 'New status. Must be one of the confirmed enum values.',
           enum: [...UAM_STATUSES],
         },
+        allowMdrCase: {
+          type: 'boolean',
+          description: 'Allow this change when the alert is in a SentinelOne MDR case (assignee "SentinelOne MDR" or GLOBAL case level). Refused by default: MDR keeps triaging those alerts. Pass true only when the user has confirmed it.',
+        },
         ...UAM_WRITE_SCOPE_PROPS,
       },
       required: ['alertId', 'status'],
     },
-    async handler({ alertId, status, scopeIds, scopeType }) {
+    async handler({ alertId, status, scopeIds, scopeType, allowMdrCase }) {
+      const mdrCheck = await guardAlertsInMdrCases([alertId], 'uam_set_status', allowMdrCase);
       const result = await uamSetStatus(alertId, status, { scopeIds, scopeType });
-      return JSON.stringify(result, null, 2);
+      return JSON.stringify(withMdrCheck(result, mdrCheck), null, 2);
     },
   },
 
@@ -530,13 +541,18 @@ export const tools = [
           description: 'Analyst verdict (enum AnalystVerdict, introspected live).',
           enum: [...UAM_ANALYST_VERDICTS],
         },
+        allowMdrCase: {
+          type: 'boolean',
+          description: 'Allow this change when the alert is in a SentinelOne MDR case (assignee "SentinelOne MDR" or GLOBAL case level). Refused by default: MDR keeps triaging those alerts. Pass true only when the user has confirmed it.',
+        },
         ...UAM_WRITE_SCOPE_PROPS,
       },
       required: ['alertId', 'verdict'],
     },
-    async handler({ alertId, verdict, scopeIds, scopeType }) {
+    async handler({ alertId, verdict, scopeIds, scopeType, allowMdrCase }) {
+      const mdrCheck = await guardAlertsInMdrCases([alertId], 'uam_set_verdict', allowMdrCase);
       const result = await uamSetVerdict(alertId, verdict, { scopeIds, scopeType });
-      return JSON.stringify(result, null, 2);
+      return JSON.stringify(withMdrCheck(result, mdrCheck), null, 2);
     },
   },
 
@@ -564,13 +580,18 @@ export const tools = [
           type: 'boolean',
           description: 'true to remove the current assignee.',
         },
+        allowMdrCase: {
+          type: 'boolean',
+          description: 'Allow this change when the alert is in a SentinelOne MDR case (assignee "SentinelOne MDR" or GLOBAL case level). Refused by default: MDR keeps triaging those alerts. Pass true only when the user has confirmed it.',
+        },
         ...UAM_WRITE_SCOPE_PROPS,
       },
       required: ['alertId'],
     },
-    async handler({ alertId, userId, email, unassign, scopeIds, scopeType }) {
+    async handler({ alertId, userId, email, unassign, scopeIds, scopeType, allowMdrCase }) {
+      const mdrCheck = await guardAlertsInMdrCases([alertId], 'uam_assign_alert', allowMdrCase);
       const result = await uamAssignAlert(alertId, { userId, email, unassign: unassign === true, scopeIds, scopeType });
-      return JSON.stringify(result, null, 2);
+      return JSON.stringify(withMdrCheck(result, mdrCheck), null, 2);
     },
   },
 

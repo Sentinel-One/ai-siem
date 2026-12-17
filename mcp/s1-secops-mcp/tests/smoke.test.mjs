@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ALL_TOOLS, TOOL_DEFS, SERVER_INFO } from '../lib/server-core.js';
 
 // Single source of truth for the expected version: package.json. This keeps
@@ -196,4 +196,23 @@ test('normalizeS1ApiGetParams auto-injects isLegacy=false on /cloud-detection/ru
   // 7. Defensive: undefined / null params still produce a valid object
   const h = normalizeS1ApiGetParams('/web/api/v2.1/cloud-detection/rules', undefined);
   assert.equal(h.isLegacy, false);
+});
+
+// node --test skips a missing file without failing, so a renamed or rewritten entry in the test
+// script would drop its tests unnoticed. This check lives here, in a file whose name carries no
+// version, so a release bump cannot drop the check along with the file it guards.
+test('the package.json test script runs every test file, and names no file that is missing', () => {
+  const root = new URL('../', import.meta.url);
+  const script = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).scripts.test;
+  const words = script.split(/\s+/).filter(w => w.startsWith('tests/'));
+  const named = words.filter(w => !w.includes('*') && w.endsWith('.test.mjs'));
+  const globs = words.filter(w => w.includes('*')).map(g => new RegExp('^' + g.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$'));
+  assert.ok(named.length > 20, `expected the explicit test list, found ${named.length}`);
+  const missing = named.filter(f => !existsSync(new URL(f, root)));
+  assert.deepEqual(missing, [], `package.json names test files that do not exist: ${missing.join(', ')}`);
+  const onDisk = readdirSync(new URL('tests/', root)).filter(f => f.endsWith('.test.mjs')).map(f => `tests/${f}`);
+  const unlisted = onDisk.filter(f => !named.includes(f) && !globs.some(g => g.test(f)));
+  assert.deepEqual(unlisted, [], `test files the test script does not run: ${unlisted.join(', ')}`);
+  const dupes = named.filter((f, i) => named.indexOf(f) !== i);
+  assert.deepEqual(dupes, [], `test files named twice: ${dupes.join(', ')}`);
 });

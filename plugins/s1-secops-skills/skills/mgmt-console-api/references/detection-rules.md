@@ -156,6 +156,9 @@ most 4.
 - Enabling moves the rule to `Activating`, then to `Active` (2.5 to 11 minutes when measured; allow up to 30).
 - Values seen during the lookback window form the baseline and do not alert. A new combination
   alerts once; repeats of the same combination do not alert again.
+- Newness is per combination, not per value: with `[["endpoint.name"], ["tgt.process.name"]]`, a
+  process name already learned on one endpoint alerted the first time it ran on another. Whether a
+  learned combination expires after `windowMinutes` without being seen is not measured.
 - Editing a rule resets its baseline, so expect a burst of alerts after an edit. Change rules
   deliberately and avoid repeated small edits.
 - An event missing a tracked field is not evaluated.
@@ -434,7 +437,13 @@ Summary only; the full treatment (examples, error strings, multi-valued fan-out)
   value is `endpoint`.
 
 - `timeWindow.windowMinutes` must be one of `10`, `30`, `60`, `240`, `480`, `720`. Always send it:
-  a rule created without it stores 480. Use 60 for new rules.
+  a rule created without it stores 480. Use 60 for new rules. The window is judged on event time,
+  not arrival, and an alert uses up the events that completed it (measured; details under
+  "Sizing `windowMinutes`" in the `powerquery` reference).
+- Measured on synthetic events: the built-in `endpoint` entity joined on `agent.uuid` and on
+  `device.uid` but not on `endpoint.name`; `user` joined on `actor.user.name` and on
+  `src.process.user` but not on `user.name`. Key events by the fields in the table, not by a
+  display name.
 - At least 2 sub-queries (or 1 with `matchesRequired` of 2 or more); at most 10.
 - More than 2,000,000 tracked entities deactivates the rule.
 - At most 8,192 characters per sub-query. Avoid starting a sub-query with `!` and avoid

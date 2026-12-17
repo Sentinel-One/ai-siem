@@ -49,12 +49,13 @@ const caseRouter = (_url, body) => {
   return { data: {} };
 };
 
-test('isMdrCase keys on the SentinelOne MDR assignee, case-insensitively; GLOBAL alone is not enough', () => {
+test('isMdrCase keys on the SentinelOne MDR assignee, case-insensitively, or the GLOBAL case level', () => {
   assert.equal(lib.MDR_ASSIGNEE_NAME, 'SentinelOne MDR');
   assert.equal(lib.isMdrCase(MDR), true);
   assert.equal(lib.isMdrCase({ assignee: { fullName: '  sentinelone mdr ' } }), true);
   assert.equal(lib.isMdrCase(MINE), false);
-  assert.equal(lib.isMdrCase({ caseScopeLevel: 'GLOBAL', assignee: null }), false);
+  assert.equal(lib.isMdrCase({ caseScopeLevel: 'GLOBAL', assignee: null }), true);
+  assert.equal(lib.isMdrCase({ caseScopeLevel: 'ACCOUNT', assignee: null }), false);
   assert.equal(lib.isMdrCase(null), false);
   assert.equal(lib.markMdr(null), null);
   assert.equal(lib.markMdr(MDR).mdr, true);

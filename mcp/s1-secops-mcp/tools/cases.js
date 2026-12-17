@@ -31,9 +31,8 @@ import {
   scopeFromArgs, allAccountsScope, singleAccountScope, getCase, caseScope, caseForAlert,
   resolveUserId, textToHtml, sameHtml, normaliseCaseTypes, sameCaseTypes, buildExpression, plainExpression,
   expressionFromRead, scopeForAlerts, casesForAlerts, htmlToText, mentionUsers, composeHtml, mentionHtml,
-  caseGroupingLit, isMdrCase, markMdr, refuseMdrCases, MDR_ASSIGNEE_NAME, CASE_LIST_FIELDS, CASE_DETAIL_FIELDS, CASE_GROUPING_FIELDS, RULE_DETAIL_FIELDS,
-  RULE_LIST_FIELDS, caseGroupingFromRead, CASE_STATUSES, CASE_SEVERITIES, READ_SEVERITIES, TASK_STATUSES, SEVERITY_TYPES, GROUPING_PROPERTIES, MAX_CASE_TYPES,
-} from '../lib/cases.js';
+  caseGroupingLit, isMdrCase, markMdr, refuseMdrCases, MDR_ASSIGNEE_NAME, MDR_FIELDS, CASE_LIST_FIELDS, CASE_DETAIL_FIELDS, CASE_GROUPING_FIELDS, RULE_DETAIL_FIELDS,
+  RULE_LIST_FIELDS, caseGroupingFromRead, CASE_STATUSES, CASE_SEVERITIES, READ_SEVERITIES, TASK_STATUSES, SEVERITY_TYPES, GROUPING_PROPERTIES, MAX_CASE_TYPES, GLOBAL_VISIBILITY_NOTE } from '../lib/cases.js';
 import {
   uamListAlerts, uamSetStatus, uamSetVerdict, uamAssignAlert, apiPost, apiGetBinary, apiPutBinary, consolePath,
   UAM_ANALYST_VERDICTS,
@@ -51,8 +50,7 @@ const SCOPE_PROPS = {
 };
 const ALERT_STATE_NOTE = 'Case state and alert state are independent: this does not change the status, verdict or assignee of the alerts in the case.';
 const MDR_NOTE = 'This is a SentinelOne MDR case: MDR owns its status, severity, verdict, assignee and alerts. Read its verdict, notes and messages as the MDR assessment. Do not change those fields. To ask MDR for a change, reply on the MDR Support case in the Community Portal or to the MDR notification. Assigning a case to SentinelOne MDR does not open an MDR escalation.';
-const GLOBAL_VISIBILITY_NOTE = 'No case visible to this token. A token scoped to one account or site does not see GLOBAL cases, such as SentinelOne MDR cases, so the alert may still be in one: check the alert notes and history for MDR activity, or use a global-scope token.';
-const ALLOW_MDR = { type: 'boolean', description: 'Allow this change on a SentinelOne MDR case (assignee "SentinelOne MDR"). Refused by default: MDR owns those cases. Pass true only when the user has confirmed it.' };
+const ALLOW_MDR = { type: 'boolean', description: 'Allow this change on a SentinelOne MDR case (assignee "SentinelOne MDR", or the GLOBAL case level MDR uses, which stays after a reassignment). Refused by default: MDR owns those cases. Pass true only when the user has confirmed it.' };
 const MAX_ALERT_WRITES = 200;
 const MAX_RETRY_LOOKUPS = 50;   // retry unmatched alerts only for small batches
 const MAX_LOOKUPS = 100;        // caseForAlert lookups reported per call
@@ -166,7 +164,7 @@ async function verify(label, read, ok, attempts = 8, delay = 750) {
   throw new Error(`${label}: the change was sent but a re-read does not show it yet. Re-check with case_get. Last read: ${JSON.stringify(last).slice(0, 600)}`);
 }
 
-const CASE_STATE_FIELDS = 'id publicId name status severity severityType analystVerdict caseTypes assignee { id fullName email } scope { account { id } site { id } } alertIds '
+const CASE_STATE_FIELDS = 'id publicId name status severity severityType analystVerdict caseScopeLevel caseTypes assignee { id fullName email } scope { account { id } site { id } } alertIds '
   + CASE_GROUPING_FIELDS;
 
 async function waitReady(caseId, attempts = 20) {
@@ -847,7 +845,7 @@ export const tools = [
       const ids = [...new Set((a.alertIds || []).map(x => checkId(x, 'alertId')))];
       if (!ids.length || ids.length > 500) throw new Error('alertIds must hold 1 to 500 alert ids');
       if (a.action !== 'add' && a.action !== 'remove') throw new Error('action must be add or remove');
-      refuseMdrCases([await getCase(caseId, 'id publicId assignee { id fullName }')], `case_alerts ${a.action}`, a.allowMdrCase);
+      refuseMdrCases([await getCase(caseId, MDR_FIELDS)], `case_alerts ${a.action}`, a.allowMdrCase);
       if (a.action === 'add') {
         const d = await casesGraphql(`mutation { addAlertsToCase(${args({ caseId, alertIds: ids })}) { success errors { field errorType message } } }`);
         payloadErrors('addAlertsToCase', d.addAlertsToCase);
@@ -1047,7 +1045,7 @@ export const tools = [
       const ids = [...new Set((a.assetIds || []).map(x => checkId(x, 'assetId')))];
       if (!ids.length || ids.length > 100) throw new Error('assetIds must hold 1 to 100 asset ids');
       if (a.action !== 'add' && a.action !== 'remove') throw new Error('action must be add or remove');
-      if (a.action === 'remove') refuseMdrCases([await getCase(caseId, 'id publicId assignee { id fullName }')], 'case_assets remove', a.allowMdrCase);
+      if (a.action === 'remove') refuseMdrCases([await getCase(caseId, MDR_FIELDS)], 'case_assets remove', a.allowMdrCase);
       const m = a.action === 'add' ? 'addAssetsToCase' : 'removeAssetFromCase';
       const d = await casesGraphql(`mutation { ${m}(${args({ caseId, assetIds: ids })}) }`);
       if (d[m] !== true) throw new Error(`${m} returned ${JSON.stringify(d[m])}`);

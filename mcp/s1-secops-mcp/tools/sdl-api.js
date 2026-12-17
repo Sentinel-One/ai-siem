@@ -472,7 +472,7 @@ export const tools = [
           throw new Error(`Datatable ${id}: expected CSV text but the content looks like ${head[0] === '<' ? 'HTML' : 'JSON'} that could not be read`);
         }
         format = 'csv';
-        try { doc = parseCsv(text); } catch (e) {
+        try { doc = parseCsv(text, { allowEmpty: true }); } catch (e) {
           throw new Error(`Datatable ${id}: content is not readable CSV (${e.message})`);
         }
       } else if (typeof raw === 'string') {
@@ -487,9 +487,11 @@ export const tools = [
       const rows = doc.rows || [];
       if (outputFile) {
         const csv = /\.csv$/i.test(outputFile);
+        // A one-column row with an empty value is written as "" so it is not read as a blank line.
         const cell = v => { const t = String(v ?? ''); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+        const line = r => (r.length === 1 && String(r[0] ?? '') === '' ? '""' : r.map(cell).join(','));
         const data = csv
-          ? [doc.columnNames, ...rows].map(r => r.map(cell).join(',')).join('\n') + '\n'
+          ? (doc.columnNames.length ? [doc.columnNames, ...rows].map(line).join('\n') + '\n' : '')
           : JSON.stringify(doc);
         const out = writeOutput(outputFile, data, { overwrite: overwrite === true });
         return JSON.stringify({ id, format, outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, columnNames: doc.columnNames, rowCount: rows.length }, null, 2);

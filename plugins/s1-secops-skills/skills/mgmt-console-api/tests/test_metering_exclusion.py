@@ -26,6 +26,8 @@ CASES = [
     ("| inner join a=(x=1), b=(y=2) on k", None),
     ("| outer join a=(x=1), b=(y=2) on k", None),
     ("| sql left join a=(x=1), b=(y=2) on k", None),
+    ("| sql join a=(x=1), b=(y=2) on k", None),
+    ("| sql inner join a=(x=1), b=(y=2) on k", None),
     ("|  LEFT  JOIN a=(x=1), b=(y=2) on k", None),
     ("| leftover=1 | limit 5", "tag != 'logVolume' | leftover=1 | limit 5"),
     ("| union (a=1), (b=2)", None),

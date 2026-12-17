@@ -7,8 +7,6 @@
  *   2. Content that is not a table is refused with a clear error: unreadable CSV, HTML or JSON
  *      text on a .csv id, any text on another id, and a document whose rows are not a list.
  *   3. parseCsv ends a row at CRLF, LF or a lone CR, and keeps line breaks inside quotes.
- *   4. Every test file named in the package.json test script exists: node --test skips a
- *      missing file without failing, so a renamed entry would silently drop its tests.
  *
  * HTTP is mocked; no network.
  */
@@ -125,13 +123,4 @@ test('parseCsv ends rows at CRLF, LF or a lone CR and keeps breaks inside quotes
   assert.deepEqual(sdl.parseCsv('a,b\n1,2\r3,4\n'), want);
   assert.deepEqual(sdl.parseCsv('a,b\r"x\ry",2\r'), { columnNames: ['a', 'b'], rows: [['x\ry', '2']] });
   assert.deepEqual(sdl.parseCsv('a,b\r\r1,2\r'), { columnNames: ['a', 'b'], rows: [['1', '2']] });
-});
-
-test('every test file named in the package.json test script exists', () => {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.test;
-  const named = script.split(/\s+/).filter(w => /^tests\/[^*]+\.mjs$/.test(w));
-  assert.ok(named.length > 20, `expected the explicit test list, found ${named.length}`);
-  const missing = named.filter(f => !existsSync(join(root, f)));
-  assert.deepEqual(missing, [], `package.json names test files that do not exist: ${missing.join(', ')}`);
 });

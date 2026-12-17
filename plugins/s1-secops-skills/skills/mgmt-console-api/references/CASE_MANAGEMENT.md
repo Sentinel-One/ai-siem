@@ -76,13 +76,19 @@ For MDR customers with Case Management, SentinelOne MDR opens a case for each P1
 
 - **How to recognise one.** The assignee is the `SentinelOne MDR` user and `caseScopeLevel` is
   GLOBAL. The Support case number is the 8-digit MDR number, and automated grouping uses the
-  External ticket ID. `case_list`, `case_get` and `case_for_alert` return `mdr: true` for these
-  cases (from the assignee).
+  External ticket ID. `case_list`, `case_get` and `case_for_alert` return `mdr: true` when
+  either marker is present: the `SentinelOne MDR` assignee, or the GLOBAL case level. Cases
+  opened from the console, the API or a creation rule are SITE or ACCOUNT, and the GLOBAL level
+  stays when someone reassigns the case, so a reassigned MDR case is still marked.
 - **MDR owns them.** MDR sets the status (In Progress, Resolved, Closed), the verdict and the
   assignee, and moves related alerts out of customer cases into its case. Do not edit, close or
   delete an MDR case, and do not reduce the permissions of the MDR user. `case_update`,
   `case_triage`, `case_alerts` and `case_assets remove` refuse an MDR case with `mdr_case` unless
   the call passes `allowMdrCase: true`; pass it only when the user has confirmed the change.
+  `uam_set_status`, `uam_set_verdict` and `uam_assign_alert` look up the alert's case first and
+  refuse the same way when it is an MDR case, because MDR keeps triaging those alerts. Notes stay
+  open. If the case lookup itself fails (for example on a tenant without Case Management), the
+  change goes ahead and the result's `mdrCheck` says the check did not run.
 - **What stays open to the customer.** Reading the case, notes, tasks, watching, files and the
   collaboration space.
 - **Reaching MDR.** To ask for a case to be closed or a verdict to be changed, reply on the MDR

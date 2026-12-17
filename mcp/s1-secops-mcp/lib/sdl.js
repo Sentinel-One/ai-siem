@@ -9,7 +9,7 @@
 
 import { getCreds, setupHint } from './credentials.js';
 import { parseJsonExact } from './json.js';
-import { fetch } from './http.js';
+import { fetch, isPreSendError } from './http.js';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -117,8 +117,8 @@ async function sdlFetch(method, path, { body, extraHeaders = {}, rawBody = null,
   // A 5xx received *after* the server committed a write would otherwise be
   // re-sent, and a re-sent addConfigFile(name:) against /dashboards/ creates a
   // duplicate. Callers opt in with allowRetry:true for read-only POSTs
-  // (GraphQL queries). Network-layer rejections are still always retried:
-  // those mean the request may never have reached the server at all.
+  // (GraphQL queries). A network error is retried for a write only when it
+  // happened before the request reached the server (isPreSendError).
   const methodRetryable = allowRetry !== null ? allowRetry : (method === 'GET' || method === 'HEAD');
 
   let delay = 500;
@@ -131,7 +131,7 @@ async function sdlFetch(method, path, { body, extraHeaders = {}, rawBody = null,
         body: rawBody !== null ? rawBody : (body !== undefined ? JSON.stringify(body) : undefined),
       });
     } catch (err) {
-      if (attempt === retries) throw err;
+      if (attempt === retries || !(methodRetryable || isPreSendError(err))) throw err;
       await sleep(delay);
       delay = Math.min(delay * 2, 8000);
       continue;
@@ -796,12 +796,17 @@ export function datatableContent(columnNames, rows) {
 
 /**
  * Parse CSV text (RFC 4180 quoting) into {columnNames, rows}; the first record is the header.
- * Rows end at CRLF, LF or a lone CR (old Mac line endings); line breaks inside quotes are kept.
+ * Rows end at CRLF, LF or a lone CR (old Mac line endings); line breaks inside quotes are kept,
+ * and one line break at the very end does not start a row. Blank lines before the header are
+ * skipped. After the header, a blank line is a row with one empty value when the table has one
+ * column (that is how such a row is written), and is skipped when it has more than one.
+ * Text with no header is refused, unless allowEmpty is set: then it is a table with no columns
+ * and no rows (an empty CSV table reads back that way).
  */
-export function parseCsv(text) {
+export function parseCsv(text, { allowEmpty = false } = {}) {
   const records = [];
   let row = [], field = '', i = 0, quoted = false;
-  const s = String(text).replace(/^﻿/, '');
+  const s = String(text ?? '').replace(/^\uFEFF/, '');
   while (i < s.length) {
     const c = s[i];
     if (quoted) {
@@ -819,9 +824,15 @@ export function parseCsv(text) {
   }
   if (quoted) throw new Error('CSV has an unterminated quoted field');
   if (field !== '' || row.length) { row.push(field); records.push(row); }
-  const nonEmpty = records.filter(r => !(r.length === 1 && r[0] === ''));
-  if (nonEmpty.length === 0) throw new Error('CSV is empty: the first line must be the header row');
-  const [columnNames, ...rows] = nonEmpty;
+  const blank = r => r.length === 1 && r[0] === '';
+  const start = records.findIndex(r => !blank(r));
+  if (start === -1) {
+    if (allowEmpty) return { columnNames: [], rows: [] };
+    throw new Error('CSV is empty: the first line must be the header row');
+  }
+  const columnNames = records[start];
+  const rest = records.slice(start + 1);
+  const rows = columnNames.length === 1 ? rest : rest.filter(r => !blank(r));
   return { columnNames, rows };
 }
 

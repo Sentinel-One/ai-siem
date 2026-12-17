@@ -172,14 +172,27 @@ export const CASE_DETAIL_FIELDS = 'id publicId name status severity severityType
 /**
  * SentinelOne MDR opens a case for each P1 and P2 incident and P3 RFI, at GLOBAL scope, assigned to the
  * "SentinelOne MDR" user, and owns its status, severity, verdict, assignee and alerts
- * (KB 000013174). The assignee is the documented marker; caseScopeLevel GLOBAL is reported
- * alongside it but is not proof on its own. A token scoped to one account or site does not see
- * GLOBAL cases at all, so for such a token an empty answer does not rule an MDR case out.
+ * (KB 000013174). A case counts as an MDR case when either marker is present: the assignee is the
+ * "SentinelOne MDR" user, or caseScopeLevel is GLOBAL. Cases opened from the console, the API or a
+ * creation rule are SITE or ACCOUNT, and the GLOBAL level stays when someone reassigns the case,
+ * so a reassigned MDR case is still recognised. A token scoped to one account or site does not
+ * see GLOBAL cases at all, so for such a token an empty answer does not rule an MDR case out.
  */
 export const MDR_ASSIGNEE_NAME = 'SentinelOne MDR';
 
+/** The fields isMdrCase reads: add them to any case query whose result is checked. */
+export const MDR_FIELDS = 'id publicId caseScopeLevel assignee { id fullName }';
+
+/** Why a case counts as an MDR case ('assignee', 'global' or null). */
+export function mdrReason(c) {
+  if (!c) return null;
+  if (String(c.assignee?.fullName || '').trim().toLowerCase() === MDR_ASSIGNEE_NAME.toLowerCase()) return 'assignee';
+  if (String(c.caseScopeLevel || '').toUpperCase() === 'GLOBAL') return 'global';
+  return null;
+}
+
 export function isMdrCase(c) {
-  return !!c && String(c.assignee?.fullName || '').trim().toLowerCase() === MDR_ASSIGNEE_NAME.toLowerCase();
+  return mdrReason(c) !== null;
 }
 
 /** The case with an mdr flag added (null stays null). */
@@ -187,17 +200,52 @@ export function markMdr(c) {
   return c ? { ...c, mdr: isMdrCase(c) } : c;
 }
 
+function describeMdr(c) {
+  const id = c.publicId || c.id;
+  return mdrReason(c) === 'assignee'
+    ? `case ${id} (assignee "${MDR_ASSIGNEE_NAME}")`
+    : `case ${id} (GLOBAL case level, used by SentinelOne MDR, now assigned to ${c.assignee?.fullName ? `"${c.assignee.fullName}"` : 'nobody'})`;
+}
+
 /** Refuse a write that changes MDR-owned state on an MDR case unless the caller opted in. */
-export function refuseMdrCases(cases, tool, allow) {
+export function refuseMdrCases(cases, tool, allow, { alerts } = {}) {
   if (allow === true) return;
   const mdr = (cases || []).filter(isMdrCase);
   if (!mdr.length) return;
-  const ids = mdr.map(c => c.publicId || c.id).join(', ');
-  throw new Error(`mdr_case: ${mdr.length === 1 ? `case ${ids} is a SentinelOne MDR case` : `cases ${ids} are SentinelOne MDR cases`} `
-    + `(assignee "${MDR_ASSIGNEE_NAME}"). MDR owns the status, severity, verdict, assignee and alerts of its cases, and a change made here `
+  const what = mdr.map(describeMdr).join('; ');
+  const subject = alerts
+    ? `${alerts.length === 1 ? `alert ${alerts[0]} is` : `alerts ${alerts.join(', ')} are`} in a SentinelOne MDR case: ${what}.`
+    : `${mdr.length === 1 ? 'this is a SentinelOne MDR case' : 'these are SentinelOne MDR cases'}: ${what}.`;
+  throw new Error(`mdr_case: ${subject} MDR owns the status, severity, verdict, assignee and alerts of its cases, and a change made here `
     + `can disrupt its investigation. ${tool} did not change anything. To ask MDR for a change (close, retriage, dispute the verdict), `
     + 'reply on the MDR Support case in the Community Portal or to the MDR notification. '
     + 'Pass allowMdrCase: true only when the user has confirmed this change to an MDR case.');
+}
+
+export const GLOBAL_VISIBILITY_NOTE = 'No case visible to this token. A token scoped to one account or site does not see GLOBAL cases, such as SentinelOne MDR cases, so the alert may still be in one: check the alert notes and history for MDR activity, or use a global-scope token.';
+
+/**
+ * Before an alert write (status, verdict, assignee): refuse when an alert sits in an MDR case,
+ * unless allow is true. Returns how the check went, for the tool result. A lookup that fails (for
+ * example a tenant without Case Management) does not block the write; the result says so.
+ */
+export async function guardAlertsInMdrCases(alertIds, tool, allow) {
+  if (allow === true) return { checked: false, reason: 'allowMdrCase: true' };
+  let cases;
+  try {
+    cases = alertIds.length === 1
+      ? [await caseForAlert(alertIds[0])].filter(Boolean).map(c => ({ ...c, alertIds: [String(alertIds[0])] }))
+      : await casesForAlerts(alertIds);
+  } catch (e) {
+    return { checked: false, reason: `case lookup failed: ${String(e.message || e).slice(0, 200)}` };
+  }
+  const inMdr = cases.filter(isMdrCase);
+  if (inMdr.length) {
+    const held = alertIds.filter(a => inMdr.some(c => (c.alertIds || []).map(String).includes(String(a))));
+    refuseMdrCases(inMdr, tool, false, { alerts: held.length ? held : alertIds });
+  }
+  const noCase = alertIds.filter(a => !cases.some(c => (c.alertIds || []).map(String).includes(String(a))));
+  return { checked: true, inMdrCase: false, ...(noCase.length ? { noCaseVisible: noCase.map(String), note: GLOBAL_VISIBILITY_NOTE } : {}) };
 }
 
 export async function getCase(caseId, fields = CASE_DETAIL_FIELDS) {
@@ -230,7 +278,7 @@ export async function casesForAlerts(alertIds, scope) {
 export async function caseForAlert(alertId) {
   const id = checkId(alertId, 'alertId');
   const d = await casesGraphql(
-    `query { caseForAlert(${args({ alertId: id })}) { id publicId name status severity analystVerdict assignee { id fullName } } }`,
+    `query { caseForAlert(${args({ alertId: id })}) { id publicId name status severity analystVerdict caseScopeLevel assignee { id fullName } } }`,
     { readOnly: true });
   return d.caseForAlert || null;
 }

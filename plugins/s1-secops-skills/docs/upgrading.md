@@ -5,10 +5,10 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.1`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.0 to 1.7.1](#170-to-171-plugin-1413).
+`-Image`). The current release is image `1.7.2`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.0 or 1.7.1 to 1.7.2](#170-or-171-to-172-plugin-1413).
 
-- [1.7.0 to 1.7.1 (plugin 1.4.13)](#170-to-171-plugin-1413) (current release: image `1.7.1`, s1-secops-mcp `1.7.1`, plugin `1.4.13`)
+- [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413) (current release: image `1.7.2`, s1-secops-mcp `1.7.2`, plugin `1.4.13`)
 - [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412)
 - [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412)
 - [1.6.7 to 1.6.8 (plugin 1.4.11)](#167-to-168-plugin-1411)
@@ -39,17 +39,18 @@ sections in between for what changed, then follow [1.7.0 to 1.7.1](#170-to-171-p
 
 ---
 
-## 1.7.0 to 1.7.1 (plugin 1.4.13)
+## 1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)
 
 **What to do:**
 
-1. **Point the launcher at the 1.7.1 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
-   install --image sentinelone/secops-mcps:1.7.1` (Windows `-Image`).
+1. **Point the launcher at the 1.7.2 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.2` (Windows `-Image`).
 2. **Install plugin `1.4.13`** from this release (Cowork → Customize → Browse plugins →
-   upload → **Replace**).
+   upload → **Replace**). If you already have plugin 1.4.13, install it again: its skills are
+   updated in this release.
 3. **Quit and reopen** Claude Desktop.
 
-No setting is new. `powerquery_run` now refuses a PQ query with a known fault before sending it and
+No setting is new. `powerquery_run` refuses a PQ query with a known fault before sending it and
 names the fix; pass `skipLint: true` to run a query exactly as written.
 
 **What you get:**
@@ -57,19 +58,29 @@ names the fix; pass `skipLint: true` to run a query exactly as written.
 - **PowerQuery lint before every query.** `powerquery_run` checks each PQ query and refuses one that
   would be rejected, or that would return rows that do not answer the question, with the rule and
   the fix. Warnings come back in `lint.findings`. The `powerquery` skill runs the same checks offline
-  with `scripts/pq_lint.py`, for hunts, detection rule bodies and dashboard panels.
-- **SentinelOne MDR cases are protected.** On a console where MDR opens cases, the case tools mark
-  them with `mdr: true` and refuse to change their status, severity, verdict, assignee or alerts
-  unless the call passes `allowMdrCase: true`. A bulk `case_triage` that includes an MDR case
-  changes nothing and names those cases in an `mdr_case` error, so filter on `mdr` first. MDR cases
-  are GLOBAL: a token scoped to one account or site does not see them.
+  with `scripts/pq_lint.py`, for hunts, detection rule bodies and dashboard panels, and stays fast
+  on very large queries.
+- **SentinelOne MDR cases and their alerts are left to MDR.** On a console where MDR opens cases,
+  the case tools mark them with `mdr: true` and refuse to change their status, severity, verdict,
+  assignee or alerts unless the call passes `allowMdrCase: true`. `uam_set_status`,
+  `uam_set_verdict` and `uam_assign_alert` do the same for an alert in an MDR case. A bulk
+  `case_triage` that includes an MDR case changes nothing and names those cases in an `mdr_case`
+  error, so filter on `mdr` first. An MDR case is still recognised after someone reassigns it (by
+  its GLOBAL case level). MDR cases are GLOBAL: a token scoped to one account or site does not see
+  them.
+- **Writes are sent once.** A network error on a write is not re-sent unless the request never
+  reached the server, so a rule, note or file the server already saved is not created twice.
+- **Clearer time windows.** `uam_list_alerts` refuses `endTime` without `startTime` and a time it
+  cannot read, so the alerts returned always match the window asked for.
 - **CSV tables read like JSON tables.** `sdl_datatable_get_content` returns the same `columnNames`
-  and `rows` document for a table uploaded as CSV, with `format` set to `json` or `csv`.
-- **Skill guidance** for MDR cases, platform detection rules, Data Lake table content, and
-  Hyperautomation loops and request bodies (see the [CHANGELOG](../../../mcp/s1-secops-mcp/CHANGELOG.md)).
+  and `rows` document for a table uploaded as CSV, with `format` set to `json` or `csv`; an empty
+  CSV table reads back as an empty table.
+- **Skill guidance** for MDR cases, correlation and First Seen rules, Windows Remote Shell sessions,
+  platform detection rules, Data Lake table content, and Hyperautomation loops and request bodies
+  (see the [CHANGELOG](../../../mcp/s1-secops-mcp/CHANGELOG.md)).
 
-**Check:** `docker run --rm sentinelone/secops-mcps:1.7.1 versions` shows `image_version` `1.7.1`,
-and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.1`.
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.2 versions` shows `image_version` `1.7.2`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.2`.
 
 ---
 

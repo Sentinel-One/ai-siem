@@ -197,7 +197,7 @@ threats, writes detections, builds dashboards and parsers, and automates respons
 - **What's included:** [the nine skills](plugins/s1-secops-skills/docs/skills.md), [sixteen packaged solutions](plugins/s1-secops-skills/docs/solutions/README.md) and [example prompts](plugins/s1-secops-skills/docs/example-prompts.md).
 - **Install and upgrade:** [installation guide](plugins/s1-secops-skills/docs/installation.md) and [upgrading](plugins/s1-secops-skills/docs/upgrading.md).
 
-**Current release:** plugin **1.4.13** and Docker image **`sentinelone/secops-mcps:1.7.1`**. What changed: [release notes 1.7.1](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.1.md).
+**Current release:** plugin **1.4.13** and Docker image **`sentinelone/secops-mcps:1.7.2`**. What changed: [release notes 1.7.2](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.2.md).
 
 ## Getting help
 Open an issue. Office hours TBD based on requests.

@@ -344,7 +344,7 @@ _PASSTHROUGH_COMMANDS = {"datasource", "dataset", "join", "union",
 # otherwise `| left join` reads as `left` and gets the predicate prepended,
 # which SDL rejects (400 "join can only be used as the first command").
 _OPENING_COMMAND = re.compile(
-    r"^\|\s*(?:(?:sql\s+)?(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.IGNORECASE)
+    r"^\|\s*(?:sql\s+)?(?:(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.IGNORECASE)
 
 
 def _first_top_level_pipe(q: str) -> int:

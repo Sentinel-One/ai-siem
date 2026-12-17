@@ -139,8 +139,9 @@ export function planMergedQuery(query) {
   for (let i = lastGroup + 1; i < parts.length; i++) {
     const p = parts[i].trim();
     let m;
-    if ((m = p.match(/^sort\s+(.+)$/i))) post.sort = m[1].split(',').map(s => s.trim()).filter(Boolean).map(s => ({ desc: s.startsWith('-'), col: s.replace(/^[-+]/, '').trim() }));
-    else if ((m = p.match(/^limit\s+(\d+)$/i))) post.limit = Number(m[1]);
+    if ((m = p.match(/^sort\s+(.+)$/i)) && post.limit !== null) throw new Error('| sort after | limit cannot be merged across slices: the unsliced query sorts only the rows the limit kept, the merged run would sort all of them. Put | sort before | limit, or run unsliced.');
+    if (m) post.sort = m[1].split(',').map(s => s.trim()).filter(Boolean).map(s => ({ desc: s.startsWith('-'), col: s.replace(/^[-+]/, '').trim() }));
+    else if ((m = p.match(/^limit\s+(\d+)$/i))) post.limit = post.limit === null ? Number(m[1]) : Math.min(post.limit, Number(m[1]));
     else throw new Error(`| ${p.split(/\s/)[0]} after the last | group cannot be merged across slices. Only | sort and | limit are allowed there (they are applied after the merge); run anything else unsliced.`);
   }
   return { query: parts.slice(0, lastGroup + 1).join('|'), post, expectedCols: groupColumns(parts[lastGroup]) };

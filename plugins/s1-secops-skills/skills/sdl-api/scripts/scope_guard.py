@@ -107,7 +107,7 @@ def parse_scope(text: Any, *, max_accounts: int = DEFAULT_MAX_TENANT_ACCOUNTS,
     m = re.fullmatch(r"(\d+):(\d+)", t, re.ASCII)
     if m:
         return {"kind": "site", "accountIds": [m.group(1)], "siteId": m.group(2)}
-    if re.fullmatch(r"\d+(\s*,\s*\d+)+\s*,?", t, re.ASCII):
+    if re.fullmatch(r"\d+(\s*,\s*\d+)*\s*,", t, re.ASCII) or re.fullmatch(r"\d+(\s*,\s*\d+)+", t, re.ASCII):
         ids: List[str] = []
         for part in t.split(","):
             p = part.strip()
@@ -397,7 +397,7 @@ def _first_top_level_pipe(q: str) -> int:
     return -1
 
 
-_OPENING = re.compile(r"^\|\s*(?:(?:sql\s+)?(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.I)
+_OPENING = re.compile(r"^\|\s*(?:sql\s+)?(?:(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.I)
 _NO_SITE = {"join", "union", "datasource", "dataset", "inputlookup"}
 
 

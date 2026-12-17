@@ -73,4 +73,4 @@ sh ~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:
 ```
 
 Install plugin 1.4.13 again, then quit and reopen Claude Desktop. Details, including Windows:
-[upgrading.md](../upgrading.md#170-to-171-plugin-1413).
+[upgrading.md](../upgrading.md#170-or-171-to-172-plugin-1413).

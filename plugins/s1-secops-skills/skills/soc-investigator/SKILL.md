@@ -71,11 +71,11 @@ A case groups related alerts into one incident (`case_*` tools; reference:
   evidence.
 - **Account-level cases span sites.** When `caseScopeLevel` is ACCOUNT, member alerts can come
   from several sites: scope each follow-up query and action to that alert's own site.
-- **MDR cases.** `mdr: true` (assignee `SentinelOne MDR`) marks a case SentinelOne MDR opened for a
+- **MDR cases.** `mdr: true` (assignee `SentinelOne MDR`, or the GLOBAL case level MDR uses) marks a case SentinelOne MDR opened for a
   P1 or P2 incident or a P3 RFI. Read its verdict, notes and messages as MDR's assessment: it counts as MDR
   confirmation under the verdict gate, and each alert's own UAM verdict still applies because MDR
-  keeps triaging alerts. Do not change its status, severity, verdict, assignee or alerts (the case
-  tools refuse it). To ask MDR for a change, point the user to the MDR Support case or the MDR
+  keeps triaging alerts. Do not change its status, severity, verdict, assignee or alerts, or the
+  status, verdict or assignee of its alerts (the case and `uam_*` tools refuse it). To ask MDR for a change, point the user to the MDR Support case or the MDR
   notification. Never suggest assigning a case
   to SentinelOne MDR to escalate: it does not open an MDR escalation.
 - **A token scoped to one account or site does not see GLOBAL cases.** With such a token,

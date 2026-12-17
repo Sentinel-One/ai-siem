@@ -101,7 +101,8 @@ delete); the raw API takes `Authorization: Bearer <token>` and `ApiToken` return
 - Creating an existing id returns HTTP 409; replace rows with `sdl_datatable_put_content`.
 - A table whose id ends in `.csv` is a CSV config file (`/datatables/<name>.csv`): its content
   comes back as CSV text, header row first, not the JSON document. `sdl_datatable_get_content`
-  returns the same `columnNames` and `rows` shape for both. Create and put-content accept only
+  returns the same `columnNames` and `rows` shape for both; an empty CSV table reads as no
+  columns and no rows, and a one-column row with an empty value is kept. Create and put-content accept only
   the JSON document (CSV gets 400 "request is not valid JSON"). On the raw API, the content GET
   takes `Accept: application/octet-stream` or `*/*`; `Accept: application/json` returns 406.
 - Tables are per scope, like every config file. Create one at account scope when a detection

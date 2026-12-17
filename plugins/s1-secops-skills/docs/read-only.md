@@ -1,6 +1,6 @@
 # Read-Only Mode and Write Access
 
-**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.7.1`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
+**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.7.2`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
 
 > **WARNING: WRITE ACCESS CHANGES YOUR SENTINELONE TENANT**
 >

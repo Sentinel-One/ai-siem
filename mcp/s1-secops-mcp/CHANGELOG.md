@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.7.2 (image `sentinelone/secops-mcps:1.7.2`, plugin 1.4.13)
+
+### s1-secops-mcp: changed
+
+- SentinelOne MDR cases are recognised by either marker: the `SentinelOne MDR` assignee, or the GLOBAL case level, which stays when someone reassigns the case. Cases opened from the console, the API or a creation rule are SITE or ACCOUNT.
+- `uam_set_status`, `uam_set_verdict` and `uam_assign_alert` look up the alert's case first and refuse an alert in an MDR case with `mdr_case` unless the call passes `allowMdrCase: true`. The result carries `mdrCheck`; when the case lookup fails (for example on a tenant without Case Management) the change goes ahead and `mdrCheck` says the check did not run. When no case is visible for an alert, `mdrCheck` lists it under `noCaseVisible` with a note: a token scoped to one account or site does not see GLOBAL cases, so the alert may still be in an MDR case.
+- `sdl_datatable_get_content` reads an empty CSV table as no columns and no rows, and keeps a one-column row with an empty value. A CSV `outputFile` writes that row as `""`, so it reads back as a row.
+- `uam_list_alerts` refuses `endTime` without `startTime`, a time that does not parse, and a start after the end, instead of sending a window that does not match the request.
+- A network error on a write (POST, PUT, PATCH, DELETE) is not re-sent unless it happened before the request reached the server (connection refused, DNS failure, connect timeout), so a write the server already committed is not repeated. Reads and read-only GraphQL queries retry as before.
+- A merged sliced `powerquery_run` refuses `| sort` after `| limit`, which would sort different rows than the unsliced query; two limits keep the smaller.
+- The test script runs every test file again: `regressions-1.6.7` and `regressions-1.7.1`/`cases-mdr-1.7.1` had dropped out of the list, and a smoke test now fails on a listed file that is missing, a test file that is not listed, or a file listed twice.
+- The PowerQuery linter runs in linear time on very long queries (lint 1.2.2): a 100 KB dotted name or 500 KB of field pins lints in well under a second. Findings are unchanged on the 4,319-query test corpus.
+
+### Skills (plugin 1.4.13)
+
+- `mgmt-console-api`, `soc-investigator`: MDR cases are recognised by the assignee or the GLOBAL case level, and the `uam_*` alert writes leave alerts in MDR cases to MDR.
+- `sdl-api`: how an empty CSV table and a one-column empty value read back.
+- `mgmt-console-api` (`pq.py`, `scope_guard.py`), `sdl-api` and `sdl-solutions` (`scope_guard.py`): a query that opens with `| sql join` is left without a metering filter and refused under a site scope, like `| join`.
+- `powerquery`: `pq_lint.py` 1.2.2 runs in linear time on very long queries.
+- `powerquery`, `mgmt-console-api`, `sdl-solutions`: correlation rules judge the window on event time, the window runs a little past `windowMinutes`, an alert uses up the events that completed it, the Device preset's API value is `endpoint`, and correlation rules go Active within minutes. First Seen newness is per value combination.
+- `soc-investigator`, `mgmt-console-api`: what a Windows Remote Shell session looks like (`SentinelRemoteShellHost.exe`, `conhost.exe`, the session shell and what its start raises) and `inRemoteShellSession`.
+- `mgmt-console-api`, `sdl-api`, `sdl-solutions` (`scope_guard.py`): a scope of one account id with a trailing comma (`"<id>,"`) reads as that account, as in the MCP.
+- The Python clients send `User-Agent: s1-secops-skills/1.4.13`.
+
 ## 1.7.1 (image `sentinelone/secops-mcps:1.7.1`, plugin 1.4.13), 2026-12-17
 
 ### s1-secops-mcp: added

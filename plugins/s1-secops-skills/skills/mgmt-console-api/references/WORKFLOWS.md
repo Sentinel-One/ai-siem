@@ -363,6 +363,12 @@ users are not allowed to initiate remote shell`. Starting a session
 also needs the user's 2FA code and the console websocket, so this skill does not open sessions; to
 inspect one, ask the user to open it in the console.
 
+**Is a session open now.** `GET /web/api/v2.1/agents?ids=<agentId>` returns
+`inRemoteShellSession: true` while a session is open, and `allowRemoteShell` says whether the
+agent's policy permits one. On Windows the session shell is `powershell.exe` started by
+`conhost.exe`, which `SentinelRemoteShellHost.exe` starts; soc-investigator
+`references/evidence-and-verdict-discipline.md` has the full chain and what it raises.
+
 **Who turned it on.** A group-level change is activity type 87 in `dataSource.name='ActivityFeed'`,
 with `primary_description` "Enable remote shell setting was changed to on|off for <group>",
 `data.new_value` (true or false), the user (`data.username`, `data.user.*`), `data.ip_address` and

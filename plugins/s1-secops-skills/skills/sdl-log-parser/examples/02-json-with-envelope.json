@@ -34,10 +34,9 @@
   },
 
   formats: [
-    // NOTE: Capturing an ISO8601 string into the reserved `timestamp` field
-    // silently drops the event on this tenant. Capture as `ts_raw`; the ingest
-    // pipeline's own receive-time is fine for near-real-time forwarding.
-    // UPDATE 2026-07-29 (live re-test, deployed parser A/B): the event is NOT dropped on the current platform; a non-epoch capture into reserved `timestamp` is simply IGNORED and receive time is used. `ts_raw` remains the right practice: it keeps the original stamp queryable instead of relying on undefined behavior.
+    // A non-epoch string captured into the reserved `timestamp` field is not used:
+    // the event keeps its receive time. Capture it as `ts_raw` so the original stamp
+    // stays queryable.
     {
       id: "json-envelope",
       format: "$ts_raw=iso$ $host$ app:$app$ $unmapped.=json{parse=dottedJson}$",

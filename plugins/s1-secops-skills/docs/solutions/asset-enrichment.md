@@ -1,7 +1,7 @@
 # Solution: Asset enrichment of raw logs
 
 Enrich ingested events with device and user context from the Singularity Asset Inventory, so a
-thin source log such as `hostname=ABRAX username=adm.webb action=logon` becomes a contextualised
+thin source log such as `hostname=corp-ws-01 username=adm.jdoe action=logon` becomes a contextualised
 event carrying OS, IP, agent UUID, site, AD principal, SID, group membership, privilege, asset
 criticality and risk factors. An analyst can then triage without leaving the event.
 
@@ -118,7 +118,7 @@ not `"[]"`. `metadata.version` is the parser propagation canary.
 
 ## For engineers
 
-The execution detail (savelookup builders, parser template, deploy order, gotchas) lives in the
+The execution detail (savelookup builders, parser template, deploy order, known constraints) lives in the
 playbook the skill reads: [`sdl-solutions/references/asset-enrichment.md`](../../skills/sdl-solutions/references/asset-enrichment.md).
 The `datasource` command reference is
 [`powerquery/references/datasource-command.md`](../../skills/powerquery/references/datasource-command.md).

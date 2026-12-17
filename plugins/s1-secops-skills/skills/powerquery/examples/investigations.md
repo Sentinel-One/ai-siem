@@ -111,7 +111,7 @@ src.process.cmdline contains ('http://', 'https://', '\\\\', '-encodedcommand', 
 | limit 100
 ```
 
-`contains_any` does not exist in PowerQuery and returns "Unknown function" (live-verified 2026-07-29 via LRQ v2). Multi-value `contains ('a', 'b', ...)` as used above is the canonical, faster single-field OR form; prefer it over chaining `or field contains '...'`.
+`contains_any` does not exist in PowerQuery and returns "Unknown function". Multi-value `contains ('a', 'b', ...)` as used above is the canonical, faster single-field OR form; prefer it over chaining `or field contains '...'`.
 
 ### Encoded PowerShell
 
@@ -154,7 +154,7 @@ src.process.cmdline contains '\\\\'
 | limit 50
 ```
 
-The four backslashes match a literal `\\` in the command line (UNC prefix); see pitfalls.md for why this much escaping. Matching behavior could not be validated live (2026-07-29: no backslash-bearing command lines in the test window); four backslashes is consistent with the LOLBin fallback above and with this prose.
+The four backslashes match a literal `\\` in the command line (UNC prefix); see pitfalls.md for why this much escaping. Matching behaviour has not been validated against backslash-bearing command lines; four backslashes is consistent with the LOLBin fallback above and with this prose.
 
 ### Successful network logons by user (top sources)
 
@@ -327,7 +327,7 @@ event.dns.request matches '(?i)\\.(top|xyz|tk|ml|cf|gq|ga|cn)\\.?$'
 ```text
 event.type = 'IP Connect'
 event.network.direction = 'OUTGOING'
-endpoint.name = 'EC2AMAZ-4158GRS'
+endpoint.name = '<endpoint>'
 | filter !net_rfc1918(dst.ip.address) and !net_private(dst.ip.address)
 | group
     conns    = count(),
@@ -339,7 +339,7 @@ endpoint.name = 'EC2AMAZ-4158GRS'
 | limit 100
 ```
 
-**Note**, `net.bytes.tx` is a tenant-specific placeholder: it is not documented in `references/fields-and-schema.md` and silently returns null if the field does not exist on this tenant. Confirm the byte-counter field via schema discovery before trusting the `bytes` column.
+**Note**, `net.bytes.tx` is a tenant-specific placeholder: it is not documented in `references/fields-and-schema.md` and returns null without an error if the field does not exist on this tenant. Confirm the byte-counter field via schema discovery before trusting the `bytes` column.
 **Tune**, replace `endpoint.name = '…'` with a broader filter for tenant-wide; that may need a longer window or tighter port filter.
 **Pivot**, the heavy-hitter external destination IPs go straight into threat intel for an IP reputation lookup (by default the built-in `ti_vt_lookup`, listed when `VIRUSTOTAL_API_KEY` is stored; substitute the equivalent tool if you've connected a different provider). `ti_shodan_host` adds what each IP exposes.
 
@@ -450,7 +450,7 @@ indicator.description contains 'T1055'
 
 ```text
 event.type = 'Process Creation'
-endpoint.name = 'LUCKY_NUCK'
+endpoint.name = '<endpoint>'
 | group ct = count() by src.process.name
 | sort -ct
 | limit 100

@@ -167,6 +167,39 @@ export const CASE_DETAIL_FIELDS = 'id publicId name status severity severityType
   + 'mitreAttacks { tactic { id tacticName } techniques { id techniqueName subTechniques { id subTechniqueName } } } '
   + 'watchers { user { id fullName } addedAt } sloTimeToRespond sloTimeToResolve';
 
+// ─── MDR cases ───────────────────────────────────────────────────────────────
+
+/**
+ * SentinelOne MDR opens a case for each P1 and P2 incident and P3 RFI, at GLOBAL scope, assigned to the
+ * "SentinelOne MDR" user, and owns its status, severity, verdict, assignee and alerts
+ * (KB 000013174). The assignee is the documented marker; caseScopeLevel GLOBAL is reported
+ * alongside it but is not proof on its own. A token scoped to one account or site does not see
+ * GLOBAL cases at all, so for such a token an empty answer does not rule an MDR case out.
+ */
+export const MDR_ASSIGNEE_NAME = 'SentinelOne MDR';
+
+export function isMdrCase(c) {
+  return !!c && String(c.assignee?.fullName || '').trim().toLowerCase() === MDR_ASSIGNEE_NAME.toLowerCase();
+}
+
+/** The case with an mdr flag added (null stays null). */
+export function markMdr(c) {
+  return c ? { ...c, mdr: isMdrCase(c) } : c;
+}
+
+/** Refuse a write that changes MDR-owned state on an MDR case unless the caller opted in. */
+export function refuseMdrCases(cases, tool, allow) {
+  if (allow === true) return;
+  const mdr = (cases || []).filter(isMdrCase);
+  if (!mdr.length) return;
+  const ids = mdr.map(c => c.publicId || c.id).join(', ');
+  throw new Error(`mdr_case: ${mdr.length === 1 ? `case ${ids} is a SentinelOne MDR case` : `cases ${ids} are SentinelOne MDR cases`} `
+    + `(assignee "${MDR_ASSIGNEE_NAME}"). MDR owns the status, severity, verdict, assignee and alerts of its cases, and a change made here `
+    + `can disrupt its investigation. ${tool} did not change anything. To ask MDR for a change (close, retriage, dispute the verdict), `
+    + 'reply on the MDR Support case in the Community Portal or to the MDR notification. '
+    + 'Pass allowMdrCase: true only when the user has confirmed this change to an MDR case.');
+}
+
 export async function getCase(caseId, fields = CASE_DETAIL_FIELDS) {
   const id = checkId(caseId, 'caseId');
   const d = await casesGraphql(`query { case(${args({ id })}) { ${fields} } }`, { readOnly: true });

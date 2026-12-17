@@ -64,7 +64,7 @@ before the inventory steps.
    write the results file.
 6. **Prove it landed.** Run the landing and coverage queries below. Every pilot endpoint must have a
    summary record with an `agent.uuid`. Judge delivery by the records, not by the task status
-   (`remoteops-to-sdl.md`, gotchas).
+   (`remoteops-to-sdl.md`, Known constraints).
 7. **Walk the dashboard.** Widen the window past the scan time and read the three tabs with the
    user: exposure (hosts and distinct keys that are quantum-vulnerable), migration progress (scanned,
    PQ-capable libraries, PQ or hybrid key exchange, PQ or hybrid keys), and planning (role and
@@ -214,7 +214,7 @@ exclusion list for the fleet before enabling it.
 - A deployed detection draft fires on its positive case and not on its negative one
   (`detection-testing.md`).
 
-## Gotchas
+## Known constraints
 
 - **The window must cover the scan.** The dashboard opens at 1 hour; inventory tabs stay empty
   unless the window is longer than the time since the last scan.

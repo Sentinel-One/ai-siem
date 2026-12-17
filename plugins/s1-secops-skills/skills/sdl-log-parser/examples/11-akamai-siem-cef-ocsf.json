@@ -3,8 +3,8 @@
   // OCSF class: HTTP Activity (4002)
   //
   // Reference example for the **inline-predicate-on-`constant`-op** pattern that
-  // works around v1 mappings' first-match-wins constraint. Lifted from the
-  // production /logParsers/akamaiParser on a live tenant (v1.0.7, 2026-05-27).
+  // handles v1 mappings' first-match-wins rule. Based on a production
+  // /logParsers/akamaiParser (v1.0.7).
   //
   // Why this example exists:
   //

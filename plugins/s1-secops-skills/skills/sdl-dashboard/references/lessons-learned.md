@@ -1,6 +1,6 @@
 # SDL Dashboard Skill: Lessons Learned (Source-Agnostic)
 
-This file captures patterns and gotchas discovered while building multi-tab SDL dashboards against real third-party data sources. It is intentionally written source-agnostic: every section refers to generic data-source / field / category / action concepts, not to any specific vendor or tenant.
+This file captures patterns and common errors found while building multi-tab SDL dashboards against real third-party data sources. It is intentionally written source-agnostic: every section refers to generic data-source / field / category / action concepts, not to any specific vendor or tenant.
 
 The companion documents in this directory are tactical (cheatsheets, copy-paste queries, full examples). This file is strategic: when one of these patterns surfaces in an engagement, treat it as a hard rule, not a suggestion.
 
@@ -43,7 +43,7 @@ A single `event.type` value frequently bundles multiple distinct event kinds (de
 
 ## 2. PowerQuery feature gaps to design around
 
-The patterns below produce HTTP 500 errors during dashboard authoring. They appear syntactically valid in language references but are not supported in current SDL builds. Avoid them in panel queries; treat them as red flags during code review. `scripts/panel_safety_check.py` scans for these automatically.
+The patterns below produce HTTP 500 errors in dashboard panels, although some of them run in other PowerQuery contexts. Avoid them in panel queries; treat them as red flags during code review. `scripts/panel_safety_check.py` scans for these automatically.
 
 | Pattern | Failure mode |
 |---|---|
@@ -51,10 +51,10 @@ The patterns below produce HTTP 500 errors during dashboard authoring. They appe
 | `count_if(predicate)` and `countif(predicate)` aggregate functions | 500 server error |
 | `sum(if(predicate, value, 0))` inside `\| group ... by ...` | 500 server error |
 | `concat(field_a, ' literal ', field_b)` in `\| let` bindings | 500 server error |
-| `\| union (subquery)` MID-PIPELINE (after any other command) | HTTP 400 (live-verified 2026-07-29). `union` as the FIRST command of the query IS valid and works, including with commands after it |
+| `\| union (subquery)` MID-PIPELINE (after any other command) | HTTP 400. `union` as the FIRST command of the query IS valid and works, including with commands after it |
 | `let totals = (... \| group ...)` named subquery before main pipeline | 500 server error |
 | `\| parse <field> /<regex>/` with named captures and grouping in same query | 500 server error |
-| `\| matches '<regex>'` with `\\s` / `\\d` escapes inside the regex literal | 500 server error |
+| `\| matches '<regex>'` with a single backslash (`'\s'`, `'\d'`) | No error, wrong rows: the string drops the backslash, so `'\s'` matches the letter s. Write `'\\s'` or `r'\s'` |
 | Anything after `\| transpose` (terminal command) | "transpose can only be used as the last command" |
 | `graphStyle: "area"` panel with a `query` field (not `plots: [...]`) | Indefinite spinner, no error surfaced |
 | Hyphenated arithmetic: `total-min`, `max-min` without spaces | "Identifier is ambiguous" error |
@@ -71,11 +71,11 @@ The patterns below produce HTTP 500 errors during dashboard authoring. They appe
 | `\| group <metric>=count() by <a>, <b> \| transpose <b> on <a>` | Cross-tab / per-category × action stacked-bar |
 | Long-format table: `\| group hits=count() by <category>, <action> \| sort <category>, -hits \| limit N` | When you need both dims as columns and a wide table can't be produced |
 | Index-level filter (before the first pipe) | Narrow scan to relevant events; cheaper than a post-pipe `\| filter` |
-| `\| filter <field> matches '<simple-regex>'` for selective dim filtering | Works with simple character classes; avoid `\\s` / `\\d` escapes |
+| `\| filter <field> matches '<simple-regex>'` for selective dim filtering | Works with character classes and doubled escapes (`'\\s'`, `'\\d'`) |
 
-### Workaround for "I need totals AND breakdown in one panel"
+### Totals AND breakdown in one panel
 
-When `sum(if())` and `count_if()` fail, first try a union-FIRST query (one subquery per row set; live-verified 2026-07-29). If that does not fit, the cleanest substitute is two adjacent panels: one for the totals, one for the per-action breakdown (long-format). Lay them side-by-side at half-width so they read as a single visual unit. Trying to force a single wide table with both columns generally requires one of the unsupported patterns above.
+When `sum(if())` and `count_if()` fail, first try a union-FIRST query (one subquery per row set). If that does not fit, the cleanest substitute is two adjacent panels: one for the totals, one for the per-action breakdown (long-format). Lay them side-by-side at half-width so they read as a single visual unit. Trying to force a single wide table with both columns generally requires one of the unsupported patterns above.
 
 ---
 
@@ -281,7 +281,7 @@ The top-left data-source selector (All Data vs XDR) applies to every panel on th
 - **`| dataset 'config://datatables/<table>'` reads** (config datatables / lookups). A `| dataset` config-table panel renders empty under the XDR scope.
 - **The SentinelOne alert / findings stream** (`dataSource.name='alert' class_uid=99602001`, category `security`). It sits in the native store, not the XDR log-telemetry view, so alert-stream panels are empty under XDR.
 
-Ingested source telemetry (XDR-attributed) renders under either scope, which is why most detection panels look fine and only the alert-stream / lookup panels appear "broken" under XDR. This is a scope mismatch, not a missing field or a bad query. Guidance: put a one-line reminder in the dashboard `description` (shown on every tab) and on the affected tabs telling the user to select **All Data**; the `description` is the most reliable place because it is visible regardless of which tab is open. There is no dashboard-JSON field to pin the scope, so a reminder is the fix.
+Ingested source telemetry (XDR-attributed) renders under either scope, which is why most detection panels look fine and only the alert-stream / lookup panels appear empty under XDR. This is a scope mismatch, not a missing field or a bad query. Guidance: put a one-line reminder in the dashboard `description` (shown on every tab) and on the affected tabs telling the user to select **All Data**; the `description` is the most reliable place because it is visible regardless of which tab is open. There is no dashboard-JSON field to pin the scope, so a reminder is the fix.
 
 ---
 
@@ -299,7 +299,7 @@ The end-to-end engagement shape that produces clean deliverables:
 8. Deploy via `sdl_put_file` with `expectedVersion`, then re-fetch and check for canaries.
 9. Replay every panel with parallel `powerquery_run` calls (host-only alternative: `scripts/validate_dashboard.py`) and persist per-panel evidence to JSON + markdown.
 10. Render with `scripts/render_validation_pdf.py` (local, no network). The PDF goes to leadership; the markdown stays in the project repo.
-11. Document new gotchas back into this file. Each engagement should leave the skill better than it found it.
+11. Document new common errors back into this file. Each engagement should leave the skill better than it found it.
 
 ---
 
@@ -314,7 +314,7 @@ Items already shipped:
 Items still open:
 
 - A "discriminator validation" recipe in the skill's reference docs (how to identify when one `event.type` covers multiple semantically distinct populations and the technique for splitting them in the dashboard).
-- A reference snippet for "totals + breakdown in one row" that documents the limitation and the recommended two-adjacent-panel workaround when conditional aggregates are unavailable.
+- A reference snippet for "totals + breakdown in one row" that documents the limitation and the recommended two-adjacent-panel pattern when conditional aggregates are unavailable.
 
 ---
 
@@ -351,13 +351,11 @@ Every panel should also include a `| limit N` after `| group` (for number panels
 
 ---
 
-End of document. Treat this file as a living artefact: append new gotchas as they surface in subsequent engagements.
+Treat this file as a living artefact: append new findings as they surface in engagements.
 
 ---
 
-## 11. S1-internal SDL sources `asset` and `ActivityFeed`: corrected live schemas
-
-**Confirmed 2026-05-01 (GRC dashboard engagement). Root cause: sandbox proxy block misread as empty source.**
+## 11. S1-internal SDL sources `asset` and `ActivityFeed`: live schemas
 
 **Core rule: use s1-secops-mcp tools for all SDL operations.**
 
@@ -369,11 +367,9 @@ End of document. Treat this file as a living artefact: append new gotchas as the
 
 These tools run on the user's machine and reach the tenant where the Cowork sandbox cannot. Do not fall back to a script in the sandbox.
 
-An earlier attempt at schema discovery in the same session ran inside the sandboxed Bash shell, which blocks all outbound HTTPS to `*.sentinelone.net`. The V1 query calls returned a proxy error. Because the error was not recognized as a sandbox-specific block, the empty output was interpreted as the source having no useful fields, and a plausible-looking but entirely fabricated field list was deployed into the GRC dashboard panels.
+The sandboxed Bash shell blocks all outbound HTTPS to `*.sentinelone.net`, so a schema call made from it returns a proxy error. Read as an empty result, that error leads to a plausible-looking but fabricated field list in the panels. Through the s1-secops-mcp tools the same sources return 126 fields for `asset` and 41 for `ActivityFeed`.
 
-The fabrication was only caught when the user asked to re-verify the schemas, at which point the operation was re-run using the s1-secops-mcp tools and returned the real data: 126 fields for `asset`, 41 fields for `ActivityFeed`.
-
-**Prevention:** Always use s1-secops-mcp tools for SDL operations. They run outside the sandbox and succeed where direct bash calls fail. Treat any proxy error as a failure to report, never as an empty result.
+**Prevention:** Always use s1-secops-mcp tools for SDL operations. They run outside the sandbox. Treat any proxy error as a failure to report, never as an empty result.
 
 ### `dataSource.name='asset'`: 126-field rich endpoint inventory (OCSF class_uid 3004)
 
@@ -482,7 +478,7 @@ This also applies to the dashboard renderer: the V1 API has a 30s hard cap; the 
 
 During validation of stacked-bar panels using `| transpose <field> on timestamp`, the V1 `power_query` endpoint frequently returns 0 rows even when the underlying data exists and the KPI panels for the same source confirm thousands of matching events. This is an artefact of the deprecated V1 API's execution path, not a problem with the query or the dashboard.
 
-**Confirmed example (2026-05-01 GRC engagement):**
+**Example:**
 
 - `Critical + High Alerts` number panel returned `448` events via V1 API: confirmed data exists.
 - `High + Critical Alerts per Day` stacked-bar panel using `| group count=count() by timestamp=timebucket('1d'), severity_id | transpose severity_id on timestamp` returned 0 rows via the same V1 API.
@@ -496,11 +492,9 @@ Do not remove or rewrite trend panels based on V1 validation empty results alone
 
 ## 15. Third-party parser dashboards: `unmapped.*` fields and `plots`-based panels
 
-**Confirmed 2026-05-04 (FortiGate showcase dashboard engagement).**
+### 15.1 `plots` filters do not match `unmapped.*` fields; use stacked_bar+transpose instead
 
-### 15.1 `plots` filter silently drops `unmapped.*` fields; always use stacked_bar+transpose instead
-
-The `plots: [{ "filter": "...", "facet": "count" }]` mechanism used for `line` and `area` chart panels silently ignores any predicate that references the `unmapped.*` field namespace. A panel like:
+The `plots: [{ "filter": "...", "facet": "count" }]` mechanism used for `line` and `area` chart panels does not match any predicate that references the `unmapped.*` field namespace. A panel like:
 
 ```json
 {
@@ -512,9 +506,9 @@ The `plots: [{ "filter": "...", "facet": "count" }]` mechanism used for `line` a
 }
 ```
 
-renders as "No results found" even when PowerQuery confirms tens of thousands of matching events (confirmed: 93k deny events in a 24h window). No error is surfaced, the panel appears healthy but is completely empty.
+renders as "No results found" even when PowerQuery confirms tens of thousands of matching events (for example 93k deny events in a 24h window). No error is shown: the panel renders but is empty.
 
-**Root cause:** the `plots` filter path does not evaluate the `unmapped.*` field namespace. The filtering silently returns 0 matches.
+**Root cause:** the `plots` filter path does not evaluate the `unmapped.*` field namespace, so the filter returns 0 matches with no error.
 
 **Fix:** replace any `plots`-based timeline panel that uses `unmapped.*` fields with a PowerQuery `stacked_bar` using `| transpose`:
 
@@ -538,7 +532,7 @@ field=[DashboardPlotQuery.plotIndex]
 error=[Facet for plot at index: 0 is invalid]
 ```
 
-Older community examples and some internal docs show `"facet": "count()"`; this is wrong and breaks every `plots`-based panel. The correct form is `"facet": "count"` for event counts, `"facet": "field_name"` for other facet targets. The SKILL.md example has been corrected to reflect this.
+`"facet": "count()"` fails every `plots`-based panel. The correct form is `"facet": "count"` for event counts, `"facet": "field_name"` for other facet targets.
 
 ### 15.3 Always verify field population before using presence filters (`field=*`)
 
@@ -550,7 +544,7 @@ dataSource.name='FortiGate' event.type='app-ctrl' app_name=*
 | limit 1
 ```
 
-If this returns 0, every panel using `app_name=*` as a filter will return nothing. The FortiGate marketplace parser does not populate `app_name` for `event.type='app-ctrl'` events, the field is null universally for this source. Pivot to grouping by whatever structured fields are populated (`unmapped.action`, `src_endpoint.svc_name`) and update the panel title to reflect the parser limitation.
+If this returns 0, every panel using `app_name=*` as a filter will return nothing. The FortiGate marketplace parser does not populate `app_name` for `event.type='app-ctrl'` events, the field is null universally for this source. Pivot to grouping by whatever structured fields are populated (`unmapped.action`, `src_endpoint.svc_name`) and update the panel title to reflect the fields the parser populates.
 
 **General rule:** run a field-population check before every panel that relies on `field=*` as a meaningful filter criterion, not just as a null-drop. A field can be present in raw event JSON but unpopulated at the structured-column level for all events.
 
@@ -599,7 +593,7 @@ When mapping a numeric code field to a human-readable label (e.g. protocol numbe
 
 ### 15.7 `number()` wrapping for network device byte/packet fields
 
-`traffic.bytes_in` and `traffic.bytes_out` on FortiGate events are string-typed at the index level. Arithmetic without `number()` returns NaN silently:
+`traffic.bytes_in` and `traffic.bytes_out` on FortiGate events are string-typed at the index level. Arithmetic without `number()` returns NaN with no error:
 
 ```text
 | let b_out = number(traffic.bytes_out)
@@ -608,22 +602,22 @@ When mapping a numeric code field to a human-readable label (e.g. protocol numbe
 
 Apply `number()` to byte/packet/duration fields from third-party network device parsers before using them in `sum()`, `avg()`, or division. Confirm by running a test query: if `sum(traffic.bytes_out)` returns 0 or NaN but `sum(number(traffic.bytes_out))` returns a non-zero value, the field is string-typed.
 
-### 15.8 FortiGate marketplace parser: confirmed field layout
+### 15.8 FortiGate marketplace parser: field layout
 
-Schema validated against live tenant data (2026-05-04):
+Observed schema:
 
 | Event type | Key fields |
 |---|---|
 | `traffic` | `unmapped.action` (deny/accept/close/pass/timeout), `src_endpoint.ip`, `dst_endpoint.ip`, `src_endpoint.location.country`, `dst_endpoint.location.country`, `dst_endpoint.port`, `connection_info.protocol_num`, `traffic.bytes_in` (string-typed), `traffic.bytes_out` (string-typed), `app_name` (populated), `src_endpoint.svc_name` |
 | `vpn` | `unmapped.action` (accept/deny/ssl-login-fail/ssl-alert/tunnel-up/tunnel-down), `unmapped.srcip` (source IP: NOT `src_endpoint.ip` which is null for vpn events), `src_endpoint.svc_name` (also null for vpn) |
-| `app-ctrl` | OCSF class "Security Finding". `unmapped.action` (pass/start/accept/deny/close/passthrough/ssl-login-fail), `applist` (AC policy name e.g. "Fusion_Base_AppCtrl"), `unmapped.level`. ALL of the following are NULL: `app_name`, `src_endpoint.ip`, `dst_endpoint.ip`, `dst_endpoint.port`, `finding_info.title`, `unmapped.appcat`, `unmapped.appid`, `unmapped.msg`, `src_endpoint.svc_name`. The FortiGate raw `app` field (actual app name like "YouTube") is NOT extracted by this parser; it lives in `raw_data` only and cannot be grouped. Group by `unmapped.action` + `applist` only. |
+| `app-ctrl` | OCSF class "Security Finding". `unmapped.action` (pass/start/accept/deny/close/passthrough/ssl-login-fail), `applist` (AC policy name, e.g. "<AppCtrl policy>"), `unmapped.level`. ALL of the following are NULL: `app_name`, `src_endpoint.ip`, `dst_endpoint.ip`, `dst_endpoint.port`, `finding_info.title`, `unmapped.appcat`, `unmapped.appid`, `unmapped.msg`, `src_endpoint.svc_name`. The FortiGate raw `app` field (actual app name like "YouTube") is NOT extracted by this parser; it lives in `raw_data` only and cannot be grouped. Group by `unmapped.action` + `applist` only. |
 | `virus` | Presence panel only; details in `unmapped.*` |
 
 Use `net_rfc1918(src_endpoint.ip)` to identify internal source IPs for `traffic` events. The `dst_endpoint.location.country` field is populated and usable for geo panels; filter `!(country in ('Reserved'))` to exclude RFC-1918 and loopback ranges from destination geo charts.
 
 ### 15.9 Field namespaces differ per event type, validate each event type separately
 
-The root cause of the `unmapped.srcip` miss: schema discovery was performed against `event.type='traffic'` and the field mapping was assumed to carry across to `vpn` events. It does not. The FortiGate marketplace parser uses `src_endpoint.ip` for `traffic` events and `unmapped.srcip` for `vpn` events. `src_endpoint.ip` is null for all `vpn` events; `src_endpoint.svc_name` is null for both `vpn` and `app-ctrl` events.
+A field mapping discovered on `event.type='traffic'` does not carry across to `vpn` events. The FortiGate marketplace parser uses `src_endpoint.ip` for `traffic` events and `unmapped.srcip` for `vpn` events. `src_endpoint.ip` is null for all `vpn` events; `src_endpoint.svc_name` is null for both `vpn` and `app-ctrl` events.
 
 **Rule: run a separate field-population check for every `event.type` you intend to query.** Do not assume OCSF field mappings are consistent across event types within the same source. A field confirmed for `traffic` may be in a completely different namespace for `vpn`, `app-ctrl`, or `virus` events from the same parser.
 
@@ -641,7 +635,7 @@ If this returns 0, the field is not populated for that event type. Find the corr
 
 FortiGate (and many other network device parsers) emit KV pairs where string values are wrapped in double quotes: `app="HTTPS.BROWSER" appcat="Web.Client"`. The SDL PowerQuery `| parse` format string is itself delimited by double quotes, which means you cannot embed a literal `"` in the format string to match the quote wrappers around the value.
 
-**Confirmed workaround: two-pass parse.**
+**Use a two-pass parse.**
 
 Pass 1: use `{regex=\\S+}` (non-whitespace) to capture the entire quoted value including its surrounding double quotes.
 
@@ -662,7 +656,7 @@ For `app="HTTPS.BROWSER"`, `raw_app` becomes `"HTTPS.BROWSER"` and `app_name` be
 
 **Why `| parse` with embedded `"` fails:**
 
-All attempts to embed a literal `"` in the format string (single-quoted outer, double-quoted outer, regex `/pattern/`) produce "Start quote with no matching end quote" or "Expected a quoted string". The engine treats `"` as a string delimiter regardless of quoting style. The two-pass workaround avoids this entirely.
+All attempts to embed a literal `"` in the format string (single-quoted outer, double-quoted outer, regex `/pattern/`) produce "Start quote with no matching end quote" or "Expected a quoted string". The engine treats `"` as a string delimiter regardless of quoting style. The two-pass parse avoids this entirely.
 
 **Invoke the PowerQuery skill before authoring parse expressions.** The skill references official documentation and reaches the correct pattern faster than ad-hoc trial-and-error.
 
@@ -674,9 +668,9 @@ Panel replay (parallel `powerquery_run`, or `validate_dashboard.py` on the host)
 
 **Hard rule: after every dashboard deploy, ask the user for screenshots of each tab, read them, fix every visual defect in the JSON, and re-deploy, without being asked.** It is the final, mandatory deploy step, not optional polish.
 
-Render-only defects seen live (S-26.1) and their fixes:
+Common render-only defects and their fixes:
 
-- **z-score / ratio panel shows "Couldn't load content: Identifier 'a-b' is ambiguous".** Arithmetic in a `let` needs spaces around every operator: `(live_count - baseline_avg) / baseline_stddev`. A detection-rule body copied from the console may already have spaces while a hand-written panel does not, so check both. This silently fails the entire panel, not just the expression.
+- **z-score / ratio panel shows "Couldn't load content: Identifier 'a-b' is ambiguous".** Arithmetic in a `let` needs spaces around every operator: `(live_count - baseline_avg) / baseline_stddev`. A detection-rule body copied from the console may already have spaces while a hand-written panel does not, so check both. The error fails the entire panel, not just the expression.
 - **Markdown header reads "Untitled".** Set a short plain-text `title`; a markdown panel with no `title` key renders "Untitled". Keep prose (no repeated `##` heading) in `markdown`.
 - **Number reads the unit twice ("34 principals" under "Active principals").** Drop `options.suffix` when the title already names the unit; keep `{format, precision}` only.
 - **Single-series `stacked_bar` with a stray legend token.** Group only by `timebucket(...)` for a clean total series (or use a `line`/`donut`), or `| transpose <dim> on timestamp` for a real per-category series. Grouping by a dimension WITHOUT transposing produces a confusing single series plus a stray legend entry.
@@ -684,11 +678,9 @@ Render-only defects seen live (S-26.1) and their fixes:
 
 ## 16. Scope: dashboards are scope-filed and scope-filtered, and `site.name` is a lossy filter
 
-Verified live on `<console>` 2026-08-17, from a console network capture (280 requests, 23 GraphQL operations) plus direct API probes.
+### The `S1-Scope` header is required and filters every result
 
-### The `S1-Scope` header is not optional and not ignored
-
-An earlier revision of `sdl-api/references/config-file-graphql.md` claimed the `s1-scope` header was "ignored, not rejected" on `/sdl/v2/graphql`. That was wrong. Same token, same query, one header apart:
+`/sdl/v2/graphql` filters config listings and reads by the `s1-scope` header. Same token, same query, one header apart:
 
 | `S1-Scope` | `configFiles` returned |
 |---|---|
@@ -696,7 +688,7 @@ An earlier revision of `sdl-api/references/config-file-graphql.md` claimed the `
 | `<accountId>` (account) | 113 files (20 dashboards) |
 | `<accountId>:<siteId>` (site) | **4 files** (all 4 dashboards) |
 
-A dashboard created at site scope is **invisible** from account scope, and `config_file` on its `udoId` reports it absent. Consequences that are correctness bugs, not visibility niceties:
+A dashboard created at site scope is **invisible** from account scope, and `config_file` on its `udoId` reports it absent. Consequences for correctness, not just visibility:
 
 - absence disambiguation must re-list at the **same** scope as the failed lookup, or a live file reads as deleted;
 - the `/dashboards/` duplicate guard must list at the scope of the **write**;
@@ -717,13 +709,13 @@ For one site over 24h:
 | `site.id='<siteId>'` | 60,410 |
 | of those, `!(site.name = *)` | **510** |
 
-The 510 invisible-to-`site.name` rows: `ActivityFeed` 172, `asset` 111, unattributed 99, `SentinelOne` 70, `Windows Event Logs` 48, **`alert` 10**. So a `site.name` filter drops alert and asset records, the two sources a SOC dashboard most depends on, silently. `site.id` is additionally the same value as the `S1-Scope` `siteId`, and it survives a rename. Rule S02 flags the substitution and is **not** suppressed by `--allow-account-scope-queries`, because it is wrong at any scope.
+The 510 invisible-to-`site.name` rows: `ActivityFeed` 172, `asset` 111, unattributed 99, `SentinelOne` 70, `Windows Event Logs` 48, **`alert` 10**. So a `site.name` filter drops alert and asset records, the two sources a SOC dashboard most depends on, with no error. `site.id` is additionally the same value as the `S1-Scope` `siteId`, and it survives a rename. Rule S02 flags the substitution and is **not** suppressed by `--allow-account-scope-queries`, because it is wrong at any scope.
 
 `site.name` remains fine as a display column or `group by` key.
 
-### `createDashboardV2` is the create path; the UI editor has a stub-append trap
+### `createDashboardV2` is the create path; do not paste into the UI editor stub
 
-The console drives a `dashboardsV2` surface the skill previously did not document: `dashboardsV2`, `getDashboardV2`, `createDashboardV2`, `saveDashboardLayout`, `shareResource`, `deleteDashboard`. `createDashboardV2(dashboardName, config, public)` accepts the entire dashboard document as one string.
+The console drives a `dashboardsV2` surface: `dashboardsV2`, `getDashboardV2`, `createDashboardV2`, `saveDashboardLayout`, `shareResource`, `deleteDashboard`. `createDashboardV2(dashboardName, config, public)` accepts the entire dashboard document as one string.
 
 Creating an empty dashboard in the UI and pasting JSON into its editor starts from a `{graphs: []}` stub. Pasting **after** the stub instead of replacing it yields `{graphs: []}{...}` and `addConfigFile` answers:
 
@@ -731,10 +723,10 @@ Creating an empty dashboard in the UI and pasting JSON into its editor starts fr
 {"errors":[{"details":{"content":"Additional text after JSON object","lineNumber":2,"columnNumber":12},"message":"Content is invalid json"}]}
 ```
 
-The dashboard survives as an empty shell (`configType: "NOT_SPECIFIED"`, `graphs: []`), which reads as a render bug rather than a rejected write. Both client libraries now parse `config` before sending and name this cause in the error.
+The dashboard survives as an empty shell (`configType: "NOT_SPECIFIED"`, `graphs: []`) because the write was rejected. Both client libraries parse `config` before sending and name this cause in the error.
 
 Two version fields exist and must not be crossed: `getDashboardV2` returns `version: ""` (a display string), `configFile` returns the numeric CAS token. Only the latter is valid as `expectedVersion`.
 
 ### The data-source selector injects a `preFilter`
 
-`launchDashboardQuery` carries `"preFilter": "dataSource.category = 'security'"` when the console selector is on **XDR**. Every panel query is filtered by it, so under XDR anything outside `category='security'` is silently excluded, including `| dataset` config-table reads. This is the mechanism behind section 8.6's All Data vs XDR guidance.
+`launchDashboardQuery` carries `"preFilter": "dataSource.category = 'security'"` when the console selector is on **XDR**. Every panel query is filtered by it, so under XDR anything outside `category='security'` is excluded with no error, including `| dataset` config-table reads. This is the mechanism behind section 8.6's All Data vs XDR guidance.

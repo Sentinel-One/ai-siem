@@ -141,7 +141,7 @@ closing.
 
 On Windows Agent 26.3 and later, an alert's severity is calculated only from the detection logic that
 is active, and each indicator carries the time it fired. For the same activity, expect more alerts at
-Informational and fewer at Medium and above than older agents produce. A High+ filter, or an
+Informational and fewer at Medium and above than agents before 26.3 produce. A High+ filter, or an
 unfiltered UAM query (which hides Informational alerts), therefore shows less of the picture on these
 agents. Include Informational when you count or compare alerts across agent versions, and pivot to
 Event Search from the indicator time.
@@ -149,7 +149,7 @@ Event Search from the indicator time.
 ## PowerQuery syntax rules (non-negotiable)
 
 - Sort descending `| sort -field`; ascending `| sort field`. Never `sort field desc`.
-- Never a bare `*` as the initial filter (HTTP 500). Use a field-presence check like
+- Never a bare `*` as the initial filter (HTTP 400). Use a field-presence check like
   `event.time=*` or `dataSource.name=*`.
 - Never `| head N` (invalid, 500). Use `| limit N`.
 - `field contains 'x'` errors; use `field contains:anycase("x")`.

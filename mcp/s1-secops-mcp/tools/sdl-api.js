@@ -291,7 +291,7 @@ export const tools = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Dashboard id, e.g. "6994516145065984". Same value as udoId in sdl_list_files.' },
-        name: { type: 'string', description: 'Dashboard display name, e.g. "Metacortex Site". Use when you do not have the id; ambiguous if duplicates exist.' },
+        name: { type: 'string', description: 'Dashboard display name, e.g. "Example Site". Use when you do not have the id; ambiguous if duplicates exist.' },
         scope: scopeProp,
       },
       required: [],
@@ -316,7 +316,7 @@ export const tools = [
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Dashboard display name, e.g. "Metacortex Site Replica".' },
+        name: { type: 'string', description: 'Dashboard display name, e.g. "Example Site Replica".' },
         config: { type: ['string', 'object'], description: 'The full dashboard JSON document, as a JSON string or an object:{"configType":"TABBED","duration":"24h","description":"...","tabs":[{"tabName":"Overview","graphs":[{"title":"Events","graphStyle":"number","query":"...","layout":{"x":0,"y":0,"w":20,"h":10}}]}]}. Each tab label key is "tabName", NOT "name" (a tab with only "name" is refused as "one of the tabs in dashboard has a blank name"). Panel layout is a 60-column grid: w=60 is full width, w=30 half, w=20 a third. Validated as JSON, and every tab checked for a non-empty tabName, before the mutation is sent.' },
         isPublic: { type: 'boolean', default: true, description: 'Share with all users in scope (the console\'s "Public" badge). DEFAULTS TO TRUE, unlike the raw API. access.owner is the calling identity, so with a service-account token a private dashboard is readable via API but INVISIBLE in the console to the human operator at any scope, which looks exactly like a failed deploy. Set false only if the dashboard should stay private to the service account.' },
         failIfNameExists: { type: 'boolean', description: 'Refuse if a dashboard of this name already exists at this scope. Default false, which permits siblings. Costs one extra listing call.' },
@@ -371,7 +371,7 @@ export const tools = [
       properties: {
         id: { type: 'string', description: 'Dashboard id.' },
         name: { type: 'string', description: 'Dashboard display name, as an alternative to id.' },
-        tabName: { type: 'string', description: 'Exact tab name to replace, e.g. "2. Metacortex operations". Must match an existing tab.' },
+        tabName: { type: 'string', description: 'Exact tab name to replace, e.g. "2. Example operations". Must match an existing tab.' },
         graphs: { type: 'string', description: 'JSON string shaped {"graphs":[{panel},...]}. Validated before sending; the top-level "graphs" array is required.' },
         options: { type: 'string', description: 'Optional tab options as a JSON string, e.g. "{}".' },
         scope: scopeProp,
@@ -444,7 +444,7 @@ export const tools = [
   },
   {
     name: 'sdl_datatable_get_content',
-    description: 'Read a datatable\'s content (GET /sdl/v2/api/datatables/{id}/content). Returns {id, columnNames, rowCount, rows} with up to maxRows rows (default 100). With outputFile the full table is written to the local machine, as CSV when the name ends in .csv and as the JSON document otherwise, and only a summary is returned. Read-only.',
+    description: 'Read a datatable\'s content (GET /sdl/v2/api/datatables/{id}/content). A table created from rows is stored as JSON and a CSV config file (an id ending in .csv) as CSV text; both are returned as {id, format, columnNames, rowCount, rows} with up to maxRows rows (default 100). With outputFile the full table is written to the local machine, as CSV when the name ends in .csv and as the JSON document otherwise, and only a summary is returned. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -458,11 +458,33 @@ export const tools = [
     },
     async handler({ id, maxRows, outputFile, overwrite, scope }) {
       if (outputFile) resolveOutputPath(outputFile, { overwrite: overwrite === true });
-      const doc = await datatableGetContent({ id, scope });
+      const raw = await datatableGetContent({ id, scope });
+      // A table created from rows returns the JSON document; a CSV config file (an id ending in
+      // .csv) returns CSV text, header row first. Both come back as {columnNames, rows}. Text is
+      // read as CSV only for a .csv id, and text that looks like JSON or HTML is refused, so an
+      // error page or a malformed document never comes back as a table.
+      const isCsvId = /\.csv$/i.test(String(id));
+      let doc = raw, format = 'json';
+      if (isCsvId && raw !== null && typeof raw !== 'object') {
+        const text = String(raw);
+        const head = text.replace(/^\uFEFF/, '').trimStart();
+        if (/^[{[<]/.test(head)) {
+          throw new Error(`Datatable ${id}: expected CSV text but the content looks like ${head[0] === '<' ? 'HTML' : 'JSON'} that could not be read`);
+        }
+        format = 'csv';
+        try { doc = parseCsv(text); } catch (e) {
+          throw new Error(`Datatable ${id}: content is not readable CSV (${e.message})`);
+        }
+      } else if (typeof raw === 'string') {
+        throw new Error(`Datatable ${id}: content is text, not the {columnNames, rows} document (only a .csv table returns CSV)`);
+      }
       if (!doc || typeof doc !== 'object' || !Array.isArray(doc.columnNames)) {
         throw new Error(`Datatable ${id}: content is not the expected {columnNames, rows} document`);
       }
-      const rows = Array.isArray(doc.rows) ? doc.rows : [];
+      if (doc.rows !== undefined && !Array.isArray(doc.rows)) {
+        throw new Error(`Datatable ${id}: content has rows that are not a list`);
+      }
+      const rows = doc.rows || [];
       if (outputFile) {
         const csv = /\.csv$/i.test(outputFile);
         const cell = v => { const t = String(v ?? ''); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
@@ -470,10 +492,10 @@ export const tools = [
           ? [doc.columnNames, ...rows].map(r => r.map(cell).join(',')).join('\n') + '\n'
           : JSON.stringify(doc);
         const out = writeOutput(outputFile, data, { overwrite: overwrite === true });
-        return JSON.stringify({ id, outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, columnNames: doc.columnNames, rowCount: rows.length }, null, 2);
+        return JSON.stringify({ id, format, outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, columnNames: doc.columnNames, rowCount: rows.length }, null, 2);
       }
       const cap = Math.max(1, Math.min(1000, Math.floor(Number(maxRows) || 100)));
-      return JSON.stringify({ id, columnNames: doc.columnNames, rowCount: rows.length, truncated: rows.length > cap, rows: rows.slice(0, cap) }, null, 2);
+      return JSON.stringify({ id, format, columnNames: doc.columnNames, rowCount: rows.length, truncated: rows.length > cap, rows: rows.slice(0, cap) }, null, 2);
     },
   },
   {

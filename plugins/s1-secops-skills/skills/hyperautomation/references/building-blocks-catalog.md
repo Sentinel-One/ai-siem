@@ -1,7 +1,7 @@
 # Building Blocks Catalog, Reusable SOAR Patterns
 
 This catalog is mined from **1,205 production workflows** (17,899 action steps) running on a
-SentinelOne tenant, re-mined 2026-08-06. Every building block here was observed in real flows,
+SentinelOne tenant. Every building block here was observed in real flows,
 with usage counts so you know what's load-bearing and what's a one-off.
 
 For **which integrations exist and what actions each offers**, search the action library with
@@ -23,7 +23,7 @@ cross-reference `functions-reference.md`. For end-to-end JSON envelopes, cross-r
 
 ---
 
-## Action-type prevalence in production flows (all 19, re-mined 2026-08-06)
+## Action-type prevalence in production flows (all 19)
 
 This is the complete set of action types **observed** across 1,244 workflows on 7 tenants. It is
 usage-derived, not the product's declared list, and no API returns the declared one. If a type is
@@ -39,7 +39,7 @@ below before concluding a type does not exist at all.
 | 5 | `singularity_response_trigger` | 706 | Trigger | core |
 | 6 | `send_email` | 602 | I/O | core |
 | 7 | `break_loop` | 347 | Control | core |
-| 8 | `data_formation` (not GA: never emit, use `variable`) | 328 | State | core |
+| 8 | `data_formation` (not released: never emit, use `variable`) | 328 | State | core |
 | 9 | `manual_trigger` | 267 | Trigger | core |
 | 10 | `snippet` | 259 | Composition | core |
 | 11 | `delay` | 227 | Control | core |
@@ -55,8 +55,6 @@ below before concluding a type does not exist at all.
 Of the 5,418 HTTP requests, **4,701 (87%) are integration-backed** (carry an `integration_id`)
 and **717 (13%) are core HTTP** (raw URL, OAuth/API key in headers).
 
-Two ordering changes versus the older 643-workflow mining worth knowing: `send_email` and
-`break_loop` have both overtaken `data_formation`, and `snippet` now trails `manual_trigger`.
 `llm` is a native action type (see `building-blocks.md` → **LLM**); it is not an OpenAI
 `http_request`.
 
@@ -75,13 +73,13 @@ covered by the table above.
 
 ### Released after the corpus: Switch (26.3.6)
 
-The **Switch** action (`"type": "switch"`) shipped in release 26.3.6, after the corpus was mined,
-so it has no count above. It is a real product type, not an invention; see **A18** below and
-`building-blocks.md` → **Switch**. Three of its fields are still unconfirmed from an export.
+The **Switch** action (`"type": "switch"`, release 26.3.6) is not in the corpus, so it has no
+count above. It is a real product type, not an invention; see **A18** below and
+`building-blocks.md` → **Switch**. Three of its fields are not yet confirmed from an export.
 
-### In the table but not GA: `data_formation`
+### In the table but not released: `data_formation`
 
-`data_formation` is in old workflows (rank 8) but never reached GA. Never emit it; see **A11**.
+`data_formation` is in existing workflows (rank 8) but is not a released action type. Never emit it; see **A11**.
 
 ---
 
@@ -370,7 +368,7 @@ are simply called "Variable" with one entry).
 `variables_scope`: `"local"` (visible only in this run) or `"global"` (persists across runs of
 this workflow). Reference with `{{local_var.x}}` or `{{global_var.x}}`.
 
-**See anti-pattern E1** for the cross-variable-reference trap.
+**See anti-pattern E1** for the cross-variable-reference rule.
 
 ---
 
@@ -501,13 +499,13 @@ job (RemoteOps, scan) finish before polling its status; staging notifications.
 
 ---
 
-### A11. Data Formation: not GA, never emit
+### A11. Data Formation: not released, never emit
 
-`data_formation` appears in older workflows (328 actions in the corpus) but never reached general
-availability. Do not generate it or copy it from an export. Rewrite it as a Variable action
+`data_formation` appears in existing workflows (328 actions in the corpus) but is not a released
+action type. Do not generate it or copy it from an export. Rewrite it as a Variable action
 (**A6**): put the value or JSON object in a variable's `value` and read it as
 `{{local_var.<name>}}`. The Variable form of the "Generate UUID" idiom is in `building-blocks.md`
-under **Data Formation: not GA, never emit**, and in **B13** below.
+under **Data Formation: not released, never emit**, and in **B13** below.
 
 ---
 
@@ -641,8 +639,7 @@ official integrations.
 Recipients in `to`/`cc`/`bcc`/`reply_to` are arrays of strings (each element can be a literal
 or a `{{...}}` expression).
 
-**Attachments use `file_name` / `file_content` (NOT `name` / `content`)**, confirmed against the
-live import API on 2026-06-11:
+**Attachments use `file_name` / `file_content` (NOT `name` / `content`)**:
 
 ```json
 "attachments": [
@@ -883,17 +880,16 @@ Condition (cursor is empty?)
   (NO false edge, the while loop re-runs the inner block automatically; see warning)
 ```
 
-> **Confirmed 2026-06-11 (live import):** do NOT wire the condition's `FALSE` branch back to the
+> Do NOT wire the condition's `FALSE` branch back to the
 > top of the inner block. A `while` loop re-runs its inner subgraph automatically until a
 > `break_loop` fires, so the terminating condition needs only its `TRUE → break_loop` edge; the
 > `FALSE` branch is simply omitted. An explicit back-edge to an earlier action makes the importer
-> reject the whole workflow with a generic `422 "Invalid workflow data"`. (Import validation
-> confirmed with the edge removed; runtime iteration not separately verified.)
+> reject the whole workflow with a generic `422 "Invalid workflow data"`.
 
 Most-used cursor field in the corpus:
 `{{list-channels.body.response_metadata.next_cursor}}`.
 
-> **S1 list-endpoint pagination quirks (confirmed 2026-06-11 on `/web/api/v2.1/agents`):**
+> **S1 list-endpoint pagination behaviour (`/web/api/v2.1/agents`):**
 > `pagination.totalItems` is populated only on the **first** page (empty cursor) and returns `0`
 > on later pages, for a true total, read it on page 1 or use the length of the gathered list.
 > `nextCursor` is returned **already URL-encoded** (contains `%3D`); pass it straight into the
@@ -944,7 +940,7 @@ Variable (filtered = "{{Function.JQ(my-pq.body, local_var.jq_filter)}}")
 "payload": "{\n  \"query\": \"mutation AddAlertNote { addAlertNote(text: \\\"{{Function.HTML_ENCODE(local_var.note_body)}}\\\", alertId: \\\"{{singularity-response-trigger.data.id}}\\\") { data { alertId } } }\"\n}"
 ```
 
-**Legacy flavor (alertTriggerActions wrapper, used in older flows)**:
+**alertTriggerActions wrapper flavor (common in existing flows)**:
 
 ```json
 "payload": "{\n  \"query\": \"mutation AddNoteToAlert { alertTriggerActions(actions: [{ id: \\\"S1/alert/addNote\\\", payload: { note: { value: \\\"{{Function.HTML_ENCODE(local_var.note)}}\\\" } } }], filter: { or: [{ and: [{ fieldId: \\\"id\\\", stringEqual: { value: \\\"{{singularity-response-trigger.data.id}}\\\" } }] }] }) { ... on ActionsTriggered { actions { actionId success { id } failure { id } skip { id } } } } }\"\n}"
@@ -989,7 +985,7 @@ without them the event lands with a null source, so it has no attribution, rende
 invisible to any `dataSource.name` filter or detection. Emit `event.type` as a FLAT dotted key,
 a nested `event: {...}` object is dropped because `event` is HEC-reserved.
 
-> **Deprecated predecessor.** Older flows POST to `/api/addEvents` on the V1 Scalyr/DataSet host
+> **Deprecated endpoint.** Some existing flows POST to `/api/addEvents` on the V1 Scalyr/DataSet host
 > (`xdr.<region>.sentinelone.net`), with a `session` + `events[]` envelope and a `ts` in
 > nanoseconds since epoch (hence the `× 1000000000` you will see in those flows). That endpoint
 > sunsets 2027-02-15. Recognise it when reading an existing workflow; never emit it in a new one.
@@ -1017,7 +1013,7 @@ Bind the **SentinelOne SDL** connection (Bearer). The mgmt "SentinelOne" connect
 
 Build the PQ in a Variable first (multi-line PQ inside a JSON string is awful otherwise).
 
-> **Deprecated predecessor.** Older flows POST to `/api/powerQuery` on the V1 host
+> **Deprecated endpoint.** Some existing flows POST to `/api/powerQuery` on the V1 host
 > (`xdr.<region>.sentinelone.net`). It is synchronous, returns truncated results on large result
 > sets, and sunsets 2027-02-15. Do not emit it.
 
@@ -1104,8 +1100,8 @@ Then assign `{{open-ai.body.choices[0].message.content}}` to a Variable and feed
 }
 ```
 
-Reference: `{{local_var.uuid}}`. Older flows did this with `data_formation`, which never reached
-GA; use the Variable form.
+Reference: `{{local_var.uuid}}`. Some existing flows do this with `data_formation`, which is not a
+released action type; use the Variable form.
 
 The `SUBSTRING(..., 6)` is a corpus convention, it trims the first 5 chars to keep the ID
 shorter for human-readable channel names (Slack channel-name length cap).
@@ -1282,7 +1278,7 @@ external action outputs, never another local_var defined in the same action).
 
 ### E2. Forgetting `Function.HTML_ENCODE` on note bodies
 
-110 active flows wrap note text in `HTML_ENCODE`. Flows that don't will silently break the
+110 active flows wrap note text in `HTML_ENCODE`. Flows that don't fail the
 moment the note contains a quote, ampersand, or angle bracket. Wrap, always.
 
 ### E3. Hard-coding site IDs in IOC create
@@ -1296,10 +1292,10 @@ single-tenant flows, broken on transfer. Prefer:
 ### E4. `compared_value` shaped wrong for `in` operator
 
 `comparison_operator: "in"` requires `compared_value` to be a **JSON-encoded string of an
-array**, not a raw array. Verified: all 1 in-operator usage in the corpus uses
+array**, not a raw array. The one in-operator usage in the corpus uses
 `"[\"HIGH\",\"CRITICAL\"]"` style. Don't write `["HIGH","CRITICAL"]` directly.
 
-### E5. Snippet authoring/calling traps (import 422 with no field named)
+### E5. Snippet authoring/calling errors (import 422 with no field named)
 
 - Call a snippet with a **`snippet_20`** node bound via `snippet_workflow_id` + `snippet_version_id`
   (these persist through export). Do NOT use type `"snippet"` and do NOT embed the snippet's inner
@@ -1315,7 +1311,7 @@ Every action inside a loop must set `"parent_action": <loop_export_id>`. The val
 this at import time, but only after the user has gone through the warning dialog. Set it as
 you generate.
 
-### E7. Dropping `retry_on_status_codes` on flaky upstreams
+### E7. Dropping `retry_on_status_codes` on external calls
 
 The active corpus uses `retry_on_status_codes: [500]` on most integration HTTP requests,
 cheap insurance against transient backend hiccups. Mirror this default for any external API
@@ -1330,7 +1326,7 @@ of "where did my workflow go?" support tickets.)
 
 ### E9. Emitting `data_formation`
 
-It never reached GA, even though old flows carry it and some consoles still import it. Use a
+It is not a released action type, even though some existing flows carry it and some consoles still import it. Use a
 Variable action (A6, B13).
 
 ### E10. On-demand activity trigger
@@ -1389,8 +1385,10 @@ Anything below count 10 is genuinely long-tail; reach for it only when nothing a
 
 ## What's NOT in the corpus (don't invent these)
 
-- `loop_type: "fixed"`, exists in the schema, but **0 of 498 active loops** use it. Either the
-  pattern is rare or `dynamic` over a literal array is preferred. Use `dynamic`.
+- `loop_type: "fixed"` is rare in the corpus (0 of 498 active loops) but works: it runs exactly
+  `number_of_iterations` times and a `break_loop` ends it early. Use it for a
+  hard cap on a poll or batch loop; use `dynamic` to iterate over an array. See
+  `expressions-gotchas.md` section 12.
 - `condition_type: "simple"`, also unused (0 of 1,697). Always `multi`.
 - Inline OAuth flows, the corpus relies on integration connections to handle auth. Don't try
   to hand-roll OAuth in core HTTP requests; configure an integration.

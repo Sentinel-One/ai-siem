@@ -146,11 +146,11 @@ Handover:
   it by code point, so the filter carries no backslashes through the variable store:
   `explode | map(if . == 92 or . == 34 or . == 10 or . == 13 then 32 else . end) | implode`.
 
-## Gotchas this template handles
+## Constraints this template handles
 
 - **A variable resolves its references when its own action runs.** A jq filter that embeds the
   indicator lists must sit in a variable action placed after those lists are captured.
-- **The synchronous `/sdl/api/powerQuery` needs `endTime`.** Without `"endTime": "0s"` it returned
+- **The synchronous `/sdl/api/powerQuery` needs `endTime`.** Without `"endTime": "0s"` it returns
   nothing for back-dated data.
 - **Long scans can return 504 on a busy site.** Set `retry_on_status_codes`
   `[429, 500, 502, 503, 504]` and `timeout` 120. A 7-day window took 26 to 38 s per query on a busy

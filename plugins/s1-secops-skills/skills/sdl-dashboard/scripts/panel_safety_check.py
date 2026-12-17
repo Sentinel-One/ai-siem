@@ -97,10 +97,40 @@ def rule_M01(tab: str, idx: int, panel: Dict[str, Any]) -> Optional[Tuple[str, s
     return None
 
 
+# P01, P05 and P07 use the shared PowerQuery lint engine (powerquery/scripts/pq_lint.py)
+# when the powerquery skill sits next to this one, so the dashboard check and the query
+# linter agree. Without it, the local fallbacks below run.
+_ENGINE = None
+_ENGINE_LOADED = False
+
+
+def _engine():
+    global _ENGINE, _ENGINE_LOADED
+    if not _ENGINE_LOADED:
+        _ENGINE_LOADED = True
+        path = Path(__file__).resolve().parents[2] / "powerquery" / "scripts" / "pq_lint.py"
+        if path.is_file():
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("pq_lint", path)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules.setdefault("pq_lint", mod)
+            spec.loader.exec_module(mod)
+            _ENGINE = mod
+    return _ENGINE
+
+
+def _engine_rule(query: str, engine_rule: str, panel_rule: str) -> Optional[Tuple[str, str]]:
+    for f in _ENGINE.lint(query):
+        if f["rule"] == engine_rule:
+            return (panel_rule, f"{f['message']} {f['fix']}".strip())
+    return None
+
+
 def rule_P01_transpose_not_terminal(query: str) -> Optional[Tuple[str, str]]:
-    # If the query contains `| transpose ...` and there is a subsequent `|` after it,
-    # then transpose is not the last command. Quoted strings are blanked first so a `|`
-    # inside a string literal is never read as a pipe.
+    if _engine():
+        return _engine_rule(query, "E_TRANSPOSE_POSITION", "P01")
+    # Fallback: `| transpose` followed by another command. Quoted strings are blanked
+    # first so a `|` inside a string literal is never read as a pipe.
     query = _strip_string_literals(query)
     m = re.search(r"\|\s*transpose\b", query, flags=re.IGNORECASE)
     if not m:
@@ -123,6 +153,8 @@ def _strip_string_literals(expr: str) -> str:
 
 
 def rule_P02_hyphen_arith(query: str) -> Optional[Tuple[str, str]]:
+    if _engine():
+        return _engine_rule(query, "E_HYPHEN_ARITH", "P02")
     # Detect `foo = bar-baz` style unspaced identifier arithmetic in expression
     # contexts: `| let`, `| group`, and `| columns` segments (all three accept
     # computed expressions where the PQ parser reads `a-b` as one identifier).
@@ -159,6 +191,8 @@ def rule_P04_sum_if(query: str) -> Optional[Tuple[str, str]]:
 
 
 def rule_P05_union(query: str) -> Optional[Tuple[str, str]]:
+    if _engine():
+        return _engine_rule(query, "E_UNION_POSITION", "P05")
     m = re.search(r"\|\s*union\s*\(", query, flags=re.IGNORECASE)
     if not m:
         return None
@@ -179,12 +213,13 @@ def rule_P06_named_subquery(query: str) -> Optional[Tuple[str, str]]:
 
 
 def rule_P07_regex_escapes(query: str) -> Optional[Tuple[str, str]]:
-    # Detect a backslash escape (\s or \d) inside a `matches '...'` literal.
-    # After json.loads, real panel queries hold ONE literal backslash, so the
-    # pattern must match a single `\\` in the compiled regex (raw `\\` here).
-    if re.search(r"matches\s+'[^']*\\[sd][^']*'", query, flags=re.IGNORECASE):
-        return ("P07", "Regex escapes `\\s` / `\\d` inside `matches '...'` produce HTTP 500. "
-                       "Use simple character classes ([0-9], [ \\t]) or `field in (...)` for fixed lists.")
+    # A single backslash in a `matches '...'` literal is consumed by the string, so
+    # '\s' reaches the regex as 's'. Checked on the query text after json.loads.
+    if _engine():
+        return _engine_rule(query, "E_REGEX_BACKSLASH", "P07")
+    if re.search(r"matches\s+'(?:[^'\\]|\\\\)*(?<!\\)\\[A-Za-z0-9][^']*'", query, flags=re.IGNORECASE):
+        return ("P07", "A single backslash in a regex literal is dropped, so '\\s' matches the letter s. "
+                       "Double it: '\\\\s'.")
     return None
 
 

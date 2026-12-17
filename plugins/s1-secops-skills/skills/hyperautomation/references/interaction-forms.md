@@ -7,8 +7,7 @@ to the other so drift between them stays visible.
 Supported from platform **S-26.2.6**.
 
 > Part 1 restates the product documentation for Interaction Forms; re-verify it against the
-> current official docs when the platform version changes. Part 2 was validated live on a tenant
-> running S-26.2.6 on 2026-08-18.
+> current official docs when the platform version changes. Part 2 applies to S-26.2.6 and later.
 
 ---
 
@@ -133,8 +132,8 @@ the workflow continues with `timeout: true`, letting you branch (escalate, send 
 
 ## Part 2: JSON and API layer
 
-Everything below was validated against a live tenant on S-26.2.6 (2026-08-18): import, activation,
-run, form render, submission, and downstream resolution.
+Everything below covers import, activation, run, form render, submission, and downstream
+resolution.
 
 ### Create Interaction: form
 
@@ -217,7 +216,7 @@ encodes the Create action id.
 }
 ```
 
-**Field name trap**: `identifier` (not `interaction_id`) and `time_value` (not `value`).
+**Field names**: `identifier` (not `interaction_id`) and `time_value` (not `value`).
 
 References on resume:
 
@@ -237,8 +236,8 @@ An optional field the respondent leaves blank is **absent from `response.result`
 present-and-null. A bare reference to an absent attribute **errors the whole run**
 ("Attribute not found in Action"); it does not resolve to empty.
 
-This is the single most dangerous trap in the feature: a flow works during testing when every field
-is filled, then dies in production the first time a respondent skips an optional field.
+This is the most important rule for forms: a flow works during testing when every field
+is filled, then fails in production the first time a respondent skips an optional field.
 
 ```json
 // WRONG, kills the run the first time the field is skipped
@@ -252,8 +251,8 @@ is filled, then dies in production the first time a respondent skips an optional
 
 Required fields are guaranteed present by form validation and can be referenced directly.
 
-Tenant-validated: a build with a bare reference errored on a blank optional time field; the same
-build with the DEFAULT guard completed and returned `"not provided"`.
+With a bare reference, a blank optional time field errors the run; with the DEFAULT guard the same
+build completes and returns `"not provided"`.
 
 ### Approval gates fail closed
 

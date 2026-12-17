@@ -1,10 +1,10 @@
 # PowerQuery feature gaps to design around
 
-PowerQuery patterns that fail or render badly inside dashboard JSON, the patterns that work instead, the two-pass quoted-KV parse, and the totals-plus-breakdown workaround. Referenced from `SKILL.md`.
+PowerQuery patterns that fail or render badly inside dashboard JSON, the patterns that work instead, the two-pass quoted-KV parse, and the totals-plus-breakdown pattern. Referenced from `SKILL.md`.
 
 ## PowerQuery feature gaps to design around
 
-The patterns below produce HTTP 500s or silent renderer failures on current SDL builds. They appear syntactically valid in language references and may even work in a developer's local PowerQuery preview, but they are not safe inside dashboard JSON. Treat them as red flags during code review. `scripts/panel_safety_check.py` scans for them automatically.
+The patterns below produce HTTP 500s, or renderer failures with no error, inside dashboard panels. Some of them run in other PowerQuery contexts, but they are not safe inside dashboard JSON. Treat them as red flags during code review. `scripts/panel_safety_check.py` scans for them automatically.
 
 | Pattern | Failure mode |
 |---|---|
@@ -12,7 +12,7 @@ The patterns below produce HTTP 500s or silent renderer failures on current SDL 
 | `count_if(predicate)` / `countif(predicate)` aggregate functions | 500 server error |
 | `sum(if(predicate, value, 0))` inside `\| group ... by ...` | 500 server error |
 | `concat(field_a, ' literal ', field_b)` in `\| let` bindings | 500 server error |
-| `\| union (subquery)` MID-PIPELINE (after any other command) | HTTP 400 (live-verified 2026-07-29). `union` as the FIRST command of the query, one subquery per row set, IS valid and works, including with commands after it (e.g. `\| sort`). Use union-first for funnels/synthetic rows; never mid-pipeline |
+| `\| union (subquery)` MID-PIPELINE (after any other command) | HTTP 400. `union` as the FIRST command of the query, one subquery per row set, IS valid and works, including with commands after it (e.g. `\| sort`). Use union-first for funnels/synthetic rows; never mid-pipeline |
 | `let totals = (... \| group ...)` named subquery before main pipeline | 500 server error |
 | `\| parse <field> /<regex>/` with named captures and grouping in same query | 500 server error |
 | `\| matches '<regex>'` with `\\s` / `\\d` escapes inside the regex literal | 500 server error |
@@ -20,7 +20,7 @@ The patterns below produce HTTP 500s or silent renderer failures on current SDL 
 | `graphStyle: "area"` panel with a `query` field (not `plots: [...]`) | Indefinite spinner, no error surfaced |
 | Hyphenated arithmetic in ANY `let`, including z-scores / ratios: `(live-base)/sd`, `total-min` without spaces | "Identifier is ambiguous", the WHOLE panel fails with "Couldn't load content". Always write `(live - base) / sd` |
 | `markdown` panel with `content:` field instead of `markdown:` | Renders blank tile, no error |
-| `markdown` panel with NO `title` key (S-26.1) | Header renders "Untitled". Set a short plain-text `title`; prose only in `markdown` |
+| `markdown` panel with NO `title` key | Header renders "Untitled". Set a short plain-text `title`; prose only in `markdown` |
 | Number panel `suffix` repeats the unit already in the `title` | Reads "34 principals" under title "Active principals". Put the unit in the title OR the suffix, not both |
 | `graphStyle: "bar"` / `"line"` / `"area"` with a categorical (non-time) first column | "The first column of power query output should have numeric value in epoch s/ms/us/ns" error. For a category bar chart use `"stacked_bar"` with `"xAxis": "grouped_data"` and a `(category, value)` query |
 
@@ -39,7 +39,7 @@ The patterns below produce HTTP 500s or silent renderer failures on current SDL 
 
 ### Two-pass parse for quoted KV values
 
-Network device logs (FortiGate, Palo Alto, etc.) emit KV pairs where values are wrapped in double quotes: `app="HTTPS.BROWSER" appcat="Web.Client"`. The `| parse` format string is itself double-quoted, so you cannot embed a `"` to match the wrappers. The workaround is two passes:
+Network device logs (FortiGate, Palo Alto, etc.) emit KV pairs where values are wrapped in double quotes: `app="HTTPS.BROWSER" appcat="Web.Client"`. The `| parse` format string is itself double-quoted, so you cannot embed a `"` to match the wrappers. Use two passes:
 
 **Pass 1**, capture the whole non-whitespace token including its surrounding quotes:
 
@@ -75,8 +75,8 @@ dataSource.name='FortiGate' event.type='app-ctrl'
 
 **Always invoke the `powerquery` skill before authoring parse expressions.** It references official parse documentation and gets to the correct pattern without trial-and-error.
 
-### Workaround for "I need totals AND breakdown in one panel"
+### Totals AND breakdown in one panel
 
-When `sum(if())` and `count_if()` fail, first try a union-FIRST query (one subquery per row set; live-verified 2026-07-29). If that does not fit, the cleanest substitute is two adjacent panels: one for totals, one for the per-action breakdown (long-format). Lay them side-by-side at half-width so they read as a single visual unit. Trying to force a single wide table with both columns generally requires one of the unsupported patterns above.
+When `sum(if())` and `count_if()` fail, first try a union-FIRST query (one subquery per row set). If that does not fit, the cleanest substitute is two adjacent panels: one for totals, one for the per-action breakdown (long-format). Lay them side-by-side at half-width so they read as a single visual unit. Trying to force a single wide table with both columns generally requires one of the unsupported patterns above.
 
 ---

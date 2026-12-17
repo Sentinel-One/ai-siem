@@ -8,8 +8,8 @@ completes, notify the SOC) into one versioned block that many workflows share.
 
 A snippet is a workflow flagged `is_snippet=true`, but **what makes it a snippet is its NODES,
 not a flag in the create body.** It contains a `snippet_trigger` (its input contract) and a
-`snippet_output` (its return contract) in place of an ordinary trigger. The import endpoint ignores
-an explicit `is_snippet` field, include the `snippet_trigger` + `snippet_output` nodes and the
+`snippet_output` (its return contract) in place of an ordinary trigger. The import endpoint does not read
+an explicit `is_snippet` field: include the `snippet_trigger` + `snippet_output` nodes and the
 platform treats the workflow as a snippet automatically.
 
 ## Authoring a snippet

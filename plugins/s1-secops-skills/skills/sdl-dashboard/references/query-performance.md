@@ -43,7 +43,7 @@ Unbounded tables force a full scan. Always cap results:
 
 ### 4. Use `field=*` to drop nulls: the canonical presence form
 
-`field=*` is the canonical SDL presence predicate: it matches any event where the field is present and non-null. Accuracy note (live-verified 2026-07-29 via the LRQ API): `field != null` returned results identical to `field=*`; the earlier claim that it hard-errors or compares against the literal string "null" was NOT reproducible on LRQ. The console/dashboard renderer engine remains unverified for `!= null`, so `field=*` stays the REQUIRED form in all dashboard JSON, rule bodies, and examples:
+`field=*` is the canonical SDL presence predicate: it matches any event where the field is present and non-null. Through the LRQ API, `field != null` returns results identical to `field=*`. Its behaviour in the dashboard renderer is not established, so `field=*` is the REQUIRED form in all dashboard JSON, rule bodies, and examples:
 
 ```text
 // Required: canonical presence check
@@ -69,10 +69,10 @@ Apply the same pattern to any aggregated numeric field you're visualising: `| fi
 
 ### 6. `| sort` must come before `| columns`: field projection is destructive
 
-`| columns` removes every field not listed. Any `| sort` placed after `| columns` that references a field not in the projected set is operating on a non-existent field and silently fails or hangs the panel (bullet panels are especially prone to this):
+`| columns` removes every field not listed. Any `| sort` placed after `| columns` that references a field not in the projected set fails with HTTP 400 `undefined field` (bullet panels are the usual case):
 
 ```text
-// Wrong: severity_id is gone after | columns, sort fails silently
+// Wrong: severity_id is gone after | columns, so the query returns 400 "undefined field"
 | group value=count(), target=..., label=... by severity_id
 | columns value, target, label
 | sort -severity_id          ← severity_id no longer exists
@@ -136,7 +136,7 @@ dataSource.category = 'security'
 
 ### 12. Wrap string-prone numeric fields with `number()` before arithmetic
 
-SDL/Scalyr column types are locked at first ingest. A field that *should* be numeric, `severity_id`, `traffic.bytes_in/out`, `traffic.packets_in/out`, `unmapped.duration`, can be string-typed at the index level (because a parser declared `type: "string"` for many tenant generations, or the field was first-written before the type was set). When that happens, `sum()` / `avg()` / `max()` / `>=` predicates return NaN or fail silently *even though the values are populated and visible in Event Search*.
+SDL/Scalyr column types are locked at first ingest. A field that *should* be numeric, `severity_id`, `traffic.bytes_in/out`, `traffic.packets_in/out`, `unmapped.duration`, can be string-typed at the index level (because a parser declared `type: "string"` for many tenant generations, or the field was first-written before the type was set). When that happens, `sum()` / `avg()` / `max()` / `>=` predicates return NaN or fail without an error *even though the values are populated and visible in Event Search*.
 
 **Failsafe pattern for every dashboard panel that does numeric work:**
 
@@ -304,10 +304,9 @@ Measured on one tenant, same 24-hour window, same day:
 | An entity datasource with `count_by` pushdown | 10^1 pre-aggregated | ~1.3 s |
 | `datasource metering` | 10^2 | ~6 s |
 | Raw event lake, one day | ~9x10^8 | 5-18 s |
-| Raw event lake, 15-30 days, one query | ~10^10 (documented, high-volume tenant) | documented as not completing; not reproduced |
-| Raw event lake, 90 days, `\| group count()`, 15 slices | ~4.4x10^7 (measured) | 12 s (one query: 18 s) |
+| Raw event lake, 90 days, `\| group count()`, 15 slices | ~4.4x10^7 | 12 s (one query: 18 s) |
 
-The 15-30 day row was inferred from row counts on a high-volume tenant and never measured end to end. Re-measured 2026-10-05 on S-26.3.4 with a broad count and no source filter: 15, 30 and 90 days all completed, 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Slice mergeable aggregates (see sdl-solutions `references/query-slicing.md`); never slice a `savelookup`.
+A broad count with no source filter over 15, 30 and 90 days completes in 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Slice mergeable aggregates (see sdl-solutions `references/query-slicing.md`); never slice a `savelookup`.
 
 **Before tuning a lake panel, check whether the answer already exists pre-aggregated.** Worked
 example from a live board: an ingest-health Overview tab was scanning ~9x10^8 events *five times per

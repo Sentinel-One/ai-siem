@@ -1,7 +1,7 @@
 # PowerQuery recipes for UAM indicators and alerts
 
-Tested on `your-tenant` 2026-04-22 (Singularity Data Lake behind the
-same console). These recipes cover the queries SecOps pre-sales most
+Tested on a live tenant (Singularity Data Lake behind the same
+console). These recipes cover the queries SecOps pre-sales most
 often needs when proving UAM / XDR telemetry end-to-end: indicator
 prevalence, outbound command-and-control, login-failure triage, and
 storyline rollups. Each recipe states what it finds, the fields it
@@ -130,8 +130,8 @@ indicator.name = *
 | limit 100
 ```
 
-Notes: `indicator.name = *` as the initial filter avoids the
-bare-`*`-doesn't-work pitfall. Put the `contains`-based refinement in
+Notes: the initial filter is `indicator.name = *` because a bare `*`
+initial filter returns HTTP 400. Put the `contains`-based refinement in
 a `| filter` step so the intent is obvious.
 
 ## 6. Endpoint heartbeat (are agents reporting?)
@@ -179,8 +179,8 @@ r = c.powerQuery(
 For natural-language query generation, use the s1-secops-mcp
 `purple_ai_query` tool. It returns the generated PQ but does not run
 it: review the query, then run it with `powerquery_run`. The
-`purple_query()` Python helper sends an older request shape that
-failed for API tokens (SERVICE_ERROR, 2026-05-03).
+`purple_query()` Python helper sends the browser request shape, which
+returns SERVICE_ERROR for API tokens.
 
 ## Field reference quick-glance
 
@@ -262,10 +262,10 @@ Sort references must use the output column name (the alias you gave it):
 
 ## Common pitfalls
 
-- `*` alone as initial filter returns 500 on this tenant. Use
+- `*` alone as initial filter returns HTTP 400. Use
   `event.type = *` or start with `|` (empty initial filter).
 - Double-escape regex: `matches "\\\\.exe$"` matches `.exe`.
-- `contains` with a tuple of many items sometimes 500s -- use `in (...)`
+- `contains` with a tuple of many items can return HTTP 500 -- use `in (...)`
   or split into multiple `OR` clauses.
 - `percentile(x, N)` is not a real function; use `p50(x)`, `p95(x)`,
   `p99(x)`.

@@ -289,7 +289,7 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.0` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.1` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
   - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
   - T12 and T13: `tools/list` returns 69 tools with no threat-intel keys and 73 with both keys;
   - T22: retired server names exit 78 with the update instruction;

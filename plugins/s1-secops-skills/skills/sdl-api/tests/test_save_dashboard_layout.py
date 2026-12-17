@@ -73,11 +73,11 @@ class SaveDashboardLayout(unittest.TestCase):
     def test_passes_the_wrapped_graphs_and_tab_name(self):
         graphs = json.dumps({"graphs": [{"title": "p"}]})
         current = gql({"getDashboardV2": {"id": "1", "tabs": [
-            {"tabName": "2. Metacortex operations", "graphs": json.dumps([{"title": "p"}])}]}})
+            {"tabName": "2. Example operations", "graphs": json.dumps([{"title": "p"}])}]}})
         c, calls = client_with([current, gql({"saveDashboardLayout": {"graphs": "[]", "options": "{}"}})])
-        c.save_dashboard_layout(graphs=graphs, tab_name="2. Metacortex operations", dashboard_id="1")
+        c.save_dashboard_layout(graphs=graphs, tab_name="2. Example operations", dashboard_id="1")
         self.assertEqual(calls[1]["json"]["variables"]["graphs"], graphs)
-        self.assertEqual(calls[1]["json"]["variables"]["tabName"], "2. Metacortex operations")
+        self.assertEqual(calls[1]["json"]["variables"]["tabName"], "2. Example operations")
 
     def test_refuses_a_panel_count_change(self):
         current = gql({"getDashboardV2": {"id": "1", "tabs": [

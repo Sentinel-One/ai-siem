@@ -673,7 +673,7 @@ RULES: list[Rule] = [
     Rule("R03", "ERROR", "v0 constant keyed `output` (rejected by putFile)",
          "SKILL.md: Critical pitfalls #3", r03_v0_constants),
     Rule("R04", "ERROR", "mappings without a valid version",
-         "SKILL.md: mappings block gotchas (v1)", r04_v1_version),
+         "SKILL.md: mappings block rules (v1)", r04_v1_version),
     Rule("R05", "ERROR", "emits both severity and severity_id",
          "SKILL.md: reserved severity field", r05_severity),
     Rule("R06", "ERROR", "same-name v1 rename nulls the field",
@@ -701,15 +701,15 @@ RULES: list[Rule] = [
     Rule("R17", "ERROR", "claude_test_ throwaway name",
          "SKILL.md: Validation, deploy to the real parser name", r17_claude_test),
     Rule("R18", "INFO", "{parse=syslogPriority} in use",
-         "SKILL.md: syslogPriority can cause silent drops", r18_syslog_priority),
+         "SKILL.md: syslogPriority can drop events", r18_syslog_priority),
     Rule("R19", "ERROR", "v1 transformation entry with more than one key",
-         "SKILL.md: mappings block gotchas (v1)", r19_transformation_one_key),
+         "SKILL.md: mappings block rules (v1)", r19_transformation_one_key),
     Rule("R20", "ERROR", "unsupported v1 transformation op",
          "references/mappers.md: Operations", r20_unknown_op),
     Rule("R21", "ERROR", "{name=...} field-matcher option",
          "SKILL.md: Field-matcher syntax inside a format string", r21_name_specifier),
     Rule("R22", "ERROR", "[] in a mapping predicate",
-         "SKILL.md: mappings block gotchas", r22_empty_brackets_in_predicate),
+         "SKILL.md: mappings block rules", r22_empty_brackets_in_predicate),
 ]
 
 RULES_BY_ID = {r.id: r for r in RULES}

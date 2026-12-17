@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.0`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.6.9 to 1.7.0](#169-to-170-plugin-1412).
+`-Image`). The current release is image `1.7.1`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.0 to 1.7.1](#170-to-171-plugin-1413).
 
-- [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412) (current release: image `1.7.0`, s1-secops-mcp `1.7.0`, plugin `1.4.12`)
+- [1.7.0 to 1.7.1 (plugin 1.4.13)](#170-to-171-plugin-1413) (current release: image `1.7.1`, s1-secops-mcp `1.7.1`, plugin `1.4.13`)
+- [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412)
 - [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412)
 - [1.6.7 to 1.6.8 (plugin 1.4.11)](#167-to-168-plugin-1411)
 - [1.6.6 to 1.6.7 (plugin 1.4.11)](#166-to-167-plugin-1411)
@@ -35,6 +36,40 @@ sections in between for what changed, then follow [1.6.9 to 1.7.0](#169-to-170-p
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.0 to 1.7.1 (plugin 1.4.13)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.1 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.1` (Windows `-Image`).
+2. **Install plugin `1.4.13`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+3. **Quit and reopen** Claude Desktop.
+
+No setting is new. `powerquery_run` now refuses a PQ query with a known fault before sending it and
+names the fix; pass `skipLint: true` to run a query exactly as written.
+
+**What you get:**
+
+- **PowerQuery lint before every query.** `powerquery_run` checks each PQ query and refuses one that
+  would be rejected, or that would return rows that do not answer the question, with the rule and
+  the fix. Warnings come back in `lint.findings`. The `powerquery` skill runs the same checks offline
+  with `scripts/pq_lint.py`, for hunts, detection rule bodies and dashboard panels.
+- **SentinelOne MDR cases are protected.** On a console where MDR opens cases, the case tools mark
+  them with `mdr: true` and refuse to change their status, severity, verdict, assignee or alerts
+  unless the call passes `allowMdrCase: true`. A bulk `case_triage` that includes an MDR case
+  changes nothing and names those cases in an `mdr_case` error, so filter on `mdr` first. MDR cases
+  are GLOBAL: a token scoped to one account or site does not see them.
+- **CSV tables read like JSON tables.** `sdl_datatable_get_content` returns the same `columnNames`
+  and `rows` document for a table uploaded as CSV, with `format` set to `json` or `csv`.
+- **Skill guidance** for MDR cases, platform detection rules, Data Lake table content, and
+  Hyperautomation loops and request bodies (see the [CHANGELOG](../../../mcp/s1-secops-mcp/CHANGELOG.md)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.1 versions` shows `image_version` `1.7.1`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.1`.
 
 ---
 
@@ -638,8 +673,8 @@ The client now lists 47 tools with both threat-intel keys stored, 43 with none.
 **Fixed:**
 
 - `powerquery_run`: a subquery in the initial filter works with the default metering exclusion and
-  with a site `scope` (it no longer fails with HTTP 400 `Expected ")"`). The workaround of writing
-  `tag != 'logVolume'` yourself or passing `includeMetering: true` is no longer needed.
+  with a site `scope` (it no longer fails with HTTP 400 `Expected ")"`). You no longer need to write
+  `tag != 'logVolume'` yourself or pass `includeMetering: true`.
 - `s1_api_get` adds `isLegacy=false` only to `/cloud-detection/rules` and
   `/cloud-detection/rules/<id>`; other sub-paths such as `/rules/export-vcs` are sent as written.
 
@@ -914,8 +949,8 @@ No config changes beyond the image tag, with two exceptions noted below (both fr
 - **One global token, any account or site (1.5.3, issue #111):** with a global or multi-account
   token, `scope: "<accountId>"` or `"<accountId>:<siteId>"` on `powerquery_run`,
   `powerquery_enumerate_sources` and `powerquery_schema_discover` now narrows the query. Before
-  1.5.3 the scope was sent only as an `S1-Scope` header, which the query API ignores for a
-  multi-account user, so a scoped query silently answered for every account. `uam_list_alerts`
+  1.5.3 the scope was sent only as an `S1-Scope` header, which the query API does not apply
+  for a multi-account user, so a scoped query answered for every account. `uam_list_alerts`
   gains `scopeIds`/`scopeType`, `ha_list_workflows` gains `accountIds` and `nameContains`,
   `ha_delete_workflow` deactivates an active workflow before deleting it, and
   `uam_available_actions` uses the alert's own account. Nothing changes for an account-level token
@@ -1043,7 +1078,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
   | ~/.local/bin/s1-secops-mcp-launch.sh s1-secops-mcp
 ```
 
-Expect `serverInfo.name = "s1-secops-mcp-server"`, `version = "1.7.0"`, a `Tools:` line on stderr (73 registered; 69 to 73 listed depending on the threat-intel keys you stored), and `configured` for each surface whose values you stored. Confirm no token remains in your client config:
+Expect `serverInfo.name = "s1-secops-mcp-server"`, `version = "1.7.1"`, a `Tools:` line on stderr (73 registered; 69 to 73 listed depending on the threat-intel keys you stored), and `configured` for each surface whose values you stored. Confirm no token remains in your client config:
 
 ```bash
 grep -E 'eyJ|S1_CONSOLE_API_TOKEN|S1_HEC_TOKEN|VIRUSTOTAL_API_KEY' ~/Library/Application\ Support/Claude/claude_desktop_config.json || echo "clean"
@@ -1102,7 +1137,7 @@ done
 |---|---|---|
 | Server key | `"sentinelone-mcp"` | `"s1-secops-mcp"` |
 | Dispatcher argument | `sentinelone-mcp` | `s1-secops-mcp` |
-| Image | `s1-mcps:1.2.x` | `sentinelone/secops-mcps:1.7.0` via the launcher |
+| Image | `s1-mcps:1.2.x` | `sentinelone/secops-mcps:1.7.1` via the launcher |
 | purple-mcp variables | `PURPLEMCP_CONSOLE_BASE_URL`, `PURPLEMCP_CONSOLE_TOKEN` | `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN` in the keychain. purple-mcp is no longer in the image; Purple AI questions are the built-in `purple_ai_query` tool |
 
 Delete outright: `SDL_XDR_URL`, `SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_READ_KEY`, `SDL_LOG_WRITE_KEY`. Nothing replaces them. The console API token authorises every SDL operation, and the SDL base is derived from `S1_CONSOLE_URL` as `<console>/sdl`.
@@ -1152,4 +1187,4 @@ cp claude_desktop_config.json.bak claude_desktop_config.json
 
 **Back to 1.5.7.** Restore the `.bak-` config copy that `install` saved before the 1.6.0 upgrade (it still has the `purple-mcp`, `virustotal` and `shodan` entries), or run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:1.5.7` for the `s1-secops-mcp` entry alone. Then restart the client. The 1.6.0 launcher refuses the removed server names, so restoring those three entries also needs the 1.5.7 launcher.
 
-**Rollback target: `1.4.10`.** `sentinelone/secops-mcps` carries `1.7.0`, `1.6.9`, `1.6.8`, `1.6.7`, `1.6.6`, `1.6.5`, `1.6.4`, `1.6.3`, `1.6.2`, `1.6.1`, `1.6.0`, `1.5.7`, `1.5.6`, `1.5.5`, `1.5.4`, `1.5.3`, `1.5.2`, `1.5.1`, `1.5.0` and `1.4.10`; tags are immutable, so `:1.4.10` is the exact earlier build. Any image before `1.5.5` has no read-only mode: every tool can write, whatever `S1_READ_ONLY` says. Note that 1.4.10 reads tokens from the config `env` block or a `credentials.json`, so rolling back puts plaintext tokens back on disk. Once you return to 1.5.x, delete the backup and run `s1-secops-mcp forget` only if you also want the keychain entries gone.
+**Rollback target: `1.4.10`.** `sentinelone/secops-mcps` carries `1.7.1`, `1.7.0`, `1.6.9`, `1.6.8`, `1.6.7`, `1.6.6`, `1.6.5`, `1.6.4`, `1.6.3`, `1.6.2`, `1.6.1`, `1.6.0`, `1.5.7`, `1.5.6`, `1.5.5`, `1.5.4`, `1.5.3`, `1.5.2`, `1.5.1`, `1.5.0` and `1.4.10`; tags are immutable, so `:1.4.10` is the exact earlier build. Any image before `1.5.5` has no read-only mode: every tool can write, whatever `S1_READ_ONLY` says. Note that 1.4.10 reads tokens from the config `env` block or a `credentials.json`, so rolling back puts plaintext tokens back on disk. Once you return to 1.5.x, delete the backup and run `s1-secops-mcp forget` only if you also want the keychain entries gone.

@@ -45,7 +45,7 @@ strings were written against.
 ## How to determine which case a source is in
 
 Inspect a sample event for the presence of `message` and `parser`. Anchor every query on a field
-filter; a query that opens with a bare `*` returns HTTP 500.
+filter; a query that opens with a bare `*` returns HTTP 400.
 
 Which anchor to use depends on how far the source has been onboarded:
 
@@ -159,7 +159,7 @@ and do not invent a parser name to attach to the source.
 ## Related
 
 - `../SKILL.md`, *Gate 0*: the short decision table, hit before authoring.
-- `../SKILL.md`, *Common gotchas*: the parser sees only `message` and `parser`; ingest-time
+- `../SKILL.md`, *Common errors*: the parser sees only `message` and `parser`; ingest-time
   attributes are invisible to formats and rewrites.
 - `onboarding-learnings.md`: activation latency, account-level parser scope, sourcetype binding.
 - `../../sdl-solutions/references/data-source-onboarding.md`, Step 0: the same gate as an

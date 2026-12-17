@@ -1,7 +1,7 @@
 # Account and site licences
 
 How to set an account's and a site's SKUs, add-ons and licence settings through the Mgmt API.
-Measured with a global-scope token, October 2026.
+Measured with a global-scope token.
 
 ## Order: account first, then site
 

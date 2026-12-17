@@ -194,7 +194,7 @@ test('case_alerts add reports alerts that stayed in another case', async () => {
   }, async () => {
     const out = JSON.parse(await TOOL.case_alerts.handler({ action: 'add', caseId: 'c1', alertIds: ['a1', 'a2'] }));
     assert.deepEqual(out.added, ['a1']);
-    assert.deepEqual(out.notAdded, [{ alertId: 'a2', inCase: { id: 'c9', publicId: 'P9', name: 'Other' } }]);
+    assert.deepEqual(out.notAdded, [{ alertId: 'a2', inCase: { id: 'c9', publicId: 'P9', name: 'Other', mdr: false } }]);
   });
 });
 

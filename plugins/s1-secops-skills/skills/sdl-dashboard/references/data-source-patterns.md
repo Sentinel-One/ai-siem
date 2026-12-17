@@ -55,17 +55,15 @@ event.category in ('process', 'file', 'ip', 'dns', 'indicators', 'logins', 'url'
 
 ### Third-party sources
 
-```text
-dataSource.vendor = 'Microsoft'        // O365, Azure AD
-dataSource.name = 'FortiGate'          // field namespaces differ per event.type, validate each type separately before authoring panels
-                                       // traffic:   src_endpoint.ip, dst_endpoint.ip, app_name (populated), unmapped.action, traffic.bytes_out/in
-                                       // vpn:       unmapped.srcip (NOT src_endpoint.ip which is null), unmapped.action, unmapped.dstip
-                                       // app-ctrl:  app_name is null (not promoted by marketplace parser); extract via two-pass parse from message field
-                                       // All types: unmapped.action for the raw action string
-dataSource.name = 'Okta'               // unmapped.eventType='user.session.start', status='FAILURE'/'SUCCESS', actor.user.name, src_endpoint.ip, src_endpoint.location.country
-dataSource.name = 'Zscaler Internet Access'   // http_request.url.categories
-metadata.product.name = 'SharePoint'
-```
+Use one of these source filters per query:
+
+| Source filter | Fields to know |
+|---|---|
+| `dataSource.vendor = 'Microsoft'` | O365, Azure AD |
+| `dataSource.name = 'FortiGate'` | Field namespaces differ per `event.type`: validate each type before authoring panels. Traffic: `src_endpoint.ip`, `dst_endpoint.ip`, `app_name`, `unmapped.action`, `traffic.bytes_out` / `traffic.bytes_in`. VPN: `unmapped.srcip` (`src_endpoint.ip` is null), `unmapped.action`, `unmapped.dstip`. App control: `app_name` is null with the marketplace parser; extract it with a two-pass `parse` of `message`. All types: `unmapped.action` holds the raw action string. |
+| `dataSource.name = 'Okta'` | `unmapped.eventType='user.session.start'`, `status='FAILURE'` / `'SUCCESS'`, `actor.user.name`, `src_endpoint.ip`, `src_endpoint.location.country` |
+| `dataSource.name = 'Zscaler Internet Access'` | `http_request.url.categories` |
+| `metadata.product.name = 'SharePoint'` | |
 
 Re-validate every third-party source schema in Step 2b of session init:
 field namespaces vary by parser version and tenant.

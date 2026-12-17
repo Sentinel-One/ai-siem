@@ -170,7 +170,7 @@
         {
           "graphStyle": "heatmap",
           "title": "Identity Logon Activity by User [heatmap]",
-          "query": "dataSource.name='Identity' unmapped.type='Logon Success' user.name=* user.name != ''\n| group EventCount=count() by user_name=user.name, timestamp=timebucket('1h')\n| filter EventCount > 0\n| filter user_name in ('OktaService', 'THEBORG-1AUE$', 'THEBORG-116O$', 'WIN-1LHT45GN058$', 'GREAT-HALLDC$', 'WAYNETOWER-PROX$', 'DC01$', 'DC$', 'SYSTEM', 'svc_adconnector', 'DC-WIN11-PROX$', 'jeanluc', 'DC-WIN11X1-PROX$', 'FILESERVER2019$', 'Robin')\n| transpose user_name on timestamp",
+          "query": "dataSource.name='Identity' unmapped.type='Logon Success' user.name=* user.name != ''\n| group EventCount=count() by user_name=user.name, timestamp=timebucket('1h')\n| filter EventCount > 0\n| filter user_name in ('OktaService', 'THEBORG-1AUE$', 'THEBORG-116O$', 'WIN-1LHT45GN058$', 'GREAT-HALLDC$', 'WAYNETOWER-PROX$', 'DC01$', 'DC$', 'SYSTEM', 'svc_adconnector', 'CORP-DC01$', 'jdoe', 'CORP-DC02$', 'CORP-FS01$', 'Robin')\n| transpose user_name on timestamp",
           "colorScheme": "red",
           "colorSchemeOrder": "standard",
           "numberOfRanges": 5,

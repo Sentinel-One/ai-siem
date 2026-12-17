@@ -243,7 +243,7 @@ class WorkflowApiMeasuredFacts(unittest.TestCase):
         self.assertRegex(self.api, r"Omitted, it returns 10 rows")
         self.assertIn("limit=2000", self.api)
         self.assertRegex(self.api, r"only `name__contains` is honoured")
-        self.assertRegex(self.api, r"`name`,\s+`search` and `query` are silently ignored")
+        self.assertRegex(self.api, r"`name`,\s+`search` and `query` are not read")
         self.assertIn("{id, workflow: {...}, actions: [{id, integration_id, type}]}",
                       self.api)
         self.assertIn("row.workflow", self.api)
@@ -553,9 +553,9 @@ class November2026HAFieldFindings(unittest.TestCase):
         for text in (self.blocks, self.catalog):
             self.assertNotRegex(text, r'"type":\s*"data_formation"')
             self.assertNotRegex(text, r'"action_type":\s*"data_formation"')
-        self.assertIn("never reached GA", self.blocks)
+        self.assertIn("is not a released action type", self.blocks)
         self.assertIn("No `data_formation` action", self.rules)
-        self.assertIn("`data_formation` never reached GA", self.skill)
+        self.assertIn("`data_formation` is not a released action type", self.skill)
 
     def test_activity_trigger_must_be_automatic(self):
         self.assertIn("Activity triggers are automatic only", self.blocks)

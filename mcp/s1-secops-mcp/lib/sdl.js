@@ -794,7 +794,10 @@ export function datatableContent(columnNames, rows) {
   return Buffer.from(JSON.stringify({ columnNames, rows: clean }), 'utf-8');
 }
 
-/** Parse CSV text (RFC 4180 quoting) into {columnNames, rows}; the first record is the header. */
+/**
+ * Parse CSV text (RFC 4180 quoting) into {columnNames, rows}; the first record is the header.
+ * Rows end at CRLF, LF or a lone CR (old Mac line endings); line breaks inside quotes are kept.
+ */
 export function parseCsv(text) {
   const records = [];
   let row = [], field = '', i = 0, quoted = false;
@@ -811,7 +814,7 @@ export function parseCsv(text) {
     if (c === '"' && field === '') { quoted = true; i++; continue; }
     if (c === ',') { row.push(field); field = ''; i++; continue; }
     if (c === '\r' && s[i + 1] === '\n') { i++; continue; }
-    if (c === '\n') { row.push(field); records.push(row); row = []; field = ''; i++; continue; }
+    if (c === '\n' || c === '\r') { row.push(field); records.push(row); row = []; field = ''; i++; continue; }
     field += c; i++;
   }
   if (quoted) throw new Error('CSV has an unterminated quoted field');

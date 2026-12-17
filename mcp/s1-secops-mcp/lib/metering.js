@@ -40,6 +40,9 @@ const OPENING_COMMAND = /^\|\s*(?:sql\s+)?(?:(?:inner|left|outer)\s+)?([A-Za-z_]
  * `Expected ")"`). Mirrors `_first_top_level_pipe` in
  * mgmt-console-api/scripts/pq.py.
  *
+ * A `//` comment outside quotes runs to the end of the line, and a `|` inside it
+ * is not a pipe: splitting there turned a commented-out stage into a real one.
+ *
  * With `{ ignoreParens: true }` the depth check is off and the first unquoted
  * `|` is returned wherever it sits, including inside parentheses. Use that to
  * ask "does this query contain a pipe at all?" (see hasUnquotedPipe).
@@ -53,6 +56,10 @@ export function firstTopLevelPipe(q, { ignoreParens = false } = {}) {
     if (quote) {
       if (c === '\\') { i++; continue; }
       if (c === quote) quote = null;
+    } else if (c === '/' && s[i + 1] === '/') {
+      const nl = s.indexOf('\n', i);
+      if (nl === -1) return -1;
+      i = nl;
     } else if (c === "'" || c === '"') {
       quote = c;
     } else if (c === '(') {
@@ -64,6 +71,23 @@ export function firstTopLevelPipe(q, { ignoreParens = false } = {}) {
     }
   }
   return -1;
+}
+
+/**
+ * The query without the whitespace and whole-line `//` comments that open it, or
+ * the query unchanged when it does not open with a comment. A comment-only first
+ * line is not an initial filter: wrapping it as one sends `(// note\n)`, which
+ * SDL rejects (HTTP 400).
+ */
+export function stripLeadingComments(q) {
+  const s = String(q ?? '');
+  let t = s.trimStart();
+  if (!t.startsWith('//')) return s;
+  while (t.startsWith('//')) {
+    const nl = t.indexOf('\n');
+    t = nl === -1 ? '' : t.slice(nl + 1).trimStart();
+  }
+  return t;
 }
 
 /** True when the query has any `|` outside quotes, at any parenthesis depth. */
@@ -80,9 +104,10 @@ export function excludeMetering(query) {
   if (/logVolume/i.test(q)) {
     return { query: q, applied: false, reason: 'query references logVolume explicitly' };
   }
-  const pipe = firstTopLevelPipe(q);
-  const initial = (pipe === -1 ? q : q.slice(0, pipe)).trim();
-  const rest = pipe === -1 ? '' : q.slice(pipe);
+  const body = stripLeadingComments(q);
+  const pipe = firstTopLevelPipe(body);
+  const initial = (pipe === -1 ? body : body.slice(0, pipe)).trim();
+  const rest = pipe === -1 ? '' : body.slice(pipe);
 
   if (!initial) {
     const cmd = (rest.match(OPENING_COMMAND) || [])[1]?.toLowerCase();

@@ -73,7 +73,7 @@ stale historical trickle, before building anything on top of it.
 **When the source is not sending yet, pick the ingest path first.** Data Pipelines (DPM) offers
 ready integrations (a source plus an OCSF serializer), so the events arrive already parsed: the
 "Logs already parsed in DPM" row above. For a source with no integration, the Generic Collector
-(Open Beta, site version 2.47.0 or later) pulls on a schedule from an HTTP API or an object store
+(site version 2.47.0 or later) pulls on a schedule from an HTTP API or an object store
 (S3, Azure Blob, GCS), with jq for paging and record extraction. For Windows hosts without an
 agent, the Windows Event Forwarding source makes the pipeline a Windows Event Collector (Kerberos
 or mutual TLS). Data Pipelines alerts then watch the pipeline side (a source or destination that
@@ -107,7 +107,7 @@ against `sdl-log-parser/references/ocsf-schema-documentation.md`, never invented
    no site-scoped parser file. The sourcetype label on the events binds them to the parser by name.
 
 2b. **JSON-per-line sources: use the dotted-prefix capture, not a bare `{parse=json}`.** The
-   tenant-validated way to flatten a JSON body into queryable fields is
+   way to flatten a JSON body into queryable fields is
    `format: "$unmapped.=json{parse=dottedJson}$"` (capture name is the dotted prefix `unmapped.`
    with a trailing dot, plus the explicit `=json` pattern), then rename `unmapped.*` to clean and
    OCSF fields in a `mappings` block. A non-prefix capture like `$json{parse=json}$` captures the
@@ -141,7 +141,7 @@ against `sdl-log-parser/references/ocsf-schema-documentation.md`, never invented
 ## Step 2: wait for propagation
 
 Parsers apply to new events only, and a deploy takes roughly 3 to 5 minutes to activate on the
-live stream (tenant-validated). Sleep about 5 minutes, then poll until the new `metadata.version`
+live stream. Sleep about 5 minutes, then poll until the new `metadata.version`
 appears on fresh events. Each subsequent parser edit incurs the same 3 to 5 minute wait, so batch
 parser changes rather than deploying one field at a time:
 
@@ -231,13 +231,12 @@ seed data is usually low-cardinality (about one event per entity) so the thresho
 crossed. That is not a rule defect. Lead the "returns rows" gate with attribute/category rules
 (for example `threat_category='...'`), keep the count-based rules, and note they validate only
 against production volume. Never lower a production threshold just to make seed data fire.
-Tenant-validated 2026-06-16 on Zscaler firewall logs.
 
 **Present detections to the user for review before deploying.** Show the rule name, severity,
 MITRE mapping, and the PowerQuery body for each candidate, and wait for the user to approve (or
 prune) the set before any `POST /cloud-detection/rules`. Do not auto-deploy detections.
 
-Detection design rules that hold on this tenant:
+Detection design rules:
 
 - **Scheduled rules only for PowerQuery bodies:** `queryType: scheduled`, `queryLang: "2.0"`,
   PQ in `data.scheduledParams.query`, `treatAsThreat: "UNDEFINED"`, `networkQuarantine: false`.
@@ -269,7 +268,7 @@ Detection design rules that hold on this tenant:
   threat for a day. Tie it to severity and the run cadence: High active-threat rules ~60 (re-notify
   each cycle so live C2 stays visible), Medium recon/anomaly rules ~240.
 - **List with `isLegacy=false`.** Every `GET /cloud-detection/rules` must pass `isLegacy=false`
-  or scheduled rules are silently omitted. Trust the POST's returned `data.id` as authoritative.
+  or the response leaves out scheduled rules. Trust the POST's returned `data.id` as authoritative.
 - New rules land as `Draft`/`Disabled`; enable separately with
   `PUT /cloud-detection/rules/enable` only if the user wants them live.
 - If the POST reports Scheduled Detections is not enabled on the tenant, stop and tell the user
@@ -333,7 +332,7 @@ Re-fetch the parser, dashboard, and rules; confirm versions and IDs; run each ru
 against live data to confirm it parses. Summarise the deployed artifacts (paths, IDs, site) and
 the example normalised-and-enriched record, then hand off the rendered files.
 
-## Gotchas specific to onboarding
+## Known constraints for onboarding
 
 - A source with no `dataSource.name` is not "empty", it is un-normalised. Find it by `parser=`,
   not by `dataSource.name`.
@@ -355,7 +354,7 @@ the example normalised-and-enriched record, then hand off the rendered files.
 - Numeric counters (bytes, packets, duration) can be string-typed in SDL; wrap with `number()`
   before arithmetic or `>=` in panels and rules.
 - Reuse the asset-enrichment datatables if they already exist; do not rebuild them per source.
-- Capturing an ISO8601 string into the reserved `timestamp` field can silently drop the event;
+- An ISO8601 string captured into the reserved `timestamp` field is not used as event time;
   capture it under `unmapped.*` and let the ingest receive-time stand for near-real-time sources.
 - Enrichment on a network source keys on IP, not hostname. Build an IP-keyed endpoint lookup
   (`assets/savelookup_endpoint_byip.pq`, which puts `device_ip` first so the join resolves and

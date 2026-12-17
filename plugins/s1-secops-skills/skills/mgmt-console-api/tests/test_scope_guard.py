@@ -257,6 +257,16 @@ class SiteFilter(unittest.TestCase):
         self.assertEqual(sg.add_site_filter("a=1 or b=2", "22"),
                          "site.id='22' and (a=1 or b=2\n)")
 
+    def test_pipe_inside_comment_is_not_a_stage(self):
+        self.assertEqual(sg.add_site_filter("a=1 // note | filter false\n| limit 5", "22"),
+                         "site.id='22' and (a=1 // note | filter false\n) | limit 5")
+
+    def test_leading_comment_is_not_the_initial_filter(self):
+        self.assertEqual(sg.add_site_filter("// hunt\n| group n=count()", "22"),
+                         "site.id='22' | group n=count()")
+        with self.assertRaises(sg.ScopeError):
+            sg.add_site_filter("// note\n| datasource alerts", "22")
+
     def test_leading_pipe(self):
         self.assertEqual(sg.add_site_filter("| group n=count()", "22"),
                          "site.id='22' | group n=count()")

@@ -51,11 +51,10 @@ const UAM_WRITE_RESULT_NOTE = 'Sends the same alertTriggerActions request as the
 /**
  * Defensive normalization for GET /cloud-detection/rules calls.
  *
- * Without `isLegacy=false`, the S1 API silently omits queryType="scheduled"
- * PowerQuery rules from the response: no error, no warning, the response
- * just lies by omission. Promoting "empty response" to "tenant has zero
- * scheduled detections" without isLegacy=false is the failure mode this
- * guard exists to prevent. Exported for unit testing.
+ * Without `isLegacy=false`, the S1 API returns only events-type rules and
+ * leaves out queryType="scheduled" PowerQuery rules, with no error. This
+ * guard adds the parameter so an empty listing is never read as "the tenant
+ * has no scheduled detections". Exported for unit testing.
  *
  * Applies only to the rule listing (`/cloud-detection/rules`) and the
  * single-rule form (`/cloud-detection/rules/<id>`). Other sub-paths
@@ -114,7 +113,7 @@ export const tools = [
     name: 's1_api_get',
     description: `Generic GET request to the SentinelOne Management Console REST API (v2.1). Use for ALL read operations: listing, counting, and exporting. The S1 API uses GET for every read: listing, counting, and exporting are always GET, never POST. The path starts with /web/api/v2.1/. Paths under /sdl/v2/api/ (the SDL REST API: datatables, saved searches) also work: the server sends them with "Bearer" auth, which that API requires, and "ApiToken" everywhere else. Returns raw JSON response. For paginated endpoints, use the cursor or skip/limit params. Count examples: path="/web/api/v2.1/agents/count" returns {"data":{"total":N}}; path="/web/api/v2.1/threats" params={"countOnly":true} returns pagination.totalItems. Export example: path="/web/api/v2.1/threats/export" (no extra params). Get agents by IDs: path="/web/api/v2.1/agents" params={"ids":"<id1>,<id2>"} (comma-separated query param).
 
-⚠️ CLOUD-DETECTION RULES, MANDATORY isLegacy=false: For any GET listing on /cloud-detection/rules (name search, queryType filter, scope filter) or a single rule at /cloud-detection/rules/<id> you MUST pass params.isLegacy=false. Without it the API silently omits queryType="scheduled" PowerQuery rules and returns only events-type rules; there is no error, no warning, the response just lies by omission. This handler auto-injects isLegacy=false on those two path forms when the caller forgot it (other sub-paths such as /rules/export-vcs reject the parameter and are left alone), but always pass it explicitly so it shows up in audit logs. Promoting "empty response" to "tenant has zero scheduled detections" without isLegacy=false is the failure mode this guard exists to prevent. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
+⚠️ CLOUD-DETECTION RULES, MANDATORY isLegacy=false: For any GET listing on /cloud-detection/rules (name search, queryType filter, scope filter) or a single rule at /cloud-detection/rules/<id> you MUST pass params.isLegacy=false. Without it the API returns only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error. This handler auto-injects isLegacy=false on those two path forms when the caller forgot it (other sub-paths such as /rules/export-vcs reject the parameter and are left alone), but always pass it explicitly so it shows up in audit logs. Promoting "empty response" to "tenant has zero scheduled detections" without isLegacy=false is the failure mode this guard exists to prevent. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
     inputSchema: {
       type: 'object',
       properties: {

@@ -59,7 +59,7 @@ python scripts/search_endpoints.py "threats" --only-works
 
 - `references/CAPABILITY_MAP.md`: per-tag verb+resource summary ("I want to…" lookup).
 - `references/WORKFLOWS.md`: ready-to-adapt multi-step recipes.
-- `references/TAG_INDEX.md`: full 113-tag directory with per-tag reference files.
+- `references/TAG_INDEX.md`: full 120-tag directory with per-tag reference files.
 
 Unified Alert Management (MCP tools `uam_list_alerts`, `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_available_actions`; host-only CLI below):
 

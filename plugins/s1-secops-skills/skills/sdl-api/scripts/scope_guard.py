@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne API.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.12"
+USER_AGENT = "s1-secops-skills/1.4.13"
 
 ENV_SCOPE = "S1_SCOPE"
 ENV_MAX = "S1_MAX_TENANT_ACCOUNTS"
@@ -380,6 +380,11 @@ def _first_top_level_pipe(q: str) -> int:
                 continue
             if c == quote:
                 quote = None
+        elif c == "/" and q[i + 1:i + 2] == "/":
+            nl = q.find("\n", i)
+            if nl == -1:
+                return -1
+            i = nl
         elif c in ("'", '"'):
             quote = c
         elif c == "(":
@@ -396,6 +401,19 @@ _OPENING = re.compile(r"^\|\s*(?:(?:sql\s+)?(?:inner|left|outer)\s+)?([A-Za-z_]+
 _NO_SITE = {"join", "union", "datasource", "dataset", "inputlookup"}
 
 
+def strip_leading_comments(q: str) -> str:
+    """The query without the whitespace and whole-line // comments that open it, or the query
+    unchanged when it does not open with a comment. A comment-only first line is not an initial
+    filter: wrapping it as one sends (// note\n), which SDL rejects (HTTP 400)."""
+    t = q.lstrip()
+    if not t.startswith("//"):
+        return q
+    while t.startswith("//"):
+        nl = t.find("\n")
+        t = "" if nl == -1 else t[nl + 1:].lstrip()
+    return t
+
+
 def add_site_filter(query: str, site_id: Optional[str]) -> str:
     """AND site.id='<siteId>' into the initial filter (the LRQ API has no site field)."""
     q = str(query or "")
@@ -404,9 +422,10 @@ def add_site_filter(query: str, site_id: Optional[str]) -> str:
     if not re.fullmatch(r"\d+", str(site_id), re.ASCII):
         raise ScopeError("invalid_scope", f"Site id must be numeric, got {str(site_id)[:30]!r}.")
     term = f"site.id='{site_id}'"
-    pipe = _first_top_level_pipe(q)
-    initial = (q if pipe == -1 else q[:pipe]).strip()
-    rest = "" if pipe == -1 else q[pipe:]
+    body = strip_leading_comments(q)
+    pipe = _first_top_level_pipe(body)
+    initial = (body if pipe == -1 else body[:pipe]).strip()
+    rest = "" if pipe == -1 else body[pipe:]
     if not initial:
         m = _OPENING.match(rest.lstrip())
         cmd = m.group(1).lower() if m else ""

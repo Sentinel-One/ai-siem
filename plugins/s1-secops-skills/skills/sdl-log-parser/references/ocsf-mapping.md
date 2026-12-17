@@ -205,7 +205,7 @@ rewrites: [
 ]
 ```
 
-Notes (**tenant-validated, April 2026**):
+Notes:
 
 - **Use ternary `a ? b : c`**. Nested `if(cond, a, b)` calls are rejected: `Unknown function 'if'`.
 - **Use `==` for equality**, not `=`.

@@ -161,10 +161,9 @@ test('s1_api_get description warns about isLegacy=false on /cloud-detection/rule
 });
 
 test('normalizeS1ApiGetParams auto-injects isLegacy=false on /cloud-detection/rules', async () => {
-  // Regression guard: without isLegacy=false the S1 API silently omits
-  // queryType="scheduled" PowerQuery rules and the caller gets a
-  // misleadingly-empty response. This was a repeated production failure
-  // before the auto-injection was added: do NOT remove this guard.
+  // Guard: without isLegacy=false the S1 API lists only events-type rules,
+  // so a caller asking for scheduled PowerQuery rules gets an empty list.
+  // Keep the auto-injection.
   const { normalizeS1ApiGetParams } = await import('../tools/mgmt-console.js');
 
   // 1. Missing isLegacy → injected as false

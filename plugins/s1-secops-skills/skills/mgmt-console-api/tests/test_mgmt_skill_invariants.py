@@ -76,9 +76,9 @@ class IsLegacyRule(unittest.TestCase):
         text = (SKILL_DIR / "references" / "detection-rules.md").read_text(
             encoding="utf-8")
         self.assertIn(
-            "Reached the limit of 300 enabled scheduled rules for this account. "
+            "Reached the limit of <N> enabled scheduled rules for this account. "
             "To raise it, contact support to request a higher limit.", text,
-            "the 300 enabled scheduled rules limit (code 4000010) detail text is gone")
+            "the enabled scheduled rules limit (code 4000010) detail text is gone")
         self.assertIn("4000010", text)
         self.assertRegex(text, r"(?i)count headroom before a bulk deploy")
         self.assertRegex(text, r"(?i)batches")
@@ -166,7 +166,7 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
             self.assertIn(sev, self.notes)
         self.assertIn("skip=1000", self.notes)
         self.assertIn("pagination.totalItems", self.notes)
-        self.assertRegex(self.notes, r"Filtering by `sources` \(array\) also works")
+        self.assertRegex(self.notes, r"Filtering by `sources` also works: a comma list")
         self.assertNotIn("To reach the full catalog, filter by `sources`", self.notes,
                          "the refuted sources-only catalog recipe is back")
 
@@ -186,6 +186,21 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
         self.assertRegex(self.notes, r"only data ingested after the rule is `Active`")
         self.assertRegex(self.notes, r"back-dated")
         self.assertRegex(self.notes, r"ingest time, not the event time")
+
+    def test_ids_are_sent_as_strings(self):
+        # Measured 2026-12-17: a 19-digit id rounded by a double-based client
+        # returns 400 "pg: no rows"; strings and exact integers both work.
+        self.assertIn("send strings", self.notes)
+        self.assertIn("error getting GDL rule by ID: pg: no rows", self.notes)
+
+    def test_settings_put_takes_one_of_core_and_autodefault(self):
+        self.assertIn("either core or autoDefault should be provided", self.notes)
+        self.assertRegex(self.notes, r"`On` and `Off`, case-sensitive")
+        self.assertRegex(self.notes, r"re-apply its managed rules")
+
+    def test_listing_requires_scope_level(self):
+        self.assertRegex(self.notes, r"`scopeLevel` is required")
+        self.assertRegex(self.notes, r"union of those sources")
 
     def test_audit_activity_and_asset_binding(self):
         self.assertIn("activityTypes=3776", self.notes)
@@ -355,6 +370,32 @@ class AssetInventoryGraphqlReference(unittest.TestCase):
                       "CNS Remediate", "CNS Secret Scanning (Daily)", "CNS Secret Scanning (Real-Time)",
                       "Admission Control", "CNS Detect"):
             self.assertIn(label, self.g)
+
+
+class MdrCasesInCaseManagement(unittest.TestCase):
+    """SentinelOne MDR cases: how to recognise them and the write guard (KB 000013174)."""
+
+    def setUp(self):
+        self.ref = (SKILL_DIR / "references" / "CASE_MANAGEMENT.md").read_text(encoding="utf-8")
+
+    def test_section_and_marker(self):
+        self.assertIn("## SentinelOne MDR cases", self.ref)
+        self.assertIn("`SentinelOne MDR` user", self.ref)
+        self.assertIn("GLOBAL", self.ref)
+        self.assertIn("`mdr: true`", self.ref)
+
+    def test_guard_and_escalation_facts(self):
+        self.assertIn("`allowMdrCase: true`", self.ref)
+        self.assertIn("`mdr_case`", self.ref)
+        self.assertRegex(self.ref, r"does not open an MDR escalation")
+        self.assertRegex(self.ref, r"MDR keeps triaging")
+
+    def test_visibility_and_contact_route(self):
+        self.assertRegex(self.ref, r"token scoped to one account or site does not see GLOBAL cases")
+        self.assertRegex(self.ref, r"`null` does not prove the alert is in no case")
+        self.assertRegex(self.ref, r"reply on the MDR\s+Support case")
+        self.assertRegex(self.ref, r"P3 Request For Information")
+        self.assertNotRegex(self.ref, r"Ask MDR questions through the collaboration space")
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ The `<candidate_*_field>` placeholders below should be replaced with the field n
 
 ## Recipe 1: "did user X send any mail in the last N days"
 
-This is the single most common M365 hunt, and the answer is rarely "yes/no" by itself; it's usually a count by operation type plus a rough cadence. The trap to avoid: assuming the user is a sender. If the address only appears as a recipient or in inbound mail content, the hunt should report a coverage gap rather than "no activity".
+This is the single most common M365 hunt, and the answer is rarely "yes/no" by itself; it's usually a count by operation type plus a rough cadence. The common error: assuming the user is a sender. If the address only appears as a recipient or in inbound mail content, the hunt should report a coverage gap rather than "no activity".
 
 ```text
 // Step A: does the address appear anywhere on this source?

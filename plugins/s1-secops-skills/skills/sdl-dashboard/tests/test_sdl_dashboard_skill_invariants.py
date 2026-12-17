@@ -105,7 +105,9 @@ class RenderingPitfallsAreStillDetected(unittest.TestCase):
         self.assertNotIn("P01", ids(psc.check(d, [])))
 
     def test_P02_unspaced_hyphen_arithmetic_is_flagged(self):
-        q = "dataSource.name='alert' | let spread = max-min | limit 1"
+        # A hyphen after a name defined earlier in the pipeline is HTTP 400 "ambiguous".
+        q = ("dataSource.name='alert' | group min=min(severity_id), max=max(severity_id) "
+             "| let spread = max-min | limit 1")
         d = dash({"graphStyle": "number", "title": "n", "query": q, "layout": LAYOUT})
         self.assertIn("P02", ids(psc.check(d, [])))
 
@@ -158,10 +160,10 @@ class RenderingPitfallsAreStillDetected(unittest.TestCase):
         d = dash({"graphStyle": "table", "title": "t", "query": q, "layout": LAYOUT})
         self.assertNotIn("P02", ids(psc.check(d, [])))
 
-    def test_P02_single_quoted_string_ending_in_a_backslash_closes_there(self):
-        # 'C:\Users\' must close at its own quote; otherwise the pairing flips and the real
-        # `max-min` after it is hidden inside a phantom string.
-        q = ("dataSource.name='alert' tgt.file.path contains 'C:\\Users\\' "
+    def test_P02_string_ending_in_an_escaped_backslash_closes_there(self):
+        # 'C:\\Users\\' (each backslash doubled) closes at its own quote, so the real
+        # `max-min` after it is still scanned.
+        q = ("dataSource.name='alert' tgt.file.path contains 'C:\\\\Users\\\\' "
              "| group total=count(), min=min(severity_id), max=max(severity_id) "
              "| let spread = max-min | filter kind = 'x' | limit 1")
         d = dash({"graphStyle": "number", "title": "n", "query": q, "layout": LAYOUT})

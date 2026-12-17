@@ -2,7 +2,7 @@
 
 These are real questions you can ask. Claude will pick the right skill automatically.
 
-**Keep them short.** The skills carry the constraints, so you do not have to. You never need to write "put the predicate in `where (...)`", "`now()` is nanoseconds", "use chained group not `estimate_distinct`", or "validate before deploying". Those are defaults. If you find yourself typing a constraint into a prompt, that is a bug in the skill, not a habit worth keeping, so raise it.
+**Keep them short.** The skills carry the constraints, so you do not have to. You never need to write "put the predicate in `where (...)`", "`now()` is nanoseconds", "use chained group not `estimate_distinct`", or "validate before deploying". Those are defaults. If you find yourself typing a constraint into a prompt, that is a gap in the skill, not a habit worth keeping, so raise it.
 
 ## Threat hunting
 
@@ -12,7 +12,7 @@ These are real questions you can ask. Claude will pick the right skill automatic
 - *"Find PowerShell scripts that encoded a Base64 command, group by endpoint"*
 - *"Show me the top 20 destination IPs for outbound connections from Windows servers this week"*
 - *"Write a STAR detection rule that fires when a script interpreter spawns a network tool"*
-- *"Impossible travel for the last 24 hours"* (geo-velocity in km/h, computed without the `| join` that silently reports an arbitrary pair)
+- *"Impossible travel for the last 24 hours"* (geo-velocity in km/h, computed without a `| join`, which would pair arbitrary rows)
 
 ## Proactive threat hunting (threat-hunter)
 
@@ -56,7 +56,7 @@ UQL and inventory, on `| datasource` rather than the event stream:
 - *"Build a SOC leader alert dashboard"*
 - *"Build a vulnerability management dashboard"*
 - *"Add an identity tab to `SOC Leader Alert Operations`"*
-- *"Fix the broken panels on `<dashboard>`"* (reaches the XDR scope trap, the visual's column contract and hyphens in transposed values on its own)
+- *"Fix the broken panels on `<dashboard>`"* (checks the XDR scope rule, the visual's column contract and hyphens in transposed values on its own)
 - *"This panel is blank but the query returns rows"*
 - *"Show me dashboards in this account that already use `| datasource`"*
 - *"Exact distinct count of assets with alerts"*
@@ -114,7 +114,7 @@ No alert ID at all (SWEEP mode, alert-agnostic):
 - *"Email the asset owner a form asking them to confirm they own the device and describe the activity"*
 - *"Collect a maintenance window and target scope from the change approver before running the remediation"*
 
-Requires platform S-26.2.6 or later. Field types are text, number, JSON, email, date, time and checkbox; there is no file upload. In the initial release the respondent needs view permission on the origin workflow, so this is for internal responders rather than arbitrary external recipients.
+Requires platform S-26.2.6 or later. Field types are text, number, JSON, email, date, time and checkbox; there is no file upload. The respondent needs view permission on the origin workflow, so this is for internal responders rather than arbitrary external recipients.
 
 **Autonomous SOC (auto-investigate and respond).** The canonical investigate-decide-respond pattern, with reusable response snippets and dynamic dispatch, lives in [hyperautomation/references/autonomous-soc-template.md](../skills/hyperautomation/references/autonomous-soc-template.md):
 

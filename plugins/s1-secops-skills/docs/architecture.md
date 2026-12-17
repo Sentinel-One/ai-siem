@@ -110,7 +110,7 @@ Any other MCP server runs next to s1-secops-mcp as its own entry in the client, 
 Each skill folder contains a `SKILL.md` that Claude reads when a relevant request triggers the skill. SKILL.md files encode:
 
 - API endpoint paths and required field schemas (confirmed against live API, not just swagger)
-- Non-obvious requirements, gotchas, and field-name traps discovered by testing
+- Non-obvious requirements and exact field names, confirmed by testing
 - MCP tool guidance (which tool to use for which operation); the MCP tools are the primary path
 - Host-only Python script reference for Claude Code or terminal use, where the scripts read the same environment variables or keychain entries
 

@@ -218,7 +218,7 @@ python3 "$skill_dir/scripts/postmortem/build_report.py" --standalone-md "$report
   --org "$organization" --team "$team" --accent-color '#475569'
 ```
 
-## Gotchas
+## Known constraints
 
 - REST agent filters use the console agent ID (`agent.id`, field `id` on an agent record). EDR uses `agent.uuid`. A matching display name alone cannot resolve a reimaged host.
 - `event.time` in exported EDR rows is epoch ms. Record UTC windows as ISO-8601. One-day slices make caps, retries and uncovered intervals visible.

@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.7.1 (image `sentinelone/secops-mcps:1.7.1`, plugin 1.4.13), 2026-12-17
+
+### s1-secops-mcp: added
+
+- SentinelOne MDR cases. MDR opens a case for each incident it escalates and owns its status, severity, verdict, assignee and alerts. `case_list`, `case_get` and `case_for_alert` mark these cases with `mdr: true`, and `case_get` explains how to work with one. `case_update`, `case_triage`, `case_alerts` and `case_assets` (remove) leave an MDR case untouched and return `mdr_case`, pointing to the MDR Support case for change requests; pass `allowMdrCase: true` when the user has confirmed the change. Notes, tasks, messages, watchers and files work as on any case.
+- MDR cases live at GLOBAL scope, which a token scoped to one account or site does not see. When `case_for_alert` finds no case, or `case_alerts` and `case_create` list an alert with no case, the result says the alert may still sit in an MDR case.
+
+### s1-secops-mcp: changed
+
+- `powerquery_run` lints a PQ query before sending it, with the rules of the `powerquery` skill's `pq_lint.py` (ported to `lib/pq-lint.js`, which returns identical findings). A query that SDL rejects, or that returns wrong rows without an error, is refused before any request, with each rule and its fix. Warnings come back in `lint.findings` and the query runs. `skipLint: true` sends the query as written. LOG queries are not linted. `tools/sync_pq_lint_rules.py` generates the rule data from the Python engine, and CI fails when the two differ.
+- `powerquery_run` reads a `|` inside a `//` comment as part of the comment when it adds the metering filter or a site filter, so a commented-out stage stays commented out, and comment lines that open a query are skipped before the filter is added, so they are never wrapped as the initial filter. The Python client (`pq.py`) and the scope guards in `mgmt-console-api`, `sdl-api` and `sdl-solutions` do the same.
+- `sdl_datatable_get_content` reads both kinds of Data Lake table: a table created from rows (JSON) and a table uploaded as a `.csv` file (CSV text). Both come back as `columnNames` and `rows`, with `format` set to `json` or `csv`. Anything that is not a table, such as an error page, comes back as a clear error.
+- The CSV reader, used for `.csv` tables and input files, takes CRLF, LF or a lone CR as the row break. Quote a cell that has to keep a carriage return.
+
+### Skills (plugin 1.4.13)
+
+- Case Management (`mgmt-console-api`): a SentinelOne MDR cases section covering how to recognise one, what MDR owns, how to reach MDR, escalation, alerts and GLOBAL visibility.
+- `soc-investigator`: an MDR case's verdict, notes and messages count as MDR's assessment. The investigator leaves MDR cases to MDR, never suggests assigning a case to MDR as an escalation, and on an account- or site-scoped token reads a `null` case as "no case visible".
+- `hyperautomation`: case write-backs check the assignee and leave MDR cases to MDR; request bodies that carry an array are built in jq; a `fixed` loop gives a hard limit on rounds.
+- Platform detection rules (`mgmt-console-api`): the listing takes `scopeLevel`; `sources` takes a comma list; send rule ids as strings; a settings call takes one of `core` and `autoDefault`, with `On` and `Off`; each settings call re-applies the managed rules.
+- Custom scheduled rules: 50 enabled per account by default, a soft limit the SentinelOne account team can raise (`mgmt-console-api` and `powerquery`).
+- Data Lake tables (`sdl-api`): the two content formats, the JSON document that create and put-content take, and the `Accept` header for the raw content GET.
+- `powerquery`: `scripts/pq_lint.py` lints a query offline before it runs (Python standard library only). Each rule is a rejection or a wrong result measured on a live tenant and names its regression case in `tests/live/pq_live_cases.json`. `--type scheduled` adds the Custom Detection checks and `--perf` / `--summary` add the performance and Summary Service checks. It warns on a quoted number inside `count()`, in a `| filter` after a group, or compared with a number computed by `let`, where SDL does not convert it: `=` and `>` match no rows and `!=` matches every row. A single regex backslash is an error only where it changes the regex (before a letter, a digit, an operator, or `-` inside `[...]`); before a dot it is a warning, and before `/`, `:` or `-` outside `[...]` it is not flagged. The skill's workflow lints before it runs, and the eval grader and the dashboard checker (`panel_safety_check.py` P01, P02, P05, P07) use the same rules.
+- PowerQuery facts in `powerquery` and `sdl-dashboard`: `sort ... desc` and `count_distinct()` return HTTP 400; `x not in (...)` returns 0 rows with one value and HTTP 400 with two or more; `== null` works inside `count()` and a `let` ternary; a single regex backslash is dropped, so write `'\\s'` or `r'\s'`; `a-b` is a name unless spaced; a `| group` after `| union` sees only the columns each branch outputs. The worked exclusion example in `sdl-solutions` doubles its backslashes.
+- The Python clients send `User-Agent: s1-secops-skills/1.4.13`.
+
 ## 1.7.0 (image `sentinelone/secops-mcps:1.7.0`, plugin 1.4.12), 2026-12-16
 
 ### s1-secops-mcp: added
@@ -537,7 +563,7 @@ Pier-Luc Charbonneau contributed the `powerquery_run` timing, completeness, expo
 - Rule 13: `first()` / `last()` need a `sort` earlier in the pipeline; prefer `min_by` / `max_by`. Same correction in the three identical `lrq-api.md` copies (powerquery, sdl-api, mgmt-console-api).
 - `| columns *` is rejected (HTTP 400); the O365 example and reference use `queryType: "LOG"` instead. The O365 recipe that used the banned `(field = *) ? a : b` form uses the bare-field ternary.
 - BANNED table: `count(distinct x)`, `count_distinct`, `date_format`, `bin`, `day_of_week`, `substring`, `lowercase` / `uppercase`, `replace_all`, `contains_any`, `f[0]`, `| columns *`, each with what to write instead. New verified-behaviours list (`pct()`, bare `limit`, default projection, unaliased group keys, `n / 0`).
-- Rule 21 known issue: `powerquery_run` in s1-secops-mcp 1.6.0 breaks queries with a subquery in the initial filter (`Expected ")"`). Workaround: write `tag != 'logVolume'` yourself, or `includeMetering: true`. The tool fix (split at the first top-level `|`) is planned for the next s1-secops-mcp release.
+- Rule 21 known issue: `powerquery_run` in s1-secops-mcp 1.6.0 fails on queries with a subquery in the initial filter (`Expected ")"`). Until the fix ships, write `tag != 'logVolume'` yourself, or `includeMetering: true`. The tool fix (split at the first top-level `|`) is planned for the next s1-secops-mcp release.
 - 12 new live regression cases. Backtest on 2026-11-05: 65 of 65 non-fixture cases pass with the query unchanged; through the 1.6.0 rewrite, the 16 subquery cases fail as described above and everything else passes. `tools/pq_live_regression.py --mcp-rewrite` reproduces the tool's rewrite.
 
 ### mgmt-console-api
@@ -702,7 +728,7 @@ No change to `s1-secops-mcp` or the image (1.5.6).
 ### Skills (plugin 1.3.14)
 
 - **sdl-log-parser: offline parser lint.** `scripts/lint_parser.py` checks a parser file against
-  22 known traps before deploy, with no tenant and no dependencies, and exits non-zero on any
+  22 known error patterns before deploy, with no tenant and no dependencies, and exits non-zero on any
   ERROR. `--new` for a parser being authored, `--json` / `--csv` for a directory report,
   `--rules` to list the checks. Every rule is backed by a live-tenant result: a bad and good
   parser pair, or the exact `putFile` rejection it predicts (R09, R19 to R22). SKILL.md adds it as
@@ -752,7 +778,7 @@ account-level token as the control.
 
 - **`scope` now narrows PowerQuery on a global or multi-account token.** `lrqRun` launched
   every query with `tenant: true` and sent the scope only as an `S1-Scope` header, which
-  `/sdl/v2/api/queries` ignores for a multi-account user. `scope: "<A>"` returned 19 accounts
+  `/sdl/v2/api/queries` does not apply for a multi-account user. `scope: "<A>"` returned 19 accounts
   (20 unscoped) and `scope: "<A>:<S>"` 29 account:site pairs. A scope is now sent as
   `tenant: false, accountIds: ["<A>"]`, and a site adds `site.id='<S>'` to the initial filter
   (the API has no site field). After the fix: 1 account and 1 account:site pair. On the
@@ -992,7 +1018,7 @@ From the S-26.2.x / S-26.3.x release-note review, each verified on a live S-26.3
 
 `edrStrict: true` sends the LRQ launch with a top-level `scheme: "edr"`. An unknown or wrongly
 cased EDR field (for example `Endpoint.name`) then fails with HTTP 400 `Unknown EDR field: ...`
-instead of silently returning 0 rows; correct fields return the same rows (6,709 with or without
+instead of returning 0 rows with no error; correct fields return the same rows (6,709 with or without
 it on the test query). Without it, and with an `i.scheme="edr"` filter inside the query, a typo
 still returns 0 rows. The parameter must be top level: inside `pq` the API answers 400
 `Invalid JSON`. Default off, so existing calls are unchanged.
@@ -1034,7 +1060,7 @@ before sending and names the key. The description shows the `tabName` shape and 
 ### `sdl_save_dashboard_layout` only moves and resizes panels
 
 Tested live on four dashboards: titles, markdown and queries in the payload were
-ignored, and only the layouts were applied, matched by position in the array. A
+not saved, and only the layouts were applied, matched by position in the array. A
 shorter payload changed nothing, and a longer one was refused ("Index 4 out of bounds
 for length 4"). The tool now reads the tab first and refuses a payload whose panel
 count differs. It also warns when content changes would be dropped. The description
@@ -1074,8 +1100,8 @@ deleted.
   `{"data": {...}}`, the hyperautomation skill's smoke-test example showed that
   correctly, and this tool adds the envelope itself, so pasting the documented
   example sent `{"data":{"data":{...}}}` and the API answered
-  `422 body.data.name Field required`, which reads like a broken workflow rather
-  than one extra level of nesting. Both artifacts were right in isolation and
+  `422 body.data.name Field required`, which points at the workflow rather
+  than at one extra level of nesting. Both artifacts were right in isolation and
   nothing ever executed one against the other.
 
   The tool now unwraps a wrapped payload when it is unambiguous, a `data` object
@@ -1095,7 +1121,7 @@ deleted.
 
 - **`ha_export_workflow` could not be scoped.** It sent no scope parameter, while
   `ha_import_workflow` already documents that an unscoped call on a scoped tenant
-  returns a misleading `403 Insufficient permissions`. It now accepts
+  returns `403 Insufficient permissions`. It now accepts
   `accountIds` / `siteIds`, and an unscoped 403 names scope as a possible cause
   instead of leaving the reader to conclude "missing role" and stop.
 
@@ -1354,7 +1380,7 @@ were not wrapped at all. **26 tools → 32.**
   24h, `site.id='<id>'` matched 60,410 events of which 510 carried the site id
   with a null `site.name`: `ActivityFeed` 172, `asset` 111, unattributed 99,
   `SentinelOne` 70, `Windows Event Logs` 48, `alert` 10. A `site.name` filter
-  silently drops alert and asset records. `site.id` is also the same value as
+  misses those alert and asset records. `site.id` is also the same value as
   the `S1-Scope` `siteId` and survives a site rename.
 - **New scope doctrine in `sdl-dashboard/SKILL.md`:** deployment scope and query
   scope are separate decisions, and a site-deployed dashboard scopes its panels
@@ -1536,7 +1562,7 @@ Correctness release from the 2026-07-29 defect review. Fixes two bugs that produ
 - **Write requests no longer auto-retry on 5xx.** Retry is restricted to idempotent methods (GET/HEAD); read-only POSTs (GraphQL queries, Purple AI launches) opt back in via `allowRetry`. HEC raw ingest no longer retries 5xx (no idempotency key); UAM ingest still retries because `metadata.uid` dedupes.
 - **`Retry-After` parsing hardened:** an HTTP-date value no longer collapses to `sleep(NaN)`; waits are validated and capped at 30s.
 - **`uam_add_note` returns the correct note** (matches by text, tiebreaks on newest `createdAt`) instead of assuming newest-last ordering.
-- **`uam_post_alert` schema help corrected** to require `class_uid 99602001` (the S1 Security Alert extension class); generic OCSF `2002` is silently dropped by the stitcher.
+- **`uam_post_alert` schema help corrected** to require `class_uid 99602001` (the S1 Security Alert extension class); the stitcher does not process generic OCSF `2002`.
 - **`ha_export_workflow` no longer implies it returns the archive** (metadata only).
 - **`powerquery_schema_discover` escapes single quotes** in the data-source name before building the V1 filter.
 
@@ -1577,7 +1603,7 @@ Supersedes 1.2.0, which was deprecated on npm. The 1.2.0 build shipped with a st
 
 ### Fixed (rebuild)
 
-- **`s1_api_get` now auto-injects `isLegacy=false` for `/cloud-detection/rules` listings.** Without `isLegacy=false` the S1 API silently omits `queryType="scheduled"` PowerQuery rules from the response; no error, no warning, the response just lies by omission. The handler now guards against this when the caller forgets, and the tool description loudly flags the requirement. This eliminates the "I see zero scheduled detections" failure mode that was producing wrong verdicts when listing Custom Detection rules. Same `1.1.0` version per the rebuild request.
+- **`s1_api_get` now auto-injects `isLegacy=false` for `/cloud-detection/rules` listings.** Without `isLegacy=false` the S1 API returns legacy rules only, so `queryType="scheduled"` PowerQuery rules are not in the response. The handler now adds the parameter when the caller leaves it out, and the tool description states the requirement. This eliminates the "I see zero scheduled detections" failure mode that was producing wrong verdicts when listing Custom Detection rules. Same `1.1.0` version per the rebuild request.
 
 ### Added
 

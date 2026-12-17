@@ -248,7 +248,7 @@ workflow.
 A while-loop that polls a status and breaks when done:
 
 - **loop node:** `data { action_type:"loop", loop_type:"while", number_of_iterations:"1",
-  object_to_iterate:null, is_parallel:false }`. For a while-loop `number_of_iterations` is ignored;
+  object_to_iterate:null, is_parallel:false }`. A while-loop does not stop at `number_of_iterations`;
   it loops until a `break_loop` fires.
 - The loop node's `connected_to` carries BOTH `{target:<first inner node>, custom_handle:"inner"}`
   AND `{target:<node after the loop>, custom_handle:null}` (the post-loop continuation). Omit the

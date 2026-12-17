@@ -29,6 +29,18 @@ CASES = [
     ("|  LEFT  JOIN a=(x=1), b=(y=2) on k", None),
     ("| leftover=1 | limit 5", "tag != 'logVolume' | leftover=1 | limit 5"),
     ("| union (a=1), (b=2)", None),
+    # A // comment runs to the end of the line: a pipe inside it is not a stage.
+    ("x=1 // note | filter false\n| group n=count()",
+     "tag != 'logVolume' and (x=1 // note | filter false\n) | group n=count()"),
+    ("x=1 // note | y", "tag != 'logVolume' and (x=1 // note | y\n)"),
+    # // inside a string is text, not a comment.
+    ("u contains 'http://a|b' | limit 5",
+     "tag != 'logVolume' and (u contains 'http://a|b'\n) | limit 5"),
+    # Comment lines that open the query are not an initial filter.
+    ("// hunt\n| group n=count() by x", "tag != 'logVolume' | group n=count() by x"),
+    ("// a\n  // b\nx=1 | limit 3", "tag != 'logVolume' and (x=1\n) | limit 3"),
+    ("// note\n| union (a=1), (b=2)", None),
+    ("// note\n| datasource alerts | limit 5", None),
 ]
 
 

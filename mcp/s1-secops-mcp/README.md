@@ -222,7 +222,7 @@ Parse `content[0].text` as JSON to get the actual data the tool returned. Tool-l
 
 ### Row / page limits (measured, not enforced)
 
-The `maxRows` (`powerquery_run`) and `first` (`uam_list_alerts`) parameters are soft client-side hints, not hard backend caps. Live-verified 2026-07-29:
+The `maxRows` (`powerquery_run`) and `first` (`uam_list_alerts`) parameters are soft client-side hints, not hard backend caps. Verified on a live tenant:
 
 - `powerquery_run` `maxRows`: default 1000, but not a ceiling. The LRQ engine returns as many rows as the query's own `| limit N` asks for. A `| limit 20000` query with `maxRows: 20000` returned 20,000 rows in a single response. For large results pass `outputFile` instead, which keeps every row on disk and returns a summary. `queryType: "LOG"` is different: the server caps it at `logLimit` (max 5000) per query or slice and reports `truncatedByServerCap`.
 - `uam_list_alerts` `first`: default 20, not enforced client-side. The UAM GraphQL backend accepts larger pages: `first: 500` returned 500 alerts with `pageInfo.hasNextPage: true`. Paginate with the returned `pageInfo.endCursor` via `after` rather than requesting one unbounded page.
@@ -313,7 +313,7 @@ carrying `default` to a non-optional field, so an absent value raises an error i
 taking the default. It validates against the schema's *output* type rather than its *input*
 type. Any MCP server that declares defaults is affected.
 
-**Workaround:** pass every parameter explicitly, including the ones you want at their
+**What to do:** pass every parameter explicitly, including the ones you want at their
 default value.
 
 **Affected tools and parameters:**

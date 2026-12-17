@@ -1,7 +1,7 @@
 # Playbook: Asset enrichment of raw logs
 
 Enrich ingested events with device and user context from the Singularity Asset Inventory. A
-thin source log such as `hostname=ABRAX username=adm.webb action=logon` becomes a contextualised
+thin source log such as `hostname=HOST01 username=adm.alice action=logon` becomes a contextualised
 event carrying OS, IP, agent UUID, site, AD principal, SID, group membership, privilege flag,
 asset criticality and risk factors, so an analyst can triage without leaving the event.
 
@@ -58,7 +58,7 @@ so the user only picks the row(s); the playbook renders the rest.
 | Open alerts | `datasource alerts` | hostname (assetName) or user | alert_open_count, alert_max_severity | `{{PREFIX}}AlertLookup` |
 | Cloud resource | `datasource assets from 'surface/cloud'` | hostname or instanceId | cloud_provider, cloud_account, region, instance_type | `{{PREFIX}}CloudLookup` |
 
-Device and User columns are tenant-validated. For Vulnerabilities, Misconfigurations, Alerts, and
+Device and User columns are tested end to end. For Vulnerabilities, Misconfigurations, Alerts, and
 Cloud, confirm the real source columns first with `| datasource <name> [from <dataset>] | limit 1`
 (field names vary by tenant), then map them into the builder. The aggregate sources
 (vulnerabilities, misconfigurations, alerts) group to one row per asset before savelookup:
@@ -74,8 +74,7 @@ Cloud, confirm the real source columns first with `| datasource <name> [from <da
 | savelookup '{{PREFIX}}VulnLookup'
 ```
 
-Note: `count(<predicate>)` is valid and counts the rows matching the predicate (live-verified
-2026-07-29 via LRQ); only the presence-test form `count(field=*)` errors. For presence counts use
+Note: `count(<predicate>)` is valid and counts the rows matching the predicate; only the presence-test form `count(field=*)` errors. For presence counts use
 `sum((field ? 1 : 0))`; predicate counts like `count(severity == 'CRITICAL')` above are fine as-is.
 
 ### Enrichment deployment mode (the second prompt)
@@ -94,8 +93,8 @@ full asset tables. Use ingest or query mode for the full tables; reserve auto fo
 `powerquery/references/automatic-lookups.md`.
 
 **A parser cannot query `datasource` directly: a lookup table is mandatory for parser mode.**
-Tenant-validated 2026-06-14: deploying a parser whose `computeFields` used
-`| datasource assets from 'surface/endpoint' | filter name = hostname | columns ...` was rejected at
+A parser whose `computeFields` uses
+`| datasource assets from 'surface/endpoint' | filter name = hostname | columns ...` is rejected at
 `putFile` with `400 "Used unsupported commands in parser: datasource"`. A parser's PQ subset is
 `columns, filter, let, lookup, parse` only; `datasource` is a pipeline source and is disallowed.
 So ingest-time enrichment must go through a materialized table (`savelookup` then `| lookup`); there
@@ -114,7 +113,7 @@ subqueries:
 | columns timestamp, hostname, username, device_os, device_site, device_crit
 ```
 
-Tenant-validated 2026-06-14: this enriched live SentinelOne endpoint events with OS/site/criticality
+This enriches live SentinelOne endpoint events with OS/site/criticality
 straight from the asset datasource, no datatable involved. Trade-off: it re-scans the asset
 datasource on every run (cost/latency) and works only in ad-hoc hunts and dashboards, NOT in parsers
 or alert-trigger bodies. Prefer it when the goal is zero stored tables and enrichment is only needed
@@ -126,14 +125,14 @@ Enriching context onto an event is separate from getting a detection ALERT to bi
 not "Unknown Device"). An events-type STAR rule binds the Target Asset automatically from a uid field on
 the event, so the enrichment has to stamp the right identifier plus a class.
 
-**Minimum: a uid field carrying the asset's identifier + a `class_uid`.** Tenant-tested 2026-06-14:
+**Minimum: a uid field carrying the asset's identifier + a `class_uid`.**
 
 - **Universal key, any asset type:** the **unified asset id** (the `id` from `datasource assets`,
   enriched as `device_assetid` / `user_assetid`) resolves the specific asset of any type. Stamp it into
-  `device.uid` (device / cloud) or `user.uid` (identity) with a `class_uid`. Confirmed: `user.uid` = a
-  user's unified id + class `3002` resolved the AD User `jdoe`; `device.uid` = a cloud resource's unified
-  id + class `6003` resolved an AWS CloudWatch Log Group; `device.uid` = a host's console agent id +
-  class `1007` resolved the host (medicalcenter, validated end to end via this template).
+  `device.uid` (device / cloud) or `user.uid` (identity) with a `class_uid`. Examples: `user.uid` = a
+  user's unified id + class `3002` resolves the AD User; `device.uid` = a cloud resource's unified
+  id + class `6003` resolves an AWS CloudWatch Log Group; `device.uid` = a host's console agent id +
+  class `1007` resolves the host (end to end with this template).
 - **Endpoints also accept the console agent id** (`device_agentid` = `agentId`) in `device.uid`. The
   parser template stamps `device.uid` from the first of `device_agentid` / `device_assetid`.
 - **`class_uid` is required** (no class → Unknown Device): an endpoint class (1xxx, e.g. `1007`) for
@@ -149,7 +148,7 @@ the event, so the enrichment has to stamp the right identifier plus a class.
 
 - **Parser-stamped (events rules):** the parser maps `device.uid` (or `user.uid` for an identity-centric
   source) from the enriched `*_assetid` and sets `class_uid` (`{{ENDPOINT_CLASS_UID}}`). Validated end to
-  end 2026-06-14 for devices.
+  end for devices.
 - **Scheduled rule + `entityMappings` (any source):** project `device_host` / `device_assetid` /
   `device_agentid` / `device_agentuuid` in `| columns` and set `entityMappings` on them. The general
   fallback that binds for network / identity / cloud sources.
@@ -224,9 +223,9 @@ suppression. Deploy scoped to the site:
 
 - Import: `POST /web/api/v2.1/hyper-automate/api/public/workflow-import-export/import?siteIds={{SITE_ID}}` with body `{ "data": <workflow> }`.
 - Publish in the SAME step as the import (an import is not complete until it is a Shared Draft): `POST /hyper-automate/api/v1/workflows/{id}/publish` (bodyless, `?siteIds={{SITE_ID}}`, returns `204`); it lands as an inactive Shared Draft.
-- **Bind the "SentinelOne SDL" connection (Bearer), NOT the "SentinelOne" mgmt connection.** The SDL query endpoint `/sdl/v2/api/queries` requires `Authorization: Bearer`. The mgmt connection signs as `ApiToken` and the action returns HTTP 500 "Header must start with Bearer". The "SentinelOne SDL" connection uses Bearer by default. Tenant-validated 2026-06-13.
+- **Bind the "SentinelOne SDL" connection (Bearer), NOT the "SentinelOne" mgmt connection.** The SDL query endpoint `/sdl/v2/api/queries` requires `Authorization: Bearer`. The mgmt connection signs as `ApiToken` and the action returns HTTP 500 "Header must start with Bearer". The "SentinelOne SDL" connection uses Bearer by default.
 
-## Gotchas
+## Known constraints
 
 - Single-quote slash dataset names: `from 'surface/identity'`, `from 'surface/endpoint'`.
 - `from identity` / `from device` are sparse; use the `surface/*` datasets for full attributes.

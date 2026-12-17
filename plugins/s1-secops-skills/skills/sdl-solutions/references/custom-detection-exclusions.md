@@ -75,13 +75,13 @@ Body shape (goes in `data.s1ql`):
 <base single-event filter> AND NOT (<EXCL_FIELD> in:anycase ('<val1>','<val2>',...))
 ```
 
-Worked example (encoded PowerShell, excluding engineering accounts), tenant-validated 2026-06-24:
+Worked example (encoded PowerShell, excluding engineering accounts):
 
 ```text
 dataSource.name = 'SentinelOne' AND event.type = 'Process Creation'
 AND src.process.name in ('powershell.exe','pwsh.exe')
-AND src.process.cmdline matches '(?i)\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\b'
-AND NOT (src.process.user in:anycase ('corp\jdoe','corp\asmith'))
+AND src.process.cmdline matches '(?i)\\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\b'
+AND NOT (src.process.user in:anycase ('corp\\jdoe','corp\\asmith'))
 ```
 
 Deploy envelope (render `assets/exclusion_detection_single_event.template.json`):
@@ -125,7 +125,7 @@ Sub-query body shape (each entry in `subQueries[]`):
 <base sub-query filter> AND NOT (<EXCL_FIELD> in:anycase ('<val1>','<val2>',...))
 ```
 
-Worked example (encoded-PowerShell spike per user, excluding engineering accounts). The base body is tenant-validated 2026-06-24; the full rule below (base + inline exclusion) was created and deleted on the <site> site 2026-07-01 to confirm it validates:
+Worked example (encoded-PowerShell spike per user, excluding engineering accounts). The full rule below (base + inline exclusion) passes the rule-create validator:
 
 ```json
 {
@@ -189,13 +189,13 @@ Chain more than one list by adding a second `lookup` + `filter` pair (for exampl
 allowlist AND a domain allowlist in the same rule). Use distinct join-variable names
 (`excl_asset`, `excl_domain`) so the two stages do not collide.
 
-All five operators are tenant-validated on Akamai DNS (2026-06-22):
+All five operators work on Akamai DNS data:
 `=:cidr` (51 internal RFC1918 + 1 scanner /32), `=:anycase` on a custom value (domain), `=:anycase`
 on a host-style field (`edge`: list entry `EDGE-NYC` matched `edge-nyc`, proving case-insensitivity,
 3,375 rows), `=:wildcard` (`api.%` matched `api.example.com` 3,074; `%.example.net` matched
 `app.example.net` 2,933), and exact `=` (`www.example.com`, 3,007).
 
-**STAR scheduled-rule operator support (tenant-confirmed).** The rule trigger validator accepts
+**STAR scheduled-rule operator support.** The rule trigger validator accepts
 `=`, `=:anycase`, and `left join`, but before the first `| group` (where an exclusion anti-join sits) it REJECTS `=:cidr` ("lookupType 'CIDR' is not supported") and
 `=:wildcard` ("lookupType 'WILDCARD' is not supported"). So a `=:cidr` or `=:wildcard` exclusion
 cannot live in a STAR scheduled rule. Options for those two: (a) run the detection from a
@@ -242,7 +242,7 @@ null asset.
 Single-event-path tokens (used only when the rule type is `events`): `{{DETECTION_NAME}}`,
 `{{DETECTION_DESCRIPTION}}`, `{{MITRE_TECHNIQUE}}`, `{{BASE_FILTER}}` (the boolean single-event
 filter, no pipes), `{{EXCL_FIELD}}` (the field the inline list matches, e.g. `src.process.user`),
-and `{{EXCL_LIST}}` (the quoted, comma-separated hardcoded values, e.g. `'corp\jdoe'`).
+and `{{EXCL_LIST}}` (the quoted, comma-separated hardcoded values, e.g. `'corp\\jdoe'`).
 
 Correlation-path tokens (used only when the rule type is `correlation`): `{{DETECTION_NAME}}`,
 `{{DETECTION_DESCRIPTION}}`, `{{ENTITY}}` (the correlation entity, e.g. `user`), `{{MATCH_IN_ORDER}}`
@@ -359,7 +359,7 @@ at account scope (the inline single-event and correlation variants may stay site
 rules land Disabled. Validate by running the body once through the LRQ
 runner, confirm it parses and returns the expected rows, then enable with
 `PUT /web/api/v2.1/cloud-detection/rules/enable`. The rule shows `Activating` then `Active` within
-about an hour. List rules with `isLegacy=false` or scheduled PowerQuery rules are silently omitted.
+about an hour. List rules with `isLegacy=false`, or the response leaves out scheduled PowerQuery rules.
 
 ## Step 4 (optional): refresh the list on a schedule
 
@@ -390,8 +390,8 @@ The dashboard doubles as the tuning tool: a single value dominating "top exclude
 climbing "excluded over time" is the signal to review whether the list is too broad and is hiding
 something real.
 
-**Dashboard readability rules (do not regress).** (1) No markdown banner panels, on this tenant
-`graphStyle: "markdown"` renders as an empty "Untitled" box; put context in the dashboard-level
+**Dashboard readability rules (do not regress).** (1) No markdown banner panels: a
+`graphStyle: "markdown"` panel can render as an empty "Untitled" box; put context in the dashboard-level
 `description`, which renders under the title. (2) Never give a number panel a `suffix` that repeats
 its title (title "Excluded (suppressed)" + value "17,478 suppressed" is redundant). Use
 `options.format: "commas"` for counts and reserve `suffix` for a real unit the title lacks, such as
@@ -408,7 +408,7 @@ panel. Read back the lookup table. Confirm the rule exists (GET with `isLegacy=f
 dashboard is present. Summarise the deployed artifacts (table path, rule id, dashboard path,
 scope), the total / excluded / kept counts, and the top suppressed values.
 
-## Gotchas
+## Known constraints
 
 - **`from <table>` takes the literal filename.** If the file is `dnsExclDomains.csv`, write
   `from dnsExclDomains.csv` (keep the `.csv`). A bare name can miss the file, and
@@ -437,7 +437,7 @@ scope), the total / excluded / kept counts, and the top suppressed values.
   tab anyway. Alert creation itself is unaffected and still uses the console API token. The alert MUST use
   `class_uid 99602001` (S1 Security Alert), top-level `resources[]`, `metadata.version "1.6.0-dev"`,
   observables carrying `typeName`, and `state_id`/`s1_classification_id`. Generic OCSF `class_uid 2002`
-  returns HTTP 202 but is silently dropped (this was the real bug). Also remember the async LRQ
+  returns HTTP 202 but creates no alert. Also remember the async LRQ
   launch+poll pattern (capture `id` + `X-Dataset-Query-Forward-Tag`, then GET for `data.values`). Full
   field list is in the `hyperautomation` skill.
 

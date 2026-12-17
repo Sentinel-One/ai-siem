@@ -18,7 +18,7 @@ This guide assumes no prior exposure to Claude Skills, MCP, or Cowork. It covers
 
 ### The 30-second version
 
-A **skill** is a folder containing a `SKILL.md` file that teaches Claude how to do a specific job correctly. The SKILL.md encodes confirmed API field names, validated procedures, gotchas, and the right tool to call for each operation. When your request matches a skill's trigger description, Claude loads that skill on demand and follows it.
+A **skill** is a folder containing a `SKILL.md` file that teaches Claude how to do a specific job correctly. The SKILL.md encodes confirmed API field names, validated procedures, constraints, and the right tool to call for each operation. When your request matches a skill's trigger description, Claude loads that skill on demand and follows it.
 
 You don't pick skills manually. You describe the outcome you want in plain English, and Claude routes to the right skill (or several) automatically.
 
@@ -26,7 +26,7 @@ You don't pick skills manually. You describe the outcome you want in plain Engli
 
 Without a skill, Claude has to guess at the things every API has too many of: field names, endpoint paths, required parameters, output shapes, version-specific behaviour. Guessing produces plausible-looking but broken code, wrong field references, and hallucinated fields. Skills replace guesswork with knowledge that has been validated against a live tenant.
 
-For SentinelOne specifically: the Management Console exposes 843 operations across 120 tags. The SDL API has its own auth model, log ingest format, and configuration filesystem. PowerQuery has reserved-field rewrites, type-locked columns, and a per-call deadline that aggregates can blow through. STAR rules have one schema; PowerQuery Alerts have another. Skills capture all of this so Claude doesn't have to rediscover it on every request.
+For SentinelOne specifically: the Management Console exposes 843 operations across 120 tags. The SDL API has its own auth model, log ingest format, and configuration filesystem. PowerQuery has reserved-field rewrites, type-locked columns, and a per-call deadline that long aggregates can exceed. STAR rules have one schema; PowerQuery Alerts have another. Skills capture all of this so Claude doesn't have to rediscover it on every request.
 
 ### The three-layer mental model
 
@@ -112,7 +112,7 @@ The moment you start a chat in `PrincipalSOCAnalyst`, Claude reads `CLAUDE.md` a
 2. **Pulls open alerts in parallel** while enumeration runs.
 3. **For any non-OCSF source it discovers, runs schema discovery** before authoring any query against it.
 
-This isn't filler. It's why the answers you get later are correct: Claude never reuses cached field names from a previous session because parsers, reserved-field rewrites, and ingestion changes can drift between sessions.
+This isn't filler. It's why the answers you get later are correct: Claude never guesses field names. It reads them from a per-project schema cache that expires and is refreshed per source, because parsers, reserved-field rewrites, and ingestion changes drift over time.
 
 ### Three first prompts to try
 

@@ -77,8 +77,8 @@ Put the entity (host or user) in the first column: it names the alert's resource
   Group and filter on the tactic id.
 - **Retire the original.** When converting a STAR rule, disable it once the watchdog is verified so
   the detection does not alert twice.
-- **MITRE goes on the indicator.** Only `finding_info.related_events[].attacks[]` is read; the same
-  array on `finding_info` is ignored.
+- **MITRE goes on the indicator.** UAM reads `finding_info.related_events[].attacks[]` only, not the
+  same array on `finding_info`.
 
 ## Verify
 

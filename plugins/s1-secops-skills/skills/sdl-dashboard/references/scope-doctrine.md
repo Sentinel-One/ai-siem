@@ -1,6 +1,6 @@
 # Scope doctrine
 
-Moved out of `SKILL.md` to keep it under the 500-line authoring limit. The content is unchanged.
+Companion to the "Scope doctrine" section of `SKILL.md`.
 
 ## Scope doctrine: where the dashboard lives vs. what its queries read
 
@@ -19,14 +19,14 @@ Do not infer the exception from convenience. If the deployment scope is a site a
 
 ### Use `site.id`, never `site.name`
 
-`site.name` is a lossy scoping filter. Measured on `<console>` 2026-08-17 for one site:
+`site.name` is a lossy scoping filter. Example, one site:
 
 | Filter | Events matched |
 |---|---|
 | `site.id='9876543210987654321'` | 60,410 |
 | of those, rows where `site.name` is null | **510** |
 
-Breakdown of the 510 that a `site.name` filter would silently drop: `ActivityFeed` 172, `asset` 111, unattributed source 99, `SentinelOne` 70, `Windows Event Logs` 48, **`alert` 10**.
+Breakdown of the 510 that a `site.name` filter would drop without an error: `ActivityFeed` 172, `asset` 111, unattributed source 99, `SentinelOne` 70, `Windows Event Logs` 48, **`alert` 10**.
 
 So `site.name` drops alert and asset records, which is exactly what a SOC dashboard leans on, with no error and no empty panel to hint at it. `site.id` also:
 
@@ -53,4 +53,4 @@ python3 scripts/panel_safety_check.py dash.json --site-id 9876543210987654321 \
 
 Markdown tiles, `alerts_table` and `distribution` panels are exempt: they have no PQ to scope.
 
-**Two deploy-time traps that mimic failure** (detail in `references/deployment.md`): `createDashboardV2` defaults `public` to false and owns the object as the API service user, so the dashboard is invisible in the console to a human even at the right scope. Pass `isPublic: true`. And dashboard names reject `( ) [ ] { } : , & ' % #` with only `Invalid name` as the error; letters, digits, space, `-`, `_`, `.` and `/` are accepted.
+**Two deploy-time behaviours that look like failure** (detail in `references/deployment.md`): `createDashboardV2` defaults `public` to false and owns the object as the API service user, so the dashboard is invisible in the console to a human even at the right scope. Pass `isPublic: true`. And dashboard names reject `( ) [ ] { } : , & ' % #` with only `Invalid name` as the error; letters, digits, space, `-`, `_`, `.` and `/` are accepted.

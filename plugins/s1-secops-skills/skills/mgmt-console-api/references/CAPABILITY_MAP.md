@@ -187,7 +187,7 @@ Symbols: L=list (GET collection), G=get-one (GET /{id}), C=count (GET /count or 
 
 ## Paths that do not exist
 
-These paths produce HTTP 404 and have never been in the v2.1 spec. They look plausible but are wrong; do not use them:
+These paths produce HTTP 404 and are not in the v2.1 spec. They look plausible but are wrong; do not use them:
 
 | Wrong path | Correct alternative |
 |---|---|

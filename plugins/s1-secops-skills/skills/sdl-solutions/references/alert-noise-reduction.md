@@ -173,21 +173,20 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
    `dataSource.name='<<NOISY_SOURCE>>' <<ALERT_FILTER>> | group n = count() by <<ACTION_FIELD>> | sort -n | limit 10`.
    Any non-`<<MITIGATED_VALUE>>` rows mean the source has started passing the signature: re-triage it
    and update or retire the auto-resolve flow.
-   **Native alternative: Automatic alert actions (platform S-26.3.4).** The console now has rules
+   **Native alternative: Automatic alert actions (platform S-26.3.4).** The console has rules
    that run actions on alerts matching your conditions, at site, account or global scope, with a
    preview of the historical alerts a rule would have matched. Ranked rules (only the
    highest-ranked match runs, for mitigation-type actions) and Independent rules (run on every
    match, for assign / add-note / status actions). For a simple "resolve with a note when product =
    X and signature = Y and action = blocked" condition, offer this as the lower-maintenance option.
-   It is **console-only**: no API was found for it (not in the UAM GraphQL schema or the REST spec,
-   checked 2026-10-05), so the skill cannot create or verify the rule. Recommend the conditions,
+   It is **console-only**: it has no API in the UAM GraphQL schema or the REST spec, so the skill cannot create or verify the rule. Recommend the conditions,
    let the user create it in the console, and keep the HA flow for anything the console conditions
    cannot express, for the mandatory mitigation guard, or when the deployment must be automated.
 
-   **One-off clean-up of an existing backlog.** Bulk actions now take up to 10,000 alerts per
+   **One-off clean-up of an existing backlog.** Bulk actions take up to 10,000 alerts per
    selection (S-26.3.4). A filter-based `alertTriggerActions` call returns
-   `TriggerActionsScheduled` and runs asynchronously; re-read the alerts to confirm (verified
-   2026-10-05: a note added to 3,657 alerts in one call). Same mitigation-guard rule applies: the
+   `TriggerActionsScheduled` and runs asynchronously; re-read the alerts to confirm (one call can
+   add a note to thousands of alerts). Same mitigation-guard rule applies: the
    filter must include the action/disposition condition.
 3. **Optional exclusion lookup / correlation rule.** Use the `custom-detection-exclusions` solution
    for a maintainable CSV anti-join, or a scheduled PowerQuery detection for the preserve-as-signal
@@ -215,9 +214,9 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
 - Do not tune for alerts an analyst raised by hand from Event Search (Mark as alert, Mark as
   suspicious, Mark as threat): no rule stands behind them, so there is nothing to suppress. Leave
   them out of the noisiest-signature ranking. For a suspicious or threat mark the title is not a
-  signature either: in the measured case it was the file name followed by a behavioural
+  signature either: in one observed case it was the file name followed by a behavioural
   indicator. Those alerts carry `finding_info.analytic.name='Deep Visibility Command'` and no
-  `finding_info.analytic.uid` (measured); for Mark as alert, check the console's Initiated by.
+  `finding_info.analytic.uid`; for Mark as alert, check the console's Initiated by.
 - Do not add an exclusion for alerts on the Remote Shell session itself on Windows Agent 26.2 or
   later: the fix is enabling Live Security Updates (LunarWin263-2.1 or later). An exclusion on the
   Remote Shell host process would hide every command run through the session.

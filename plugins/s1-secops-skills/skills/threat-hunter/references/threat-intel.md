@@ -36,7 +36,7 @@ list, say so once in the run summary and the report's limitations:
    fields. A step the library does not cover becomes a hunt in a private pack (`S1_HUNT_PACKS_DIR`,
    `references/continuous-operation.md`), written against roles, validated with `hunt_compile.py
    validate`, and run once before it joins scheduled runs. Package queries name fields from their
-   author's schema; running them as written produces silent zero rows on a tenant whose parser differs.
+   author's schema; running them as written returns zero rows, without an error, on a tenant whose parser differs.
 3. Read each step's `on_empty`: an empty result is "no evidence" only when the log it needs is
    collected here. When the registry has no source of that kind, the step goes in the coverage annex as
    "cannot see".

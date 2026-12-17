@@ -147,7 +147,7 @@ for r in live_rows:
 A pair active in baseline but with zero events in live is a silence
 signal. The basic z-score formula handles this naturally: `(0 - avg) / sd`
 is negative; if `avg/sd >= 2`, the pair is statistically silent. But the
-join in block 3 silently drops missing pairs, so you need an explicit
+join in block 3 drops missing pairs without an error, so you need an explicit
 walk over the baseline keys.
 
 ```python
@@ -297,7 +297,7 @@ dataSource.name = '<source>'
 
    The rule is DoW-stratified: `dow` is computed with
    `strftime(timestamp, '%a')` (`day_of_week()` does not exist in
-   PowerQuery: Unknown function, live-verified 2026-07-29) and is
+   PowerQuery: Unknown function) and is
    included in both the group-by AND the lookup join key. The lookup
    table from step 1 must be keyed on `(action, principal, dow)` with
    `dow` stored in the same `%a` format, not just `(action, principal)`.
@@ -310,7 +310,7 @@ dataSource.name = '<source>'
 ## Geo-velocity (impossible travel in km/h)
 
 Same genre as the rest of this file: a rate computed from telemetry. The difference is that
-the obvious implementation is wrong on this engine and fails silently, so the shape below is
+the obvious implementation gives wrong results with no error, so the shape below is
 not a style preference.
 
 **Never pair rows to find the fastest hop.** `| join` zips the two sides roughly one-to-one

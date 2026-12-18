@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - DIRTYWRAP CVE-2026-145930 discovery pack
+
+- Community query pack under `queries/community/audit/DIRTYWRAP_Lookup/` with a read-only RemoteOps Linux discovery script and `metadata.yaml` for CVE-2026-145930 (DIRTYWRAP / kTLS) exposure indicators.
+
 ### Added - s1-secops-mcp 1.7.3 and s1-secops-skills plugin 1.4.13: detection-lab skill, sharper PowerQuery lint
 
 - detection-lab (new skill, by Maxie Chubb, Kolin Giuliano and Prithvi Moses): builds one custom detection from the tenant's real fields, proves it fires with a real UAM alert on a test scope, places and tunes it on evidence, and brings in detections.ai detections, hunt packages and indicators, with IOC store pushes proven by a canary match. Guides: [Detection lab](plugins/s1-secops-skills/docs/detection-lab.md) and [detections.ai to SentinelOne](plugins/s1-secops-skills/docs/detections-ai.md).

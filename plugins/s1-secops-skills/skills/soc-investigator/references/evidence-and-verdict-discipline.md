@@ -82,8 +82,24 @@ hunter's conclusion.
 **Alerts on a Remote Shell session.** From Windows Agent 26.2, Remote Shell runs through a new
 console host. On endpoints without Live Security Update LunarWin263-2.1 (pre-installed from Windows
 Agent 26.3.1), detection logic can flag the session itself, including on domain controllers.
+
+What a session looks like on a Windows Agent 26.3.3 domain controller (measured):
+
+- Process chain: `SentinelRemoteShellHost.exe` (in `C:\Program Files\SentinelOne\Sentinel Agent
+  <version>\`, signed by SentinelOne, SYSTEM) starts `C:\Windows\System32\conhost.exe`, which
+  starts `powershell.exe -NoProfile -NoExit -EncodedCommand ...` as `nt authority\system`. Commands
+  typed in the session are children of that `powershell.exe`. `conhost.exe` as the parent of the
+  shell is the marker of a session.
+- At session start, before anything is typed, the shell's storyline carries behavioural
+  indicators such as `PersistentEncodedCommand`, `ObfuscatedPSCommand`, `LSASSMemoryAccessed` and
+  AMSI indicators, and the platform rule "Potential PowerShell Encoded Command" (Info) raised an
+  alert in that storyline.
+- The agent record's `inRemoteShellSession` reads `true` while a session is open.
+
 Before reading such an alert as hands-on-keyboard activity, check:
 
+- the process chain above (`SentinelRemoteShellHost.exe` then `conhost.exe` then the shell), and
+  whether the alert's storyline is the session shell's;
 - the agent version, and whether Live Security Updates are enabled;
 - that a console user opened a Remote Shell session to that agent at that time: in
   `dataSource.name='ActivityFeed'`, activity `3201` (session created) and `3203` (session ended)
@@ -141,7 +157,7 @@ closing.
 
 On Windows Agent 26.3 and later, an alert's severity is calculated only from the detection logic that
 is active, and each indicator carries the time it fired. For the same activity, expect more alerts at
-Informational and fewer at Medium and above than older agents produce. A High+ filter, or an
+Informational and fewer at Medium and above than agents before 26.3 produce. A High+ filter, or an
 unfiltered UAM query (which hides Informational alerts), therefore shows less of the picture on these
 agents. Include Informational when you count or compare alerts across agent versions, and pivot to
 Event Search from the indicator time.
@@ -149,7 +165,7 @@ Event Search from the indicator time.
 ## PowerQuery syntax rules (non-negotiable)
 
 - Sort descending `| sort -field`; ascending `| sort field`. Never `sort field desc`.
-- Never a bare `*` as the initial filter (HTTP 500). Use a field-presence check like
+- Never a bare `*` as the initial filter (HTTP 400). Use a field-presence check like
   `event.time=*` or `dataSource.name=*`.
 - Never `| head N` (invalid, 500). Use `| limit N`.
 - `field contains 'x'` errors; use `field contains:anycase("x")`.

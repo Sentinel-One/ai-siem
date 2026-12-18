@@ -148,7 +148,7 @@ Query must reduce to a single number (use `group count()`, `estimate_distinct()`
 
 > **No "millions" (or thousands) number format.** SDL number panels scale only via `format: "auto"` (which may render K/M/B); there is no explicit millions option. To force a specific unit, divide in the query and label the title: `... | group ev = count() | let Events_M = ev / 1000000 | columns Events_M | limit 1` with title `"Total Events (M)"`. Always carry the unit (GiB, events, min, count, ratio) in the title or `suffix`, a number panel renders only a bare value.
 >
-> **Options, stick to the minimal set.** Production reference dashboards only set `{format, precision, suffix}`. Fields like `backgroundColor` and `color` are documented in some places but are not consistently honoured by the renderer, at best silently ignored, at worst the panel renders blank or hangs. Do not add them until tested against the specific tenant.
+> **Options, stick to the minimal set.** Production reference dashboards only set `{format, precision, suffix}`. Fields like `backgroundColor` and `color` are documented in some places but are not consistently applied by the renderer: they may have no effect, or the panel may render blank or hang. Do not add them until tested against the specific tenant.
 
 With trend indicator (S-25.1.5+):
 
@@ -194,7 +194,7 @@ Query must return at least one text column and one numeric column. Good for per-
 
 `graphStyle`: `"heatmap"`
 
-A 2D matrix where color intensity is the aggregated value of each cell. As of S-26.x the x-axis can be **time OR a category**, and cells can carry **in-cell data labels**. Distinct from `honeycomb` (free-form hex cells). In every mode the **anchor column** (the field named after `on` in `transpose`) becomes the x-axis, and the transposed field's values become the y-axis rows.
+A 2D matrix where color intensity is the aggregated value of each cell. The x-axis can be **time OR a category**, and cells can carry **in-cell data labels**. Distinct from `honeycomb` (free-form hex cells). In every mode the **anchor column** (the field named after `on` in `transpose`) becomes the x-axis, and the transposed field's values become the y-axis rows.
 
 **Two x-axis modes:**
 
@@ -203,7 +203,7 @@ A 2D matrix where color intensity is the aggregated value of each cell. As of S-
 | Time (classic) | timebuckets | `... \| group <m>=count() by <yCat>, timestamp=timebucket('1h') \| transpose <yCat> on timestamp` | omit (or `"time"`) |
 | Categorical | a category column | `... \| group <m>=count() by <xCat>, <yCat> \| transpose <yCat> on <xCat>` | `"grouped_data"` |
 
-**Heatmap options (live-confirmed on S-26.x, captured from what the SDL UI writes):**
+**Heatmap options (as the SDL UI writes them):**
 
 | Key | Value | Effect |
 |---|---|---|
@@ -213,7 +213,7 @@ A 2D matrix where color intensity is the aggregated value of each cell. As of S-
 | `"colorSchemeOrder"` | `"standard"` \| `"inverted"` | Direction of the ramp; `"inverted"` flips which end is the hot color. |
 | `"linkConfig"` | `{ "template": "<url>" }` | Make cells click-through to a URL, e.g. a pre-filtered Unified Alerts view. |
 
-**Categorical heatmap example** (alerts severity x product, data labels + click-through, live-validated):
+**Categorical heatmap example** (alerts severity x product, data labels + click-through):
 
 ```json
 {

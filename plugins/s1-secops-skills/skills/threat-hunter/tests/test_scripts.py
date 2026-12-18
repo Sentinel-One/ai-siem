@@ -218,6 +218,42 @@ class CveRankTests(unittest.TestCase):
             self.assertIsNone(capped)
             self.assertIn("--max-cves", reason)
 
+    def test_hosted_target_reads_and_labels_maturity(self):
+        base, hosted = cve_rank.requests(), cve_rank.requests(target="hosted")
+        self.assertTrue(all(r["tool"] == "vuln_search" and "body" not in r for r in hosted))
+        names = [r["name"] for r in hosted]
+        self.assertIn("maturity_high", names)
+        self.assertIn("maturity_functional", names)
+        self.assertNotIn("maturity", names)
+        # Every other set sends the same filters, sort and page size to either tool.
+        same = {r["name"]: r["body"]["variables"] for r in base if r["name"] != "maturity"}
+        for r in hosted:
+            if r["name"] in same:
+                self.assertEqual(r["arguments"], same[r["name"]], r["name"])
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "p1.json"
+            lean = {"id": "f1", "name": "Type confusion in V8", "severity": "HIGH", "status": "NEW",
+                    "asset": {"id": "a-ws-1", "name": "ws-1", "type": "Windows desktop"},
+                    "cve": {"id": "CVE-2024-22222", "epssScore": 0.2, "exploitedInTheWild": False, "riskScore": 5.0},
+                    "software": "Google Chrome"}
+            page.write_text(json.dumps({"edges": [{"node": lean}], "pageInfo": {"hasNextPage": True}, "totalCount": 7}))
+            self.assertEqual(cve_rank.total_count(page), 7)
+            nxt, err = cve_rank.next_request("maturity_high", [page], target="hosted")
+            self.assertIsNone(err)
+            self.assertEqual(nxt["arguments"]["filters"][-1]["match"]["values"], ["CVE-2024-22222"])
+            proc = run("cve_rank.py", "rank", "--maturity-high", page, "--out", Path(tmp) / "out.json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            record = json.loads((Path(tmp) / "out.json").read_text())["ranked"][0]
+            self.assertEqual((record["priority"], record["exploitMaturity"]), ("P2", "HIGH"))
+            self.assertEqual(record["software"], ["Google Chrome"])
+        functional = cve_rank.label_maturity([{"cve": {"id": "CVE-2024-33333", "epssScore": 0.1}}], "FUNCTIONAL")
+        result = cve_rank.rank(functional, [], None, None, hc.load_library(pack_paths=[])["playbooks"])
+        self.assertEqual(result["ranked"][0]["priority"], "P3")
+        reads, _ = cve_rank.asset_requests(result, {"P3"}, target="hosted")
+        self.assertEqual((reads[0]["tool"], reads[0]["cve"]), ("vuln_search", "CVE-2024-33333"))
+        self.assertIn({"fieldId": "assetType", "stringIn": {"values": ["Container Image"]}, "isNegated": True},
+                      reads[0]["arguments"]["filters"])
+
     def test_asset_reads_and_host_targeting(self):
         books = hc.load_library(pack_paths=[])["playbooks"]
         kev = [self.node("CVE-2024-11111", "ws-1")]

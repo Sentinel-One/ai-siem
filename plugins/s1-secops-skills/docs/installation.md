@@ -6,7 +6,7 @@ The `s1-secops-mcp` server ships in one Docker image, `sentinelone/secops-mcps`.
 
 Other MCP servers (the VirusTotal hosted MCP, SentinelOne's open-source purple-mcp, another threat-intel provider) are optional and install from their official sources: [connect-optional-tools.md](./connect-optional-tools.md).
 
-The same steps in condensed form are in the [README Quick start (Docker)](../README.md#1-quick-start-docker). The full Docker reference (tags, troubleshooting flowchart, CLAUDE.md override, building from source) is [`docker.md`](./docker.md). Every credential, the resolution order and the security model are in [`credentials.md`](./credentials.md).
+The full Docker reference (tags, troubleshooting flowchart, CLAUDE.md override, building from source) is [`docker.md`](./docker.md). Every credential, the resolution order and the security model are in [`credentials.md`](./credentials.md).
 
 - [Prerequisites](#prerequisites)
 - [Step 1: Install the launcher and store credentials](#step-1-install-the-launcher-and-store-credentials)
@@ -60,11 +60,11 @@ What `install` does, in order (safe to re-run):
 
 1. Copies the launcher to `~/.local/bin/s1-secops-mcp-launch.sh` (Windows: `%USERPROFILE%\bin\s1-secops-mcp-launch.ps1`) and clears the download quarantine flag. On macOS this keeps it out of `~/Documents`, `~/Desktop` and `~/Downloads`, where privacy protection stops Claude Desktop's `/bin/sh` from running it (`Operation not permitted` in the MCP log).
 2. Adds the `s1-secops-mcp` entry to `claude_desktop_config.json` (Step 2) with the launcher's real path, keeps every other server and setting, removes older `purple-mcp`, `virustotal` and `shodan` entries that ran this launcher (servers you added yourself with other commands are kept), and saves the previous file as `claude_desktop_config.json.bak-<date>`. A config that is not valid JSON is left untouched and reported.
-3. Pulls `sentinelone/secops-mcps:1.6.8`, or warns that Docker is not running.
+3. Pulls `sentinelone/secops-mcps:1.7.3`, or warns that Docker is not running.
 4. If no console token is stored for the profile, runs `setup`: it prompts for each value without echo and stores it in the OS keychain under service `sentinelone-mcp`, account `default:<NAME>`.
 5. Prints whether s1-secops-mcp is configured read-only (the default) or with write enabled, and which built-in tools are on, for example `Built-in tools: Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`.
 
-> **Read-only by default (1.5.5 and later).** s1-secops-mcp refuses every tool call that would change your tenant (alert status, verdicts and notes, dashboards, parsers, lookup tables, Hyperautomation workflows, ingest) until you opt in. Investigation, hunting and reporting need nothing more. To deploy content or triage alerts from Claude, run `install` again with `--read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. Read [read-only.md](./read-only.md) before you enable write.
+> **Read-only by default.** s1-secops-mcp refuses every tool call that would change your tenant (alert status, verdicts and notes, dashboards, parsers, lookup tables, Hyperautomation workflows, ingest) until you opt in. Investigation, hunting and reporting need nothing more. To deploy content or triage alerts from Claude, run `install` again with `--read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. Read [read-only.md](./read-only.md) before you enable write.
 
 Values: `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `S1_HEC_INGEST_URL`, `S1_HEC_TOKEN` (SDL Log Write Key) and `S1_SCOPE`, plus the optional `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` for the built-in threat-intel tools (press Enter to skip either). What each one is for: [credentials.md → The values](./credentials.md#the-values).
 
@@ -108,7 +108,7 @@ On macOS the output looks like this, with your own home folder in place of `<hom
   "mcpServers": {
     "s1-secops-mcp": {
       "command": "<home>/.local/bin/s1-secops-mcp-launch.sh",
-      "args": ["--image", "sentinelone/secops-mcps:1.6.8", "s1-secops-mcp"]
+      "args": ["--image", "sentinelone/secops-mcps:1.7.3", "s1-secops-mcp"]
     }
   }
 }
@@ -125,7 +125,7 @@ On Windows the entry uses the PowerShell launcher (`powershell -NoProfile -Execu
   "command": "powershell.exe",
   "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
            "<home>\\bin\\s1-secops-mcp-launch.ps1",
-           "-Image", "sentinelone/secops-mcps:1.6.8", "s1-secops-mcp"]
+           "-Image", "sentinelone/secops-mcps:1.7.3", "s1-secops-mcp"]
 }
 ```
 
@@ -141,15 +141,15 @@ Optional: to get `outputFile` results (bulk query exports, binary downloads, wor
 - The built-in VirusTotal tools (`ti_vt_lookup`, `ti_vt_relationship`) use the stored `VIRUSTOTAL_API_KEY`, and the Shodan tools (`ti_shodan_host`, `ti_shodan_dns`) use `SHODAN_API_KEY`. Each pair is listed only when its key is stored. Tool details: [mcp-tools.md](./mcp-tools.md).
 - Region URLs vary. Look up your region in the [SentinelOne Endpoint URLs by Region](https://community.sentinelone.com/s/article/000004961) article.
 - Your organisation uses a different threat-intel provider? Add that provider's MCP from its official source next to `s1-secops-mcp`: [connect-optional-tools.md](./connect-optional-tools.md). The skills are written provider-agnostic.
-- Every install is pinned. There is no `:latest`, and the repository has immutable tags enabled, so `1.6.1` always means the same bytes.
+- Every install is pinned. There is no `:latest`, and the repository has immutable tags enabled, so `1.7.3` always means the same bytes.
 - s1-secops-mcp is read-only by default. `purple_ai_query` and the built-in threat-intel tools are read-only, so they always run. Details: [read-only.md](./read-only.md).
-- Third-party components, licenses and service terms: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), or `docker run --rm sentinelone/secops-mcps:1.6.8 notices`.
+- Third-party components, licenses and service terms: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), or `docker run --rm sentinelone/secops-mcps:1.7.3 notices`.
 
 ---
 
 ## Step 3: Install the plugin
 
-The plugin bundles all nine skills in a single file. Download `s1-secops-skills-vX.Y.Z.plugin` from [ai-siem `plugins/s1-secops-skills/dist/`](../dist/).
+The plugin bundles all ten skills in a single file. Download `s1-secops-skills-vX.Y.Z.plugin` from [ai-siem `plugins/s1-secops-skills/dist/`](../dist/).
 
 In the Claude desktop app:
 
@@ -158,9 +158,9 @@ In the Claude desktop app:
 3. Click **Browse plugins**
 4. Upload the `.plugin` file
 
-All nine skills install in one step. No individual skill configuration needed.
+All ten skills install in one step. No individual skill configuration needed.
 
-If the plugin upload fails, install individual `.skill` files from the same `dist/` folder. The nine are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`.
+If the plugin upload fails, install individual `.skill` files from the same `dist/` folder. The ten are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`, `detection-lab.skill`.
 
 ---
 
@@ -175,6 +175,8 @@ If the plugin upload fails, install individual `.skill` files from the same `dis
 5. Confirm `s1-secops-skills` appears under **Personal plugins**, and that `s1-secops-mcp` (plus any optional server you added) appears under **MCP Servers**
 
 Do not put tokens in the project folder. The skills reach the tenant only through the MCP servers, which read the keychain; the Cowork sandbox itself cannot reach `*.sentinelone.net`.
+
+Keep a `reports/` subfolder in the project folder, and save the SOC reports Claude writes there so they persist across sessions.
 
 ---
 
@@ -196,16 +198,16 @@ Claude verifies connectivity to `s1-secops-mcp` and its built-in tools (and any 
 You can also test the image straight from a terminal, with no Claude Desktop involved:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.6.8 versions   # what is inside the image
+docker run --rm sentinelone/secops-mcps:1.7.3 versions   # what is inside the image
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0.1"}}}' \
-  | docker run -i --rm sentinelone/secops-mcps:1.6.8 s1-secops-mcp
+  | docker run -i --rm sentinelone/secops-mcps:1.7.3 s1-secops-mcp
 ```
 
-The second command needs no credentials. It returns one JSON line with `serverInfo.name = "s1-secops-mcp-server"`, and stderr shows a `Threat intel:` line, a `Tools:` line (58 listed of 62 registered with no threat-intel keys; 60 with a VirusTotal key, 62 with both) and a `Mode:` line (`READ-ONLY` by default). The `version` it reports is the bundled MCP's own version, not the image tag.
+The second command needs no credentials. It returns one JSON line with `serverInfo.name = "s1-secops-mcp-server"`, and stderr shows a `Threat intel:` line, a `Tools:` line (69 listed of 73 registered with no threat-intel keys; 71 with a VirusTotal key, 73 with both) and a `Mode:` line (`READ-ONLY` by default). The `version` it reports is the bundled MCP's own version, not the image tag.
 
 If anything is red, check:
 
-- `s1-secops-mcp` is listed and green under MCP Servers in the Cowork session panel. A red `purple-mcp`, `virustotal` or `shodan` entry is left over from before 1.6.0: run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again to remove it
+- `s1-secops-mcp` is listed and green under MCP Servers in the Cowork session panel. A red `purple-mcp`, `virustotal` or `shodan` entry is left over from an older release: run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again to remove it
 - Docker is running: `docker info | head -3`
 - On macOS, the MCP log (`~/Library/Logs/Claude/mcp-server-<name>.log`) does not show `/bin/sh: .../s1-secops-mcp-launch.sh: Operation not permitted`. If it does, the config points at a launcher under `~/Documents`, `~/Desktop` or `~/Downloads`; run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again, which installs it to `~/.local/bin/` and rewrites the config
 - The MCP log does not show `ENOENT` or `No such file or directory` for the launcher. If it does, the `command` path was typed by hand and does not exist; run the Step 1 command again, which writes your real path
@@ -221,13 +223,24 @@ To confirm the active plugin version: `which version of s1-secops-skills is inst
 
 ## Upgrading
 
-**MCP server** (`s1-secops-mcp`): the config pins `1.6.8`, so restarting Claude Desktop keeps that exact image. To upgrade, run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again: it downloads the current launcher, whose default image is the current release, rewrites the entry with that tag, removes entries from older releases that ran this launcher, pulls the image and keeps your stored credentials. Pass `--read-write` (Windows: `-ReadWrite`) again if you use write access; without it the rewritten entry is read-only. To move to a specific tag instead, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`. Then restart Claude Desktop.
+**MCP server** (`s1-secops-mcp`): the config pins `1.7.3`, so restarting Claude Desktop keeps that exact image. To upgrade, run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again: it downloads the current launcher, whose default image is the current release, rewrites the entry with that tag, removes entries from older releases that ran this launcher, pulls the image and keeps your stored credentials. Pass `--read-write` (Windows: `-ReadWrite`) again if you use write access; without it the rewritten entry is read-only. To move to a specific tag instead, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`. Then restart Claude Desktop.
 
 **Plugin**: download the new `.plugin` from [the ai-siem `dist/` folder](../dist/), open Cowork → Customize → Browse plugins, upload, click **Replace** when prompted.
 
 **CLAUDE.md**: if you customised it, your project-folder copy stays as-is. To pick up upstream improvements, diff against the latest [`CLAUDE.md`](../CLAUDE.md) in this repo.
 
-Moving to 1.6.0 replaces the `purple-mcp`, `virustotal` and `shodan` entries with built-in tools and renames some tools: see [upgrading.md → 1.5.7 to 1.6.0](./upgrading.md#157-to-160). Moving to 1.5.5 makes s1-secops-mcp read-only by default: see [upgrading.md → 1.5.4 to 1.5.5](./upgrading.md#154-to-155). Moving from 1.4.x to 1.5.0 is a breaking change (no `credentials.json`, no HTTP transport, Docker launcher instead of `-e`). Step-by-step instructions, including what to delete from an older config: [upgrading.md](./upgrading.md).
+If you are several releases behind, [upgrading.md](./upgrading.md) lists what changed in each release and what to remove from an older config.
+
+---
+
+## Windsurf
+
+Four skills have Windsurf workflow files, in `.windsurf/workflows/`. Each one is a thin pointer that directs Cascade to read that skill's `SKILL.md` and reference docs, so nothing is duplicated. The other skills have no Windsurf workflow.
+
+- `s1-api.md`: Management Console API (agents, threats, alerts, sites, Purple AI, UAM).
+- `powerquery.md`: PowerQuery authoring, debugging, and detection rules.
+- `sdl-api.md`: Singularity Data Lake API (ingest, query, config files).
+- `sdl-log-parser.md`: SDL log parser authoring with OCSF mapping.
 
 ---
 
@@ -236,11 +249,11 @@ Moving to 1.6.0 replaces the `purple-mcp`, `virustotal` and `shodan` entries wit
 - **Credentials:** environment variables, then the OS keychain (service `sentinelone-mcp`, account `<profile>:<NAME>`). No file. Full reference: **[credentials.md](./credentials.md)**.
 - **`S1_PROFILE`:** selects a keychain profile (default `default`), for example one per tenant.
 - **`S1_KEYCHAIN=off`:** disables the keychain lookup (CI, containers, tests).
-- **`S1_OUTPUT_DIR`** (Docker launcher) / **`S1_OUTPUT_DIRS`** (server): where `outputFile` may write. The server default is your home and temp directories. Under Docker set it with `install --output-dir`; `S1_OUTPUT_DIRS` in the client config does not reach the container. Without it, files the server writes stay inside the container and are lost when it exits, so from 1.5.4 the server in the image refuses `outputFile` and says to run `install --output-dir`.
+- **`S1_OUTPUT_DIR`** (Docker launcher) / **`S1_OUTPUT_DIRS`** (server): where `outputFile` may write. The server default is your home and temp directories. Under Docker set it with `install --output-dir`; `S1_OUTPUT_DIRS` in the client config does not reach the container. Without it, files the server writes stay inside the container and are lost when it exits, so the server in the image refuses `outputFile` and says to run `install --output-dir`.
 - **`S1_CLAUDE_MD_PATH`:** points the server at a custom CLAUDE.md (both the macOS/Linux and the Windows launcher mount the host file read-only into the container).
 - **`S1_KEYCHAIN_TIMEOUT`** (sh launcher, seconds, default 15) / **`S1_KEYCHAIN_TIMEOUT_MS`** (native server and Python clients, milliseconds, default 15000): how long a keychain read may wait before it is treated as unavailable.
-- **`S1_MCP_IMAGE`:** the launcher's default image when no `--image` is passed (`sentinelone/secops-mcps:1.6.8`).
-- **`S1_READ_ONLY`:** read-only mode for s1-secops-mcp. Unset or `true` (the default) refuses every call that changes the tenant; `false` enables write. Set it with `install --read-write` (Windows: `-ReadWrite`), the `.mcpb` extension's **Read-only mode (recommended)** setting, or `"S1_READ_ONLY": "false"` in the `env` block for a Node install. It lives in the client config, not the keychain. Full reference: [read-only.md](./read-only.md).
+- **`S1_MCP_IMAGE`:** the launcher's default image when no `--image` is passed (`sentinelone/secops-mcps:1.7.3`).
+- **`S1_READ_ONLY`:** read-only mode for s1-secops-mcp. Unset or `true` (the default) refuses every call that changes the tenant; `false` enables write. It lives in the client config, not the keychain. How to set it for each install type: [read-only.md](./read-only.md#2-enabling-write-access).
 
 The two values you always need are `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN`, which between them authorise parser and dashboard deployment and every other SDL operation; add `S1_HEC_INGEST_URL` for alert ingest and `S1_HEC_TOKEN` for raw log ingest. `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` are optional and turn on the built-in threat-intel tools.
 

@@ -1,7 +1,7 @@
 # Building Blocks Catalog, Reusable SOAR Patterns
 
 This catalog is mined from **1,205 production workflows** (17,899 action steps) running on a
-SentinelOne tenant, re-mined 2026-08-06. Every building block here was observed in real flows,
+SentinelOne tenant. Every building block here was observed in real flows,
 with usage counts so you know what's load-bearing and what's a one-off.
 
 For **which integrations exist and what actions each offers**, search the action library with
@@ -23,7 +23,7 @@ cross-reference `functions-reference.md`. For end-to-end JSON envelopes, cross-r
 
 ---
 
-## Action-type prevalence in production flows (all 19, re-mined 2026-08-06)
+## Action-type prevalence in production flows (all 19)
 
 This is the complete set of action types **observed** across 1,244 workflows on 7 tenants. It is
 usage-derived, not the product's declared list, and no API returns the declared one. If a type is
@@ -39,7 +39,7 @@ below before concluding a type does not exist at all.
 | 5 | `singularity_response_trigger` | 706 | Trigger | core |
 | 6 | `send_email` | 602 | I/O | core |
 | 7 | `break_loop` | 347 | Control | core |
-| 8 | `data_formation` (not GA: never emit, use `variable`) | 328 | State | core |
+| 8 | `data_formation` (not released: never emit, use `variable`) | 328 | State | core |
 | 9 | `manual_trigger` | 267 | Trigger | core |
 | 10 | `snippet` | 259 | Composition | core |
 | 11 | `delay` | 227 | Control | core |
@@ -55,8 +55,6 @@ below before concluding a type does not exist at all.
 Of the 5,418 HTTP requests, **4,701 (87%) are integration-backed** (carry an `integration_id`)
 and **717 (13%) are core HTTP** (raw URL, OAuth/API key in headers).
 
-Two ordering changes versus the older 643-workflow mining worth knowing: `send_email` and
-`break_loop` have both overtaken `data_formation`, and `snippet` now trails `manual_trigger`.
 `llm` is a native action type (see `building-blocks.md` → **LLM**); it is not an OpenAI
 `http_request`.
 
@@ -75,13 +73,13 @@ covered by the table above.
 
 ### Released after the corpus: Switch (26.3.6)
 
-The **Switch** action (`"type": "switch"`) shipped in release 26.3.6, after the corpus was mined,
-so it has no count above. It is a real product type, not an invention; see **A18** below and
-`building-blocks.md` → **Switch**. Three of its fields are still unconfirmed from an export.
+The **Switch** action (`"type": "switch"`, release 26.3.6) is not in the corpus, so it has no
+count above. It is a real product type, not an invention; see **A18** below and
+`building-blocks.md` → **Switch**. Three of its fields are not yet confirmed from an export.
 
-### In the table but not GA: `data_formation`
+### In the table but not released: `data_formation`
 
-`data_formation` is in old workflows (rank 8) but never reached GA. Never emit it; see **A11**.
+`data_formation` is in existing workflows (rank 8) but is not a released action type. Never emit it; see **A11**.
 
 ---
 
@@ -370,7 +368,7 @@ are simply called "Variable" with one entry).
 `variables_scope`: `"local"` (visible only in this run) or `"global"` (persists across runs of
 this workflow). Reference with `{{local_var.x}}` or `{{global_var.x}}`.
 
-**See anti-pattern E1** for the cross-variable-reference trap.
+**See anti-pattern E1** for the cross-variable-reference rule.
 
 ---
 
@@ -501,13 +499,13 @@ job (RemoteOps, scan) finish before polling its status; staging notifications.
 
 ---
 
-### A11. Data Formation: not GA, never emit
+### A11. Data Formation: not released, never emit
 
-`data_formation` appears in older workflows (328 actions in the corpus) but never reached general
-availability. Do not generate it or copy it from an export. Rewrite it as a Variable action
+`data_formation` appears in existing workflows (328 actions in the corpus) but is not a released
+action type. Do not generate it or copy it from an export. Rewrite it as a Variable action
 (**A6**): put the value or JSON object in a variable's `value` and read it as
 `{{local_var.<name>}}`. The Variable form of the "Generate UUID" idiom is in `building-blocks.md`
-under **Data Formation: not GA, never emit**, and in **B13** below.
+under **Data Formation: not released, never emit**, and in **B13** below.
 
 ---
 
@@ -641,8 +639,7 @@ official integrations.
 Recipients in `to`/`cc`/`bcc`/`reply_to` are arrays of strings (each element can be a literal
 or a `{{...}}` expression).
 
-**Attachments use `file_name` / `file_content` (NOT `name` / `content`)**, confirmed against the
-live import API on 2026-06-11:
+**Attachments use `file_name` / `file_content` (NOT `name` / `content`)**:
 
 ```json
 "attachments": [
@@ -846,10 +843,11 @@ Always pair with a Condition that branches on `{{local_var.alert-hash}} != "no-h
 
 **Where**: 79 conditions named "Get Response on Time", 92 named "Is File Suspicious in VT".
 
-```text
-HTTP Request → Condition (status_code == 200)
-  TRUE  → Variable (success_note) → HTTP (Add Note "Enriched")
-  FALSE → Variable (fail_note)    → HTTP (Add Note "Enrichment failed")
+```mermaid
+flowchart LR
+    H["HTTP Request"] --> C{"Condition (status_code == 200)"}
+    C -->|TRUE| S["Variable (success_note)"] --> SN["HTTP (Add Note #quot;Enriched#quot;)"]
+    C -->|FALSE| F["Variable (fail_note)"] --> FN["HTTP (Add Note #quot;Enrichment failed#quot;)"]
 ```
 
 Body of each condition:
@@ -869,31 +867,28 @@ after every external API call that the analyst needs receipts for.
 **Where**: 75 occurrences of "Set Default Cursor" / "Set Filtered Channels" / "Last Page" trio
 across Slack channel-discovery flows.
 
-```text
-Variable (cursor = "")
-  ↓
-Loop (while)
-  ↓ (inner)
-HTTP (List Page) using {{local_var.cursor}}
-  ↓
-Variable (cursor = next_cursor from response)
-  ↓
-Condition (cursor is empty?)
-  TRUE  → Break Loop
-  (NO false edge, the while loop re-runs the inner block automatically; see warning)
+```mermaid
+flowchart TD
+    V["Variable (cursor = #quot;#quot;)"] --> L
+    subgraph L["Loop (while), inner block"]
+        H["HTTP (List Page) using {{local_var.cursor}}"] --> N["Variable (cursor = next_cursor from response)"]
+        N --> C{"Condition (cursor is empty?)"}
+        C -->|TRUE| B["Break Loop"]
+    end
 ```
 
-> **Confirmed 2026-06-11 (live import):** do NOT wire the condition's `FALSE` branch back to the
+The condition has NO false edge: the while loop re-runs the inner block automatically (see the warning below).
+
+> Do NOT wire the condition's `FALSE` branch back to the
 > top of the inner block. A `while` loop re-runs its inner subgraph automatically until a
 > `break_loop` fires, so the terminating condition needs only its `TRUE → break_loop` edge; the
 > `FALSE` branch is simply omitted. An explicit back-edge to an earlier action makes the importer
-> reject the whole workflow with a generic `422 "Invalid workflow data"`. (Import validation
-> confirmed with the edge removed; runtime iteration not separately verified.)
+> reject the whole workflow with a generic `422 "Invalid workflow data"`.
 
 Most-used cursor field in the corpus:
 `{{list-channels.body.response_metadata.next_cursor}}`.
 
-> **S1 list-endpoint pagination quirks (confirmed 2026-06-11 on `/web/api/v2.1/agents`):**
+> **S1 list-endpoint pagination behaviour (`/web/api/v2.1/agents`):**
 > `pagination.totalItems` is populated only on the **first** page (empty cursor) and returns `0`
 > on later pages, for a true total, read it on page 1 or use the length of the gathered list.
 > `nextCursor` is returned **already URL-encoded** (contains `%3D`); pass it straight into the
@@ -944,7 +939,7 @@ Variable (filtered = "{{Function.JQ(my-pq.body, local_var.jq_filter)}}")
 "payload": "{\n  \"query\": \"mutation AddAlertNote { addAlertNote(text: \\\"{{Function.HTML_ENCODE(local_var.note_body)}}\\\", alertId: \\\"{{singularity-response-trigger.data.id}}\\\") { data { alertId } } }\"\n}"
 ```
 
-**Legacy flavor (alertTriggerActions wrapper, used in older flows)**:
+**alertTriggerActions wrapper flavor (common in existing flows)**:
 
 ```json
 "payload": "{\n  \"query\": \"mutation AddNoteToAlert { alertTriggerActions(actions: [{ id: \\\"S1/alert/addNote\\\", payload: { note: { value: \\\"{{Function.HTML_ENCODE(local_var.note)}}\\\" } } }], filter: { or: [{ and: [{ fieldId: \\\"id\\\", stringEqual: { value: \\\"{{singularity-response-trigger.data.id}}\\\" } }] }] }) { ... on ActionsTriggered { actions { actionId success { id } failure { id } skip { id } } } } }\"\n}"
@@ -989,7 +984,7 @@ without them the event lands with a null source, so it has no attribution, rende
 invisible to any `dataSource.name` filter or detection. Emit `event.type` as a FLAT dotted key,
 a nested `event: {...}` object is dropped because `event` is HEC-reserved.
 
-> **Deprecated predecessor.** Older flows POST to `/api/addEvents` on the V1 Scalyr/DataSet host
+> **Deprecated endpoint.** Some existing flows POST to `/api/addEvents` on the V1 Scalyr/DataSet host
 > (`xdr.<region>.sentinelone.net`), with a `session` + `events[]` envelope and a `ts` in
 > nanoseconds since epoch (hence the `× 1000000000` you will see in those flows). That endpoint
 > sunsets 2027-02-15. Recognise it when reading an existing workflow; never emit it in a new one.
@@ -1017,7 +1012,7 @@ Bind the **SentinelOne SDL** connection (Bearer). The mgmt "SentinelOne" connect
 
 Build the PQ in a Variable first (multi-line PQ inside a JSON string is awful otherwise).
 
-> **Deprecated predecessor.** Older flows POST to `/api/powerQuery` on the V1 host
+> **Deprecated endpoint.** Some existing flows POST to `/api/powerQuery` on the V1 host
 > (`xdr.<region>.sentinelone.net`). It is synchronous, returns truncated results on large result
 > sets, and sunsets 2027-02-15. Do not emit it.
 
@@ -1055,16 +1050,19 @@ Most flows then check `body.data.attributes.last_analysis_stats.malicious > 0` i
 
 ### B11. Slack post + interactive wait + branch on choice
 
-```text
-HTTP (chat.postMessage with Block Kit buttons) → captures {{post.body.ts}}
-  ↓
-Wait for Slack (message_ts = {{post.body.ts}}, value = 30 minutes)
-  ↓
-Condition (timeout?)
-  TRUE  → fallback path
-  FALSE → Condition ({{wait-for-slack.body.actions[0].value}} == "approve") → ...
-            else → ...
-HTTP (chat.delete the original message, observed 83 times)
+```mermaid
+flowchart TD
+    P["HTTP (chat.postMessage with Block Kit buttons)<br/>captures {{post.body.ts}}"]
+    P --> W["Wait for Slack (message_ts = {{post.body.ts}}, value = 30 minutes)"]
+    W --> BR
+    subgraph BR[" "]
+        T{"Condition (timeout?)"}
+        T -->|TRUE| FB["fallback path"]
+        T -->|FALSE| A{"Condition ({{wait-for-slack.body.actions[0].value}} == #quot;approve#quot;)"}
+        A --> AY["..."]
+        A -->|else| AN["..."]
+    end
+    BR --> D["HTTP (chat.delete the original message, observed 83 times)"]
 ```
 
 The `chat.delete` cleanup is a recurring polish step in mature flows.
@@ -1104,8 +1102,8 @@ Then assign `{{open-ai.body.choices[0].message.content}}` to a Variable and feed
 }
 ```
 
-Reference: `{{local_var.uuid}}`. Older flows did this with `data_formation`, which never reached
-GA; use the Variable form.
+Reference: `{{local_var.uuid}}`. Some existing flows do this with `data_formation`, which is not a
+released action type; use the Variable form.
 
 The `SUBSTRING(..., 6)` is a corpus convention, it trims the first 5 chars to keep the ID
 shorter for human-readable channel names (Slack channel-name length cap).
@@ -1119,12 +1117,15 @@ packaged actions (`scripts/find_action.py agentic investigation`): **Trigger Age
 Investigation** and **Get Agentic Investigation Summary** (status, verdict and report). Both POST
 to `{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/unifiedalerts/graphql`.
 
-```text
-Singularity Response Trigger (alert)                        [A1]
-  → Trigger Agentic Investigation (SentinelOne GraphQL)     [A13]
-  → Loop (while) + Delay → Get Agentic Investigation Summary [A8, A10, A13]
-       → Condition: status complete → Break Loop            [A7, A9]
-  → Switch on the verdict (malicious / benign / Default)    [A18]
+```mermaid
+flowchart TD
+    T["Singularity Response Trigger (alert) [A1]"] --> I["Trigger Agentic Investigation (SentinelOne GraphQL) [A13]"]
+    I --> L
+    subgraph L["Loop (while) + Delay [A8, A10]"]
+        G["Get Agentic Investigation Summary [A13]"] --> C{"Condition: status complete [A7]"}
+        C --> B["Break Loop [A9]"]
+    end
+    L --> S["Switch on the verdict (malicious / benign / Default) [A18]"]
 ```
 
 Requires Agentic Investigations enabled on the account and a SentinelOne GraphQL connection. The
@@ -1139,14 +1140,17 @@ The packaged **Run Remote Script** action (`scripts/find_action.py run remote sc
 account or site may use) and `singularityxdrKeyword`. `filter` is required next to `data`; pin each
 batch with `filter.ids` and `filter.osTypes`.
 
-```text
-Manual or scheduled trigger                                  [A2/A3]
-  → POST remote-scripts/guardrails/check {data:{scriptId, agentIds}}   [A13]
-  → Condition: data.requiresApproval false, else stop for review       [A7]
-  → Loop over batches of at most 25 agent ids                         [A8]
-       → Run Remote Script (SingularityXDR + profile + keyword)        [A13]
-  → Delay, then GET remote-scripts/status?parentTaskId=<id>          [A10, A13]
-  → PowerQuery: records per agent for task.parentId                  [B8]
+```mermaid
+flowchart TD
+    T["Manual or scheduled trigger [A2/A3]"] --> G["POST remote-scripts/guardrails/check {data:{scriptId, agentIds}} [A13]"]
+    G --> C{"Condition: data.requiresApproval [A7]"}
+    C -->|else| R["stop for review"]
+    C -->|false| L
+    subgraph L["Loop over batches of at most 25 agent ids [A8]"]
+        X["Run Remote Script (SingularityXDR + profile + keyword) [A13]"]
+    end
+    L --> D["Delay, then GET remote-scripts/status?parentTaskId=#lt;id#gt; [A10, A13]"]
+    D --> P["PowerQuery: records per agent for task.parentId [B8]"]
 ```
 
 Bind these HTTP actions to the **SentinelOne** (management API) connection, not the SentinelOne SDL
@@ -1165,42 +1169,42 @@ starting templates.
 
 ### C1. Alert → enrich-with-VT → add-note (the workhorse, ~100 active flows)
 
-```text
-Singularity Response Trigger (severity ∈ HIGH/CRITICAL, EDR)
-  → Variable (alert-hash via DEFAULT chain)               [B1]
-  → Condition (alert-hash != "no-hash")
-       FALSE → Variable (note = "no hash") → HTTP add-note  [B6]
-       TRUE  → HTTP GET virustotal.com/api/v3/files/{hash}  [B10]
-                 → Condition (status == 200)                [B2]
-                     TRUE  → Condition (malicious > 0)
-                                TRUE  → Variable (note = "VT says malicious") → HTTP add-note
-                                FALSE → Variable (note = "VT clean") → HTTP add-note
-                     FALSE → Variable (note = "VT lookup failed") → HTTP add-note
+```mermaid
+flowchart TD
+    T["Singularity Response Trigger (severity ∈ HIGH/CRITICAL, EDR)"] --> V["Variable (alert-hash via DEFAULT chain) [B1]"]
+    V --> C1{"Condition (alert-hash != #quot;no-hash#quot;)"}
+    C1 -->|FALSE| N0["Variable (note = #quot;no hash#quot;)"] --> A0["HTTP add-note [B6]"]
+    C1 -->|TRUE| VT["HTTP GET virustotal.com/api/v3/files/{hash} [B10]"]
+    VT --> C2{"Condition (status == 200) [B2]"}
+    C2 -->|TRUE| C3{"Condition (malicious #gt; 0)"}
+    C3 -->|TRUE| N1["Variable (note = #quot;VT says malicious#quot;)"] --> A1["HTTP add-note"]
+    C3 -->|FALSE| N2["Variable (note = #quot;VT clean#quot;)"] --> A2["HTTP add-note"]
+    C2 -->|FALSE| N3["Variable (note = #quot;VT lookup failed#quot;)"] --> A3["HTTP add-note"]
 ```
 
 ---
 
 ### C2. Scheduled IOC ingest (TOR / AbuseIPDB / GitHub list → S1 TI)
 
-```text
-Scheduled Trigger (daily 08:00)                             [A3]
-  → HTTP GET <ioc-list-url>                                 [A12]
-  → Variable (ioc_list = parsed lines)
-  → Loop (dynamic over local_var.ioc_list)                  [A8]
-       (inner) HTTP POST /threat-intelligence/iocs          [B9]
-                  with value = {{loop.item}}
-  → (after loop) Send Email "IOC ingest summary"            [A14]
+```mermaid
+flowchart TD
+    T["Scheduled Trigger (daily 08:00) [A3]"] --> G["HTTP GET #lt;ioc-list-url#gt; [A12]"]
+    G --> V["Variable (ioc_list = parsed lines)"]
+    V --> L
+    subgraph L["Loop (dynamic over local_var.ioc_list) [A8]"]
+        P["HTTP POST /threat-intelligence/iocs [B9]<br/>with value = {{loop.item}}"]
+    end
+    L -->|after loop| E["Send Email #quot;IOC ingest summary#quot; [A14]"]
 ```
 
 ---
 
 ### C3. Webhook → device-control rule + analyst email
 
-```text
-HTTP Trigger (POST/GET, dedup 180s)                          [A4]
-  → HTTP POST /web/api/v2.1/device-control                   [A13]
-       with serial/site from {{http-trigger.query_params.*}}
-  → Send Email confirmation                                  [A14]
+```mermaid
+flowchart TD
+    T["HTTP Trigger (POST/GET, dedup 180s) [A4]"] --> D["HTTP POST /web/api/v2.1/device-control [A13]<br/>with serial/site from {{http-trigger.query_params.*}}"]
+    D --> E["Send Email confirmation [A14]"]
 ```
 
 This recipe matches the "Create Device Control Rule" flow exactly, a complete, working
@@ -1210,42 +1214,46 @@ zero-trigger-input automation.
 
 ### C4. Manual investigation playbook (analyst-driven hunt)
 
-```text
-Manual Trigger (dynamic, Hostname text input)               [A2]
-  → HTTP POST PowerQuery (filter src.endpoint.name = ...)    [B8]
-  → Variable (rows = body.matches)
-  → Loop over local_var.rows                                  [A8]
-       (inner) Variable (build summary row)                   [A6]
-                 → Variable (results = APPEND)                [B4]
-  → (after loop) Send Email with HTML table                   [A14]
+```mermaid
+flowchart TD
+    T["Manual Trigger (dynamic, Hostname text input) [A2]"] --> P["HTTP POST PowerQuery (filter src.endpoint.name = ...) [B8]"]
+    P --> V["Variable (rows = body.matches)"]
+    V --> L
+    subgraph L["Loop over local_var.rows [A8]"]
+        S["Variable (build summary row) [A6]"] --> R["Variable (results = APPEND) [B4]"]
+    end
+    L -->|after loop| E["Send Email with HTML table [A14]"]
 ```
 
 ---
 
 ### C5. Approval gate via Slack (analyst confirms a remediation)
 
-```text
-Singularity Response Trigger                                  [A1]
-  → HTTP POST chat.postMessage (Block Kit Approve/Deny)
-  → Wait for Slack (message_ts, 30 minutes)                   [A16]
-  → Condition (timeout?)
-       TRUE  → Variable (note "no analyst response") → add-note → end
-       FALSE → Condition (action.value == "approve")
-                  TRUE  → HTTP POST /agents/<id>/disable-network → add-note "Isolated"
-                  FALSE → Variable (note "Analyst denied") → add-note
-  → HTTP POST chat.delete                                     [B11]
+```mermaid
+flowchart TD
+    T["Singularity Response Trigger [A1]"] --> P["HTTP POST chat.postMessage (Block Kit Approve/Deny)"]
+    P --> W["Wait for Slack (message_ts, 30 minutes) [A16]"]
+    W --> BR
+    subgraph BR[" "]
+        C1{"Condition (timeout?)"}
+        C1 -->|TRUE| N1["Variable (note #quot;no analyst response#quot;)"] --> A1["add-note"] --> END1["end"]
+        C1 -->|FALSE| C2{"Condition (action.value == #quot;approve#quot;)"}
+        C2 -->|TRUE| ISO["HTTP POST /agents/#lt;id#gt;/disable-network"] --> A2["add-note #quot;Isolated#quot;"]
+        C2 -->|FALSE| N2["Variable (note #quot;Analyst denied#quot;)"] --> A3["add-note"]
+    end
+    BR --> D["HTTP POST chat.delete [B11]"]
 ```
 
 ---
 
 ### C6. Periodic posture report (UEBA-style)
 
-```text
-Scheduled Trigger (interval, every 6 hours)                   [A3]
-  → HTTP POST PowerQuery (logon counts per user)              [B8]
-  → Variable (rows = MAP_TABLE(columns, matches))
-  → HTTP POST addEvents → SDL (one event per row)             [B7]
-  → Send Email "UEBA snapshot uploaded"                       [A14]
+```mermaid
+flowchart TD
+    T["Scheduled Trigger (interval, every 6 hours) [A3]"] --> P["HTTP POST PowerQuery (logon counts per user) [B8]"]
+    P --> V["Variable (rows = MAP_TABLE(columns, matches))"]
+    V --> A["HTTP POST addEvents → SDL (one event per row) [B7]"]
+    A --> E["Send Email #quot;UEBA snapshot uploaded#quot; [A14]"]
 ```
 
 This is the shape of the "UEBA - User Baselines" active flow.
@@ -1282,7 +1290,7 @@ external action outputs, never another local_var defined in the same action).
 
 ### E2. Forgetting `Function.HTML_ENCODE` on note bodies
 
-110 active flows wrap note text in `HTML_ENCODE`. Flows that don't will silently break the
+110 active flows wrap note text in `HTML_ENCODE`. Flows that don't fail the
 moment the note contains a quote, ampersand, or angle bracket. Wrap, always.
 
 ### E3. Hard-coding site IDs in IOC create
@@ -1296,10 +1304,10 @@ single-tenant flows, broken on transfer. Prefer:
 ### E4. `compared_value` shaped wrong for `in` operator
 
 `comparison_operator: "in"` requires `compared_value` to be a **JSON-encoded string of an
-array**, not a raw array. Verified: all 1 in-operator usage in the corpus uses
+array**, not a raw array. The one in-operator usage in the corpus uses
 `"[\"HIGH\",\"CRITICAL\"]"` style. Don't write `["HIGH","CRITICAL"]` directly.
 
-### E5. Snippet authoring/calling traps (import 422 with no field named)
+### E5. Snippet authoring/calling errors (import 422 with no field named)
 
 - Call a snippet with a **`snippet_20`** node bound via `snippet_workflow_id` + `snippet_version_id`
   (these persist through export). Do NOT use type `"snippet"` and do NOT embed the snippet's inner
@@ -1315,7 +1323,7 @@ Every action inside a loop must set `"parent_action": <loop_export_id>`. The val
 this at import time, but only after the user has gone through the warning dialog. Set it as
 you generate.
 
-### E7. Dropping `retry_on_status_codes` on flaky upstreams
+### E7. Dropping `retry_on_status_codes` on external calls
 
 The active corpus uses `retry_on_status_codes: [500]` on most integration HTTP requests,
 cheap insurance against transient backend hiccups. Mirror this default for any external API
@@ -1330,7 +1338,7 @@ of "where did my workflow go?" support tickets.)
 
 ### E9. Emitting `data_formation`
 
-It never reached GA, even though old flows carry it and some consoles still import it. Use a
+It is not a released action type, even though some existing flows carry it and some consoles still import it. Use a
 Variable action (A6, B13).
 
 ### E10. On-demand activity trigger
@@ -1389,8 +1397,10 @@ Anything below count 10 is genuinely long-tail; reach for it only when nothing a
 
 ## What's NOT in the corpus (don't invent these)
 
-- `loop_type: "fixed"`, exists in the schema, but **0 of 498 active loops** use it. Either the
-  pattern is rare or `dynamic` over a literal array is preferred. Use `dynamic`.
+- `loop_type: "fixed"` is rare in the corpus (0 of 498 active loops) but works: it runs exactly
+  `number_of_iterations` times and a `break_loop` ends it early. Use it for a
+  hard cap on a poll or batch loop; use `dynamic` to iterate over an array. See
+  `expressions-gotchas.md` section 12.
 - `condition_type: "simple"`, also unused (0 of 1,697). Always `multi`.
 - Inline OAuth flows, the corpus relies on integration connections to handle auth. Don't try
   to hand-roll OAuth in core HTTP requests; configure an integration.

@@ -78,7 +78,7 @@ Files:
 | `gt_num` | `number(f) > N` in a `\| filter` stage; `values` holds one digit string |
 | `present` | `f = *` |
 | `is_true` | `f = true` |
-| `any` / `all` | OR / AND of the predicates in `of` (`role` ignored). In `any` a child whose role the source lacks is dropped; in `all` it makes the predicate unresolvable |
+| `any` / `all` | OR / AND of the predicates in `of` (`role` is not used). In `any` a child whose role the source lacks is dropped; in `all` it makes the predicate unresolvable |
 
 Values are literals written into the library, never tenant data. They are escaped by the compiler.
 

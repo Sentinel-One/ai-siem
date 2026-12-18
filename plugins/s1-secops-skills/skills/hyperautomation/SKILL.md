@@ -18,12 +18,11 @@ description: >-
 # SentinelOne Hyperautomation Skill
 
 <!-- CONFIG-FILE-ADDRESSING v1 -->
-> **SDL config files: address by `udoId`, and do not trust a REST listing.**
+> **SDL config files: address by `udoId`, and list them through GraphQL.**
 > REST `listFiles` / `getFile` **cannot see** udoId-addressed `/dashboards/` files, so `getFile`
-> returns `404` on a dashboard the console is displaying and the listing under-reports (measured on
-> one tenant: REST 8, GraphQL 17, console 48 files). **If a listing disagrees with what the UI
-> shows, the listing is wrong until proven otherwise**, change read path before concluding the
-> object is missing or the token lacks scope. Use the GraphQL `configFiles` / `configFile` surface.
+> returns `404` on a dashboard the console is displaying and the REST listing returns fewer files
+> than the console shows. **If a listing disagrees with what the UI shows, treat the UI as
+> authoritative**: change read path before concluding the object is missing or the token lacks scope. Use the GraphQL `configFiles` / `configFile` surface.
 > A name-addressed `addConfigFile` to `/dashboards/` **creates a duplicate** instead of updating;
 > address dashboards by `udoId` with `expectedVersion`. `content` is HJSON, not JSON. `S1-Scope`
 > changes which files exist as far as the caller can tell.
@@ -33,6 +32,15 @@ This skill enables Claude to design and generate valid SentinelOne Hyperautomati
 JSON, explain the logic behind workflows, and optionally submit them to a live console via API.
 
 > **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
 
 ## Minimum viable workflow JSON (smoke test)
 
@@ -47,9 +55,9 @@ before iterating on real action graphs.
 > `ha_import_workflow` MCP tool, pass the **bare workflow object** instead: the
 > tool adds that envelope for you, and sending a wrapped payload produces
 > `{"data":{"data":{...}}}` and a `422 body.data.name Field required`, which reads
-> like a broken workflow rather than one extra level of nesting. Since 1.3.9 the
-> tool unwraps a wrapped payload and says so in its response, but pass the bare
-> object and the round trip is clean.
+> like a broken workflow rather than one extra level of nesting. The tool unwraps
+> a wrapped payload and says so in its response, but pass the bare object and the
+> round trip is clean.
 
 **Form A, raw API body** (curl, `requests`, anything hitting the endpoint directly):
 
@@ -129,7 +137,7 @@ removed. This is the value of the `workflowJson` argument.
 ```
 
 Pass the scope as the tool's `accountIds` or `siteIds` argument, not in the JSON.
-Form B is live-verified: it returns `201` with the new workflow `id` and
+Form B returns `201` with the new workflow `id` and
 `version_id`, in state `draft`.
 
 Notes:
@@ -203,13 +211,14 @@ Read `references/functions-reference.md` for available functions and their synta
 
 Self-check against `references/validation-rules.md` before presenting the workflow.
 
-If the workflow chains `Function.JQ` steps, builds a time window, or fails a run deliberately, also read `references/expressions-gotchas.md`. It covers the failures that only appear at runtime or activation: `Function.JQ(...,true)` returns a STRING so the next JQ cannot index it; `PARSE_JSON` rejects an already-materialised object; a `local_var` is invisible to the action that defines it; quote-bearing expressions inlined in an http_request payload fail at ACTIVATION with `invalid_references`; absolute calendar-day windows via `FORMATTED_DATE`; using `evaluate-expression` as a pre-deploy test loop; the fake-attribute throw idiom; and why retrying a poll cannot revive a dead LRQ.
+If the workflow chains `Function.JQ` steps, builds a time window, or fails a run deliberately, also read `references/expressions-gotchas.md`. It covers the failures that only appear at runtime or activation: `Function.JQ(...,true)` returns a STRING so the next JQ cannot index it; `PARSE_JSON` rejects an already-materialised object; a `local_var` is invisible to the action that defines it; quote-bearing expressions inlined in an http_request payload fail at ACTIVATION with `invalid_references`; absolute calendar-day windows via `FORMATTED_DATE`; using `evaluate-expression` as a pre-deploy test loop; the fake-attribute throw idiom; why retrying a poll cannot revive a dead LRQ; building a request body that carries an array in jq; and loop caps (`fixed` for a hard limit, `while` ends at its break).
 
 ### Step 5: API submission (optional)
 
 If the user wants to submit to a live console, read `references/api-integration.md`.
 
-**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Offer the workflow JSON as a local file via the Write tool so the user can import it in the console or retry later.
@@ -318,8 +327,8 @@ MSSQL) that appears in zero workflows in the corpus, so its JSON `type` string i
 Before emitting an action type outside the 19, confirm it by building one in the console UI and
 exporting the workflow to read its `type`. Do not guess the string.
 
-Correction: `data_formation` never reached GA; it survives in old workflows, never emit it, use a
-`variable`. Action types **documented in release notes** but not yet in the corpus are:
+`data_formation` is not a released action type: some existing workflows still carry it, but never
+emit it; use a `variable`. Action types **documented in release notes** but not in the corpus are:
 `switch` (26.3.6: up to 20 cases plus Default; see `references/building-blocks.md` → **Switch**).
 
 > **Snippet node types.** *Calling* a snippet from a workflow uses a `snippet_20` node (not `snippet`). *Authoring* a snippet uses a `snippet_trigger` (inputs) + `snippet_output` (returns) in place of a normal trigger. See `references/snippets.md`.
@@ -404,17 +413,17 @@ Use this when the workflow contains integration-backed actions:
 - ❌ Encoding `compared_value` for `comparison_operator: "in"` as a raw JSON array.
   ✅ JSON-string-encode it: `"[\"HIGH\",\"CRITICAL\"]"`.
 - ❌ `condition_type: "simple"`: never used in active corpus. Always emit `"multi"`.
-- ❌ `wait_for_interaction` using `interaction_id` / `value` field names (older docs).
+- ❌ `wait_for_interaction` using `interaction_id` / `value` field names.
   ✅ Real fields are `identifier` / `time_value`.
 - ❌ Hard-coding site IDs in TI IOC creates: breaks on tenant transfer.
   ✅ Pull from a Variable, Manual Trigger param, or `singularity-response-trigger.data.scopeId`.
 - ❌ Importing with a Service User token: workflows become invisible to humans in the UI.
   ✅ Always use a personal Console User API token for `S1_CONSOLE_API_TOKEN`.
 - ❌ Running an SDL PowerQuery (LRQ / `datasource` / `savelookup`) from an HTTP action bound to the **"SentinelOne"** mgmt connection. That connection signs as `Authorization: ApiToken`, but the SDL query endpoints (`POST /sdl/v2/api/queries` and `POST {sdl-host}/api/powerQuery`) require `Bearer`, so the action returns `HTTP 500 "Header must start with Bearer"`.
-  ✅ Bind the **"SentinelOne SDL"** connection (Bearer by default) on the HTTP action. Notes: the ApiToken-only `/web/api/v2.1/dv/events/pq` cannot run the `datasource` command (returns 400) and is just an async wrapper over LRQ, so it is not usable for asset/inventory refresh; `/api/powerQuery` on the SDL host is synchronous (one call completes a `savelookup`) while `/sdl/v2/api/queries` is async. Tenant-validated 2026-06-13.
+  ✅ Bind the **"SentinelOne SDL"** connection (Bearer by default) on the HTTP action. Notes: the ApiToken-only `/web/api/v2.1/dv/events/pq` cannot run the `datasource` command (returns 400) and is just an async wrapper over LRQ, so it is not usable for asset/inventory refresh; `/api/powerQuery` on the SDL host is synchronous (one call completes a `savelookup`) while `/sdl/v2/api/queries` is async.
 - ❌ Ingesting OCSF / structured events into AI SIEM via HEC (`/services/collector/event?isParsed=true`) without SentinelOne source-attribution fields. OCSF omits them, so events land with a null source (no attribution, degraded console rendering, and `dataSource.name`-based filters/detections miss).
   ✅ Include `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security`, required for AI SIEM to process custom OCSF sources), `event.type`, and `site_id`. Emit `event.type` as a FLAT dotted key (`"event.type": "..."`); a nested `event:{...}` object is dropped on ingest because `event` is a HEC-reserved key.
-- ❌ **Leaving every action's `client_data.position` at `{x:0,y:0}`.** The flow runs fine but the console renders every node stacked on top of itself, unreadable. ALWAYS lay out the graph (tenant-validated 2026-07-18).
+- ❌ **Leaving every action's `client_data.position` at `{x:0,y:0}`.** The flow runs fine but the console renders every node stacked on top of itself, unreadable. ALWAYS lay out the graph.
   ✅ Assign real coordinates: top-level nodes (`parent_action: null`) step DOWN the y-axis (~180px apart, x=0); a loop's child nodes (`parent_action` = the loop's `export_id`) sit INSIDE the loop container at an x offset (~210) stepping down (~180px). Give the `loop` a large `client_data.dimensions` (e.g. `{width:620,height:720}`) so it encloses its children. A one-pass layout after you build the action list is enough; see the reference `_layout(actions)` pattern:
 
   ```python
@@ -432,13 +441,13 @@ Use this when the workflow contains integration-backed actions:
               cd["position"] = {"x": 210, "y": y}; child_y[a["parent_action"]] = y + 180
   ```
 
-- ❌ **Binding an http_request action to a CONNECTION id.** Setting `action.integration_id` to a specific connection instance's id imports + activates fine (204) but FAILS AT RUNTIME with `"Must provide connection in order..."` (activation does not validate the binding; see below). Tenant-validated 2026-07-18.
+- ❌ **Binding an http_request action to a CONNECTION id.** Setting `action.integration_id` to a specific connection instance's id imports + activates fine (204) but FAILS AT RUNTIME with `"Must provide connection in order..."` (activation does not validate the binding; see below).
   ✅ Bind the built-in **integration (action-pack) id**, the value `discover`/list returns as the workflow action's `integration_id` (e.g. the SentinelOne SDL action-pack id). A connection created via `POST /web/api/v2.1/hyper-automate/api/v1/connections` returns a *connection* id; do NOT bind that, bind the integration id it was created under, and rely on a connection existing under that integration.
 - ❌ **Trusting activation (204) as proof a flow works.** Activation validates neither connection binding nor `{{Function.JQ}}` references.
   ✅ Always run-now (or the per-action **Test Action**) after activating and confirm state `Completed` with empty `error_actions`.
-- ❌ **Reading an http_request's `status` field to decide whether the call worked.** `status` is `"success"` whenever ANY response arrives, including `404`/`4xx`. A flow that branches on it treats an error body as data. Tenant-validated 2026-08-09.
+- ❌ **Reading an http_request's `status` field to decide whether the call worked.** `status` is `"success"` whenever ANY response arrives, including `404`/`4xx`. A flow that branches on it treats an error body as data.
   ✅ Branch on `{{action-slug.status_code}}` (top level of the action output, NOT under `.body`). `continue_on_fail` governs transport failures, not HTTP status; only `retry_on_status_codes` reacts to codes, and it cannot help with a terminal 4xx.
-- ❌ **Triggering run-now on several flows concurrently.** Executions park in `Running` with `executed_actions: 0` indefinitely, and abandoned parked executions accumulate and hold scheduler slots (10 observed on one tenant after a day of killed harnesses, blocking new runs). Tenant-validated 2026-08-09.
+- ❌ **Triggering run-now on several flows concurrently.** Executions park in `Running` with `executed_actions: 0` indefinitely, and abandoned parked executions accumulate and hold scheduler slots; enough of them block new runs.
   ✅ Serialise run-now. To clear a parked execution: `deactivate` → `activate` → run again (a full delete of the workflow also releases it). Before blaming a flow that will not start, check `workflow-execution` for `state: Running` + `executed_actions: 0`. Calibrate any "is it stuck?" timeout against measured healthy start latency: a heavy flow legitimately sat at 0 actions for ~82s before completing with 40.
 - ❌ **`select((ARR | index(.field)) != null)` in `Function.JQ`.** The `| index(...)` pipe rebinds `.` to `ARR`, so `.field` then indexes the array → `Cannot index array with string "field"`.
   ✅ Bind first: `select(.field as $n | (ARR | index($n)) != null)`. And when building HTML inside a `Function.JQ` string, use SINGLE-quoted HTML attributes so the only double quotes are jq string delimiters (pre-escaping `\"` inside collides with the wrapper's single quote-escape and the platform reports "Invalid References").
@@ -446,26 +455,26 @@ Use this when the workflow contains integration-backed actions:
   ✅ Fail CLOSED: test `... equals "approved"` and route the destructive action off the `"true"` branch only (see `references/validation-rules.md` → Condition rules).
 - ❌ Setting `parent_action` to a previous (non-loop) node's `export_id` to express flow order: this returns import `422 "Invalid workflow data"` even when everything else looks correct. `parent_action` is loop-membership ONLY.
   ✅ `parent_action: null` on every node that is not inside a loop; wire flow order strictly via `connected_to.target` (see `references/validation-rules.md` → Import / `parent_action` rules).
-- ❌ Writing back to an alert (note / analyst verdict / status) via the old `/web/api/v2.0/threats` REST endpoints: they are decommissioned and return HTTP 405.
+- ❌ Writing back to an alert (note / analyst verdict / status) via the `/web/api/v2.0/threats` REST endpoints: they return HTTP 405.
   ✅ Use the Unified Alerts GraphQL API (`POST /web/api/v2.1/unifiedalerts/graphql`) for every write-back, not just notes (see `references/api-integration.md` → SentinelOne alert write-backs).
 - ❌ Writing playbook results only to the alert when it belongs to a case, or splicing workflow values into a Case Management query. ✅ Look up the case with `caseForAlert` and write the note, message, IOCs or status to it through `POST /web/api/v2.1/cases/graphql`, passing values as variables (`ID!` for ids, `String!` for text). Case and alert state are independent (see `references/api-integration.md` → Case write-backs).
 
-## Running an SDL LRQ from an HA flow (async launch + poll): tenant-validated 2026-06-22
+## Running an SDL LRQ from an HA flow (async launch + poll)
 
-Moved to a reference to keep SKILL.md under the 500-line limit. See [`references/ha-flow-recipes.md`](references/ha-flow-recipes.md).
+See [`references/ha-flow-recipes.md`](references/ha-flow-recipes.md).
 
 ## Posting a UAM SecurityAlert from an HA flow that actually SURFACES
 
-Moved to a reference to keep SKILL.md under the 500-line limit. See [`references/ha-flow-recipes.md`](references/ha-flow-recipes.md).
+See [`references/ha-flow-recipes.md`](references/ha-flow-recipes.md).
 
-**The credential split matters and is the usual cause of a silent failure.** The event collector needs its OWN connection carrying an SDL **Log Write Key**. A connection sends its credential as `Authorization: Bearer <value>`, so one holding the console token behaves like the console token: `400 Missing S1-Scope header` without a scope header, accepted with one on some consoles, `403 "User token not allowed for this endpoint"` either way on others. Use the write key in both cases. UAM alert ingest via `/v1/alerts` is the opposite case: it uses the console token and does require `S1-Scope`. Do not reuse one connection for both.
+**The credential split matters: the wrong credential is the most common reason the alert never arrives.** The event collector needs its OWN connection carrying an SDL **Log Write Key**. A connection sends its credential as `Authorization: Bearer <value>`, so one holding the console token behaves like the console token: `400 Missing S1-Scope header` without a scope header, accepted with one on some consoles, `403 "User token not allowed for this endpoint"` either way on others. Use the write key in both cases. UAM alert ingest via `/v1/alerts` is the opposite case: it uses the console token and does require `S1-Scope`. Do not reuse one connection for both.
 
 ## Detection watchdog pattern (the alternate to a scheduled rule)
 
 Some detection logic cannot run as a PowerQuery **scheduled** Custom Detection rule, because scheduled
 rules run on a pre-aggregated data layer: `dataset` and `datasource` as the source and `savelookup`
 are rejected, and before the first `| group` so are `now`, `querystart` / `queryend` / `queryspan`,
-CIDR/wildcard `lookup` and `lookup` over a >10,000-row table (measured table in the `powerquery`
+CIDR/wildcard `lookup` and `lookup` over a >10,000-row table (full table in the `powerquery`
 skill). The classic case is enumerating **absent** rows, a pair present in a
 baseline but with zero events in the live window, which needs a `left join` + `dataset` anti-join.
 
@@ -501,11 +510,11 @@ scripts are host-only. On a global or multi-account token, pass the account the 
 `accountIds` (or `siteIds`) on list, export, import and delete: unscoped list and export cover
 every account the token can reach, and `siteIds` alone misses account-level workflows.
 
-### Deployment gotchas (confirmed 2026-06-11 on `<console>`)
+### Deployment rules
 
 - **`ha_import_workflow` does not scope to a site.** It posts to `/import` with no `siteIds`, so
-  on a site-scoped tenant it returns the misleading `403 "Insufficient permissions"`, not a role
-  problem. For a site-scoped deploy, call the REST endpoint directly with the scope param:
+  on a site-scoped tenant it returns `403 "Insufficient permissions"`. That 403 means the scope
+  param is missing, not that a role is missing. For a site-scoped deploy, call the REST endpoint directly with the scope param:
   `POST /web/api/v2.1/hyper-automate/api/public/workflow-import-export/import?siteIds=<id>` with
   body `{"data": <workflow>}` (e.g. via the `mgmt-console-api` POST helper). For an
   account-level deploy use the same public endpoint with `?accountIds=<acct>`; the v1
@@ -513,7 +522,7 @@ every account the token can reach, and `siteIds` alone misses account-level work
   scope rule applies to `activation`, `deactivate`, `publish`, and `DELETE`, append
   `?siteIds=<id>` or `?accountIds=<acct>` to match where the workflow lives.
 - **There is no in-place update.** Import always creates a NEW workflow. Re-importing a name that
-  already exists succeeds and creates `Name (1)`, `Name (2)`, … (re-confirmed 2026-10-09). To edit a
+  already exists succeeds and creates `Name (1)`, `Name (2)`, and so on. To edit a
   deployed workflow from code: (1) export it; (2) patch only the JSON values, never renaming an
   action or variable; (3) deactivate, then delete the old flow; (4) import; (5) re-bind the
   integration connections on its `http_request` actions; (6) activate. The workflow id changes, so
@@ -528,8 +537,7 @@ every account the token can reach, and `siteIds` alone misses account-level work
   site-level workflows of every site in the account. Before any delete-by-name, skip a workflow
   whose `scope_level == "site"` and whose `scope_id` is not the target site.
 - **Delete a workflow with a REST `DELETE`.** `DELETE /hyper-automate/api/v1/workflows/{id}?accountIds=<acct>`
-  returns `204` (soft, recoverable delete). Validated end to end (import → publish → delete → gone
-  from list). A `404 "Object not found"` on delete means the id is not under that scope (or already
+  returns `204` (soft, recoverable delete). A `404 "Object not found"` on delete means the id is not under that scope (or already
   deleted); match the scope (`?accountIds=`/`?siteIds=`) to where the workflow lives.
 - **Publish (share with team) without activating:** `POST /hyper-automate/api/v1/workflows/{id}/publish`
   (bodyless, scope via `?accountIds=`/`?siteIds=`, returns `204`). This transitions Private Draft to

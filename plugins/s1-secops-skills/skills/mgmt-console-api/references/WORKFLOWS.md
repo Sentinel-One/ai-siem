@@ -22,7 +22,7 @@ agents = list(c.iter_items(
 
 Key params: `createdAt__gte` (ISO-8601), `resolved=false`, `incidentStatuses=unresolved`, `confidenceLevels=malicious,suspicious`, `mitigationStatuses=not_mitigated`.
 
-UAM alerts have a third confidence level, `INFORMATIONAL` (S-26.2.6): detections from pre-production or suppressed logic that never trigger automatic mitigation. They are **hidden from unfiltered UAM alert lists and from `| datasource alerts`**; filter `confidenceLevel` for `INFORMATIONAL` explicitly to see them. Include them in a full sweep and when explaining "why didn't this mitigate"; leave them out of an escalation queue unless corroborated. See `UNIFIED_ALERTS.md`, "Schema quirks".
+UAM alerts have a third confidence level, `INFORMATIONAL`: detections from pre-production or suppressed logic that never trigger automatic mitigation. They are **hidden from unfiltered UAM alert lists and from `| datasource alerts`**; filter `confidenceLevel` for `INFORMATIONAL` explicitly to see them. Include them in a full sweep and when explaining "why didn't this mitigate"; leave them out of an escalation queue unless corroborated. See `UNIFIED_ALERTS.md`, "Schema details you need to know".
 
 ---
 
@@ -90,7 +90,8 @@ base = c.base_url.rstrip("/")  # tenant's own console host, not xdr.<region>.*
 
 body = {
     "queryType": "PQ",          # or "LOG" for S1QL log search
-    "tenant": True,             # query every account the token can reach
+    "tenant": False,            # with accountIds: the account the user named
+    "accountIds": [account_id], # tenant: True only on a single-account token
     "startTime": since, "endTime": now,
     "queryPriority": "HIGH",
     "pq": {
@@ -139,11 +140,11 @@ requests.delete(urljoin(base, f"/sdl/v2/api/queries/{qid}"),
 
 Key points:
 
-- `queryType: "PQ"` runs a PowerQuery; `queryType: "LOG"` runs S1QL log search. Both replace the old `/dv/*` endpoints.
+- `queryType: "PQ"` runs a PowerQuery; `queryType: "LOG"` runs S1QL log search. Both replace the deprecated `/dv/*` query endpoints.
 - The `X-Dataset-Query-Forward-Tag` response header from the launch must be echoed on every subsequent GET/DELETE. GET/DELETE without it is rejected.
-- One token sustains about 30 calls/s; only launches are throttled (measured 2026-10-05). For multi-slice parallel runs over long windows (7d+), see the `powerquery` skill's `references/lrq-api.md` for slicing (15 x 2d with 15 in flight for 30 days) and merge patterns.
+- One token sustains about 30 calls/s; only launches are throttled. For multi-slice parallel runs over long windows (7d+), see the `powerquery` skill's `references/lrq-api.md` for slicing (15 x 2d with 15 in flight for 30 days) and merge patterns.
 - For interactive hunts, the `powerquery_run` MCP tool runs this same LRQ pattern for you (launch, poll, forward tag, cancel, `slices` for long windows); hand-roll it only for host-side scripts.
-- **LOG queries have a different body shape than PQ.** A `LOG` body is `{queryType: "LOG", log: {filter, limit}}`, NOT `{pq: {query, resultType: "LOG"}}` (the latter returns HTTP 400). LOG also has a server-side `log.limit` cap (typically 5000) that silently truncates; detect cap-hit (`len(matches) == log.limit`) and subdivide the slice. For multi-slice or long-running LOG investigations, use the per-slice checkpoint pattern. Full LOG-specific guidance, including the investigation-noise separator (partition on `dataSource.name` presence) for identity hunts, is in `references/lrq-api.md`.
+- **LOG queries have a different body shape than PQ.** A `LOG` body is `{queryType: "LOG", log: {filter, limit}}`, NOT `{pq: {query, resultType: "LOG"}}` (the latter returns HTTP 400). LOG also has a server-side `log.limit` cap (typically 5000) and truncates at it without an error; detect cap-hit (`len(matches) == log.limit`) and subdivide the slice. For multi-slice or long-running LOG investigations, use the per-slice checkpoint pattern. Full LOG-specific guidance, including the investigation-noise separator (partition on `dataSource.name` presence) for identity hunts, is in `references/lrq-api.md`.
 
 ---
 
@@ -210,7 +211,7 @@ paths  = list(c.iter_items("/web/api/v2.1/exclusions",
                            params={"type": "path", "limit": 500}))
 ```
 
-Exclusions v2.1 (`/exclusions-v2`) is the newer API; prefer it on modern tenants.
+Exclusions v2.1 (`/exclusions-v2`) is the current API; prefer it where the console offers it.
 
 ---
 
@@ -287,7 +288,7 @@ Key points:
 - **Asset/entity binding:** a scheduled-rule alert shows "Unknown Device" unless you set `data.entityMappings: [{"columnName": "<output column>"}]` (the UI's "Entity column mapping") referencing column(s) the query outputs from its `| group`, e.g. `| group count = count() by endpoint.name = device.hostname, src_ip = src_endpoint.ip` (a body with `| columns` and no `group` is rejected at save: `must include a 'group' command`). Projecting the columns alone is not enough; the `entityMappings` declaration is what binds the asset. Confirmed live. Other full-rule options (UI ↔ API field) are catalogued in `powerquery/references/detection-rules.md`.
 - **Enable after create.** A new rule can be stored as `Draft` whatever `status` the POST sent. Always follow the create with `PUT /web/api/v2.1/cloud-detection/rules/enable` (`{"filter": {"ids": [...]}}`); it is harmless on a rule that is already activating. Then poll `status` (and `statusReason`) until `Active`, which can take up to an hour.
 - **When test events must arrive.** An `events` or `correlation` rule evaluates only events that arrive after it is `Active`. A `scheduled` rule reads its lookback window on each run, so events sent earlier count if they are still inside the lookback at the first run after activation; keep the lookback long enough, or send the events again while the rule activates.
-- **If the POST returns a feature-not-enabled / unlicensed response, stop and tell the user to enable Scheduled Detections on the tenant.** Do not silently downgrade to S1QL or retry as `queryType: "events"`.
+- **If the POST returns a feature-not-enabled / unlicensed response, stop and tell the user to enable Scheduled Detections on the tenant.** Do not downgrade to S1QL or retry as `queryType: "events"` on your own.
 - To list scheduled rules: `GET /web/api/v2.1/cloud-detection/rules?accountIds=...&isLegacy=false`. The `isLegacy=false` is required or the list call returns zero results for scheduled rules.
 - To delete rules: `DELETE /web/api/v2.1/cloud-detection/rules` with body `{"filter": {"ids": [...], "accountIds": [...]}}`.
 - When sources lack fully mapped OCSF fields, use `| parse "pattern=$var$ " from message` to extract fields from raw syslog/CEF message strings before grouping.
@@ -323,8 +324,7 @@ POST /web/api/v2.1/threats/dv-mark-as-threat
 ```
 
 `events` takes 1 to 1000 entries; the spec accepts `agentId` as well and gives `agentUuid`
-precedence. Measured 2026-12-10 on S-26.4.2 against a Linux agent in protect mode, with a benign
-test binary:
+precedence. Tested against a Linux agent in protect mode, with a benign test binary:
 
 - **`affected: 1` means sent, not done.** The command goes to the agent. Confirm the outcome in
   the activity log (`GET /web/api/v2.1/activities`, the agent's site): 4101 "Mark as Suspicious
@@ -359,16 +359,22 @@ alerts with a note.
 
 **Only a console user can run Remote Shell.** A service-user token is refused on the session
 endpoints: `POST /web/api/v2.1/agents/actions/can-start-remote-shell` returns HTTP 400 `Service
-users are not allowed to initiate remote shell` (measured 2026-12-10, S-26.4.2). Starting a session
+users are not allowed to initiate remote shell`. Starting a session
 also needs the user's 2FA code and the console websocket, so this skill does not open sessions; to
 inspect one, ask the user to open it in the console.
+
+**Is a session open now.** `GET /web/api/v2.1/agents?ids=<agentId>` returns
+`inRemoteShellSession: true` while a session is open, and `allowRemoteShell` says whether the
+agent's policy permits one. On Windows the session shell is `powershell.exe` started by
+`conhost.exe`, which `SentinelRemoteShellHost.exe` starts; soc-investigator
+`references/evidence-and-verdict-discipline.md` has the full chain and what it raises.
 
 **Who turned it on.** A group-level change is activity type 87 in `dataSource.name='ActivityFeed'`,
 with `primary_description` "Enable remote shell setting was changed to on|off for <group>",
 `data.new_value` (true or false), the user (`data.username`, `data.user.*`), `data.ip_address` and
 `data.source_type`. `data.source_type` reads `API` for changes made in the console UI as well, so it
 does not separate a script from a person. The account-level state is inside activity 5041, in
-`data.setting_message` ("Remote Shell: Enabled"). Measured 2026-12-10:
+`data.setting_message` ("Remote Shell: Enabled"). To list group-level changes:
 
 ```text
 dataSource.name='ActivityFeed' activity_type='87'
@@ -381,8 +387,8 @@ A setting turned on by an unexpected user, from an unexpected IP or outside a ch
 worth a question: Remote Shell gives full shell access to every endpoint in that scope.
 
 **Who opened a session, and when.** Each session writes four activities in
-`dataSource.name='ActivityFeed'`, all sharing the session ID in `data.channel_id` (measured
-2026-12-10 on a Linux agent, console S-26.4.2):
+`dataSource.name='ActivityFeed'`, all sharing the session ID in `data.channel_id` (observed
+on a Linux agent):
 
 | `activity_type` | Meaning | Useful fields |
 |---|---|---|
@@ -395,7 +401,7 @@ The transcript is a ZIP whose password is the session ID. It records what was ty
 included, so for an investigation it is the primary evidence of what the session did. A service-user
 token can fetch it, even though it cannot open a session: `s1_api_download` on
 `/web/api/v2.1<data.download_url>` returns the ZIP, holding `opt/sentinelone/tmp/remote_shell.log`
-(the transcript) and `manifest.json` (measured 2026-12-10). To list sessions on one endpoint:
+(the transcript) and `manifest.json`. To list sessions on one endpoint:
 
 ```text
 dataSource.name='ActivityFeed' activity_type in ('3200','3201','3203','3400')
@@ -405,7 +411,7 @@ dataSource.name='ActivityFeed' activity_type in ('3200','3201','3203','3400')
 | limit 200
 ```
 
-**The session in EDR telemetry.** On a Linux agent (26.3.1, measured 2026-12-10) the session shell
+**The session in EDR telemetry.** On a Linux agent (26.3.1) the session shell
 is a `/bin/bash` that starts its own storyline, with no parent process recorded, within a second of
 activity `3201`. Every command typed is a child `Process Creation` in that storyline; shell
 built-ins such as `printf` create no process and so appear only in the transcript. When the session
@@ -414,10 +420,10 @@ alert's storyline to that parentless shell by time, then read the transcript. Th
 the session's commands in plain text once decrypted: treat it as sensitive, and redact any secret
 typed into the session before quoting it.
 
-**Larger terminal.** Per the product's release announcement, the Remote Shell terminal fills the
-window on console S-26.3.6 or later (not self-hosted consoles), with Windows and macOS Agent 26.2
-or later and Linux Agent 26.1 or later. Older agents keep the fixed 79-character terminal. There is
-nothing to configure and no API change.
+**Larger terminal.** The Remote Shell terminal fills the window on console S-26.3.6 or later (not
+self-hosted consoles), with Windows and macOS Agent 26.2 or later and Linux Agent 26.1 or later.
+Other agents use a fixed 79-character terminal. There is nothing to configure, and the API is the
+same.
 
 ---
 

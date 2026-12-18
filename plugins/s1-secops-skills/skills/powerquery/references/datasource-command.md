@@ -6,7 +6,7 @@ and SDL retention entitlements. It is the only PowerQuery path to the asset/iden
 inventory, and it is distinct from `| dataset 'config://datatables/<name>'` (which reads a saved
 lookup table).
 
-Source: SentinelOne Community article 000012487, plus behaviours validated on `<console>` (2026-06-13).
+Source: SentinelOne Community article 000012487, plus behaviours validated on a tenant.
 
 ```text
 | datasource <datasource_name>
@@ -57,7 +57,7 @@ available column set, then filter on those columns:
 
 ## Tenant-validated specifics (read before building asset enrichment)
 
-These cost iteration cycles if you skip them. Validated on `<console>`, 2026-06-13.
+Read these first: skipping them costs iteration cycles.
 
 - **Slash dataset names MUST be single-quoted.** `from 'surface/identity'` works; bare
   `from surface/identity` returns `400 invalid_argument "Expected a name"`.
@@ -78,7 +78,7 @@ These cost iteration cycles if you skip them. Validated on `<console>`, 2026-06-
   here and yields an unpopulated field.
 - **AD objects without a SID exist.** Filter `objectSid = *` on `surface/identity` to keep only
   resolvable user/group objects; objects lacking a SID return null on later lookups.
-- **The assets snapshot ignores the query time window.** It reflects current inventory state, so
+- **The assets snapshot does not use the query time window.** It reflects current inventory state, so
   LRQ `startTime`/`endTime` (or the Event Search range) do not change the result.
 - **`s1ManagementId` typing differs by dataset** (NUMBER in `from device`, STRING in
   `from 'surface/endpoint'`); cast with `number()` before arithmetic if you aggregate on it.
@@ -126,9 +126,9 @@ full: `commands-reference.md`, `lookup`.
 | savelookup 'assetEndpointLookup'
 ```
 
-Reading a saved table back with `| lookup` confirmed the round trip (e.g. hostname `ABRAX`
-returned `device_os` "Windows 11 Pro", `device_criticality` "high"; `adm.webb` returned SID
-`S-1-5-21-1068759508-3553314729-511895651-1136`, group `Domain Admins`).
+Reading a saved table back with `| lookup` confirms the round trip (e.g. hostname `<host>`
+returns `device_os` "Windows 11 Pro", `device_criticality` "high"; username `<user>` returns SID
+`S-1-5-21-<domain>-<rid>`, group `Domain Admins`).
 
 > Note: a saved lookup table read via `| dataset 'config://datatables/<name>'` (leading pipe required) worked for
 > savelookup-created tables in testing, but `dataset` returned 0 rows for a freshly written raw
@@ -145,18 +145,18 @@ Use the aggregated-snapshot datasources, which carry a `snapshotDate`:
 | transpose severity
 ```
 
-**Daily and weekly alert snapshots (platform S-26.3.4).** `alert_aggregated_snapshots` now keeps
+**Daily and weekly alert snapshots (S-26.3.4 and later).** `alert_aggregated_snapshots` keeps
 daily rows for the last 30 days and weekly rows for up to 1 year, told apart by `timeRangeType`
 (`DAILY` / `WEEKLY`). A weekly row covers `snapshotDate` to `snapshotDateTo`.
 
-- **An unfiltered query returns only the daily rows.** Measured 2026-10-05: `group ... by
+- **An unfiltered query returns only the daily rows.** For example, `group ... by
   timeRangeType` with no filter returned 970 `DAILY` rows; the same source held 31 `WEEKLY` rows
   that appeared only with an explicit `filter timeRangeType='WEEKLY'` (or `in ('DAILY','WEEKLY')`).
   Filter explicitly whenever you need more than 30 days, and never sum daily and weekly rows
   together (they overlap).
 - Fields per row: `snapshotDate`, `snapshotDateTo`, `timeRangeType`, `accountId`, `siteId`,
   `groupId`, `alertType`, `severity`, `status`, `resolutionSloStatus`, `resolutionSumSec`,
-  `findingCount`, plus the S-26.3.4 additions `analystVerdict`, `mitigationResult`,
+  `findingCount`, `analystVerdict`, `mitigationResult`,
   `confidenceLevel`, `analyticsCategory`, `detectionProduct`, `classification`, `analyticsName`.
 
 One-year weekly trend by severity:
@@ -219,7 +219,7 @@ The `metering` datasource exposes Usage Metering reports for cost, usage, and (f
 | filter endpoint_bundle in ('Core', 'Complete')
 ```
 
-## Gotchas (quick list)
+## Quick reference
 
 - Avoid `| top` on `| datasource assets` (much slower: 64 s vs 3.7 s measured on about 20,000 assets); use `| group n=count() by <field> | sort -n, +<field> | limit 20` instead.
 - Single-quote any dataset name containing a slash: `from 'surface/identity'`.
@@ -244,8 +244,8 @@ The `metering` datasource exposes Usage Metering reports for cost, usage, and (f
 - `from identity` / `from device` are sparse; use `from 'surface/identity'` / `from 'surface/endpoint'` for full attributes.
 - Only `assets` and `metering` accept `from`; other datasources reject it.
 - `riskFactors` empty is the string `"[]"`, not null. Suppress with `(field == '[]' ? null : field)`.
-- The assets snapshot ignores the time range.
+- The assets snapshot does not use the time range.
 - No `compare`/`timebucket` on raw datasource queries; use the `*_aggregated_snapshots` variants.
 - Subject to memory limits: project narrow columns and add `| limit N`.
-- **Inventories carry the site in their own column, not `site.id`.** `vulnerabilities` and `misconfigurations` use `siteId`: `| filter siteId='<siteId>'` matched the `S1-Scope` site count exactly (481 = 481, 662 = 662; live 2026-10-09). `alerts` has no site column at all; use UAM with a SITE scope. `assets` exposes `s1OnboardedSiteId` and `s1ScopeId`, not yet validated against a site count.
+- **Inventories carry the site in their own column, not `site.id`.** `vulnerabilities` and `misconfigurations` use `siteId`: `| filter siteId='<siteId>'` matched the `S1-Scope` site count exactly (481 = 481, 662 = 662). `alerts` has no site column at all; use UAM with a SITE scope. `assets` exposes `s1OnboardedSiteId` and `s1ScopeId`, not yet validated against a site count.
 - `metering` needs the `Metering Reports - View` permission and is rate-limited to 50 rps / 100 burst; list report names via `from 'reports'` before querying `from '<report_name>'`.

@@ -55,6 +55,7 @@ Required permissions: `Accounts.create`
 Parameters:
 
 - `body` [body, accounts.schemas_PostAccountSchema]:
+  Body fields: `data` required (externalId, name, accountType, expiration, inherits, policy, unlimitedExpiration, skus, licenses, usageType, billingMode, irFields, promptFields).
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -86,6 +87,7 @@ Parameters:
 
 - `account_id` [path, string] **required**: Account ID. You can get the ID from the Get accounts command. Example: "225494730938493804".
 - `body` [body, accounts.schemas_AccountPutSchema]:
+  Body fields: `data` required (name, externalId, accountType, expiration, inherits, policy, unlimitedExpiration, skus, licenses, usageType, billingMode, irFields, promptFields).
 
 Responses: 404 Account not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -117,6 +119,7 @@ Parameters:
 
 - `account_id` [path, string] **required**: Account ID. You can get the ID from the Get accounts command. Example: "225494730938493804".
 - `body` [body, accounts.schemas_ReactivateAccountSchema]:
+  Body fields: `data` required (unlimited, expiration).
 
 Responses: 404 Account not found, 200 Account reactivated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -133,6 +136,7 @@ Parameters:
 
 - `account_id` [path, string] **required**: Account ID. You can get the ID from the Get accounts command. Example: "225494730938493804".
 - `body` [body, policies_schemas_RevertPolicySchema]:
+  Body fields: `data` (id).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -149,6 +153,7 @@ Parameters:
 
 - `account_id` [path, string] **required**: Account ID. You can get the ID from the Get accounts command. Example: "225494730938493804".
 - `body` [body, accounts.schemas_UninstallPasswordGenerateRequestSchema]:
+  Body fields: `data` required (expiration).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

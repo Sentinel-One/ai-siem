@@ -65,6 +65,13 @@ for SHELL_BIN in /bin/sh /usr/bin/dash /bin/dash /bin/bash; do
   fwd_def=$(grep -c '^S1_READ_ONLY' "$T/argv" 2>/dev/null)
   if [ "$fwd_rw" = 1 ] && [ "$fwd_def" = 0 ]; then
     ok "runtime: S1_READ_ONLY forwarded only when the client sets it"; else bad "runtime S1_READ_ONLY forwarding (set=$fwd_rw unset=$fwd_def)"; fi
+  # Scope guard settings: forwarded only when the client sets them.
+  (cd "$T" && HOME="$H" S1_PROFILE=s1lt-nokey S1_KEYCHAIN_TIMEOUT=3 S1_MAX_TENANT_ACCOUNTS=7 S1_ALLOW_TENANT_WIDE=true PATH="$T/recbin:$PATH" "$SHELL_BIN" "$SRC" s1-secops-mcp </dev/null) >/dev/null 2>&1
+  fwd_sg=$(grep -c -E '^(S1_MAX_TENANT_ACCOUNTS=7|S1_ALLOW_TENANT_WIDE=true)$' "$T/argv" 2>/dev/null)
+  (cd "$T" && env -u S1_MAX_TENANT_ACCOUNTS -u S1_ALLOW_TENANT_WIDE HOME="$H" S1_PROFILE=s1lt-nokey S1_KEYCHAIN_TIMEOUT=3 PATH="$T/recbin:$PATH" "$SHELL_BIN" "$SRC" s1-secops-mcp </dev/null) >/dev/null 2>&1
+  fwd_sg_def=$(grep -c -E '^(S1_MAX_TENANT_ACCOUNTS|S1_ALLOW_TENANT_WIDE)' "$T/argv" 2>/dev/null)
+  if [ "${fwd_sg:-0}" = 2 ] && [ "${fwd_sg_def:-1}" = 0 ]; then
+    ok "runtime: scope guard settings forwarded only when the client sets them"; else bad "runtime scope guard forwarding (set=$fwd_sg unset=$fwd_sg_def)"; fi
 
   # Removed servers (1.6.0): a client still configured for one gets exit 78 and one clear line,
   # and docker is never started.
@@ -257,7 +264,7 @@ fi
 # Live stdio check (Docker running and the image present): an MCP client keeps
 # stdin open, so the initialize reply must arrive before stdin closes. Piping
 # one line and closing stdin would hide a relay that buffers input.
-IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.6.8}
+IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.7.3}
 if command -v docker >/dev/null 2>&1 && docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "== live stdio"
   L="$ROOT/live"; mkdir -p "$L"; mkfifo "$L/in"

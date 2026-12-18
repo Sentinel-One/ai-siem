@@ -32,6 +32,7 @@ Required permissions: `Roles.create`
 Parameters:
 
 - `body` [body, rbac.schemas_RbacCreateRoleSchema]:
+  Body fields: `data` required (permissionIds, name, description); `filter` required (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -49,6 +50,7 @@ Parameters:
 
 - `role_id` [path, string] **required**: Role ID. Example: "225494730938493804".
 - `body` [body, rbac.schemas_RbacDeleteRoleSchema]:
+  Body fields: `data` required (targetId).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -96,6 +98,7 @@ Parameters:
 
 - `role_id` [path, string] **required**: Role ID. Example: "225494730938493804".
 - `body` [body, rbac.schemas_RbacUpdateRoleSchema]:
+  Body fields: `data` required (permissionIds, name, description); `filter` (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

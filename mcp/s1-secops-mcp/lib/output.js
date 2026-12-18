@@ -16,7 +16,7 @@
  */
 
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, realpathSync, lstatSync, openSync, writeSync, closeSync, unlinkSync, constants as fsConstants } from 'fs';
+import { existsSync, mkdirSync, realpathSync, lstatSync, statSync, openSync, writeSync, closeSync, unlinkSync, constants as fsConstants } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep, extname } from 'path';
 
@@ -140,4 +140,32 @@ export function serialiseRows(path, rows, fullResult) {
   if (ext === '.csv') return rowsToCsv(rows);
   if (ext === '.jsonl' || ext === '.ndjson') return rows.map(r => JSON.stringify(r)).join('\n') + '\n';
   return JSON.stringify(fullResult, null, 2);
+}
+
+/**
+ * Validate a local file the server is asked to read and send to the tenant (a case file upload).
+ * The same roots as outputFile apply: the path must resolve, through symlinks, inside
+ * S1_OUTPUT_DIRS (default: home and temp), and no part of it below the root may be a dot path,
+ * and no application data folder (Library, AppData, Keychains), so keys, config and app stores
+ * such as ~/.ssh, ~/.aws or browser profiles cannot be uploaded. Returns { path, size }.
+ */
+export function resolveInputPath(p, { maxBytes } = {}) {
+  if (typeof p !== 'string' || !p.trim()) throw new Error('path must be a non-empty string');
+  if (!isAbsolute(p)) throw new Error(`path must be an absolute path (got ${p})`);
+  const roots = allowedRoots();
+  if (roots.length === 0) throw new Error(`path ${p} refused: no folder is shared with this container. ${CONTAINER_ADVICE}`);
+  let real;
+  try { real = realpathSync(resolve(p)); } catch { throw new Error(`path ${p} does not exist or cannot be read`); }
+  const root = roots.filter(r => within(real, r)).sort((a, b) => b.length - a.length)[0];
+  if (!root) throw new Error(`path ${p} is outside the allowed folders (${roots.join(', ')}). Set S1_OUTPUT_DIRS to allow another folder.`);
+  const segs = relative(root, real).replace(/\\/g, '/').split('/').filter(Boolean);
+  if (segs.some(s => s.startsWith('.'))) throw new Error(`path ${p} is a hidden (dot) path below ${root}; the file policy refuses it`);
+  // Application data holds browser profiles, keychains and app tokens: never send it to the tenant.
+  if (/^(Library|AppData)$/i.test(segs[0] || '') || segs.some(s => /^Keychains$/i.test(s))) {
+    throw new Error(`path ${p} is in an application data folder (${segs[0]}) below ${root}; the file policy refuses it`);
+  }
+  const st = statSync(real);
+  if (!st.isFile()) throw new Error(`path ${p} is not a regular file`);
+  if (maxBytes != null && st.size > maxBytes) throw new Error(`path ${p} is ${st.size} bytes, over the ${maxBytes}-byte limit`);
+  return { path: real, size: st.size };
 }

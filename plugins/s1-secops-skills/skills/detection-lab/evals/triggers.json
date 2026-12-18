@@ -1,0 +1,192 @@
+[
+  {
+    "query": "Write a detection for someone disabling Defender real-time protection with PowerShell",
+    "should_trigger": true,
+    "expect": "events"
+  },
+  {
+    "query": "Turn this hunt into an alert: failed logins grouped by source IP over 30 minutes",
+    "should_trigger": true,
+    "expect": "scheduled"
+  },
+  {
+    "query": "Alert when Defender is disabled and then the security log is cleared on the same host",
+    "should_trigger": true,
+    "expect": "correlation"
+  },
+  {
+    "query": "Which rule type should I use to catch the first time a new admin tool runs on a server?",
+    "should_trigger": true,
+    "expect": "uebafirstseen"
+  },
+  {
+    "query": "Convert this Splunk security-content rule to a SentinelOne detection and prove it fires",
+    "should_trigger": true,
+    "expect": "intake"
+  },
+  {
+    "query": "I need an alert when our firewall stops sending logs for an hour",
+    "should_trigger": false,
+    "route": "sdl-solutions (ingest health)"
+  },
+  {
+    "query": "Prove this STAR rule actually fires before we turn it on",
+    "should_trigger": true,
+    "expect": "prove"
+  },
+  {
+    "query": "This custom detection is noisy, tune it without losing true positives",
+    "should_trigger": true,
+    "expect": "tune"
+  },
+  {
+    "query": "Build a correlation rule for a password spray followed by a successful login",
+    "should_trigger": true,
+    "expect": "correlation"
+  },
+  {
+    "query": "Is a scheduled PowerQuery rule or a single-event rule better for 10 failed MFA pushes in 5 minutes?",
+    "should_trigger": true,
+    "expect": "scheduled"
+  },
+  {
+    "query": "Make a custom detection with MITRE mapping and entities for lsass memory access",
+    "should_trigger": true,
+    "expect": "events"
+  },
+  {
+    "query": "Create a first seen rule for a new country per user sign-in",
+    "should_trigger": true,
+    "expect": "uebafirstseen"
+  },
+  {
+    "query": "Test a detection end to end with synthetic events and check the UAM alert",
+    "should_trigger": true,
+    "expect": "prove"
+  },
+  {
+    "query": "Convert this Sigma rule into a SentinelOne detection and validate it",
+    "should_trigger": true,
+    "expect": "design"
+  },
+  {
+    "query": "What would a principal SOC analyst add to this rule so it can be triaged fast?",
+    "should_trigger": true,
+    "expect": "design"
+  },
+  {
+    "query": "Lint my PowerQuery rule body before I deploy it",
+    "should_trigger": true,
+    "expect": "lint"
+  },
+  {
+    "query": "Build a detection for an Okta admin role grant outside business hours",
+    "should_trigger": true,
+    "expect": "scheduled"
+  },
+  {
+    "query": "Alert when a user downloads more than 500 files from SharePoint in an hour",
+    "should_trigger": true,
+    "expect": "scheduled"
+  },
+  {
+    "query": "Detect wevtutil clearing the Security log",
+    "should_trigger": true,
+    "expect": "events"
+  },
+  {
+    "query": "Should this be a correlation or a join in a scheduled rule?",
+    "should_trigger": true,
+    "expect": "correlation"
+  },
+  {
+    "query": "Create and verify a detection rule on my test site",
+    "should_trigger": true,
+    "expect": "prove"
+  },
+  {
+    "query": "Pull detections for LSASS credential dumping from detections.ai and turn the best one into a SentinelOne rule",
+    "should_trigger": true,
+    "expect": "intake"
+  },
+  {
+    "query": "Convert this Sigma rule into a working SentinelOne detection and prove it fires",
+    "should_trigger": true,
+    "expect": "intake"
+  },
+  {
+    "query": "Triage alert 1234 and tell me if it is a true positive",
+    "should_trigger": false
+  },
+  {
+    "query": "Build me a SOC dashboard for firewall traffic",
+    "should_trigger": false
+  },
+  {
+    "query": "Write a parser for these CEF logs",
+    "should_trigger": false
+  },
+  {
+    "query": "Migrate our whole Splunk detection library to SentinelOne and test every rule",
+    "should_trigger": false
+  },
+  {
+    "query": "What is our current alert volume by severity?",
+    "should_trigger": false
+  },
+  {
+    "query": "Enrich this hash in VirusTotal",
+    "should_trigger": false
+  },
+  {
+    "query": "Summarise last night's incidents for the CISO",
+    "should_trigger": false
+  },
+  {
+    "query": "Deploy UEBA anomaly detection for our sources",
+    "should_trigger": false
+  },
+  {
+    "query": "Create a Hyperautomation playbook that isolates an endpoint on a critical alert",
+    "should_trigger": false
+  },
+  {
+    "query": "Explain what the Detection Intelligence Lab replay verdict means",
+    "should_trigger": false
+  },
+  {
+    "query": "Add a detection exclusion for our backup server on the PowerShell rule",
+    "should_trigger": false,
+    "route": "sdl-solutions (detection exclusions)"
+  },
+  {
+    "query": "Put our custom detection rules in Git and deploy them from CI",
+    "should_trigger": false,
+    "route": "sdl-solutions (Detection as Code)"
+  },
+  {
+    "query": "We get too many alerts, reduce the noise across all our rules",
+    "should_trigger": false,
+    "route": "sdl-solutions (alert noise reduction)"
+  },
+  {
+    "query": "Map my existing custom detection to MITRE so the alert shows ATT&CK",
+    "should_trigger": false,
+    "route": "sdl-solutions (custom detections with MITRE mapping)"
+  },
+  {
+    "query": "Tell me when any of our endpoints goes silent",
+    "should_trigger": false,
+    "route": "sdl-solutions (ingest health)"
+  },
+  {
+    "query": "Alert me when one account has more than 20 failed logons from a single IP in 10 minutes",
+    "should_trigger": true,
+    "expect": "scheduled"
+  },
+  {
+    "query": "Put the indicators from the detections.ai hunt pack for this CVE into our SentinelOne IOC store and alert on matches",
+    "should_trigger": true,
+    "expect": "ioc-feed"
+  }
+]

@@ -18,7 +18,7 @@ This guide assumes no prior exposure to Claude Skills, MCP, or Cowork. It covers
 
 ### The 30-second version
 
-A **skill** is a folder containing a `SKILL.md` file that teaches Claude how to do a specific job correctly. The SKILL.md encodes confirmed API field names, validated procedures, gotchas, and the right tool to call for each operation. When your request matches a skill's trigger description, Claude loads that skill on demand and follows it.
+A **skill** is a folder containing a `SKILL.md` file that teaches Claude how to do a specific job correctly. The SKILL.md encodes confirmed API field names, validated procedures, constraints, and the right tool to call for each operation. When your request matches a skill's trigger description, Claude loads that skill on demand and follows it.
 
 You don't pick skills manually. You describe the outcome you want in plain English, and Claude routes to the right skill (or several) automatically.
 
@@ -26,26 +26,25 @@ You don't pick skills manually. You describe the outcome you want in plain Engli
 
 Without a skill, Claude has to guess at the things every API has too many of: field names, endpoint paths, required parameters, output shapes, version-specific behaviour. Guessing produces plausible-looking but broken code, wrong field references, and hallucinated fields. Skills replace guesswork with knowledge that has been validated against a live tenant.
 
-For SentinelOne specifically: the Management Console exposes 781 operations across 111 tags. The SDL API has its own auth model, log ingest format, and configuration filesystem. PowerQuery has reserved-field rewrites, type-locked columns, and a per-call deadline that aggregates can blow through. STAR rules have one schema; PowerQuery Alerts have another. Skills capture all of this so Claude doesn't have to rediscover it on every request.
+For SentinelOne specifically: the Management Console exposes 843 operations across 120 tags. The SDL API has its own auth model, log ingest format, and configuration filesystem. PowerQuery has reserved-field rewrites, type-locked columns, and a per-call deadline that long aggregates can exceed. STAR rules have one schema; PowerQuery Alerts have another. Skills capture all of this so Claude doesn't have to rediscover it on every request.
 
 ### The three-layer mental model
 
 Three pieces work together in every session:
 
-```text
-CLAUDE.md            SOC Analyst persona, evidence rules, session protocol
-       |
-       v
-MCP Server           Live API access from your machine, credentials from the OS keychain
-  s1-secops-mcp      Up to 62 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,
-                     Hyperautomation, Purple AI questions, Detection as Code, Asset
-                     Inventory, and built-in VirusTotal and Shodan lookups (listed
-                     when their API keys are stored)
-  optional           Other MCP servers you add from their official sources
-       |
-       v
-Skills (SKILL.md)    Procedural knowledge: confirmed schemas, field requirements,
-                     usage patterns, validated against live tenants
+```mermaid
+flowchart TD
+    CLAUDE["<b>CLAUDE.md</b><br/>SOC Analyst persona, evidence rules, session protocol"]
+
+    subgraph MCP["MCP Server: live API access from your machine, credentials from the OS keychain"]
+        S1MCP["<b>s1-secops-mcp</b><br/>Up to 73 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,<br/>Hyperautomation, Purple AI questions, Detection as Code, Asset Inventory,<br/>and built-in VirusTotal and Shodan lookups (listed when their API keys are stored)"]
+        OPT["<b>optional</b><br/>Other MCP servers you add from their official sources"]
+    end
+
+    SKILLS["<b>Skills (SKILL.md)</b><br/>Procedural knowledge: confirmed schemas, field requirements,<br/>usage patterns, validated against live tenants"]
+
+    CLAUDE --> MCP
+    MCP --> SKILLS
 ```
 
 A useful analogy: **MCP servers are hands** (they touch the API), **skills are training manuals** (they say how to use the hands), and **CLAUDE.md is the job description** (it says what kind of work to do, in what order, with what discipline).
@@ -58,36 +57,7 @@ You can also be explicit. "Use the SDL log parser skill to..." or "switch to Pow
 
 ### What ships in this repo
 
-| Skill | What it does |
-|---|---|
-| mgmt-console-api | Query and act on the Management Console: threats, alerts, agents, sites, RemoteOps, Deep Visibility, Hyperautomation, Purple AI, UAM. Includes the source-agnostic behavioural baselining + anomaly detection pipeline. |
-| powerquery | Write, debug, and run PowerQuery for threat hunting, STAR detection rules, SDL dashboards, and statistical baseline / anomaly detection rule bodies. |
-| sdl-api | Ingest events, run queries, and manage configuration files (parsers, dashboards, lookups) via the Singularity Data Lake API. |
-| sdl-dashboard | Design, author, and deploy SDL dashboards: panels, tabs, parameters, and full dashboard JSON. |
-| sdl-log-parser | Author and validate SDL log parsers for any log format, with OCSF field mapping by default. |
-| hyperautomation | Design and generate Hyperautomation workflow JSON, with optional live console import. |
-| sdl-solutions | Deploy packaged, repeatable SDL solutions from one short prompt. Sixteen solutions: data source onboarding (raw stream to OCSF, enrichment, dashboard, MITRE detections, threat-response flow), asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping, query slicing, and an unprotected endpoints report, Case Management onboarding, detection testing, PQC readiness, RemoteOps results to SDL, incident post-mortem report. Orchestrates the primitive skills above. |
-| soc-investigator | Autonomous DFIR investigation of SentinelOne alerts (SHORT, MEDIUM, LONG) and alert-agnostic SWEEP hunts for MITRE-mapped TTPs, with IOC enrichment, strict verdict gates and a report with a query appendix. |
-| threat-hunter | How a principal SOC analyst and IR hunter works, passed on as a skill: alert-free hunting of every ATT&CK tactic across every source, CVE-led hunts from the tenant's own exposure, continuous runs that report what is new, and a hunt report. |
-
-Plus `CLAUDE.md` at the repo root, which transforms Claude into a **Principal SOC Analyst**: a structured investigator that runs the same enrichment, correlation, and reasoning process a senior analyst would, on every alert, every time.
-
-### What this gets you (the outcomes)
-
-| Outcome | How |
-|---|---|
-| Reduce L1 SOC workload by 70%+ | Automated triage, mandatory threat-intel enrichment, and verdict generation eliminate repetitive alert investigation. |
-| Elevate every analyst to principal grade | Junior analysts get the same structured investigation framework as seniors. |
-| External threat intelligence on every IOC | Mandatory enrichment on every IP, domain, hash, and URL before any verdict. |
-| Mean investigation time under 5 minutes | 45-60 minute manual investigations compress to under 5 minutes. |
-| Full data estate coverage | Queries OCSF-normalised logs, non-OCSF vendor logs, and raw syslog. Discovers field schemas dynamically per session. |
-| Federated search across the data estate | Search and correlate across endpoint, network, identity, and cloud sources in a single session. |
-| Every alert arrives with business context | Asset and identity enrichment auto-prioritises the queue by device criticality and account context. |
-| New detections the same day a threat emerges | Emerging TTPs become validated, MITRE-mapped detections in hours, not weeks. |
-| Onboard any new data source in minutes | Raw stream to OCSF-parsed, dashboarded, and detection-covered in one session. |
-| Find threats hiding in app and business logs | Reaches beyond security telemetry into custom app logs, surfacing fraud no SIEM was watching. |
-| Proactive anomaly detection at machine speed | Source-agnostic baselining flags signatureless deviations between analyst shifts. |
-| Lower cost than the legacy SIEM model | Flat-rate, all-hot data lake economics plus negligible bring-your-own-AI run cost. |
+Ten skills, one MCP server (`s1-secops-mcp`) and `CLAUDE.md` at the repo root, which turns Claude into a **Principal SOC Analyst** that runs a senior analyst's enrichment, correlation and reasoning on every alert. What each skill does: [skills.md](./skills.md). What it does and the value it brings: the [README](../README.md).
 
 ---
 
@@ -111,17 +81,11 @@ Continue to [Section 3: Install](#3-install-in-30-minutes) to set this up.
 
 ## 3. Install in 30 minutes
 
-The install is a Docker quick start: one image runs the `s1-secops-mcp` server, so the host needs Docker plus a small launcher script that reads your OS keychain. Rather than repeat it here, follow the steps in the **[README Quick start (Docker)](../README.md#1-quick-start-docker)**:
+The install is a Docker quick start: one image runs the `s1-secops-mcp` server, and a small launcher script reads your OS keychain. Follow the **[installation guide](./installation.md)**. It installs the MCP server and the skills plugin, and stores your credentials in the OS keychain ([credentials.md](./credentials.md)).
 
-1. **Run the one install command** for your OS. It installs the launcher, adds the `s1-secops-mcp` entry to `claude_desktop_config.json` with your real path (the config holds no secrets), pulls the image, and asks for your credentials, which go into the OS keychain, never a file; the full reference is [`docs/credentials.md`](./credentials.md). The VirusTotal and Shodan API keys are optional: press Enter to skip either. Each one you store turns on the matching built-in lookup tools.
-2. **Quit and reopen Claude Desktop.** It starts the MCP server itself; there is nothing to start in Docker Desktop.
-3. **Install the plugin** (the latest `s1-secops-skills-v*.plugin` in the `dist/` folder) via Cowork → Customize → Browse plugins.
+Then create a Cowork project named `PrincipalSOCAnalyst` and select a folder for it. The image ships a default [`CLAUDE.md`](../CLAUDE.md); to use your own, see [CLAUDE.md customization](./docker.md#claudemd-customization). Never put tokens in the project folder.
 
-Then create a Cowork project named `PrincipalSOCAnalyst`, select a folder for it, and (optionally) drop your own [`CLAUDE.md`](https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/plugins/s1-secops-skills/CLAUDE.md) into the folder to customise the persona; the Docker image ships a default, so this is optional (to override it, set `S1_CLAUDE_MD_PATH`, see [`docs/docker.md`](./docker.md#claudemd-customization)). Never put tokens in the project folder.
-
-For the same steps at full length, with project creation and the upgrade path, see [`docs/installation.md`](./installation.md). Every credential value is documented in [`docs/credentials.md`](./credentials.md). To add other MCP servers, such as your organisation's threat-intel provider, see [`docs/connect-optional-tools.md`](./connect-optional-tools.md).
-
-**Read-only by default.** From release 1.5.5, s1-secops-mcp refuses any tool call that would change your tenant. Hunting, investigation and reporting need nothing more. Deploying dashboards, parsers, detections or workflows, ingesting data, and changing alert status, verdicts or notes need write access: run `install` again with `--read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. Until then, Claude tells you what was refused and can hand you the deliverable as a file. See [`docs/read-only.md`](./read-only.md).
+**Read-only by default.** Hunting, investigation and reporting work out of the box. Deploying, ingesting and changing alerts need write access: see [read-only.md](./read-only.md).
 
 ### Verify
 
@@ -147,7 +111,7 @@ The moment you start a chat in `PrincipalSOCAnalyst`, Claude reads `CLAUDE.md` a
 2. **Pulls open alerts in parallel** while enumeration runs.
 3. **For any non-OCSF source it discovers, runs schema discovery** before authoring any query against it.
 
-This isn't filler. It's why the answers you get later are correct: Claude never reuses cached field names from a previous session because parsers, reserved-field rewrites, and ingestion changes can drift between sessions.
+This isn't filler. It's why the answers you get later are correct: Claude never guesses field names. It reads them from a per-project schema cache that expires and is refreshed per source, because parsers, reserved-field rewrites, and ingestion changes drift over time.
 
 ### Three first prompts to try
 
@@ -205,16 +169,16 @@ If a response is missing any of these, push back. Claude will recheck and recali
 
 Each subsection has a sample prompt and what to expect. Run them in your `PrincipalSOCAnalyst` project.
 
-### Threat hunting
+### Ad hoc PowerQuery hunt
 
-Skill: `powerquery` (plus `mgmt-console-api` for execution).
+Skill: `powerquery`. For a proactive hunt across every source and ATT&CK tactic, use `threat-hunter` ([threat-hunter.md](./threat-hunter.md)).
 
 ```text
 Find PowerShell scripts that encoded a Base64 command, group by endpoint,
 and rank by hit count over the last 7 days.
 ```
 
-What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `array_agg_distinct`, validated against your sources, run, and the top-N endpoints summarised. You can ask Claude to convert it to a STAR detection rule if it looks useful.
+What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `array_agg_distinct`, validated against your sources, run, and the top-N endpoints summarised. You can ask Claude to turn it into a detection and prove it fires (`detection-lab`, [detection-lab.md](./detection-lab.md)) if it looks useful.
 
 ### Alert triage
 
@@ -237,6 +201,8 @@ Use day-of-week stratification.
 ```
 
 What you'll get: schema auto-discovery to pick the right `principal_field` (e.g. `actor.user.email_addr` for Okta) and `action_field`, 30 daily slices run in parallel, a 24-hour live slice, and three anomaly classes returned: matched z-score deviations (spike or drop), silent pairs (active in baseline, zero today), and new-behaviour pairs (active today, no baseline at all).
+
+The packaged UEBA solution goes further: robust percentile scoring by default and ten behavioural detections, deployed as rules and a dashboard. See [UEBA anomaly detection](./solutions/ueba-anomaly-detection.md).
 
 For a recurring detection, ask Claude to productionise it as a PowerQuery Alert rule with a `| savelookup` baseline and `| lookup` join.
 
@@ -298,7 +264,7 @@ If a skill should have triggered and didn't, ask Claude `which skills are loaded
 
 ### MCP server not connecting (red dot in Cowork)
 
-Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the troubleshooting table in the [README Quick start (Docker)](../README.md#1-quick-start-docker) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from before 1.6.0: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
+Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the [Docker troubleshooting table](./docker.md#2-tail-the-mcp-log-file) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from an older release: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
 
 ### "s1-secops-mcp is in read-only mode"
 
@@ -310,7 +276,7 @@ Expected: the server is read-only by default. If you intend to change the tenant
 
 ### Plugin upload failed
 
-Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/). Double-click each `.skill` file to install, or upload one at a time via Browse plugins. The nine files are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`.
+Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/). Double-click each `.skill` file to install, or upload one at a time via Browse plugins. The ten files are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`, `detection-lab.skill`.
 
 ### "I imported a workflow but I can't see it in the console UI"
 
@@ -350,13 +316,19 @@ It runs through the MCP server and every skill, reports what's healthy, and give
 | [`docs/connect-optional-tools.md`](./connect-optional-tools.md) | Add other MCP servers from their official sources: VirusTotal hosted MCP, SentinelOne purple-mcp, other threat-intel providers |
 | [`docs/sdl-dashboard.md`](./sdl-dashboard.md) | Every supported panel type with confirmed JSON examples |
 | [`docs/testing.md`](./testing.md) | Test coverage matrix and confirmed API field requirements |
+| [`docs/threat-hunter.md`](./threat-hunter.md) | What the threat hunter does and how far it reaches |
+| [`docs/detection-lab.md`](./detection-lab.md) | Building one detection and proving it fires |
+| [`docs/detections-ai.md`](./detections-ai.md) | detections.ai rules, hunt packages and indicators into SentinelOne |
+| [`docs/read-only.md`](./read-only.md) | Read-only mode, and how to turn on write access |
+| [`docs/solutions/README.md`](./solutions/README.md) | The packaged solutions, one guide each |
+| [`docs/example-prompts.md`](./example-prompts.md) | Example prompts by task |
 | [`mgmt-console-api/SKILL.md`](../skills/mgmt-console-api/SKILL.md) | Confirmed field schemas and required parameters per endpoint |
 
 ### Operate at scale
 
 Once you're past first-run, the next leverage points are:
 
-- **Schedule recurring tasks** with `coworkScheduledTasksEnabled: true` (it's already in the config snippet above). Examples: nightly behavioural baseline refresh, hourly alert digest to Slack, weekly threat summary as a `.docx`.
+- **Schedule recurring tasks** in Cowork. Examples: nightly behavioural baseline refresh, hourly alert digest to Slack, weekly threat summary as a `.docx`.
 - **Productionise hunts as detection rules.** Anything you find useful in chat can be promoted to a recurring detection.
 - **Add custom data sources.** Author a parser, deploy it, and the skills handle every other source the same way (auto-discovery means no per-source hardcoding).
 

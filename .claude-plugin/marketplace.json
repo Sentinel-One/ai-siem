@@ -6,15 +6,15 @@
     "url": "https://github.com/Sentinel-One/ai-siem"
   },
   "metadata": {
-    "description": "SentinelOne SecOps skills for Claude: PowerQuery threat hunting, Management Console API, Singularity Data Lake API, dashboard authoring, log parsing, Hyperautomation workflows, autonomous DFIR alert investigation, and packaged SDL solution deployment.",
+    "description": "SentinelOne SecOps skills for Claude: PowerQuery threat hunting, Management Console API, Singularity Data Lake API, dashboard authoring, log parsing, Hyperautomation workflows, autonomous DFIR alert investigation, proactive threat and CVE hunting, detection engineering, and packaged SDL solution deployment.",
     "version": "1.0.0"
   },
   "plugins": [
     {
       "name": "s1-secops-skills",
       "source": "./plugins/s1-secops-skills",
-      "description": "SentinelOne SecOps skills for Claude: PowerQuery threat hunting and detection rules; Management Console API and Case Management; SDL API and dashboards; log parsing (OCSF); Hyperautomation SOAR; DFIR alert and case investigation; proactive threat and CVE hunting; and 16 one-prompt SDL solutions, among them source onboarding, asset enrichment, UEBA, ingest health, RBA, Detection as Code, alert noise reduction, query slicing, detection testing, PQC readiness and incident post-mortem reports.",
-      "version": "1.4.11",
+      "description": "SentinelOne SecOps skills for Claude: PowerQuery hunting and detection rules; Management Console API and Case Management; SDL API, dashboards and OCSF log parsing; Hyperautomation SOAR; DFIR alert and case investigation; threat and CVE hunting; detection engineering that proves a rule fires, with detections.ai intake; and 16 one-prompt SDL solutions such as source onboarding, UEBA, RBA, Detection as Code, alert noise reduction, detection testing and incident post-mortem reports.",
+      "version": "1.4.13",
       "author": {
         "name": "Prithvi Moses",
         "email": "prithvi.moses@sentinelone.com"
@@ -37,7 +37,10 @@
         "threat-hunting",
         "dfir",
         "incident-response",
-        "investigation"
+        "investigation",
+        "detection-engineering",
+        "detections-ai",
+        "ioc"
       ]
     }
   ]

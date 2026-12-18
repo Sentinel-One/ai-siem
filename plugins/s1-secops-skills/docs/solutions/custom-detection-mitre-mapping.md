@@ -1,9 +1,9 @@
 # Solution: Custom Detections with MITRE Mapping
 
 Solution for custom detections to carry MITRE mapping. SentinelOne library (platform) rules arrive in
-Unified Alert Management with MITRE ATT&CK tactics and techniques. Custom Detection (STAR) rules do
-not: the rule API has no MITRE field, so every custom alert shows an empty MITRE column, MITRE
-dashboards undercount, and multi-tactic risk scoring ignores your own detections.
+Unified Alert Management with MITRE ATT&CK tactics and techniques. Native MITRE on a Custom Detection (STAR)
+rule depends on the console scope. Where a scope does not offer it, custom alerts show an empty MITRE
+column, MITRE dashboards undercount, and multi-tactic risk scoring leaves your own detections out.
 
 This solution gives a custom detection a real, queryable MITRE mapping. It runs the detection's
 PowerQuery from a Hyperautomation watchdog and has the watchdog raise the UAM alert itself, with the
@@ -15,19 +15,24 @@ This is part of the `sdl-solutions` skill. Playbook:
 
 ## How it works
 
-```text
- rule spec (JSON, in Git)
-   name, severity, PowerQuery, lookback, interval, MITRE list
-        |
-        v  render_mitre_watchdog.py
- Hyperautomation flow (scheduled)
-   1. run the PowerQuery through the LRQ API
-   2. no rows  -> stop
-   3. rows     -> POST one S1 Security Alert to /v1/alerts
-                  with attacks[] on the inline indicator
-        |
-        v
- UAM alert with mitreTactics / mitreTechniques
+```mermaid
+flowchart TD
+    SPEC["<b>rule spec (JSON, in Git)</b><br/>name, severity, PowerQuery, lookback, interval, MITRE list"]
+
+    subgraph FLOW["Hyperautomation flow (scheduled)"]
+        RUN["run the PowerQuery through the LRQ API"]
+        ROWS{"rows?"}
+        STOP["stop"]
+        POST["POST one S1 Security Alert to /v1/alerts<br/>with attacks[] on the inline indicator"]
+        RUN --> ROWS
+        ROWS -->|no rows| STOP
+        ROWS -->|rows| POST
+    end
+
+    UAM["UAM alert with mitreTactics / mitreTechniques"]
+
+    SPEC -->|render_mitre_watchdog.py| RUN
+    POST --> UAM
 ```
 
 Because the query runs through the LRQ API, the detection is not bound by the scheduled-rule
@@ -77,8 +82,8 @@ Put the entity (host or user) in the first column: it names the alert's resource
   Group and filter on the tactic id.
 - **Retire the original.** When converting a STAR rule, disable it once the watchdog is verified so
   the detection does not alert twice.
-- **MITRE goes on the indicator.** Only `finding_info.related_events[].attacks[]` is read; the same
-  array on `finding_info` is ignored.
+- **MITRE goes on the indicator.** UAM reads `finding_info.related_events[].attacks[]` only, not the
+  same array on `finding_info`.
 
 ## Verify
 

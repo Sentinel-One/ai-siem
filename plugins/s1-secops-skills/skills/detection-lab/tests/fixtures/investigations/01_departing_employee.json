@@ -1,0 +1,107 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "01_departing_employee",
+ "description": "Departing employee: sensitive downloads open sharing/transfer checks; Slack is dark; GitHub login unmapped",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-DEPARTING_EM",
+   "type": "departing_employee",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "departing_employee"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [
+   {
+    "name": "example_gw_mobile_sensitive_retrieval",
+    "intent": "file_download",
+    "source": "google_workspace",
+    "kind": "monitor"
+   }
+  ],
+  "telemetry": {
+   "slack": {
+    "status": "DARK",
+    "note": "synthetic collector outage"
+   }
+  }
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "drive_sensitive_download",
+     "rows": 12,
+     "finding": "synthetic: drive sensitive download",
+     "labels": {
+      "highly confidential": 12
+     },
+     "originalEventTime": {
+      "first": "2026-12-01T09:00:00Z",
+      "last": "2026-12-03T17:40:00Z"
+     },
+     "ingestion": {
+      "lastIngestTime": "2026-12-03T19:00:00Z",
+      "maxLagSeconds": 4800
+     },
+     "eventIds": [
+      "syn-ev-1",
+      "syn-ev-2"
+     ]
+    },
+    {
+     "forBehavior": "drive_download",
+     "rows": 36,
+     "finding": "synthetic: drive download",
+     "labels": {
+      "confidential": 36
+     }
+    },
+    {
+     "forBehavior": "drive_external_share",
+     "rows": 4,
+     "finding": "synthetic: drive external share",
+     "label": "OBSERVED"
+    }
+   ]
+  },
+  {
+   "evidence": [
+    {
+     "forBehavior": "web_upload",
+     "rows": 3,
+     "finding": "synthetic: POST requests to a personal-storage category; a request does not show what was sent",
+     "confidence": "LOW"
+    }
+   ]
+  }
+ ]
+}

@@ -28,7 +28,7 @@ Full reference for PowerQuery expression syntax. Read when the query needs anyth
 
 Parentheses work as expected: `a AND (b OR c)`.
 
-**Negation binds tighter than the comparison, so a negated predicate needs parentheses.** `NOT src.process.name contains 'svchost.exe'` and `!src.process.name contains 'svchost.exe'` do not mean "name does not contain": the negation applies to the bare field first, and the query silently returns 0 rows with no error. `!(src.process.name contains 'svchost.exe')` is the correct form. The same applies to `=` and `in` (regression cases `not-without-parens-is-silent-zero`, `bang-without-parens-is-silent-zero`).
+**Negation binds tighter than the comparison, so a negated predicate needs parentheses.** `NOT src.process.name contains 'svchost.exe'` and `!src.process.name contains 'svchost.exe'` do not mean "name does not contain": the negation applies to the bare field first, and the query returns 0 rows with no error. `!(src.process.name contains 'svchost.exe')` is the correct form. The same applies to `=` and `in` (regression cases `not-without-parens-is-silent-zero`, `bang-without-parens-is-silent-zero`).
 
 **A bare field or variable is not a truthiness test in `filter`.** `| filter x` is read as a text search for the value, not "x is truthy", and returned 0 rows where `| filter bool(x)` returned every row (regression case `bare-variable-filter-is-message-contains`). Use `bool(x)`, `x = *`, or an explicit comparison. The same holds for `!` before a bare field or `let` variable: `| let priv = net_rfc1918(dst.ip.address) | filter !priv` is a text search and keeps every row (regression case `bang-let-variable-keeps-rows`). Write `| filter priv = false`, `| filter !(priv = true)` or `| filter !(bool(priv))`. `!` before a function call (`| filter !net_rfc1918(dst.ip.address)`) and `!` in `let`, `group` and `columns` negate as expected.
 
@@ -88,8 +88,9 @@ The list can also come from a query: `field in (inner query)`. That is a subquer
 endpoint.name = 'DC-1'                   // exact equal (case-sensitive for strings)
 event.type = 'Process Creation'          // enum-like fields too: 'process creation' returns nothing
 indicator.name != 'RawVolumeAccess'
-indicator.name !=*                       // never valid; use !(x=*) for is-null
 ```
+
+`indicator.name != *` returns HTTP 400. To match events where a field is absent, write `!(indicator.name = *)`.
 
 ### Wildcards
 
@@ -112,9 +113,9 @@ $"regex"                                 // shorthand for message matches "regex
 
 Key facts about `*`:
 
-- `*` by itself is NOT a valid filter. `*` alone returns HTTP 500 ("Don't understand [*]"). Never use `*` as the only initial token.
-- **`field = *`** (attribute wildcard) checks whether a specific field is present/non-null. Use `dataSource.name=*` as a query-opener for aggregations over all events that have that field. Confirmed working on live tenant.
-- **`* contains` / `* matches`** (all-column search) searches across ALL indexed fields. Cheapest in the **initial filter** (before the first `|`). It also works in `| filter …` on raw events, but there it runs after the scan (live-verified 2026-11-05: `event.type='Process Creation' | filter * contains 'svchost'` returned the same count as the initial-filter form; regression case `allfield-search-after-pipe`). Not valid in Alerts; use after `| group` / `| columns` and in dashboards was not tested. Much faster than `message contains` on JSON-blob sources. It also matches SentinelOne's own `alert`, `indicator` and `ActivityFeed` records, which quote the same values: add `!(dataSource.name in ('alert', 'indicator', 'ActivityFeed'))` for telemetry hunts, or group by `dataSource.name` (see `references/pitfalls.md`).
+- `*` by itself is NOT a valid filter. `*` alone returns HTTP 400 ("Don't understand [*]"). Never use `*` as the only initial token.
+- **`field = *`** (attribute wildcard) checks whether a specific field is present/non-null. Use `dataSource.name=*` as a query-opener for aggregations over all events that have that field.
+- **`* contains` / `* matches`** (all-column search) searches across ALL indexed fields. Cheapest in the **initial filter** (before the first `|`). It also works in `| filter …` on raw events, but there it runs after the scan (`event.type='Process Creation' | filter * contains 'svchost'` returns the same count as the initial-filter form; regression case `allfield-search-after-pipe`). Not valid in Alerts; use after `| group` / `| columns` and in dashboards was not tested. Much faster than `message contains` on JSON-blob sources. It also matches SentinelOne's own `alert`, `indicator` and `ActivityFeed` records, which quote the same values: add `!(dataSource.name in ('alert', 'indicator', 'ActivityFeed'))` for telemetry hunts, or group by `dataSource.name` (see `references/pitfalls.md`).
 - These two idioms are NOT interchangeable: `dataSource.name=*` checks a specific field for null; `* contains 'value'` searches all fields for a substring.
 
 ### Phrasebook: natural-language asks to canonical operator
@@ -151,6 +152,8 @@ Three common mistakes the phrasebook prevents:
 ```
 
 They return the same rows as the explicit OR / AND (regression cases `any-fieldset-predicate`, `all-fieldset-predicate`). Use them in the initial filter or a `filter` before the first `group`. They are not expressions: inside `let` they are read as the `any()` aggregate and fail with HTTP 400 `'any' is a grouping function` (regression case `any-not-allowed-in-let`).
+
+The field list takes bare names. A quoted name, such as `any(actor.email, 'Source User')`, returns HTTP 400 `Expected ")"` (regression case `any-quoted-field`). For a name with a space, leave it unquoted and escape the space: `any(actor.email, Source\ User) contains 'x'` parses (regression case `any-escaped-space-field-runs`).
 
 ### Triple-quoted strings
 
@@ -202,7 +205,7 @@ Shortcuts work in EDR and XDR data views. They are not supported for command nam
 
 The engine uses `java.util.regex` semantics (also compatible with Python `re`):
 
-- **Lookaheads (`(?=…)`, `(?!…)`) and named groups (`(?<name>…)`) are accepted** by `matches` (live-verified 2026-11-05 on two tenants; regression cases `regex-lookahead-accepted`, `regex-lookahead-negative-control` and `regex-named-group-accepted`). Lookbehinds were not tested. They cost more than plain patterns, so keep them out of high-volume initial filters where a simpler pattern works.
+- **Lookaheads (`(?=…)`, `(?!…)`) and named groups (`(?<name>…)`) are accepted** by `matches` (regression cases `regex-lookahead-accepted`, `regex-lookahead-negative-control` and `regex-named-group-accepted`). Lookbehinds were not tested. They cost more than plain patterns, so keep them out of high-volume initial filters where a simpler pattern works.
 - **Lazy quantifiers (`.*?`, `+?`) are accepted and match lazily** (regression case `regex-lazy-is-lazy`). A negated character class (`[^"]*`) is still cheaper and clearer.
 - For back-references in replacements use positional groups: `$1`, `$2` in `replace()` and SDL parsers, `\1`, `\2` in agent parsers.
 - Default is case-insensitive. Append `:matchcase` for case-sensitive.
@@ -250,7 +253,7 @@ When calling `powerquery_run` with `startTime` / `endTime`, pass ISO-8601 with a
 | let first_name = preferred_name || legal_name || 'Unknown'
 ```
 
-This is handy for coalescing. It's also a gotcha if you expected a boolean; use `bool()` to force a boolean.
+This is handy for coalescing. It returns a value, not a boolean, so wrap it in `bool()` when you need a boolean.
 
 ---
 
@@ -264,4 +267,4 @@ The engine works with booleans, 64-bit floats, UTF-8 strings, and null.
 
 In `group` and `let`, a reference to a field not present in an event yields `null` (not an error).
 
-**String-to-number comparison is lenient on raw fields and strict after `group`.** In the initial filter and in `filter` on a raw field, `dst.port.number = '443'` matches the same rows as `dst.port.number = 443` (regression case `scan-phase-coerces-string-number`). After `group` (or on a computed value) the comparison is strict: `| group n=count() by p=dst.port.number | filter p='443'` returns 0 rows with no error while `filter p=443` returns the row (regression case `post-group-comparison-is-strict`). Compare with matching types after aggregation: numeric literal, or `number(x)`.
+**String-to-number comparison is lenient on raw fields and strict after `group`.** In the initial filter and in `filter` on a raw field, `dst.port.number = '443'` matches the same rows as `dst.port.number = 443` (regression case `scan-phase-coerces-string-number`). After `group` (or on a computed value) the comparison is strict: `| group n=count() by p=dst.port.number | filter p='443'` returns 0 rows with no error while `filter p=443` returns the row (regression case `post-group-comparison-is-strict`). Inside `count()` the comparison is strict too: `count(src.process.pid > '0')` returns 0 while `count(src.process.pid > 0)` counts the rows, and `count(src.process.pid != '8652')` counts every row (regression case `agg-quoted-number-zero`); `in ('8652')` converts. A number computed by `let` is strict as well: after `let x = number(src.process.pid)` (or `len()`, arithmetic, a number literal), `filter x > '0'` returns 0 rows and `filter x != '5'` keeps every row, while a `let` that only copies a field (`let p = src.process.pid`) converts (regression case `let-computed-quoted-number`). Compare with matching types after aggregation, inside `count()` and on computed values: numeric literal, or `number(x)`. `scripts/pq_lint.py` warns on all three shapes (`W_POST_GROUP_QUOTED_NUMBER`, `W_AGG_QUOTED_NUMBER`, `W_LET_QUOTED_NUMBER`).

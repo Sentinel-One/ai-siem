@@ -7,7 +7,8 @@ RBA multi-tactic scoring, reports). Triggers: "map my custom detection to MITRE"
 MITRE tactic", "STAR rule MITRE", "my custom alerts have no MITRE", "add ATT&CK to a custom detection".
 Orchestration only; drives powerquery, hyperautomation, mgmt-console-api and sdl-api. Prove the detection's query first with the detection testing playbook (`references/detection-testing.md`).
 
-A Custom Detection (STAR) rule has no MITRE field, so the solution runs the custom detection's query
+Native MITRE on a Custom Detection (STAR) rule depends on the console scope (probe it first; see the
+powerquery skill's `references/detection-rules.md`). Where a scope does not offer it, the solution runs the custom detection's query
 from a Hyperautomation watchdog and has the watchdog raise the alert itself, with the MITRE mapping
 attached where UAM reads it.
 
@@ -66,7 +67,7 @@ is reviewable.
 - `lookback_minutes` is rounded up to whole hours (the LRQ window is expressed in hours).
 - `name` and `description` must not contain double quotes, backslashes or newlines; the renderer
   rejects them because they are substituted inside an escaped JSON string.
-- Tactic names come from the renderer's table (as UAM renders them on S-26.3.x, ATT&CK v18). TA0005
+- Tactic names come from the renderer's table (as UAM renders them, ATT&CK v18). TA0005
   is **"Stealth"**, not "Defense Evasion". Anything that groups or filters on MITRE should match the
   tactic id, never the name.
 
@@ -135,14 +136,14 @@ MITRE list in place.
    `hec_ingest` (`dataSource.name = ZZ_MITRE_PROBE`, fields `probe_host`, `probe_tag`), render and
    deploy that spec, run it, check the alert, then delete the flow and resolve the test alert.
 
-**Validated end to end, 2026-10-05, S-26.3.4.** `e2e_probe.json` rendered, imported, published,
-activated and run: `Completed` in 8.6 s, 14 actions, `error_actions: []`. The UAM alert it raised
-had the rendered title and description (row count and the top rows) and
+**Expected end-to-end result.** `e2e_probe.json` renders, imports, publishes, activates and runs to
+`Completed` (about 9 s, 14 actions, `error_actions: []`). The UAM alert it raises has the rendered
+title and description (row count and the top rows) and
 `mitreTactics ["Execution","Stealth"]`, `mitreTechniques ["T1059.001 PowerShell","T1027 Obfuscated Files or Information"]`.
 
-## Gotchas
+## Known constraints
 
-- **`finding_info.attacks` is ignored.** Only `finding_info.related_events[].attacks[]` reaches UAM.
+- **UAM does not read `finding_info.attacks`.** Only `finding_info.related_events[].attacks[]` reaches UAM.
   The template writes it on the indicator; do not "tidy" it up to the finding.
 - **HEC returns 202 even when the stitcher drops an alert.** Verify in UAM, never from the HTTP code.
   One alert per POST (a multi-alert body keeps only one).
@@ -153,7 +154,7 @@ had the rendered title and description (row count and the top rows) and
   lookback equal to the interval for a "new in the last window" detection, or add a lookup-backed
   "already alerted" anti-join to the query.
 - **`confidence_id` on an ingested alert maps to UAM `confidenceLevel` as 1 = SUSPICIOUS,
-  3 = MALICIOUS, 99 = INFORMATIONAL, 0 = none.** 2 and 4 were silently dropped (202, no alert). The
+  3 = MALICIOUS, 99 = INFORMATIONAL, 0 = none.** 2 and 4 return 202 but create no alert. The
   template sends none. INFORMATIONAL alerts are hidden from unfiltered UAM listings and from
   `| datasource alerts` unless you filter on `confidenceLevel` explicitly.
 - **Template action names are load-bearing.** HA resolves `{{launch-lrq.body.id}}` and

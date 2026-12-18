@@ -7,12 +7,11 @@ description: >
 # SentinelOne SDL Dashboard Skill
 
 <!-- CONFIG-FILE-ADDRESSING v1 -->
-> **SDL config files: address by `udoId`, and do not trust a REST listing.**
+> **SDL config files: address by `udoId`, and list them through GraphQL.**
 > REST `listFiles` / `getFile` **cannot see** udoId-addressed `/dashboards/` files, so `getFile`
-> returns `404` on a dashboard the console is displaying and the listing under-reports (measured on
-> one tenant: REST 8, GraphQL 17, console 48 files). **If a listing disagrees with what the UI
-> shows, the listing is wrong until proven otherwise**, change read path before concluding the
-> object is missing or the token lacks scope. Use the GraphQL `configFiles` / `configFile` surface.
+> returns `404` on a dashboard the console is displaying and the REST listing returns fewer files
+> than the console shows. **If a listing disagrees with what the UI shows, treat the UI as
+> authoritative**: change read path before concluding the object is missing or the token lacks scope. Use the GraphQL `configFiles` / `configFile` surface.
 > A name-addressed `addConfigFile` to `/dashboards/` **creates a duplicate** instead of updating;
 > address dashboards by `udoId` with `expectedVersion`. `content` is HJSON, not JSON. `S1-Scope`
 > changes which files exist as far as the caller can tell.
@@ -21,6 +20,15 @@ description: >
 This skill helps you design, author, and deploy Singularity Data Lake (SDL) dashboards, from a single panel to a full multi-tab SOC dashboard. Dashboards live as configuration files in SDL and are authored as JSON (or a relaxed JavaScript-literal superset of it). You deploy them with the `sdl_put_file` MCP tool.
 
 > **Talk to the tenant through the `s1-secops-mcp` MCP tools.** `sdl_list_files` / `sdl_get_file` / `sdl_put_file` inspect and deploy dashboards, `powerquery_enumerate_sources` and `powerquery_schema_discover` drive pre-authoring discovery, and `powerquery_run` validates every panel query. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin). The local scripts in `scripts/` that make no network calls (`panel_safety_check.py`, `render_validation_pdf.py`) run anywhere; `validate_dashboard.py` calls the tenant and is host-only.
+
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
 
 ## Before you start: REST cannot SEE most dashboards
 
@@ -48,7 +56,7 @@ Two things that bite immediately after a successful read:
 - **`content` is HJSON, not JSON**, unquoted keys and relaxed commas. `json.loads` raises
   `Expecting property name enclosed in double quotes`. Parse with an HJSON reader; you can write
   plain JSON back.
-- **`S1-Scope` is honoured** and silently changes what exists as far as the caller can tell. A
+- **`S1-Scope` filters every result**: it changes what exists as far as the caller can tell, without an error. A
   site-scoped dashboard is invisible to an account-scoped listing, so "not found" is always
   scope-relative.
 
@@ -78,7 +86,7 @@ rather than silently following the prompt into a broken panel.
 
 ## Workflow
 
-This workflow is mandatory for every new or modified dashboard. Steps 0, 1, and 7 are non-negotiable: pre-flight discovery, the safety pre-flight check, and the post-deploy log-evidence report. Skipping any of them produces dashboards that look fine in isolation but mislead, hang, or silently drop data.
+This workflow is mandatory for every new or modified dashboard. Steps 0, 1, and 7 are non-negotiable: pre-flight discovery, the safety pre-flight check, and the post-deploy log-evidence report. Skipping any of them produces dashboards that look fine in isolation but mislead, hang, or drop data without an error.
 
 0. **Discovery (MANDATORY for every session)**: Re-enumerate connected data sources (`| group UniqueDataSourceNames = array_agg_distinct(dataSource.name) | limit 1000`), run schema discovery on every source the dashboard will touch, and validate the discriminator field for any `event.type` you intend to count. See **Pre-authoring discovery** below. Never start a panel from a remembered schema.
 
@@ -86,7 +94,7 @@ This workflow is mandatory for every new or modified dashboard. Steps 0, 1, and 
 
    1. **Source enumeration**: `powerquery_enumerate_sources`, or `powerquery_run` with the `array_agg_distinct(dataSource.name)` query, at the dashboard's `scope`.
    2. **Schema discovery** (full event JSON per source): `powerquery_schema_discover` per source (issue them in parallel), at the same `scope`. Persist the field lists with the Write tool if later steps will need them.
-0.5. **Establish both scopes before authoring anything.** Ask, or read from the request: which scope is this dashboard *deployed* at, and which data should its panels *read*? If the deployment target is a site, every query panel gets `site.id='<siteId>'` unless the user explicitly asked for account-wide queries. See **Scope doctrine** below. Getting this wrong is not a cosmetic error: an unscoped panel on a site dashboard reports another site's numbers, and a `site.name` filter silently drops alert and asset records.
+0.5. **Establish both scopes before authoring anything.** Ask, or read from the request: which scope is this dashboard *deployed* at, and which data should its panels *read*? If the deployment target is a site, every query panel gets `site.id='<siteId>'` unless the user explicitly asked for account-wide queries. See **Scope doctrine** below. Getting this wrong is not a cosmetic error: an unscoped panel on a site dashboard reports another site's numbers, and a `site.name` filter drops alert and asset records without an error.
 1. **Understand the ask**: What data should the dashboard show? Who is the audience (SOC analyst, manager, customer POC)? What time range makes sense? What posture should each panel reflect (a panel that legitimately returns 0 needs a markdown header explaining the SOC-positive interpretation, see **Empty results are valid evidence**).
 2. **Design the structure**: Choose tabs (if multi-topic), then panels per tab. Match panel type to the data shape using the guide in `references/panel-type-cheatsheet.md`. Key decisions: flows/kill-chains → `sankey`; KPI vs SLA target → `bullet`; SOC queue health → `gauge`; 3D outlier detection → `scattered_bubble`; time-based density → `heatmap`; multiple queries in one panel → tabbed table. Where one `event.type` covers multiple semantic populations (delivery-time vs click-time, scheduled vs on-demand, inbound vs outbound), build separate sections per population, not a mixed section.
 3. **Write the JSON**: Use the panel type reference below and real examples in `references/community-examples.md`. Compute explicit `x`/`y`/`w`/`h` for every panel. Apply the naming-hygiene rule from **Panel naming hygiene** so titles read as SLA-grade claims.
@@ -105,7 +113,7 @@ This workflow is mandatory for every new or modified dashboard. Steps 0, 1, and 
 
 ## Scope doctrine
 
-Deployment scope and query scope are two independent decisions. A site-deployed dashboard scopes its panels with `site.id`, never `site.name`, which silently drops alert and asset rows. See [`references/scope-doctrine.md`](references/scope-doctrine.md).
+Deployment scope and query scope are two independent decisions. A site-deployed dashboard scopes its panels with `site.id`, never `site.name`, which drops alert and asset rows without an error. See [`references/scope-doctrine.md`](references/scope-doctrine.md).
 
 ## Pre-authoring discovery
 
@@ -113,7 +121,7 @@ Enumerate sources live, discover each source's schema, identify the discriminato
 
 ## PowerQuery feature gaps to design around
 
-The catalog of PowerQuery patterns that 500 or render badly inside dashboard JSON, the safe patterns to prefer, the two-pass quoted-KV parse, and the totals-plus-breakdown workaround is in [`references/powerquery-gaps.md`](references/powerquery-gaps.md). `scripts/panel_safety_check.py` scans for the failing patterns automatically.
+The catalog of PowerQuery patterns that 500 or render badly inside dashboard JSON, the safe patterns to prefer, the two-pass quoted-KV parse, and the totals-plus-breakdown pattern is in [`references/powerquery-gaps.md`](references/powerquery-gaps.md). `scripts/panel_safety_check.py` scans for the failing patterns automatically.
 
 **`count(<predicate>)` is a conditional count and it works.** `count(severity == 'CRITICAL')` and
 `count(analystVerdict contains 'TRUE_POSITIVE')` are standard in production dashboards. Only
@@ -277,22 +285,22 @@ preemptively when authoring panels of these shapes.
 
 | Symptom | Root cause | Fix |
 |---|---|---|
-| `Couldn't load content`: `Invalid column 'dataSource.category'` on a `\| datasource` panel | The console data selector is on **XDR**, which injects `preFilter: dataSource.category = 'security'` into every panel query. The inventory has no such column, so the adapter hard-errors. Reproducible from the API: `\| datasource alerts \| filter dataSource.category=*` returns `500 invalid_argument`. | Set the data selector to **All Data**. There is no dashboard-JSON field that pins it, so make the instruction the first sentence of the dashboard `description` (visible on every tab) and repeat it in bold in the first tab's markdown panel. See the scope-trap section below. |
-| Alert-stream or `\| dataset` panels are **silently empty**, while ingested third-party telemetry on the same dashboard renders fine | Same XDR `preFilter`. `dataSource.name='alert'` and `\| dataset 'config://datatables/...'` fall outside `category='security'` and are filtered to nothing with no error. A dashboard looks half-broken while every query is correct. | As above, All Data. Prefer event-stream queries where the data allows, since they survive both scopes. |
+| `Couldn't load content`: `Invalid column 'dataSource.category'` on a `\| datasource` panel | The console data selector is on **XDR**, which injects `preFilter: dataSource.category = 'security'` into every panel query. The inventory has no such column, so the adapter hard-errors. Reproducible from the API: `\| datasource alerts \| filter dataSource.category=*` returns `500 invalid_argument`. | Set the data selector to **All Data**. There is no dashboard-JSON field that pins it, so make the instruction the first sentence of the dashboard `description` (visible on every tab) and repeat it in bold in the first tab's markdown panel. See the data-selector section below. |
+| Alert-stream or `\| dataset` panels are **empty with no error**, while ingested third-party telemetry on the same dashboard renders fine | Same XDR `preFilter`. `dataSource.name='alert'` and `\| dataset 'config://datatables/...'` fall outside `category='security'` and are filtered to nothing with no error. Half the dashboard renders empty while every query is correct. | As above, All Data. Prefer event-stream queries where the data allows, since they survive both scopes. |
 | Markdown panel renders blank, no error | Wrong body field | Use `markdown:` (NOT `content:`): see Markdown panel section above |
-| Markdown panel header shows "Untitled" | No `title` key on the markdown panel (S-26.1) | Add a short plain-text `title`; keep prose (no repeated `##` heading) in `markdown` |
+| Markdown panel header shows "Untitled" | No `title` key on the markdown panel | Add a short plain-text `title`; keep prose (no repeated `##` heading) in `markdown` |
 | Number panel reads the unit twice, e.g. "34 principals" under "Active principals (24h)" | `options.suffix` duplicates a unit already in the `title` | Remove `suffix` (or drop the unit from the title); keep `{format, precision}` only |
 | Category bar/line panel errors "The first column ... should have numeric value in epoch" | `graphStyle: "bar"` / `"line"` / `"area"` default to a TIME x-axis and require an epoch first column; a `(category, count)` query has a string first column | Use `graphStyle: "stacked_bar"` with `"xAxis": "grouped_data"`; keep the `(category, value)` query. `bar` alone is NOT a categorical bar chart |
 | `area` chart with `query` field shows an indefinite spinner; no error in UI | `graphStyle: "area"` is built around the `plots: [...]` pattern. A query-driven multi-series chart that ends in `transpose` does not render under `area`. | Switch to `graphStyle: "stacked_bar"` (or `"line"`) with `xAxis: "time"`. The query body stays the same. |
-| `plots`-based line or area panel returns "No results found" even though data clearly exists (confirmed via a number or table panel on the same source) | The `plots: [{ "filter": "...", "facet": "..." }]` filter mechanism silently ignores fields in the `unmapped.*` namespace. Any predicate like `unmapped.action='deny'` in a `filter` string inside `plots` matches 0 events regardless of actual data volume. No error is surfaced, the panel just shows empty. | Replace with a PowerQuery `stacked_bar` + `\| transpose` panel. The PowerQuery engine fully supports `unmapped.*` fields. The query body is equivalent: `<source-filter> unmapped.action in ('deny', ...) \| group count=count() by timestamp=timebucket('1h'), action=unmapped.action \| transpose action on timestamp`. |
-| `Couldn't load content`: `field=[DashboardPlotQuery.plotIndex] error=[Facet for plot at index: 0 is invalid]` | `"facet": "count()"` (with parentheses) is invalid in a `plots` array. Only `"facet": "count"` (no parentheses) is accepted. The community examples in older docs show `count()`; this is wrong. | Use `"facet": "count"` (no parentheses) in every plots entry. |
+| `plots`-based line or area panel returns "No results found" even though data clearly exists (confirmed via a number or table panel on the same source) | The `plots: [{ "filter": "...", "facet": "..." }]` filter mechanism does not match fields in the `unmapped.*` namespace. Any predicate like `unmapped.action='deny'` in a `filter` string inside `plots` matches 0 events regardless of actual data volume. No error is surfaced, the panel just shows empty. | Replace with a PowerQuery `stacked_bar` + `\| transpose` panel. The PowerQuery engine fully supports `unmapped.*` fields. The query body is equivalent: `<source-filter> unmapped.action in ('deny', ...) \| group count=count() by timestamp=timebucket('1h'), action=unmapped.action \| transpose action on timestamp`. |
+| `Couldn't load content`: `field=[DashboardPlotQuery.plotIndex] error=[Facet for plot at index: 0 is invalid]` | `"facet": "count()"` (with parentheses) is invalid in a `plots` array. Only `"facet": "count"` (no parentheses) is accepted. | Use `"facet": "count"` (no parentheses) in every plots entry. |
 | `Couldn't load content`: `"transpose" can only be used as the last command in a query` | `transpose` is the terminal command in the PQ pipeline; nothing can follow it | Remove any `\| limit N` / `\| sort` / `\| filter` placed AFTER `transpose`. If you need a limit, apply it pre-transpose via a subquery or a column-list filter |
 | `Couldn't load content`: `Identifier "x-y" is ambiguous. To subtract, add spaces: "x - y". Otherwise, add backslashes: "x\-y"` | The PQ parser reads hyphenated text as a single identifier, not as subtraction | Add spaces around `-` in arithmetic: `total - min`, `max - min`, `(a - b) / (c - d)`. Same applies to all PQ panels and rule bodies. |
-| `transpose <field> on timestamp` hangs the renderer when field values contain hyphens (e.g. `db-prod-01`, ISO dates, UUIDs, container names). **Spaces are fine**: `Windows Event Logs`, `Anomaly Detection` and `Proofpoint TAP` all worked as transposed column names, so do not avoid multi-word values on this account. | The renderer must parse the transposed values as column names for the chart legend. The PQ parser reads `db-prod-01` as subtraction and throws `Identifier is ambiguous`, or hangs silently. The V1 API tolerates this; the renderer does not. | **Option A**, pre-process: `\| let host_safe = replace(host_raw, '-', '_')` then transpose on `host_safe`. `replace_all` does NOT exist in SDL PowerQuery (live-verified 2026-07-29); use `replace`. If the tenant's `replace` substitutes only the first occurrence, values with multiple hyphens (`db-prod-01`) still break, so treat Option A as best-effort. **Option B (preferred for by-host charts)**: avoid transpose on hyphenated values entirely and use `"xAxis": "grouped_data"` with a grouping query. Loses time dimension but renders reliably. **Option C**: only use `transpose` on fields whose values are guaranteed free of hyphens (numeric codes, single-token labels like `Success`/`Failure`). |
+| `transpose <field> on timestamp` hangs the renderer when field values contain hyphens (e.g. `db-prod-01`, ISO dates, UUIDs, container names). **Spaces are fine**: `Windows Event Logs`, `Anomaly Detection` and `Proofpoint TAP` all worked as transposed column names, so do not avoid multi-word values on this account. | The renderer must parse the transposed values as column names for the chart legend. The PQ parser reads `db-prod-01` as subtraction and throws `Identifier is ambiguous`, or hangs with no error. The V1 API accepts this; the renderer does not. | **Option A**, pre-process: `\| let host_safe = replace(host_raw, '-', '_')` then transpose on `host_safe`. `replace_all` does NOT exist in SDL PowerQuery; use `replace`. If the tenant's `replace` substitutes only the first occurrence, values with multiple hyphens (`db-prod-01`) still break, so treat Option A as best-effort. **Option B (preferred for by-host charts)**: avoid transpose on hyphenated values entirely and use `"xAxis": "grouped_data"` with a grouping query. Loses time dimension but renders reliably. **Option C**: only use `transpose` on fields whose values are guaranteed free of hyphens (numeric codes, single-token labels like `Success`/`Failure`). |
 | Number panel, table panel, or whole dashboard slow to load on first open | "All API queries pass" ≠ "dashboard loads fast". The browser fires all panel queries in parallel; total load time ≈ slowest single panel. Serial validation in a script wildly overestimates wall-clock load time. | Run a parallel load test before every `put_file`: see **Pre-deploy validation** section below. Acceptance thresholds: slowest single panel ≤ 2s, wall-clock ≤ 5s, zero failures. |
 | `get_file` returns HTTP 404 immediately after a successful `put_file` | `put_file` is synchronous but the file propagates across replicas with eventual consistency (~2-3s). | Always `time.sleep(3)` between `put_file` and the subsequent `get_file` verification call. |
-| Heatmap panel renders blank, no error, data confirmed in PowerQuery | `rangesCreation: "automatic"` requires empty-string middles in `heatmapRangeConfig`. Providing explicit numeric strings (e.g. `"10"`, `"50"`) conflicts with automatic mode and the renderer silently returns a blank panel. | Restore to `["-∞", "", "", "", "", "∞"]`. SDL auto-calculates the middle thresholds from live data. |
-| Heatmap (or any panel) renders blank after a config change, but the query returns data | Stale SDL UI session state can persist across config deployments. The browser renderer caches the prior render state and does not always reload after a `put_file`. | Log out and log back in to the SDL console. This clears session state and forces a fresh render. Do not assume a config bug until you have ruled out a stale session. |
+| Heatmap panel renders blank, no error, data confirmed in PowerQuery | `rangesCreation: "automatic"` requires empty-string middles in `heatmapRangeConfig`. Providing explicit numeric strings (e.g. `"10"`, `"50"`) conflicts with automatic mode and the renderer returns a blank panel with no error. | Restore to `["-∞", "", "", "", "", "∞"]`. SDL auto-calculates the middle thresholds from live data. |
+| Heatmap (or any panel) renders blank after a config change, but the query returns data | Stale SDL UI session state can persist across config deployments. The browser renderer caches the prior render state and does not always reload after a `put_file`. | Log out and log back in to the SDL console. This clears session state and forces a fresh render. Rule out a stale session before changing the config. |
 | `min(timestamp)` / `max(timestamp)` displays as a giant integer like `1.777e18` | Aggregating over `timestamp` returns raw nanoseconds. The renderer has no implicit date formatter for aggregate output. | Wrap with `simpledateformat(min(timestamp), 'yyyy-MM-dd HH:mm:ss z', '<TZ>')`. For millisecond-typed fields (e.g. `time` on `dataSource.name='asset'`), multiply by 1000000 first: `simpledateformat(max(time) * 1000000, ...)`. Functions that do NOT exist: `format_timestamp`, `formatTimestamp`, `iso8601`, `date_format`. |
 | Hostname/value-list filter is slow or behaves differently in the renderer vs API | `field matches '(host-a\|host-b)'` is evaluated as a regex per event, and hyphenated literals inside alternation can interact with the parser. | Use `field in ('host-a', 'host-b', 'host-c')` for any fixed list. Faster (indexed lookup), no escaping needed, consistent across renderer and API. Fall back to `matches` only when a true regex pattern is needed. |
 | "User" panels dominated by machine accounts (e.g. `host123$`, `dc-prod-01$`) | Machine accounts carry a trailing `$` and appear in the same fields as human accounts. | Add `\| filter !(field matches '.*\\$$')` after the event filter and before the group. Verify with 5-10 sample rows that no machine accounts leak through. |
@@ -300,16 +308,16 @@ preemptively when authoring panels of these shapes.
 | Number panel slow on a busy index | Engine keeps scanning after the answer is computed | Always terminate number panels with `\| limit 1` after the `\| group` that reduces to one row |
 | Wide range + fine `timebucket` = thousands of points per series | E.g. `timebucket("10m")` over 7d = 1,008 points × N series | Match bucket to duration: 1d → `10m`, 7d → `1h` (minimum), 30d → `1 day` minimum |
 | Two or more near-identical dashboards share a name in *Configuration files* | `/dashboards/id/<udoId>/<name>` is a display string, not a path; writing to it returns `no file exists at path`. Duplicates come from `addConfigFile(name:)` creating a copy instead of updating, so every name-addressed deploy adds one. A name-addressed copy (`udoId: null`) can also coexist with udoId-addressed ones. | Resolve the name with `sdl_list_files` (`pathPrefix: "/dashboards/"`) and address every update by `udoId`. Name-addressed writes are for the first create only; `sdl_put_file` refuses the rest. Delete surplus copies by `udoId`. |
-| `columns resources[0].name` or `group by finding_info.attacks[0].tactic.name` is rejected (HTTP 400, reported as 500 on some versions), **or worse, the escaped form `finding_info.attacks\[0\].tactic.name` parses and returns 0 rows silently** | PowerQuery does not accept bracket-array indexing in any position. The V1 query API exposes nested arrays as flattened display keys (`resources[0].name`), but those are NOT valid PowerQuery field paths. When the field is not present in flattened format there is no error, just no result, and `array_get(finding_info.attacks, 0).tactic.name` is also a parse error. The silent-zero case is the dangerous one: an empty panel that looks like "no such activity". | Prefer top-level scalars (`severity_id`, `finding_info.title`, `metadata.product.name`, `class_name`, `time`), or the **inventory**, which exposes the same data as clean scalars: `\| datasource alerts` has `mitreTactics` / `mitreTechniques`. The `[*]` wildcard accessor does work as a group key on the alert stream where the parser flattened it. Flattening is per-tenant and per-parser, so probe with a small `\| group count() by <field>` before relying on either bracket form. |
-| `\| parse "app=$val$" from message` fails with "Start quote with no matching end quote" when the raw field value is wrapped in double quotes (e.g. `app="HTTPS.BROWSER"`) | The `\| parse` format string uses `"..."` as its outer delimiter. Any `"` character embedded in the format, to match quote-wrapped KV values common in network device logs, is treated as a string terminator. No escape sequence (backslash, single-quote outer, hex) works around this. | Use a two-pass parse: pass 1 captures the entire non-whitespace token including quotes (`{regex=\\S+}`), pass 2 extracts the clean value from that token. See **Two-pass parse for quoted KV values** below. |
-| Table panel shows its header and no rows, while the same query returns rows in PowerQuery | The panel's `layout.h` is under 10, which leaves no room for rows (seen 2026-10-14: a 5-row result rendered as headers only at height 8) | Give every table panel `layout.h` of at least 10, and check it in the pre-deploy validation. |
+| `columns resources[0].name` or `group by finding_info.attacks[0].tactic.name` is rejected (HTTP 400, reported as 500 on some versions), **or the escaped form `finding_info.attacks\[0\].tactic.name` parses and returns 0 rows with no error** | PowerQuery does not accept bracket-array indexing in any position. The V1 query API exposes nested arrays as flattened display keys (`resources[0].name`), but those are NOT valid PowerQuery field paths. When the field is not present in flattened format there is no error, just no result, and `array_get(finding_info.attacks, 0).tactic.name` is also a parse error. Watch for the zero-row case: an empty panel that looks like "no such activity". | Prefer top-level scalars (`severity_id`, `finding_info.title`, `metadata.product.name`, `class_name`, `time`), or the **inventory**, which exposes the same data as clean scalars: `\| datasource alerts` has `mitreTactics` / `mitreTechniques`. The `[*]` wildcard accessor does work as a group key on the alert stream where the parser flattened it. The escaped form behaves the same way: it returns values where the field is flattened (`metadata.labels\[0\]` on Threat Intelligence) and empty where it is not. Flattening is per-tenant and per-parser, so probe with a small `\| group count() by <field>` before relying on either bracket form. |
+| `\| parse "app=$val$" from message` fails with "Start quote with no matching end quote" when the raw field value is wrapped in double quotes (e.g. `app="HTTPS.BROWSER"`) | The `\| parse` format string uses `"..."` as its outer delimiter. Any `"` character embedded in the format, to match quote-wrapped KV values common in network device logs, is treated as a string terminator. No escape sequence (backslash, single-quote outer, hex) changes this. | Use a two-pass parse: pass 1 captures the entire non-whitespace token including quotes (`{regex=\\S+}`), pass 2 extracts the clean value from that token. See **Two-pass parse for quoted KV values** below. |
+| Table panel shows its header and no rows, while the same query returns rows in PowerQuery | The panel's `layout.h` is under 10, which leaves no room for rows (a 5-row result renders as headers only at height 8) | Give every table panel `layout.h` of at least 10, and check it in the pre-deploy validation. |
 
 ---
 
-## The XDR / All Data scope trap
+## The XDR / All Data data selector
 
-Worth its own section because it presents as a broken dashboard, not as a scope problem, and the
-API cannot reproduce it.
+Worth its own section because it presents as empty or failing panels, not as a scope problem, and
+the API cannot reproduce it.
 
 The top-left data selector injects a `preFilter` into every panel query:
 
@@ -321,12 +329,11 @@ All Data selected -> no preFilter
 | Panel reads | Result under XDR |
 |---|---|
 | `\| datasource <adapter>` | Hard error, `Invalid column 'dataSource.category'` |
-| `dataSource.name='alert'` | Silently empty |
-| `\| dataset 'config://datatables/...'` | Silently empty |
+| `dataSource.name='alert'` | Empty, no error |
+| `\| dataset 'config://datatables/...'` | Empty, no error |
 | Ingested XDR telemetry (parsed third-party sources) | Works |
 
-So a dashboard can look half-broken while every query is correct, and the broken half is exactly
-the alert and lookup panels.
+So the alert and lookup panels can render empty while every query is correct.
 
 **There is no dashboard-JSON field that pins the selector.** Mitigations, in order of usefulness:
 
@@ -365,7 +372,8 @@ Source-by-source field patterns and starting-point queries (S1 internal OCSF sou
 
 Deployment via the `sdl_*` MCP tools (resolve the `udoId`, write with a CAS guard, verify by re-fetch with a canary grep, and handle name-vs-udoId duplicates) is documented in [`references/deployment.md`](references/deployment.md).
 
-**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_create_dashboard`, `sdl_put_file`, `sdl_share_dashboard`, `sdl_save_dashboard_layout` and `sdl_delete_dashboard` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `sdl_list_dashboards`, `sdl_get_dashboard` and every panel query still run. Check the mode before a create, share and layout sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_create_dashboard`, `sdl_put_file`, `sdl_share_dashboard`, `sdl_save_dashboard_layout` and `sdl_delete_dashboard` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `sdl_list_dashboards`, `sdl_get_dashboard` and every panel query still run. Check the mode before a create, share and layout sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Offer the dashboard JSON as a local file via the Write tool so the user can paste it into the console editor or deploy it later.
@@ -376,21 +384,21 @@ Deployment via the `sdl_*` MCP tools (resolve the `udoId`, write with a CAS guar
 ## Reference files in this skill
 
 - `references/uql-datasource.md`: `| datasource` adapter lookup tables: adapters and their subset selectors, per-adapter `where (...)` operator support, pushdown limits, null idioms, ActivityFeed activity-type codes, the multi-hop sankey shape, and the unresolved leads. Read alongside the UQL section above whenever a panel reads inventory rather than the event stream.
-- `references/panel-types.md`: full per-panel JSON catalog for every `graphStyle` (moved out of this file).
-- `references/panel-type-cheatsheet.md`: one-line summary of every panel type plus gotchas.
-- `references/powerquery-gaps.md`: PowerQuery patterns that fail inside dashboard JSON, safe alternatives, and parse workarounds (moved out of this file).
-- `references/parameters-and-filters.md`: dynamic filtering deep detail (`filters[]`, `#VarName#`, `parameters[]`) (moved out of this file).
-- `references/data-source-patterns.md`: source-by-source field patterns and starting-point queries (moved out of this file).
-- `references/query-performance.md`: per-query performance rules for dashboard panels (moved out of this file).
-- `references/deployment.md`: deploy via API, pre-deploy validation, escalation ladder, and the pre-deploy checklist (moved out of this file).
+- `references/panel-types.md`: full per-panel JSON catalog for every `graphStyle`.
+- `references/panel-type-cheatsheet.md`: one-line summary of every panel type plus common errors.
+- `references/powerquery-gaps.md`: PowerQuery patterns that fail inside dashboard JSON, safe alternatives, and parse patterns.
+- `references/parameters-and-filters.md`: dynamic filtering deep detail (`filters[]`, `#VarName#`, `parameters[]`).
+- `references/data-source-patterns.md`: source-by-source field patterns and starting-point queries.
+- `references/query-performance.md`: per-query performance rules for dashboard panels.
+- `references/deployment.md`: deploy via API, pre-deploy validation, escalation ladder, and the pre-deploy checklist.
 - `references/community-examples.md`: full real-world dashboard JSON examples (console audit, threat stats, alert investigation, O365, Fortinet).
 - `references/common-queries.md`: ready-to-paste PowerQuery snippets for common security use cases.
-- `references/lessons-learned.md`: source-agnostic patterns and gotchas from production engagements (PowerQuery feature gaps, full-text cost, naming hygiene, discriminator handling, validation runner shape).
+- `references/lessons-learned.md`: source-agnostic patterns and common errors from production engagements (PowerQuery feature gaps, full-text cost, naming hygiene, discriminator handling, validation runner shape).
 - `references/evidence-report-template.md`: required format for the post-deploy log-evidence report (per-panel JSON, markdown, PDF appendix).
 
-Read the community examples before creating a new dashboard, and read `lessons-learned.md` if any of: a panel may legitimately return 0, an `event.type` covers multiple semantic populations, the panel needs a field only present in `raw_data`, or a previous version of this skill produced a 500 error on `count_if`, `sum(if())`, or mid-pipeline `| union`.
+Read the community examples before creating a new dashboard, and read `lessons-learned.md` if any of: a panel may legitimately return 0, an `event.type` covers multiple semantic populations, the panel needs a field only present in `raw_data`, or a panel returns a 500 error on `count_if`, `sum(if())`, or mid-pipeline `| union`.
 
-Reading only this file is not enough, and that has cost real time: the XDR scope trap was documented in `lessons-learned.md` section 8.6 while a reader working from SKILL.md alone reached several wrong diagnoses. The highest-value fix for that is the one applied above, promoting the decision rules into this file, but the reference detail still matters. Before theorising about why a panel is empty, search the tenant for a deployed dashboard that already does what you are attempting; a working example beats a hypothesis.
+Reading only this file is not enough: the decision rules are here, but the reference detail (for example the data-selector mechanism in `lessons-learned.md` section 8.6) still matters. Before theorising about why a panel is empty, search the tenant for a deployed dashboard that already does what you are attempting; a working example beats a hypothesis.
 
 ## Skill scripts (in `scripts/`)
 
@@ -403,7 +411,7 @@ table by hand before deploying. The highest-value manual checks are `markdown` r
 no `area` with a `query`, `transpose` last, spaces around `-` in arithmetic, no `count_if` or
 `sum(if())`, `| limit` on every number and table panel, and a `layout` on every panel.
 
-- `scripts/panel_safety_check.py <dashboard.json>`: pre-deploy. Scans dashboard JSON for known-bad patterns (markdown `content` vs `markdown` field, `area` + `query`, transpose-not-terminal, hyphenated arithmetic, `count_if` / `sum(if())` / mid-pipeline `| union` (union-first is allowed) / named subqueries, `\\s`/`\\d` regex escapes inside `matches`, full-text combined with timebucket+transpose, missing layout, missing `| limit` on number/table panels). Exits non-zero on any flag. Run before every `put_file`.
+- `scripts/panel_safety_check.py <dashboard.json>`: pre-deploy. Scans dashboard JSON for known-bad patterns (markdown `content` vs `markdown` field, `area` + `query`, transpose-not-terminal, hyphenated arithmetic, `count_if` / `sum(if())` / mid-pipeline `| union` (union-first is allowed) / named subqueries, single-backslash regex escapes inside `matches`, full-text combined with timebucket+transpose, missing layout, missing `| limit` on number/table panels). Exits non-zero on any flag. Run before every `put_file`.
 - `scripts/validate_dashboard.py <dashboard.json> [--start 7d] [--out <dir>]`: post-deploy, **host-only** (it calls the tenant, so it does not run in the Cowork sandbox; use parallel `powerquery_run` calls there, see step 7). Replays every non-markdown panel against the SDL `power_query` API, persists per-panel evidence (style, query, elapsed, rowCount, matchCount, columns, sample rows, error) to a JSON keyed on `tab::title`, and emits a markdown evidence file. Idempotent, resumes cleanly, persists after each panel. Reads credentials from environment variables or the OS keychain. Run it as a background process (`... &`).
 - `scripts/render_validation_pdf.py <evidence.json> [--out <pdf>]`: post-deploy. Reads the validation JSON and emits a PDF report with cover page, per-tab sections, sample-data tables (first 3 rows of N), and an Appendix listing every empty-result panel with the operator's prepared SOC-meaningful interpretation. The PDF is the leadership deliverable; the markdown evidence stays in version control.
 
@@ -445,9 +453,9 @@ The browser-renderer execution path, the parallel load test with its acceptance 
 
 ## Field semantics: verify before grouping
 
-Sample events per event ID before grouping: the same field name carries different meaning across Windows event IDs, and subject vs target is the classic trap. See [`references/pre-authoring-discovery.md`](references/pre-authoring-discovery.md).
+Sample events per event ID before grouping: the same field name carries different meaning across Windows event IDs, and subject vs target is the most common mix-up. See [`references/pre-authoring-discovery.md`](references/pre-authoring-discovery.md).
 
-- **Vendor parsers leave common fields absent.** A panel that groups by an absent field shows one `null` row (or "0" on a bar chart). Measure coverage first: `dataSource.name='<src>' tag != 'logVolume' | group n = count(), a = count(<field> != null) | limit 1`. Seen live: Palo Alto THREAT logs carry the verdict in `unmapped.action` with `action` empty; Zscaler often has no `src_endpoint.hostname` (present on 259 of 1,023 events on one tenant); Mimecast URL Protect click events have no `email.from` (0 of 37); Netskope has no `http_request.*` fields. Guard with a fallback: `| let host_v = (src_endpoint.hostname != null) ? src_endpoint.hostname : src_endpoint.ip` (verified 2026-10-14).
+- **Vendor parsers leave common fields absent.** A panel that groups by an absent field shows one `null` row (or "0" on a bar chart). Measure coverage first: `dataSource.name='<src>' tag != 'logVolume' | group n = count(), a = count(<field> != null) | limit 1`. Examples: Palo Alto THREAT logs carry the verdict in `unmapped.action` with `action` empty; Zscaler often has no `src_endpoint.hostname` (present on 259 of 1,023 events on one tenant); Mimecast URL Protect click events have no `email.from` (0 of 37); Netskope has no `http_request.*` fields. Guard with a fallback: `| let host_v = (src_endpoint.hostname != null) ? src_endpoint.hostname : src_endpoint.ip` (verified 2026-10-14).
 - **Count "blocked" on a positive match, across vendor vocabularies.** "Anything but allow" over-counts: Netskope logs alert, useralert, bypass and proceed verdicts, which outnumbered real blocks by about 60 to 1 on one tenant. Matching only `block` under-counts: Palo Alto writes `Deny` / `deny`. Match the whole set, case-insensitively: `| let blocked = action matches '(?i)block|deny|drop|reject'` (verified 2026-10-14: 134 of 1,156 Palo Alto events, equal to the Deny plus deny total).
 
 ## Escalation ladder when a deployed dashboard hangs

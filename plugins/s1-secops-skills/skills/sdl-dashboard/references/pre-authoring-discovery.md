@@ -1,6 +1,6 @@
 # Pre-authoring discovery
 
-Moved out of `SKILL.md` to keep it under the 500-line authoring limit. The content is unchanged.
+Companion to the "Pre-authoring discovery" section of `SKILL.md`.
 
 ## Pre-authoring discovery
 
@@ -68,7 +68,7 @@ dataSource.name='<source>' event.type='<type>' <field>=*
 
 If this returns 0, that field is null for that event type. Remove it from the panel or replace with the correct field. **This check is mandatory for every column in every table panel, not just fields you suspect might be missing.**
 
-Common trap: `src_endpoint.svc_name` (service name), `src_endpoint.ip`, and `app_name` may be populated for `traffic` events but null for `vpn` or `app-ctrl` events from the same source. Schema discovery on `traffic` events does not transfer to other event types.
+Common error: `src_endpoint.svc_name` (service name), `src_endpoint.ip`, and `app_name` may be populated for `traffic` events but null for `vpn` or `app-ctrl` events from the same source. Schema discovery on `traffic` events does not transfer to other event types.
 
 ### 5. `event.type` is not always the right partition key
 
@@ -78,7 +78,7 @@ Some sources emit multiple log subtypes under the same `event.type` (header logs
 
 ## Field semantics: verify before grouping
 
-Two patterns cause panels to look broken silently:
+Two patterns make panels look wrong without any error:
 
 **Subject vs target in Windows logon events.** For event 4624 on a domain controller, `subjectUserName` is almost always the machine account or `-`. The account that actually logged on is in `targetUserName`. A panel that groups by `subjectUserName` renders mostly empty rows.
 

@@ -37,7 +37,7 @@ entity, waits for the configured behaviours to accumulate, and fires. Scheduled
 is a query run on a timer over a lookback window. That difference decides which
 one can see your pattern at all, before any question of convenience.
 
-**MITRE mapping.** Native MITRE on a custom rule is a per-scope capability: probe it, never assume it. Where the console supports it, `data.mitre` takes items with an `id` key (`[{"id": "T1059.001"}]`, at most 5; `tacticId` is an unknown field), and a scope without it returns "MITRE mapping is not enabled for scope". Older consoles reject `mitre` and `mitreTechniques` with HTTP 400 `Unknown field`, and their STAR alerts reach UAM with `mitreTactics` / `mitreTechniques` empty (MITRE IDs written into the description stay text). Library (platform) rules do carry `mitre[]`. When a custom detection must carry a queryable mapping, build it as an HA watchdog and put `attacks[]` on each `finding_info.related_events[]` entry of the alert it posts (`finding_info.attacks` is ignored). The packaged, tested version is the sdl-solutions "Custom detections with MITRE mapping" solution: `sdl-solutions/references/custom-detection-mitre-mapping.md`. Measured 2026-10-05 on S-26.3.4.
+**MITRE mapping.** Native MITRE on a custom rule is a per-scope capability: probe it, never assume it. Where the console supports it, `data.mitre` takes items with an `id` key (`[{"id": "T1059.001"}]`, at most 5; `tacticId` is an unknown field), and a scope without it returns "MITRE mapping is not enabled for scope". Consoles without the capability reject `mitre` and `mitreTechniques` with HTTP 400 `Unknown field`, and their STAR alerts reach UAM with `mitreTactics` / `mitreTechniques` empty (MITRE IDs written into the description stay text). Library (platform) rules do carry `mitre[]`. When a custom detection must carry a queryable mapping, build it as an HA watchdog and put `attacks[]` on each `finding_info.related_events[]` entry of the alert it posts (UAM does not read `finding_info.attacks`). The packaged, tested version is the sdl-solutions "Custom detections with MITRE mapping" solution: `sdl-solutions/references/custom-detection-mitre-mapping.md`.
 
 The "Hard limits" below and the "Scheduled detection rule, full option set" section apply to the scheduled (PowerQuery-body) type. Single-event and correlation bodies are boolean S1QL and are not bound by the 1,000-row / 1 MB PowerQuery limits.
 
@@ -58,14 +58,14 @@ Body is one boolean S1QL expression with NO pipes, in `data.s1ql`. Operators mat
 }
 ```
 
-There is no `lookup` in a single-event body (no pipes). To exclude known-good accounts/hosts, hardcode an inline negative list: `AND NOT (src.process.user in:anycase ('domain\\user1','domain\\user2'))`. Tenant-validated as an events rule 2026-06-24.
+There is no `lookup` in a single-event body (no pipes). To exclude known-good accounts/hosts, hardcode an inline negative list: `AND NOT (src.process.user in:anycase ('domain\\user1','domain\\user2'))`.
 
 ### Correlation (`queryType: "correlation"`)
 
 `s1ql` stays empty; the logic lives in `data.correlationParams`:
 
-- `entity`: the correlation key. Built-in API values `user`, `ip`, `process` and `storyline` are tenant-confirmed (the field sets behind each preset are in "Custom correlation key" below); `device` is not an accepted API value (HTTP 400 `"device" is not a valid choice`), so read the Device preset's value from a rule created in the console before writing it. Set `custom` to key on field paths of your choosing. The field is required: omitting it, `""` and `null` are all HTTP 400. `entity: "none"` correlates across the whole rule scope with no key, so N matching events from unrelated hosts or users still fire (live-verified 2026-10: two events with different hosts fired one alert).
-- `matchInOrder`: `false` = sub-queries may match in any order; `true` = ordered sequence (sub-query 1, then 2, and so on). An ordered rule fires only when stage 1 is timestamped before stage 2 **and** reaches the engine no later than stage 2: a stage-1 event that arrives in a later request than its stage-2 event does not complete the sequence even when its event time is earlier, and one that arrives first but is timestamped later does not either. Within one ingest batch, event time alone decides (live-verified 2026-12-10, table under "Custom correlation key"). Back-filled or lagging sources break ordered rules silently; use `matchInOrder: false` for them.
+- `entity`: the correlation key. Built-in API values `user`, `endpoint` (the console's Device preset), `ip`, `process` and `storyline` are accepted (the field sets behind each preset are in "Custom correlation key" below); `device` is HTTP 400 `"device" is not a valid choice`. Set `custom` to key on field paths of your choosing. The field is required: omitting it, `""` and `null` are all HTTP 400. `entity: "none"` correlates across the whole rule scope with no key, so N matching events from unrelated hosts or users still fire (two events with different hosts fire one alert).
+- `matchInOrder`: `false` = sub-queries may match in any order; `true` = ordered sequence (sub-query 1, then 2, and so on). An ordered rule fires only when stage 1 is timestamped before stage 2 **and** reaches the engine no later than stage 2: a stage-1 event that arrives in a later request than its stage-2 event does not complete the sequence even when its event time is earlier, and one that arrives first but is timestamped later does not either. Within one ingest batch, event time alone decides (table under "Custom correlation key"). An ordered rule does not fire on back-filled or lagging sources, and nothing reports it; use `matchInOrder: false` for them.
 - `timeWindow.windowMinutes`: the correlation window, one of `10`, `30`, `60`, `240`, `480`, `720` (10 minutes to 12 hours). Any other value is HTTP 400 `The window minutes size must be one of: 10, 30, 60, 240, 480, 720.` The console default is 60. Always send it: a rule created through the API without `timeWindow` stored 480.
 - `subQueries[]`: each `{ "matchesRequired": N, "subQuery": "<boolean S1QL, no pipes>" }`. A rule needs at least two sub-queries, or one with `matchesRequired` above 1: a single sub-query with `matchesRequired: 1` is HTTP 400 `must have at least 2 subqueries or 1 subquery with matches required > 1`, for any `entity` (use an events rule for a single-event match). At most 10 sub-queries: 11 is HTTP 400 `You must provide between 1 and 10 queries.` Each sub-query is at most 8,192 characters (HTTP 400 `sub_query exceeds maximum length of 8192 characters`; the cap is per sub-query, not on their sum). `matchesRequired` must be 1 to 1000; 1001 is HTTP 400 `The number of matches must be between 1 and 1000`. For larger thresholds use a scheduled rule (`| group n=count() by <key> | filter n > N`). One sub-query with `matchesRequired: N` is a threshold detection (N of the same event by entity in the window). Multiple sub-queries form a multi-stage / sequence detection.
 - Do not start a sub-query with `!`: open with a positive predicate and put the negation after it. The API accepts a leading `!`, so nothing catches the mistake at save time. Avoid `os = "windows"` in a sub-query.
@@ -90,27 +90,40 @@ There is no `lookup` in a single-event body (no pipes). To exclude known-good ac
 }
 ```
 
-Tenant-validated 2026-06-24: a single-subQuery correlation (`entity:"user"`, `matchInOrder:false`, `windowMinutes:60`, `matchesRequired:2`) was accepted (created Draft, then deleted). The existing "Abnormal Spike in SSH Login Failures" rule uses two sub-queries with `matchesRequired:500` each over a 60-minute window.
+A single-subQuery correlation (`entity:"user"`, `matchInOrder:false`, `windowMinutes:60`, `matchesRequired:2`) is accepted. The existing "Abnormal Spike in SSH Login Failures" rule uses two sub-queries with `matchesRequired:500` each over a 60-minute window.
 
-#### Sizing `windowMinutes`: default to 60, and never below your ingestion lag
+#### Sizing `windowMinutes`: default to 60, sized on event time
 
-The window must comfortably exceed end-to-end ingestion lag, not just the
-attacker's tempo. Agents and integrations buffer, networks lag, and ingestion
-falls behind during bursts, so with a window of 10 minutes a late-arriving event
-lands outside the window even though the behaviours really did happen together,
-and the rule **silently fails to fire**. Nothing surfaces this: it looks
-identical to "no such activity".
+**The window is judged on event time, not arrival time.** Measured on a 10-minute
+rule with synthetic events: two legs 1 minute apart by event time fired although
+they arrived 12 minutes apart, and two legs 26 minutes apart by event time did not
+fire although they arrived together. So size the window on how far apart the
+behaviours really happen, not on how late they arrive. Arrival gaps longer than
+12 minutes were not measured, and `matchInOrder: true` adds its own arrival-order
+condition (below).
 
-**Use 60 minutes as the default.** Reserve the 10 and 30 minute windows for
-sources you know ingest in near real time. Otherwise match the window to the
-threat's real tempo: brute force unfolds in minutes, lateral movement in hours,
-slow exfiltration up to the 12 hour maximum (beyond that, use a scheduled rule).
-Too long is its own failure, unrelated activity drifting into one alert.
+**The effective window is a little wider than `windowMinutes`.** On the same
+10-minute rule, legs 11 and 13 minutes apart by event time fired and 26 did not.
+Where the edge falls, and whether the extra time grows with the window, is not
+measured, so never rely on it: a rule that must catch a 12-minute gap needs a
+30-minute window.
+
+**Use 60 minutes as the default.** Match the window to the threat's real tempo:
+brute force unfolds in minutes, lateral movement in hours, slow exfiltration up to
+the 12 hour maximum (beyond that, use a scheduled rule). Too short and the second
+behaviour falls outside the window, and the rule does not fire; nothing reports
+this, so it looks identical to "no such activity". Too long is its own failure,
+unrelated activity drifting into one alert.
 
 This is the first thing to check when a correlation rule does not fire, ahead of
 the query itself.
 
-A window also does not deduplicate. Measured 2026-10-09 on the platform rule
+**An alert uses up the events that completed it.** After an alert, one more
+second-leg event inside the window, paired with the same first-leg event, did not
+fire again; a second full sequence did. To test a rule twice, send a whole new
+sequence each time.
+
+A window also does not deduplicate. On the platform rule
 "Okta Repeated MFA Push Notifications Denied" (`entity: ip`, `matchesRequired: 10`,
 `windowMinutes: 60`): two seeds of 10 matching events for the same IP, 4 minutes
 apart, raised two alerts. Space repeated test seeds more than one window apart, or
@@ -138,7 +151,7 @@ reach for `custom` only when none does.
 | None | no key: the whole rule scope is one entity |
 
 **The group model.** `entitiesAndFields` is a **list of entity groups**, not one
-list per sub-query (platform S-26.2.6 "custom entity type"):
+list per sub-query:
 
 - **Fields inside one group are OR'd.** Use a group when the same identity value
   appears under different field names, across sources or across sub-queries.
@@ -172,8 +185,8 @@ Key on a compound identity, for example a process on an endpoint (two groups, AN
 "entitiesAndFields": [ ["agent.uuid"], ["src.process.uid"] ]
 ```
 
-Live-validated 2026-10-05 on S-26.3.4 by creating each rule, ingesting synthetic
-events over HEC and reading the resulting alerts and their raw indicators:
+Results from creating each rule, ingesting synthetic events over HEC and reading
+the resulting alerts and their raw indicators:
 
 | Rule shape | Events | Alert |
 |---|---|---|
@@ -205,7 +218,7 @@ Add a second group to require a second shared value as well, for example
 "same user on the same host". The console builds the same structure: Entity type
 **Custom**, then one or more groups of entity fields.
 
-Live-validated 2026-12-10 on S-26.4.2 with two synthetic HEC sources, one carrying
+Results with two synthetic HEC sources, one carrying
 `actor.user.name` and the other `user.name` (the alert is the proof, a fresh key
 per case):
 
@@ -332,7 +345,7 @@ identities that happen to describe the same machine.
 
 There is a per-event cap on how many entities one event may expand into. Above
 it the system **skips entity-state updates for that event entirely**, so an
-over-broad entity silently drops the events it was meant to track.
+over-broad entity drops the events it was meant to track, with no error.
 
 Avoid it by preferring single-valued fields for the key, keeping composites
 shallow (each dimension multiplies the blast radius), and auditing OR groups so
@@ -375,7 +388,7 @@ cannot run deterministically, and the response belongs in a Hyperautomation flow
 instead. Accepted with both `treatAsThreat` and `networkQuarantine` set:
 `[["agent.uuid"], ["src.process.storyline.id"]]` and
 `[["agent.uuid"], ["src.process.uid"]]`. The built-in Storyline and Process
-presets support both actions (Storyline with both enabled was accepted live); the
+presets support both actions (Storyline with both enabled is accepted); the
 User preset is refused for Network Quarantine. The same rejections come back from
 the API whether the rule is posted directly or submitted as a Detection as Code
 rule file.
@@ -389,7 +402,7 @@ rule file.
 
 #### Troubleshooting a correlation rule
 
-- **Not firing.** Check, in order: the window against ingestion lag (above); the
+- **Not firing.** Check, in order: the window against the real gap between the behaviours by event time (above); the
   rule is `Active`, not Draft; every event carries a value for every AND group
   (an event missing one group's field never joins the entity); `matchInOrder:
   true` with late-arriving events; the per-event expansion cap dropping events;
@@ -421,7 +434,7 @@ Every backslash in the rule text is doubled, as in PowerQuery. In an `events` bo
 - Depending on platform version, `transpose` may not be supported: prefer `group` + explicit columns.
 - The rule should return **one row per finding** with stable, well-named columns (the detection engine maps these to alert fields).
 
-If you hit the 1,000-row limit on an intermediate `group`, the alert silently under-counts. This is dangerous for detections, validate the filter is selective enough before saving as a rule.
+If you hit the 1,000-row limit on an intermediate `group`, the alert under-counts without an error. This is dangerous for detections: validate the filter is selective enough before saving as a rule.
 
 ## Shape of a good rule
 
@@ -545,6 +558,8 @@ This uses `lookup` with a config data table (`/datatables/allowlist_hosts`). A `
 "The first time this process runs on this host", "the first time this host talks to this
 destination". Build it as a native First Seen rule (`queryType: "uebafirstseen"`): the platform
 keeps the per-entity state and alerts once per new combination, with no lookup table to refresh.
+Newness is judged on the whole combination: a process already learned on one host still alerts
+the first time it runs on another.
 
 ```text
 s1ql:        event.type = 'Process Creation' AND endpoint.os = 'linux'
@@ -600,23 +615,23 @@ Working recipe for a scheduled rule with a mapped asset, two parts that must agr
 1. Output the entity column(s) from a `| group`, e.g. `| group count = count() by endpoint.name = device.hostname, src_ip = src_endpoint.ip`. A body that only projects with `| columns` (no `group`) is rejected at save with `This PowerQuery cannot be used in an alert: must include a 'group' command`; a `| columns` after the `group` is fine.
 2. Set `data.entityMappings` to those exact output column names: `[{ "columnName": "endpoint.name" }, { "columnName": "src_ip" }]`.
 
-Confirmed on a live tenant: the same rule shows "Unknown Device" without `entityMappings` and maps the asset once `entityMappings` names its `endpoint.name` / `src_ip` columns.
+The same rule shows "Unknown Device" without `entityMappings` and maps the asset once `entityMappings` names its `endpoint.name` / `src_ip` columns.
 
 An `entityMappings` entry can also name what kind of identifier the column holds with `identifierType`, one of `agent.uuid`, `cloud_resource_id`, `distinguished_name`, `hostname`, `mac_addresses`, `object_guid`, `object_sid`, `serial_number`, `user_principal_name`.
 
 Other paths that bind the entity:
 
 - **Events-type rules** (`queryType: "events"`): the entity is taken from the matched event automatically, with no `entityMappings`. The console binds a **Device** by reconciling the event's device identity against inventory. `i.scheme` is NOT required, and `account.id` / `site.id` come from the ingest scope (S1-Scope header), not the event body. Fields like `event.type` / `src.process.*` matter only if the rule's `s1ql` filters on them.
-  - **Do NOT trust the cloud-detection REST `agentRealtimeInfo` block as proof of binding.** Tenant-tested 2026-06-14: an event carrying ONLY the top-level `agent.uuid` made the REST payload's `agentRealtimeInfo` resolve hostname/OS/agent-id for display, but the console alert still showed **Target Asset = "Unknown Device"**. `agentRealtimeInfo` is a uuid lookup for display; it is not the entity binding. Confirm the actual **Target Asset** via `datasource alerts` (`assetName` / `assetAgentUuid`, which matches the console) or the console UI, never the REST `agentRealtimeInfo`.
-  - **Minimum to bind the Target Asset (pinned by bisection, 2026-06-14): two fields, `device.uid` + `class_uid`.** `device.uid` must carry the **numeric console agent id** (the `agentRealtimeInfo.id` / console agent id, e.g. `2497649316206445895`, NOT the agent UUID), and `class_uid` must be an endpoint class (tested with `1007`). With just those two on a custom `dataSource.name`, the events-rule alert bound the real endpoint (`assetName` corp-ws-01, OS Windows, real `assetId`); the platform resolved `assetAgentUuid` from inventory even though the event carried no uuid.
+  - **Do NOT trust the cloud-detection REST `agentRealtimeInfo` block as proof of binding.** An event carrying ONLY the top-level `agent.uuid` makes the REST payload's `agentRealtimeInfo` resolve hostname/OS/agent-id for display, but the console alert still shows **Target Asset = "Unknown Device"**. `agentRealtimeInfo` is a uuid lookup for display; it is not the entity binding. Confirm the actual **Target Asset** via `datasource alerts` (`assetName` / `assetAgentUuid`, which matches the console) or the console UI, never the REST `agentRealtimeInfo`.
+  - **Minimum to bind the Target Asset (pinned by bisection): two fields, `device.uid` + `class_uid`.** `device.uid` must carry the **numeric console agent id** (the `agentRealtimeInfo.id` / console agent id, a 19-digit number such as `<consoleAgentId>`, NOT the agent UUID), and `class_uid` must be an endpoint class (tested with `1007`). With just those two on a custom `dataSource.name`, the events-rule alert bound the real endpoint (`assetName` corp-ws-01, OS Windows, real `assetId`); the platform resolved `assetAgentUuid` from inventory even though the event carried no uuid.
     - The console agent id must be in **`device.uid`** specifically: the same numeric id placed only in `agent.id` did NOT bind, and `endpoint.uid` was redundant.
     - `class_uid` is required: the same identity fields without any `class_uid` left the asset "Unknown Device".
     - Not needed for binding: `agent.uuid`, `device.agent.uuid`, `agent.id`, `endpoint.name`, `endpoint.uid`, `event.type`. A uuid only populates the REST `agentRealtimeInfo` display, never the Target Asset.
     - Insufficient sets tested (all "Unknown Device"): `agent.uuid`; `device.agent.uuid`; `agent.id`; `agent.uuid`+`class_uid`; `agent.uuid`+`endpoint.name`; the agent/device-id cluster (`agent.uuid`+`agent.id`+`device.agent.uuid`+`device.uid`) WITHOUT `class_uid`; the endpoint/class cluster (`endpoint.name`+`endpoint.uid`+`class_uid`+`event.type`) WITHOUT `device.uid`; `agent.id`+`class_uid`.
-    - **Binding requires a REAL inventory match, you cannot fake an asset.** Tenant-tested 2026-06-14: a fabricated, non-existent console id in `device.uid` (e.g. `1234567890123456789`) + `class_uid` 1007 still fired the alert but left Target Asset "Unknown Device" (`assetAgentUuid` null). `device.uid` is reconciled against the live Asset Inventory; an id resolving to no enrolled agent does NOT create a phantom asset, it falls back to Unknown Device. Only a `device.uid` matching a real enrolled agent binds.
+    - **Binding requires a REAL inventory match, you cannot fake an asset.** A fabricated, non-existent console id in `device.uid` (e.g. `1234567890123456789`) + `class_uid` 1007 still fired the alert but left Target Asset "Unknown Device" (`assetAgentUuid` null). `device.uid` is reconciled against the live Asset Inventory; an id resolving to no enrolled agent does NOT create a phantom asset, it falls back to Unknown Device. Only a `device.uid` matching a real enrolled agent binds.
   - **Efficient way to test binding permutations:** one broad events rule (`s1ql: dataSource.name='<src>'`) plus `hec_ingest` `endpoint:event, isParsed:true` JSON events, one per attribute combination. The JSON keys land directly as SDL fields (dotted keys like `"device.uid"` work), no parser and no per-test propagation wait. Each distinct event produced its own alert (no dedup collapse observed). Note `src.process.cmdline` did not surface as the alert `cmdLine` column on `isParsed` events, so label/distinguish permutations by the bound entity rather than a carried tag.
   - **Practical guidance for custom / parser-enriched sources:** prefer the **scheduled (PowerQuery) rule path with `entityMappings`** on enriched columns (the validated pattern, e.g. the Cisco Meraki onboarding rules map `device_agentuuid` / `device_host`). Events-rule auto-binding on non-agent data requires emitting the full OCSF endpoint/device identity above and is more fragile.
-  - **Non-device assets (Identity, cloud resource) bind too, via the unified asset id, tenant-tested 2026-06-14.** The events-rule reconciler resolves the Target Asset from a uid field on the event carrying the **unified asset id** (the `id` from `datasource assets`), plus a `class_uid`. Confirmed: `user.uid` = an AD user's unified id + `class_uid` 3002 resolved `assetName='jdoe'` (Identity / AD User); `device.uid` = a cloud resource's unified id + `class_uid` 6003 resolved `assetName='/aws/ecs/containerinsights/...'` (Governance / AWS CloudWatch Log Group). The matched inventory asset supplies the real name and category. Rules:
+  - **Non-device assets (Identity, cloud resource) bind too, via the unified asset id.** The events-rule reconciler resolves the Target Asset from a uid field on the event carrying the **unified asset id** (the `id` from `datasource assets`), plus a `class_uid`. Examples: `user.uid` = an AD user's unified id + `class_uid` 3002 resolved `assetName='jdoe'` (Identity / AD User); `device.uid` = a cloud resource's unified id + `class_uid` 6003 resolved `assetName='/aws/ecs/containerinsights/...'` (Governance / AWS CloudWatch Log Group). The matched inventory asset supplies the real name and category. Rules:
     - The **unified asset id is the universal reconciliation key** across device / identity / cloud. The console agent id also resolves endpoints in `device.uid`. A user identifier that is NOT the unified id (objectGUID, SID, `RANGER_AD:` form) only **types** the asset as "AD User", it does not resolve the specific identity.
     - `class_uid` is required (no class → Unknown Device), and the id must match a REAL inventory asset (fabricated → Unknown Device).
     - The legacy `cloud-detection` REST alert view is device-centric and shows these binds as no-device; confirm via `datasource alerts` (`assetName` / `assetCategory` / `assetId`), which matches the console Target Asset.
@@ -659,7 +674,7 @@ Starting points, to be tuned rather than copied:
 Anything expressible in Event Search is **not** automatically valid in a
 scheduled rule:
 
-- **The restrictions apply to the part of the body BEFORE the first `| group`.** That part is evaluated on pre-aggregated data; everything after the first `group` runs as ordinary PowerQuery over the grouped rows. Measured at create time (live-verified 2026-10, re-run with `tools/pq_detection_rule_probe.py --api-only`):
+- **The restrictions apply to the part of the body BEFORE the first `| group`.** That part is evaluated on pre-aggregated data; everything after the first `group` runs as ordinary PowerQuery over the grouped rows. Results at create time (reproducible with `tools/pq_detection_rule_probe.py --api-only`):
 
   | Rejected with HTTP 400 `Trigger expression does not match any supported pattern` | Detail (table-rows mode) |
   |---|---|
@@ -672,9 +687,9 @@ scheduled rule:
   | `timebucket` under 30 seconds | `'timebucket' size must be at least 30 seconds` |
   | pipe commands with no `group` at all (e.g. `<filter> \| let x = ...`) | `must include a 'group' command` |
 
-  Accepted at create: all of the above **after** the first `group` (`now()`, `querystart()`, `=:cidr` and `=:wildcard` lookups, a 10,001-row exact lookup), exact lookups before `group`, `timebucket('30s')` and longer, `top`, a `join` of two grouped sides, `union`, `compare`, and a bare filter with no pipes. Accepted rules also fire: armed at 10 / 10 and fed a probe event, post-group `now()`, `querystart()`, `top`, `join`, `union`, a 10,001-row exact lookup, a `=:wildcard` lookup and a `=:cidr` lookup each raised a real alert, an out-of-range IP raised none from the CIDR rule, and an allow-list anti-join (`| group ... by s | lookup v from <allow> by k = s | filter !(v = *)`) fired for an unlisted value and stayed silent for a listed one (live-verified 2026-10; `compare` was checked at create only). The detail of the count mode in the same error (`Expected ")"`, `Can't search for []`) is a side effect and can be ignored.
+  Accepted at create: all of the above **after** the first `group` (`now()`, `querystart()`, `=:cidr` and `=:wildcard` lookups, a 10,001-row exact lookup), exact lookups before `group`, `timebucket('30s')` and longer, `top`, a `join` of two grouped sides, `union`, `compare`, and a bare filter with no pipes. Accepted rules also fire: armed at 10 / 10 and fed a probe event, post-group `now()`, `querystart()`, `top`, `join`, `union`, a 10,001-row exact lookup, a `=:wildcard` lookup and a `=:cidr` lookup each raised a real alert, an out-of-range IP raised none from the CIDR rule, and an allow-list anti-join (`| group ... by s | lookup v from <allow> by k = s | filter !(v = *)`) fired for an unlisted value and stayed silent for a listed one (`compare` was checked at create only). The detail of the count mode in the same error (`Expected ")"`, `Can't search for []`) is a side effect and can be ignored.
 - **Lookup tables are per-account.** A global rule referencing one fails evaluation in any account missing the table, sits in *Activating* and retries each cycle, recovering once the table appears. Ensure the CSV exists in every targeted account.
-- Intermediate result tables are capped (~1,000 rows in optimized mode), so results can be silently incomplete. Filter as early as possible and `limit` intermediate results.
+- Intermediate result tables are capped (~1,000 rows in optimized mode), so results can be incomplete without an error. Filter as early as possible and `limit` intermediate results.
 - Alert title, description and target name **cannot** be set dynamically from the query result. The target asset comes from `entityMappings` only.
 - Webhook notifications are not supported directly; route through a Hyperautomation flow.
 - A subset of PowerQuery functions is unsupported in scheduled rules.
@@ -720,7 +735,7 @@ scheduled rule that fits within the limits is less code to keep alive.
    must be in the same POST). To give the alert a MITRE ATT&CK mapping, add
    `attacks: [{tactic:{uid,name}, technique:{uid,name}, version}]` to each
    related_events entry; UAM reads it into `mitreTactics` / `mitreTechniques`.
-   The same array on `finding_info.attacks` is ignored.
+   UAM does not read the same array on `finding_info.attacks`.
 
 **Use the template, do not hand-assemble one.** The action envelope has about
 twenty-five required `data` keys per `http_request` plus `state`, `client_data`
@@ -753,7 +768,7 @@ Deploying it:
 The `?_scopeId=&_scopeLevel=` form of import returns 403. Delete returns 400
 until the workflow is deactivated.
 
-Failure modes worth pre-empting, all paid for in live debugging:
+Failure modes to pre-empt:
 
 - **There is no per-action error API.** A failed run reports only `state: Error` and `executed_actions: N` from `GET /hyper-automate/api/v1/workflow-execution`. To find the offending action, count into the flow, then reproduce that one HTTP call yourself.
 - **`data.totalRows` does not exist** on the LRQ poll response. The fields are `data.matchCount` (events matched) and `data.values` (result rows). A condition on `totalRows` compares against null forever.
@@ -772,7 +787,7 @@ alerts, which matters for anything parsing them downstream:
 
 ## Scheduled detection rule: full option set (UI ↔ API)
 
-Every option on the rule's Overview page maps to a field in the `POST/PUT /cloud-detection/rules` body (`data` object unless noted). Confirmed against a live rule.
+Every option on the rule's Overview page maps to a field in the `POST/PUT /cloud-detection/rules` body (`data` object unless noted).
 
 | UI label | API field | Notes |
 |---|---|---|
@@ -790,8 +805,8 @@ Every option on the rule's Overview page maps to a field in the `POST/PUT /cloud
 | Threshold criteria | `data.scheduledParams.threshold.operator` | e.g. `Greater` |
 | Threshold | `data.scheduledParams.threshold.value` | |
 | Generate alert per row | `data.scheduledParams.alertPerRow` | bool |
-| Deduplication logic | `data.scheduledParams.disableStreaksLogic` | inverse: dedup ON ⇔ `disableStreaksLogic:false`. Under `scheduledParams` it is accepted and echoed back; as a top-level `data` field it is HTTP 400 `data: dict_values(['disableStreaksLogic']): Unknown field` (live-verified 2026-10-09) |
-| Cool off period | `data.coolOffSettings.renotifyMinutes` | top level of `data`, not inside `scheduledParams` (there it is HTTP 400 `Unknown field`); live-verified 2026-10 by create and read-back |
+| Deduplication logic | `data.scheduledParams.disableStreaksLogic` | inverse: dedup ON ⇔ `disableStreaksLogic:false`. Under `scheduledParams` it is accepted and echoed back; as a top-level `data` field it is HTTP 400 `data: dict_values(['disableStreaksLogic']): Unknown field` |
+| Cool off period | `data.coolOffSettings.renotifyMinutes` | top level of `data`, not inside `scheduledParams` (there it is HTTP 400 `Unknown field`) |
 | Hide logic | `data.hideLogic` | bool |
 | Treat as threat (Active Response) | `data.treatAsThreat` | `UNDEFINED` / `Suspicious` / `Malicious`. Scheduled rules must use `UNDEFINED`: no inline active-response on the rule itself. Drive mitigation from a Hyperautomation flow triggered by the alert instead (any alert can trigger an HA flow) |
 | Network quarantine | `data.networkQuarantine` | bool; not supported on scheduled rules |
@@ -803,10 +818,10 @@ Every option on the rule's Overview page maps to a field in the `POST/PUT /cloud
 | `queryType` | `queryLang` | Result |
 |---|---|---|
 | `scheduled` | `"2.0"` | Correct path for PowerQuery (pipe) rules. Body goes in `data.scheduledParams.query`; accepts pipe syntax. |
-| `correlation` | `"2.0"` | Multi-event correlation rules. `s1ql` stays empty; logic goes in `data.correlationParams` (`entity`, `matchInOrder`, `timeWindow.windowMinutes`, and `subQueries[]` each `{matchesRequired, subQuery}` where `subQuery` is boolean S1QL with NO pipes). Tenant-confirmed 2026-06-24. |
-| `events` | `"2.0"` | Correct path for events rules. Body is a boolean S1QL filter with NO pipes, placed in `data.s1ql` (e.g. `dataSource.name='Okta' and unmapped.legacyEventType contains 'token.detect_reuse'`). The `400 Don't understand [\|]` happens only when the body contains a pipe; events bodies cannot use PowerQuery pipe syntax. Confirmed: every live events rule on this tenant (Okta, Palo Alto, Windows Event Logs, SentinelOne) uses `queryLang:"2.0"`. |
+| `correlation` | `"2.0"` | Multi-event correlation rules. `s1ql` stays empty; logic goes in `data.correlationParams` (`entity`, `matchInOrder`, `timeWindow.windowMinutes`, and `subQueries[]` each `{matchesRequired, subQuery}` where `subQuery` is boolean S1QL with NO pipes). |
+| `events` | `"2.0"` | Correct path for events rules. Body is a boolean S1QL filter with NO pipes, placed in `data.s1ql` (e.g. `dataSource.name='Okta' and unmapped.legacyEventType contains 'token.detect_reuse'`). The `400 Don't understand [\|]` happens only when the body contains a pipe; events bodies cannot use PowerQuery pipe syntax. Events rules for Okta, Palo Alto, Windows Event Logs and SentinelOne sources use `queryLang:"2.0"`. |
 | `events` | `"2.1"` | HTTP 400 `queryLang: "2.1" is not a valid choice`; the 2.1 dialect is not in the enum. |
-| `events` | `"1.0"` | Also accepted for events (legacy default), but live rules use `"2.0"`. Boolean S1QL only, no pipes. |
+| `events` | `"1.0"` | Also accepted for events (legacy default), but deployed rules use `"2.0"`. Boolean S1QL only, no pipes. |
 
 The query string goes inside `data.scheduledParams.query`, not in `data.s1ql`. The `s1ql` field is for `queryType: "events"` rules.
 
@@ -837,8 +852,8 @@ Notes on the shape:
 
 - **Scope:** `filter` accepts `accountIds` or `siteIds`. Pick the layer the rule should fire at. Account-level rules cover all sites under the account.
 - **Threshold:** the trigger threshold is the alert-firing threshold (`scheduledParams.threshold`), not the internal `| filter` inside the PowerQuery. `{value: 0, operator: "Greater"}` means "alert if the PQ returns any rows at all", combined with an internal `| filter hits >= N`, you get N as the effective threshold.
-- **Run interval and lookback:** match these (e.g. 60 / 60) for non-overlapping evaluation. The interval is honoured whether or not the body has a `| group`. Measured with an ungrouped body (a bare filter, no pipes) at 10 / 10 and one probe event per cycle: three alerts on three consecutive runs, `detectedAt` exactly 10 minutes apart, each carrying the single "created for the full PowerQuery result table" indicator, and no alert on the next run when nothing was ingested (live-verified 2026-10; re-run with `tools/pq_scheduled_cadence_probe.py`, a source-repo maintainer harness not shipped in the plugin). A grouped body additionally gets one indicator per result row. Each rule keeps its own run phase: two rules created seconds apart evaluated at :x0 and :x6. Setting `lookbackWindowMinutes` higher than `runIntervalMinutes` causes overlap and duplicate alerts.
-- **Deduplication (`disableStreaksLogic`) suppresses repeated result rows, so a quiet rule is not proof of quiet data.** With dedup on (`disableStreaksLogic: false`, the default), a run whose result row was already alerted on in an earlier run raises no alert. Measured at 10 / 10 with the matching data present in every window (live-verified 2026-10, re-run with `tools/pq_scheduled_cadence_probe.py`):
+- **Run interval and lookback:** match these (e.g. 60 / 60) for non-overlapping evaluation. The interval is honoured whether or not the body has a `| group`. An ungrouped body (a bare filter, no pipes) at 10 / 10 with one probe event per cycle raised three alerts on three consecutive runs, `detectedAt` exactly 10 minutes apart, each carrying the single "created for the full PowerQuery result table" indicator, and no alert on the next run when nothing was ingested (reproducible with `tools/pq_scheduled_cadence_probe.py`, a source-repo maintainer harness not shipped in the plugin). A grouped body additionally gets one indicator per result row. Each rule keeps its own run phase: two rules created seconds apart evaluated at :x0 and :x6. Setting `lookbackWindowMinutes` higher than `runIntervalMinutes` causes overlap and duplicate alerts.
+- **Deduplication (`disableStreaksLogic`) suppresses repeated result rows, so a quiet rule is not proof of quiet data.** With dedup on (`disableStreaksLogic: false`, the default), a run whose result row was already alerted on in an earlier run raises no alert. Results at 10 / 10 with the matching data present in every window (reproducible with `tools/pq_scheduled_cadence_probe.py`):
   - a grouped body returning the same row every run (`| group n=count()` with `n=1`; also a post-group `top`, `union`, `join` or lookup with an unchanged result) alerted on the first run only, then stayed silent;
   - the same row came back after a run with a different result and was still suppressed (`n=1`, then `n=2`, then `n=1`: the third run raised nothing);
   - over 70 minutes with two probe events in every window, the grouped body with dedup on alerted twice (`n=1`, then `n=2`) and then stayed silent for the next five runs, each of which returned `n=2` when its exact window was re-queried through LRQ;
@@ -854,15 +869,15 @@ Notes on the shape:
 
 ### If creation fails with `feature not enabled` or equivalent
 
-If `POST /web/api/v2.1/cloud-detection/rules` returns an error indicating Scheduled Detections / PowerQuery Alerts are not licensed or not turned on for the tenant, do not retry, do not silently downgrade to S1QL. The measured form is HTTP 400 code `4000010` "scheduled rules toggle not enabled for scope site <id>" (or "... scope account <id>"): on 2026-10-09 one console returned it at site and at account scope while another accepted the identical body (created as Draft). It is a per-console setting, not a body error. **Stop and tell the user to enable the Scheduled Detections feature on the tenant before deploying.** Common surface for this in the console: *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections* (exact path varies by platform version). The user needs to enable it (or have their CS/SE enable it) and then the same POST will succeed.
+If `POST /web/api/v2.1/cloud-detection/rules` returns an error indicating Scheduled Detections / PowerQuery Alerts are not licensed or not turned on for the tenant, do not retry, and do not downgrade to S1QL without telling the user. The error is HTTP 400 code `4000010` "scheduled rules toggle not enabled for scope site <id>" (or "... scope account <id>"). One console can return it at site and at account scope while another accepts the identical body (created as Draft). It is a per-console setting, not a body error. **Stop and tell the user to enable the Scheduled Detections feature on the tenant before deploying.** Common surface for this in the console: *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections* (exact path varies by platform version). The user needs to enable it (or have their CS/SE enable it) and then the same POST will succeed.
 
-### If creation fails with the 300 enabled scheduled rules limit
+### If creation fails with the enabled scheduled rules limit (50 by default)
 
-The same code `4000010` has a second form on create: HTTP 400 with the detail "Reached the limit of 300 enabled scheduled rules for this account. To raise it, contact support to request a higher limit." The account already has 300 enabled scheduled rules. Enabling an existing rule past the limit returns HTTP 400 too. It is not a body error and a retry returns the same error.
+The same code `4000010` has a second form on create: HTTP 400 with the detail "Reached the limit of <N> enabled scheduled rules for this account. To raise it, contact support to request a higher limit.", where `<N>` is the account's limit. The account has reached its limit of enabled scheduled rules: 50 by default. It is a soft limit, and the SentinelOne account team can raise it for an account. Enabling an existing rule past the limit returns HTTP 400 too. It is not a body error and a retry returns the same error.
 
-- **Count headroom before a bulk deploy.** List the account's scheduled rules with `GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&queryType=scheduled&accountIds=<accountId>&limit=200` (paged) and count those whose `status` is `Active` or still activating, at account and site scope. Headroom is 300 minus that count. Deploy only up to the headroom, or ask the user to request a higher limit through support before deploying the rest.
+- **Count headroom before a bulk deploy.** List the account's scheduled rules with `GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&queryType=scheduled&accountIds=<accountId>&limit=200` (paged) and count those whose `status` is `Active` or still activating, at account and site scope. Headroom is the account's limit (50 by default, or the higher limit the account team set) minus that count. Deploy only up to the headroom, or ask the user to request a higher limit from their SentinelOne account team before deploying the rest.
 - **Test rules in batches.** Anything that creates test rules in bulk (Detection as Code test runs, rule packs, test harnesses) works in batches under the headroom: create a batch, prove each rule's alert, delete the batch and verify the deletion, then the next batch. A later batch re-sends its test events with timestamps moved to the current time, so they fall inside the rule lookback.
-- **To raise the limit**, the user contacts support. Do not disable or delete existing rules to make room without the user's agreement.
+- **To raise the limit**, the user contacts their SentinelOne account team. Do not disable or delete existing rules to make room without the user's agreement.
 
 If the feature cannot be enabled, or the query is one the scheduled evaluator rejects, build it as an HA watchdog instead. See "The HA watchdog (not a rule)" below.
 
@@ -876,11 +891,11 @@ PUT /web/api/v2.1/cloud-detection/rules/disable     # same shape
 
 `GET /cloud-detection/rules?ids=...&accountIds=...&isLegacy=false` requires `isLegacy=false` for scheduled rules, without it the list call returns zero results even when the rules exist and the POST response gave you their IDs.
 
-`isLegacy` is a GET-listing query parameter ONLY. Do NOT put it in the `enable` / `disable` PUT body: `{"filter": {"ids": [...], "isLegacy": false}}` returns `400 filter: isLegacy: Unknown field`. The enable/disable filter accepts `ids` plus an optional scope (`accountIds` / `siteIds`); `ids` alone is sufficient because rule IDs are globally unique. Tenant-validated 2026-06-16: `PUT /cloud-detection/rules/enable` with `{"filter": {"ids": [...]}}` returned `{"affected": N}`.
+`isLegacy` is a GET-listing query parameter ONLY. Do NOT put it in the `enable` / `disable` PUT body: `{"filter": {"ids": [...], "isLegacy": false}}` returns `400 filter: isLegacy: Unknown field`. The enable/disable filter accepts `ids` plus an optional scope (`accountIds` / `siteIds`); `ids` alone is sufficient because rule IDs are globally unique. `PUT /cloud-detection/rules/enable` with `{"filter": {"ids": [...]}}` returns `{"affected": N}`.
 
 ### Activation and test timing (mandatory)
 
-- **Enable after create.** A new rule can be stored as `Draft` whatever `status` the POST sent. Always follow the create with `PUT /web/api/v2.1/cloud-detection/rules/enable` (`{"filter": {"ids": [...]}}`); it is harmless on a rule that is already activating. Then poll `status` (and `statusReason`) until `Active`, which can take up to an hour.
+- **Enable after create.** A new rule can be stored as `Draft` whatever `status` the POST sent. Always follow the create with `PUT /web/api/v2.1/cloud-detection/rules/enable` (`{"filter": {"ids": [...]}}`); it is harmless on a rule that is already activating. Then poll `status` (and `statusReason`) until `Active`, which can take up to an hour. Correlation rules went `Active` 45 seconds to 8 minutes after enable when measured, and their alerts reached UAM about 15 seconds after the completing event was ingested.
 - **When test events must arrive.** An `events` or `correlation` rule evaluates only events that arrive after it is `Active`. A `scheduled` rule reads its lookback window on each run, so events sent earlier count if they are still inside the lookback at the first run after activation; keep the lookback long enough, or send the events again while the rule activates.
 
 Poll the rule status before judging a test:

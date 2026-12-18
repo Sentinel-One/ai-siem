@@ -18,11 +18,17 @@ Limits this runner is built around (same measurement):
   * a transient slice failure (5xx, expired query, network error) is retried in
     place with backoff, then the slice is split; a 400 fails the run at once
 
-Zero dependencies (stdlib only), so deployers can vendor this file as is.
+Scope: scope_guard.py (beside this file) decides the scope before the first
+launch. On a token that reaches more than one account an unscoped run is
+refused (ScopeError: scope_required, or tenant_wide_blocked above
+S1_MAX_TENANT_ACCOUNTS). Pass scope="<accountId>[:<siteId>]", a list
+"<a1>,<a2>", or "all" when the user asked for every account. Default: S1_SCOPE.
+
+Zero dependencies (stdlib only); vendor this file together with scope_guard.py.
 
 Library use:
     from lrq_sliced import LRQClient, run_sliced, Merge
-    c = LRQClient(console_url, token)               # rps=25 by default
+    c = LRQClient(console_url, token, scope="<accountId>")   # rps=25 by default
     res = run_sliced(c, "| group n=count() by dataSource.name",
                      start, end, slices=15, workers=15,
                      merge=Merge(keys=["dataSource.name"], sum=["n"]))
@@ -30,7 +36,7 @@ Library use:
 
 CLI:
     python3 lrq_sliced.py --query "| group n=count() by dataSource.name" \
-        --days 30 --slices 15 --keys dataSource.name --sum n
+        --days 30 --slices 15 --keys dataSource.name --sum n --scope <accountId>
 
 Credentials: S1_CONSOLE_URL + S1_CONSOLE_API_TOKEN from the environment, else
 the OS keychain (service "sentinelone-mcp", account "<S1_PROFILE>:<NAME>", the
@@ -51,7 +57,10 @@ import urllib.request
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.11"
+USER_AGENT = "s1-secops-skills/1.4.13"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scope_guard import (ScopeError, add_scope_argument, add_site_filter, resolve_scope,  # noqa: E402
+                         is_account_access_refusal, site_token_fallback)
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -128,14 +137,27 @@ class LRQClient:
 
     def __init__(self, console_url: str, token: str, rps: float = DEFAULT_RPS,
                  burst: Optional[float] = None, timeout: float = 60.0,
-                 account_ids: Optional[List[str]] = None, scheme: Optional[str] = None):
-        self.base = console_url.rstrip("/") + "/sdl/v2/api/queries"
+                 account_ids: Optional[List[str]] = None, scheme: Optional[str] = None,
+                 scope: Optional[str] = None):
+        self.console = console_url.rstrip("/")
+        self.base = self.console + "/sdl/v2/api/queries"
         self.token = token
         self.bucket = TokenBucket(rps, burst)
         self.timeout = timeout
         self.account_ids = [str(a) for a in (account_ids or [])]
         self.scheme = scheme            # "edr": typo'd EDR fields fail with 400 instead of 0 rows
+        self.scope = scope              # "<accountId>[:<siteId>]", "<a1>,<a2>" or "all"; default S1_SCOPE
         self.stats = Stats()
+        self._scoped: Optional[dict] = None
+        self._scope_lock = threading.Lock()
+
+    def scoped(self) -> dict:
+        """The scope guard's decision, made once before the first launch (raises ScopeError)."""
+        with self._scope_lock:
+            if self._scoped is None:
+                self._scoped = resolve_scope(self.console, self.token, self.scope,
+                                             account_ids=self.account_ids or None)
+            return self._scoped
 
     # -- HTTP ---------------------------------------------------------------
     def _call(self, method: str, url: str, body: Optional[dict] = None,
@@ -147,6 +169,8 @@ class LRQClient:
             h["Content-Type"] = "application/json"
         if ftag:
             h["X-Dataset-Query-Forward-Tag"] = ftag
+        if self._scoped and self._scoped.get("header"):
+            h["S1-Scope"] = self._scoped["header"]
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, headers=h, method=method)
         try:
@@ -163,13 +187,12 @@ class LRQClient:
 
     # -- one query ------------------------------------------------------------
     def _body(self, query: str, start: str, end: str) -> dict:
+        sc = self.scoped()
+        if sc["siteId"]:
+            query = add_site_filter(query, sc["siteId"])
         b: Dict[str, Any] = {"queryType": "PQ", "startTime": start, "endTime": end,
                              "queryPriority": "HIGH", "pq": {"query": query, "resultType": "TABLE"}}
-        if self.account_ids:
-            b["tenant"] = False
-            b["accountIds"] = self.account_ids
-        else:
-            b["tenant"] = True
+        b.update(sc["body"])
         if self.scheme:
             b["scheme"] = self.scheme
         return b
@@ -186,6 +209,17 @@ class LRQClient:
                 wait = float(ra) if ra and ra.replace(".", "", 1).isdigit() else 0.5 * 2 ** attempt
                 time.sleep(min(wait, 16.0) + random.random() * 0.25)
                 continue
+            if code in (403, 500) and body.get("tenant") is False:
+                with self._scope_lock:
+                    fallback = site_token_fallback(self._scoped, code, j, self.console, self.token)
+                    if (fallback is None and self._scoped.get("body", {}).get("tenant") is True
+                            and is_account_access_refusal(code, j)):
+                        fallback = dict(self._scoped["body"])   # another slice already fell back
+                if fallback is not None:
+                    # Site-level token: launch tenant:true; the site.id filter still narrows.
+                    body.pop("accountIds", None)
+                    body.update(fallback)
+                    continue
             if code >= 500:
                 # SDL also answers some invalid queries with a plain 500. A gateway error (502 to 504)
                 # or a 500 that names throttling or capacity is transient; any other 500 is retried
@@ -345,6 +379,7 @@ def run_sliced(client: LRQClient, query: str, start: datetime, end: datetime,
     then fails. A permanent error (HTTP 400, for example a query error) fails the whole run.
     """
     merge = merge or Merge(mode="concat")
+    scoped = client.scoped()        # the scope guard decides before any slice launches
     t0 = time.monotonic()
     parts: List[dict] = []
     lock = threading.Lock()
@@ -396,6 +431,7 @@ def run_sliced(client: LRQClient, query: str, start: datetime, end: datetime,
     cols, rows = merge_results(parts, merge)
     match = sum(int(_num(p.get("matchCount")) or 0) for p in parts)
     return {"columns": cols, "values": rows, "matchCount": match,
+            "scopeApplied": scoped["scopeApplied"],
             "stats": dict(client.stats.as_dict(), slices=len(parts),
                           wall_s=round(time.monotonic() - t0, 2))}
 
@@ -509,7 +545,8 @@ def main() -> None:
     ap.add_argument("--max", default="")
     ap.add_argument("--concat", action="store_true", help="append rows instead of re-aggregating")
     ap.add_argument("--limit", type=int)
-    ap.add_argument("--account-ids", default="")
+    ap.add_argument("--account-ids", default="", help='same as --scope "<a1>,<a2>"')
+    add_scope_argument(ap)
     ap.add_argument("--edr-strict", action="store_true", help='send scheme="edr" (fail loud on field typos)')
     a = ap.parse_args()
 
@@ -523,10 +560,10 @@ def main() -> None:
                   mode="concat" if a.concat else "aggregate", limit=a.limit)
     url, tok = _creds()
     c = LRQClient(url, tok, rps=a.rps, account_ids=sp(a.account_ids),
-                  scheme="edr" if a.edr_strict else None)
+                  scheme="edr" if a.edr_strict else None, scope=a.scope)
     try:
         res = run_sliced(c, a.query, start, end, a.slices, a.workers, merge)
-    except LRQError as e:
+    except (LRQError, ScopeError) as e:
         sys.exit(f"error: {e}")
     print(json.dumps(res, indent=2))
 

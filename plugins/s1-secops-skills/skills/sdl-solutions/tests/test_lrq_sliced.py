@@ -131,6 +131,8 @@ class SlicingRunner(unittest.TestCase):
         self.srv = Server(("127.0.0.1", 0), make_handler(self.f))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        # A single-account token: the scope guard lets unscoped runs through without a lookup.
+        sys.modules["scope_guard"].cache_reach(self.url, "tok", {"scope": "account", "accountCount": 1})
         self.end = datetime(2026, 10, 5, tzinfo=timezone.utc)
         self.start = self.end - timedelta(days=30)
 
@@ -225,6 +227,8 @@ class Healing(unittest.TestCase):
         self.srv = Server(("127.0.0.1", 0), make_handler(self.f))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        # A single-account token: the scope guard lets unscoped runs through without a lookup.
+        sys.modules["scope_guard"].cache_reach(self.url, "tok", {"scope": "account", "accountCount": 1})
         self.end = datetime(2026, 10, 5, tzinfo=timezone.utc)
         self.start = self.end - timedelta(days=30)
         orig = L.time.sleep
@@ -292,6 +296,24 @@ class Healing(unittest.TestCase):
         self.assertTrue(cm.exception.permanent)
         self.assertEqual(self.f.launches, 1)
         self.assertEqual(c.stats.retries, 0)
+
+    def test_site_token_falls_back_to_tenant_true_for_every_slice(self):
+        seen = []
+
+        class SiteToken(L.LRQClient):
+            def _call(self, method, url, body=None, ftag=None):
+                if method == "POST":
+                    seen.append(dict(body))
+                    if body.get("tenant") is False:
+                        return 500, {"errors": [{"detail": "You do not have access to this account"}]}, {}
+                return super()._call(method, url, body, ftag)
+
+        c = SiteToken(self.url, "tok", rps=1000, scope="1001:2002")
+        r = self.run_(client=c, slices=3, workers=3)
+        self.assertEqual(r["stats"]["slices"], 3)
+        ok = [b for b in seen if b.get("tenant") is True]
+        self.assertEqual(len(ok), 3)
+        self.assertTrue(all("accountIds" not in b and "site.id='2002'" in b["pq"]["query"] for b in ok))
 
     def test_empty_body_launch_403_retried_once(self):
         self.f.launch_403_empty = 1

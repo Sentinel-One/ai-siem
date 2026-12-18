@@ -5,7 +5,7 @@ populate its **Target Asset** with the real device, identity, or cloud resource,
 "Unknown Device". This is the difference between an analyst seeing `corp-ws-01 (Windows desktop)`
 or `jdoe (AD User)` on the alert versus a blank "Unknown Device" they have to chase down manually.
 
-Everything here is tenant-validated (2026-06-14). The full tested matrix lives in the
+Everything here is validated on a live tenant. The full tested matrix lives in the
 PowerQuery skill: [`powerquery/references/detection-rules.md`](../skills/powerquery/references/detection-rules.md).
 
 **Related:** for the rule types (single-event, multi-event correlation, scheduled, First Seen) and
@@ -70,7 +70,7 @@ parser-less `isParsed` events against a live account-scoped events rule, read ba
   before the rule is Active is never evaluated.
 - **Confirm binding via `datasource alerts`** (`assetName` / `assetCategory` / `assetId`), which matches
   the console Target Asset. The legacy `cloud-detection` REST alert view is device-centric and shows
-  identity/cloud binds as no-device, so it is not a reliable check.
+  identity/cloud binds as no-device, so check those binds in `datasource alerts`.
 
 ## Scheduled (PowerQuery) rules
 

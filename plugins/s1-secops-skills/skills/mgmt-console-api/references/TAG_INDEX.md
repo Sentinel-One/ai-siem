@@ -1,8 +1,8 @@
 # SentinelOne API: Tag Index
 
-111 tags, 781 operations total.
+120 tags, 843 operations total. Spec: S-26.4.2 build 23, downloaded 2026-12-15.
 
-Read the reference file for the tag(s) relevant to the user's task. Each file lists every endpoint in that group with params, descriptions, and required permissions.
+Read the reference file for the tag(s) relevant to the user's task. Each file lists every endpoint in that group with params, top-level body fields, descriptions, and required permissions. For one operation's full request body, run `scripts/describe_endpoint.py METHOD PATH`.
 
 Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets, per-asset overview) is not a REST tag; see `references/ASSET_INVENTORY_GRAPHQL.md`. The REST `Inventory *` tags below cover asset listing, actions and export.
 
@@ -10,7 +10,7 @@ Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets,
 |---|---:|---|
 | Accounts | 12 | `references/tags/Accounts.md` |
 | Activities | 4 | `references/tags/Activities.md` |
-| Agent Actions | 38 | `references/tags/Agent_Actions.md` |
+| Agent Actions | 37 | `references/tags/Agent_Actions.md` |
 | Agent Support Actions | 1 | `references/tags/Agent_Support_Actions.md` |
 | Agents | 14 | `references/tags/Agents.md` |
 | Agents Repository (Beta) | 3 | `references/tags/Agents_Repository_Beta.md` |
@@ -23,15 +23,17 @@ Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets,
 | Cloud Funnel | 8 | `references/tags/Cloud_Funnel.md` |
 | Cloud Resources | 2 | `references/tags/Cloud_Resources.md` |
 | Config Overrides | 5 | `references/tags/Config_Overrides.md` |
-| Custom Detection Rule | 6 | `references/tags/Custom_Detection_Rule.md` |
+| Custom Detection Rule | 9 | `references/tags/Custom_Detection_Rule.md` |
 | Datalake Unified Actions | 4 | `references/tags/Datalake_Unified_Actions.md` |
+| Datatables | 8 | `references/tags/Datatables.md` |
 | Deep Visibility | 9 | `references/tags/Deep_Visibility.md` (query endpoints deprecated, use Long Running Query) |
 | Default Reports | 9 | `references/tags/Default_Reports.md` |
 | Device Control | 12 | `references/tags/Device_Control.md` |
 | Dynamic tag rules | 5 | `references/tags/Dynamic_tag_rules.md` |
+| Exclusion Hits | 2 | `references/tags/Exclusion_Hits.md` |
 | Exclusions and Blocklist | 16 | `references/tags/Exclusions_and_Blocklist.md` |
 | Exclusions v2.1 | 8 | `references/tags/Exclusions_v2_1.md` |
-| Filters | 14 | `references/tags/Filters.md` |
+| Filters | 18 | `references/tags/Filters.md` |
 | Firewall Control | 17 | `references/tags/Firewall_Control.md` |
 | Forensics | 4 | `references/tags/Forensics.md` |
 | Gateways | 3 | `references/tags/Gateways.md` |
@@ -40,7 +42,13 @@ Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets,
 | Graph Query Management | 6 | `references/tags/Graph_Query_Management.md` |
 | Groups | 10 | `references/tags/Groups.md` |
 | Hashes | 1 | `references/tags/Hashes.md` |
-| Hyperautomation | 13 | `references/tags/Hyperautomation.md` |
+| Hyperautomation | 24 | `references/tags/Hyperautomation.md` |
+| Identity AD Service - Actions | 2 | `references/tags/Identity_AD_Service_Actions.md` |
+| Identity AD Service - Configuration | 7 | `references/tags/Identity_AD_Service_Configuration.md` |
+| Identity AD Service - Connector | 5 | `references/tags/Identity_AD_Service_Connector.md` |
+| Identity AD Service - Onboarding | 1 | `references/tags/Identity_AD_Service_Onboarding.md` |
+| Identity Policy Service | 12 | `references/tags/Identity_Policy_Service.md` |
+| Identity Policy Service - AD EP Data | 4 | `references/tags/Identity_Policy_Service_AD_EP_Data.md` |
 | Inventory | 9 | `references/tags/Inventory.md` |
 | Inventory Account | 5 | `references/tags/Inventory_Account.md` |
 | Inventory Account Filters | 3 | `references/tags/Inventory_Account_Filters.md` |
@@ -103,18 +111,19 @@ Asset Inventory GraphQL (`POST /web/api/v2.1/graphql`: counts, coverage, facets,
 | Remote Ops MMS | 13 | `references/tags/Remote_Ops_MMS.md` |
 | RemoteOps Forensics | 10 | `references/tags/RemoteOps_Forensics.md` |
 | RemoteOps Scripts | 16 | `references/tags/RemoteOps_Scripts.md` |
+| Rule Maintenance Windows | 4 | `references/tags/Rule_Maintenance_Windows.md` |
 | Saved Searches | 3 | `references/tags/Saved_Searches.md` |
 | Sentinel Deploy | 7 | `references/tags/Sentinel_Deploy.md` |
 | Service Users | 8 | `references/tags/Service_Users.md` |
 | Settings | 27 | `references/tags/Settings.md` |
-| Sites | 17 | `references/tags/Sites.md` |
+| Sites | 16 | `references/tags/Sites.md` |
 | System | 7 | `references/tags/System.md` |
 | Tag Manager | 3 | `references/tags/Tag_Manager.md` |
 | Tags | 5 | `references/tags/Tags.md` |
 | Tasks | 7 | `references/tags/Tasks.md` |
 | Threat Intelligence | 7 | `references/tags/Threat_Intelligence.md` |
 | Threat Notes | 4 | `references/tags/Threat_Notes.md` |
-| Threats | 22 | `references/tags/Threats.md` |
+| Threats | 23 | `references/tags/Threats.md` |
 | Unprotected Endpoints Discovery | 4 | `references/tags/Unprotected_Endpoints_Discovery.md` |
 | Updates | 9 | `references/tags/Updates.md` |
 | Users | 41 | `references/tags/Users.md` |

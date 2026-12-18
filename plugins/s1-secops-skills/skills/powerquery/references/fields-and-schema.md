@@ -121,11 +121,11 @@ Confirmed fields on the plural `Windows Event Logs` source:
 | Field | Example | Meaning |
 |---|---|---|
 | `winEventLog.data.event.eventData.subjectUserSid` | `S-1-5-18` | Structured subject SID. Authoritative; present where the event schema carries it. |
-| `winEventLog.data.event.eventData.subjectUserName` | `THIB-DC01$` | Structured subject account name. |
-| `winEventLog.data.event.eventData.subjectDomainName` | `LETIBE` | Structured subject domain. |
+| `winEventLog.data.event.eventData.subjectUserName` | `CORP-DC01$` | Structured subject account name. |
+| `winEventLog.data.event.eventData.subjectDomainName` | `CORP` | Structured subject domain. |
 | `winEventLog.description.securityId` | `S-1-5-18` | Parsed from the description text. Broader coverage but only the first ("Subject") Security ID. |
-| `winEventLog.description.userid` | `THIB-DC01$` | Parsed account name. |
-| `winEventLog.description.accountDomain` | `LETIBE` | Parsed domain. |
+| `winEventLog.description.userid` | `CORP-DC01$` | Parsed account name. |
+| `winEventLog.description.accountDomain` | `CORP` | Parsed domain. |
 | `winEventLog.id` / `winEventLog.data.event.system.eventID` | `4624`, `4625`, `4985` | Windows Event ID. |
 | `winEventLog.channel` | `Security` | Event channel. |
 | `endpoint.name`, `agent.uuid`, `site.name` | | Standard host/agent context. |
@@ -275,20 +275,20 @@ Singularity Data Lake stamps every ingested event with a small set of `sca:`-pre
 | `sca:bytesToCharge` | bytes | Billable size of the event. Sum it to get ingest volume per source, device, or account, and to drive chargeback. |
 | `sca:ingestTime` | epoch **seconds** | When SDL ingested the event. Note the unit mismatch with `timestamp`, which is nanoseconds. Subtract the two to measure ingest lag. |
 
-**Always cast with `number()` before arithmetic.** These columns are string-prone (type-locked at first ingest), so `sum()` / `avg()` / comparisons can silently return NaN on the raw field. Wrap every metering field in `number()` first.
+**Always cast with `number()` before arithmetic.** These columns are string-prone (type-locked at first ingest), so `sum()` / `avg()` / comparisons can return NaN on the raw field without an error. Wrap every metering field in `number()` first.
 
 **Open the query with a presence check, never a bare `*`.** Lead with `sca:bytesToCharge=*` (or `sca:ingestTime=*`) plus `dataSource.name=*` so the initial filter is valid.
 
 ### Ingest volume (the common case)
 
 ```text
-dataSource.name='Windows Event Logs' endpoint.name='D01-QCDC01'
+dataSource.name='Windows Event Logs' endpoint.name='<endpoint>'
 | group gb = sum(number(sca:bytesToCharge)) / 1024 / 1024 / 1024
 ```
 
 Works for any source / endpoint combination. Divide by `1024 / 1024 / 1024` for GiB (binary) or by `1_000_000_000` for GB (decimal), depending on preference. The `number()` cast keeps the sum safe against string-typed columns, per the warning above.
 
-Per-source volume leaderboard. `tag != 'logVolume'` drops SDL ingest-metering rows, which also carry `sca:bytesToCharge` and `sca:ingestTime` and would otherwise inflate `events` (measured 2026-10-03: 7,390 of 383,044 rows in 12h; their bytes were 0.06% of the total):
+Per-source volume leaderboard. `tag != 'logVolume'` drops SDL ingest-metering rows, which also carry `sca:bytesToCharge` and `sca:ingestTime` and would otherwise inflate `events` (on one tenant, 7,390 of 383,044 rows in 12h; their bytes were 0.06% of the total):
 
 ```text
 sca:bytesToCharge=* dataSource.name=* tag != 'logVolume'
@@ -318,7 +318,7 @@ Source: used throughout the `sdl-solutions` ingest-health-monitoring templates (
 
 ## HEC-ingested (`isParsed`) timestamp behaviour
 
-- `event.time` is NOT populated on HEC `isParsed` events; the real event timestamp is `timestamp` (epoch **nanoseconds**). `newest(event.time)` returns null, while `newest(timestamp)` works. `strftime(event.time, '%H')` silently returns `"00"` for every row (causing off-hours filters such as `hod < '05'` to match every row), whereas `strftime(timestamp, '%H')` returns the real hour.
+- `event.time` is NOT populated on HEC `isParsed` events; the real event timestamp is `timestamp` (epoch **nanoseconds**). `newest(event.time)` returns null, while `newest(timestamp)` works. `strftime(event.time, '%H')` returns `"00"` for every row without an error (causing off-hours filters such as `hod < '05'` to match every row), whereas `strftime(timestamp, '%H')` returns the real hour.
 - `timebucket()` reads the implicit event time and is unaffected. When comparing a table-stored nanosecond `timestamp` with an HA-injected epoch-millisecond timestamp, convert units explicitly (`number(last_ms) / 1000000` or multiply ms by `1_000_000`).
 
 ---

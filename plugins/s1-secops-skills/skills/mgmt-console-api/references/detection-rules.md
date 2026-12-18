@@ -1,8 +1,8 @@
-## Detection rules and saved filters: request-body schema gotchas
+## Detection rules and saved filters: request-body schema rules
 
 ### Custom Detection Rules and STAR Rules: POST /cloud-detection/rules
 
-Before deploying or replacing a rule, prove it with the detection testing playbook (`sdl-solutions/references/detection-testing.md`): platform coverage, real-data validation, alert proof and A/B.
+Before deploying or replacing a rule, prove it: one rule end to end with the `detection-lab` skill, a library or batch with the detection testing playbook (`sdl-solutions/references/detection-testing.md`: platform coverage, real-data validation, alert proof and A/B).
 
 **STAR rules** ("streaming threat assessment rules") are the product name for real-time
 detection rules that evaluate every matching event as it arrives. There is no separate
@@ -15,20 +15,20 @@ with `queryType=events`, the same endpoint as all other Custom Detection Rules.
 
 #### ⚠️ LISTING DETECTION RULES: read this BEFORE calling GET /cloud-detection/rules
 
-The list endpoint hides `queryType: "scheduled"` rules by default. **Without `isLegacy=false` in the query string, scheduled rules return 0 results even though they exist and are visible in the console UI.** This is the single most common drift between API output and console reality. There is no error, no warning, no hint, the response simply omits scheduled rules. Re-confirmed against the live API, 2026-05.
+The list endpoint hides `queryType: "scheduled"` rules by default. **Without `isLegacy=false` in the query string, scheduled rules return 0 results even though they exist and are visible in the console UI.** This is the most common difference between API output and what the console shows. The response omits scheduled rules with no error and no warning.
 
 **Always pass `isLegacy=false` when listing.** The only time you can omit it is if you are 100% sure you only care about events-type STAR rules and want to filter scheduled rules out.
 
-| Goal | Correct query | Anti-pattern (silently wrong) |
+| Goal | Correct query | Anti-pattern (wrong, no error) |
 |---|---|---|
 | List all detection rules | `GET /cloud-detection/rules?isLegacy=false&limit=200` | `GET /cloud-detection/rules?limit=200`: drops scheduled |
 | List only scheduled detections | `GET /cloud-detection/rules?isLegacy=false&queryType=scheduled&limit=200` | `GET /cloud-detection/rules?queryType=scheduled`: returns 0 |
 | List only events (STAR) rules | `GET /cloud-detection/rules?queryType=events&limit=200` | (this one is safe; events rules are not gated by `isLegacy`) |
 | Search by name across all types | `GET /cloud-detection/rules?isLegacy=false&name__contains=Foo` | `GET /cloud-detection/rules?name__contains=Foo`: drops scheduled |
 
-**Verdict-language note for analysts:** if you query without `isLegacy=false` and the response is empty, the correct statement is "no events rules came back; I haven't yet checked scheduled rules", not "this tenant has zero scheduled detections". Promoting the absence of evidence to "confirmed zero" is the failure mode this gotcha exists to prevent.
+**Verdict-language note for analysts:** if you query without `isLegacy=false` and the response is empty, the correct statement is "no events rules came back; I haven't yet checked scheduled rules", not "this tenant has zero scheduled detections". Promoting the absence of evidence to "confirmed zero" is the mistake this rule prevents.
 
-`queryType` accepts a single value or an array (comma-separated): `queryType=scheduled` or `queryType=events,scheduled` both work. The combination `queryType=<x>` + `nameSubstring=<y>` returns HTTP 500; use one filter at a time, or use `name__contains` instead of `nameSubstring` (which works with both).
+`queryType` accepts a single value or an array (comma-separated): `queryType=scheduled` or `queryType=events,scheduled` both work. Search names with `name__contains` (2 or more characters), which works with `queryType`; `nameSubstring` returns HTTP 500, alone or combined.
 
 ---
 
@@ -41,22 +41,22 @@ The list endpoint hides `queryType: "scheduled"` rules by default. **Without `is
 | First Seen (UEBA) | `uebafirstseen` | **`"2.0"`** | `data.s1ql` (single-event filter) plus `data.uebaParams`; see **First Seen rules** below |
 | Correlation | `correlation` | **`"2.0"`** | `data.correlationParams` (`entity`, `matchInOrder`, `subQueries[]`) |
 
-**Any time the rule body has the pipe character `\|` (i.e. PowerQuery), the only working path is `queryType: "scheduled"` + `queryLang: "2.0"`.** `queryType: "events"` rejects pipe syntax (HTTP 400 `Don't understand [|]`), and `queryLang: "2.1"` is not in the enum (HTTP 400 `queryLang: "2.1" is not a valid choice`). Confirmed against the live API, 2026-05.
+**Any time the rule body has the pipe character `\|` (i.e. PowerQuery), the only working path is `queryType: "scheduled"` + `queryLang: "2.0"`.** `queryType: "events"` rejects pipe syntax (HTTP 400 `Don't understand [|]`), and `queryLang: "2.1"` is not in the enum (HTTP 400 `queryLang: "2.1" is not a valid choice`). Confirmed against the live API.
 
-**Correlation rules also require `queryLang: "2.0"`.** Confirmed against the live API, 2026-06: a `queryType: "correlation"` POST without `queryLang` (or with `"1.0"`) returns HTTP 400 `query lang must be 2.0`, even though the subquery bodies themselves can be boolean S1QL (e.g. `EventType = "Logon" AND LogonResult = "Fail"`). So only single-event `events` rules can run at 1.0 (set 2.0 when the filter uses 2.0 operators); both `scheduled` and `correlation` require 2.0. `correlationParams` requires `entity` (`user`/`process`/`ip`/`endpoint`/`storyline`/`custom`/`none`) and `matchInOrder`, with 1 to 10 `subQueries[]` (each `{subQuery, matchesRequired}`); `timeWindow.windowMinutes` is one of {1,5,10,30,60,240,480,720}.
+**Correlation rules also require `queryLang: "2.0"`.** A `queryType: "correlation"` POST without `queryLang` (or with `"1.0"`) returns HTTP 400 `query lang must be 2.0`, even though the subquery bodies themselves can be boolean S1QL (e.g. `EventType = "Logon" AND LogonResult = "Fail"`). So only single-event `events` rules can run at 1.0 (set 2.0 when the filter uses 2.0 operators); both `scheduled` and `correlation` require 2.0. `correlationParams` requires `entity` (`user`/`process`/`ip`/`endpoint`/`storyline`/`custom`/`none`) and `matchInOrder`, with 1 to 10 `subQueries[]` (each `{subQuery, matchesRequired}`); `timeWindow.windowMinutes` is one of {1,5,10,30,60,240,480,720}.
 
-**Operational learnings, validated live (2026-07, custom detection rules + alerts):**
+**Operational notes for custom detection rules and alerts, validated live:**
 
-- **1.0 operators do not evaluate under `queryLang 2.0`.** An events rule whose body used the S1QL-1.0 operator `ContainsCIS` was accepted at create time but never fired; rewriting it to the 2.0 operator `contains:anycase` fired immediately. `scheduled` and `correlation` rules are always 2.0, so their bodies must use 2.0 operators (`contains:anycase`, `in:anycase`, etc.), not 1.0 forms (`ContainsCIS`, `In`). For `events` rules the story is more subtle: omitting `queryLang` stores `"1.0"` (live-verified 2026-07-29: a POST without `queryLang` came back `queryLang: "1.0"`), but a fleet audit found 99 of 100 live events rules carry `"2.0"` because creators set it explicitly to get the 2.0 operator set. Decide deliberately: leave it defaulted to 1.0 and write 1.0 operators, OR set `queryLang: "2.0"` explicitly and write 2.0 operators. Mixing (2.0 rule, 1.0 operator, or vice versa) stores fine and silently matches nothing. Lint rule bodies for operator/lang mismatch before deploy.
-- **Alerts inherit the rule's `description`.** The generated alert carries the rule description verbatim (`ruleInfo.description` on `GET /cloud-detection/alerts`, and `description` on UAM alerts). Because native MITRE is a per-scope capability (older consoles return HTTP 400 `Unknown field` for `mitre` and `mitreTechniques`; newer ones accept `[{"id": "T..."}]` items only where MITRE mapping is enabled for the scope, see `powerquery/references/detection-rules.md`) and the schema has no tag or custom-attribute field, embedding metadata in the description (e.g. a `[DaC] MITRE: ... | Tags: ... | Owner: ...` footer) surfaces it as text for a human reader. It does **not** populate the alert's `mitreTactics` / `mitreTechniques` (empty on every STAR alert measured), so MITRE dashboards, filters and multi-tactic scoring do not see it. For a real, queryable mapping use the sdl-solutions "Custom detections with MITRE mapping" solution (`sdl-solutions/references/custom-detection-mitre-mapping.md`): a Hyperautomation watchdog runs the query and posts the alert with `attacks[]` on each `finding_info.related_events[]` entry.
+- **1.0 operators do not evaluate under `queryLang 2.0`.** An events rule whose body used the S1QL-1.0 operator `ContainsCIS` was accepted at create time but never fired; rewriting it to the 2.0 operator `contains:anycase` fired immediately. `scheduled` and `correlation` rules are always 2.0, so their bodies must use 2.0 operators (`contains:anycase`, `in:anycase`, etc.), not 1.0 forms (`ContainsCIS`, `In`). For `events` rules, omitting `queryLang` stores `"1.0"` (a POST without `queryLang` comes back `queryLang: "1.0"`), while most deployed events rules set `"2.0"` explicitly to get the 2.0 operator set (99 of 100 in one audit). Decide deliberately: leave it defaulted to 1.0 and write 1.0 operators, OR set `queryLang: "2.0"` explicitly and write 2.0 operators. Mixing (2.0 rule, 1.0 operator, or vice versa) is stored without an error and matches nothing. Lint rule bodies for operator/lang mismatch before deploy.
+- **Alerts inherit the rule's `description`.** The generated alert carries the rule description verbatim (`ruleInfo.description` on `GET /cloud-detection/alerts`, and `description` on UAM alerts). Because native MITRE is a per-scope capability (a console without it returns HTTP 400 `Unknown field` for `mitre` and `mitreTechniques`; a console with it accepts `[{"id": "T..."}]` items only where MITRE mapping is enabled for the scope, see `powerquery/references/detection-rules.md`) and the schema has no tag or custom-attribute field, embedding metadata in the description (e.g. a `[DaC] MITRE: ... | Tags: ... | Owner: ...` footer) surfaces it as text for a human reader. It does **not** populate the alert's `mitreTactics` / `mitreTechniques` (empty on every STAR alert measured), so MITRE dashboards, filters and multi-tactic scoring do not see it. For a real, queryable mapping use the sdl-solutions "Custom detections with MITRE mapping" solution (`sdl-solutions/references/custom-detection-mitre-mapping.md`): a Hyperautomation watchdog runs the query and posts the alert with `attacks[]` on each `finding_info.related_events[]` entry.
 - **Alert-surface split by rule type.** `events` and `correlation` alerts appear in `GET /cloud-detection/alerts`; **scheduled** (PowerQuery) detection alerts do NOT surface there, they appear only in **UAM** (`unifiedalerts` / `uam_list_alerts`). Look for scheduled-rule alerts in UAM, not the REST alerts path. Also `sortBy=createdAt` on `/cloud-detection/alerts` returns `400 "not a valid choice"`, and a free-text `searchText` on `uam_list_alerts` can throw `Field * does not exist or not supported` (use structured filters / `viewType` instead).
 - **Scheduled-rule activation latency, and PUT resets it.** After enable, a scheduled rule shows `Activating` ("will become Active within an hour") and then runs on `runIntervalMinutes`. Its first run can come before the status reads `Active` (one first run detected about 5 minutes after enable, Active was first seen at 10 minutes), so poll for alerts from the enable time. Every PUT/update re-enters `Activating`, so repeated re-syncs delay firing. Enable once and avoid churn when waiting for a scheduled rule to fire.
 
-See the **PowerQuery Scheduled Detections** subsection below for the full scheduled-rule body, gotchas, and the feature-flag fallback path if the tenant has not enabled Scheduled Detections.
+See the **PowerQuery Scheduled Detections** subsection below for the full scheduled-rule body, requirements, and the feature-flag fallback path if the tenant has not enabled Scheduled Detections.
 
 `expirationMode` valid values: `"Permanent"` or `"Temporary"`. `"Never"` is not valid and returns 400.
 
-**Events (STAR) rule, confirmed CREATE body (live API, 2026-05):**
+**Events (STAR) rule, confirmed CREATE body (live API):**
 
 ```json
 {
@@ -75,13 +75,13 @@ See the **PowerQuery Scheduled Detections** subsection below for the full schedu
 }
 ```
 
-Events rule gotchas confirmed against live API:
+Events rule requirements confirmed against the live API:
 
 - `"activeResponse"` in the body returns HTTP 400 "Unknown field": omit it.
 - Set `queryLang: "2.0"` on `events` rules whose filter uses 2.0 operators (`in:anycase`, `contains:anycase`, `starts_with`, `ends_with`, `matches:matchcase`); an omitted `queryLang` is stored as `1.0` and a 2.0 operator then matches nothing. Scheduled and correlation rules always use `"2.0"`.
 - `treatAsThreat="UNDEFINED"` is accepted on input but stored as `null` in the response.
 - `status="Draft"` creates a rule that never fires even if live telemetry matches.
-- GET `nameSubstring` + `queryType` combined returns HTTP 500: use one filter at a time.
+- GET `nameSubstring` returns HTTP 500: search names with `name__contains`.
 - DELETE body is top-level `{filter: {ids: [...], siteIds: [...]}}` with no `"data"` wrapper.
 - `isLegacy=false` is NOT needed for events rules (only required for scheduled rules).
 
@@ -156,9 +156,12 @@ most 4.
 - Enabling moves the rule to `Activating`, then to `Active` (2.5 to 11 minutes when measured; allow up to 30).
 - Values seen during the lookback window form the baseline and do not alert. A new combination
   alerts once; repeats of the same combination do not alert again.
+- Newness is per combination, not per value: with `[["endpoint.name"], ["tgt.process.name"]]`, a
+  process name already learned on one endpoint alerted the first time it ran on another. Whether a
+  learned combination expires after `windowMinutes` without being seen is not measured.
 - Editing a rule resets its baseline, so expect a burst of alerts after an edit. Change rules
   deliberately and avoid repeated small edits.
-- Events missing a tracked field are ignored.
+- An event missing a tracked field is not evaluated.
 - At most 10 custom First Seen rules can be active per scope.
 
 **The alert** reaches UAM about a minute after the event, as detection source STAR
@@ -166,7 +169,7 @@ most 4.
 first occurrence of the new combination. Like other custom rules, the alert carries no MITRE
 mapping; use the "Custom detections with MITRE mapping" solution when one is needed.
 
-**Not supported on First Seen rules at present:**
+**Not supported on First Seen rules:**
 
 - Detection as Code create, update and import. Export includes First Seen rules, but a First Seen
   file in a `parse-vcs` bundle fails with `First seen rules are not supported through
@@ -189,7 +192,7 @@ First Seen (`uebafirstseen`) and scheduled PowerQuery (`scheduled`) rules, told 
 token returns HTTP 400 (`can not create rule with higher scope`). To adapt a library rule,
 duplicate it into a custom rule when `canDuplicate` is `true`.
 
-Paging and sorting (measured 2026-12-10, S-26.4.2):
+Paging and sorting:
 
 - `limit` is 1 to 1000 (`limit=1001` returns 400). The default sort (name, ascending) pages with
   `pagination.nextCursor`, and the returned cursor is accepted on the next call.
@@ -232,7 +235,7 @@ The body field for filter criteria is `filterFields`, not `filters`:
 
 ### PowerQuery Scheduled Detections: POST/PUT/GET/DELETE /cloud-detection/rules
 
-`queryType: "scheduled"` rules are PowerQuery-based detections. **This is the only path that accepts pipe-syntax PowerQuery in a detection rule body.** Events rules reject pipe syntax even with `queryLang: "2.0"`. They use a different schema from `events` and `correlation` rules and have several non-obvious requirements confirmed against the live API (2026-05).
+`queryType: "scheduled"` rules are PowerQuery-based detections. **This is the only path that accepts pipe-syntax PowerQuery in a detection rule body.** Events rules reject pipe syntax even with `queryLang: "2.0"`. They use a different schema from `events` and `correlation` rules and have several non-obvious requirements confirmed against the live API.
 
 **If the POST fails with a feature-not-enabled / not-licensed / unauthorized response on a tenant where the schema is otherwise correct, stop and tell the user to enable the Scheduled Detections feature on the tenant before retrying.** Do not silently downgrade the rule body to S1QL or re-attempt with `queryType: "events"`. The console path is typically *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections* but varies by platform version, so phrase the ask in terms of capability ("please enable Scheduled Detections on this account") rather than the exact click path.
 
@@ -241,10 +244,10 @@ The body field for filter criteria is `filterFields`, not `filters`:
 | `detail` | Meaning | What to do |
 |---|---|---|
 | `scheduled rules toggle not enabled for scope site <id>` (or `scope account <id>`) | Scheduled Detections is off for that console scope: a setting, not a body error | Stop; ask the user to enable Scheduled Detections (above). Do not retry |
-| `Reached the limit of 300 enabled scheduled rules for this account. To raise it, contact support to request a higher limit.` | The account already has 300 enabled scheduled rules. A create past the limit returns HTTP 400, and so does enabling an existing rule | Do not retry. Free headroom (disable or delete rules the user agrees to), or ask the user to request a higher limit through support |
+| `Reached the limit of <N> enabled scheduled rules for this account. To raise it, contact support to request a higher limit.` | The account has reached its limit of enabled scheduled rules (`<N>`): 50 by default, a soft limit that the SentinelOne account team can raise for an account. A create past the limit returns HTTP 400, and so does enabling an existing rule | Do not retry. Free headroom (disable or delete rules the user agrees to), or ask the user to request a higher limit from their SentinelOne account team |
 | `Failed to parse rule files: <path>: ...` | Detection as Code bundle parse or schema error (see "Detection as Code endpoints") | Fix the file |
 
-**Count headroom before a bulk deploy.** Before creating or enabling more than a few scheduled rules, count the enabled scheduled rules under the account: `GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&queryType=scheduled&accountIds=<accountId>&limit=200`, paged, counting rules whose `status` is `Active` or still activating, at account and site scope. Headroom is 300 minus that count. Deploy only up to the headroom and report the rest as not deployed, or ask the user to raise the limit through support first.
+**Count headroom before a bulk deploy.** Before creating or enabling more than a few scheduled rules, count the enabled scheduled rules under the account: `GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&queryType=scheduled&accountIds=<accountId>&limit=200`, paged, counting rules whose `status` is `Active` or still activating, at account and site scope. Headroom is the account's limit (50 by default, or the higher limit the account team set) minus that count. Deploy only up to the headroom and report the rest as not deployed, or ask the user to have their SentinelOne account team raise the limit first.
 
 **Test rules in batches under the headroom.** Anything that creates test rules in bulk (Detection as Code test runs, rule packs, test harnesses) works in batches no larger than the headroom: create a batch, prove each rule's alert, delete the batch (verify the deletion, see DELETE below), then the next batch. A later batch re-sends its test events with timestamps moved to the current time, so they fall inside the rule lookback.
 
@@ -272,7 +275,7 @@ All five `data` fields are required. `queryLang: "2.0"` is mandatory; omitting i
 }
 ```
 
-**Scheduled-rule gotchas confirmed against live API (2026-05):**
+**Scheduled-rule requirements confirmed against the live API:**
 
 - `disableAgentMitigation` is **not** part of the scheduled schema. Including it returns HTTP 400 `Unknown field`. Cloud-source PQ rules do not need it; mitigation actions are not supported on scheduled rules anyway.
 - `treatAsThreat: "Malicious"` is for events rules with EDR telemetry. Scheduled rules accept `treatAsThreat: "UNDEFINED"` (or omit) and `networkQuarantine: false`. The verdict surfaces via the rule's `severity`, not via mitigation.
@@ -280,7 +283,7 @@ All five `data` fields are required. `queryLang: "2.0"` is mandatory; omitting i
 - **When test events must arrive.** An `events` or `correlation` rule evaluates only events that arrive after it is `Active`. A `scheduled` rule reads its lookback window on each run, so events sent earlier count if they are still inside the lookback at the first run after activation; keep the lookback long enough, or send the events again while the rule activates.
 - The PowerQuery in `scheduledParams.query` must not use `nolimit`, and the restrictions on the part before the first `| group` apply (the measured table is in the `powerquery` skill, `references/detection-rules.md`, "Scheduled-rule limits"), as does the 1,000-row intermediate cap.
 
-**GET requires `isLegacy=false`**, without this query parameter, the list endpoint returns 0 results for scheduled rules even though they exist and are visible in the console UI. Always include it. **When listing all rules regardless of type (e.g. searching by name), always pass `isLegacy=false`, without it you will only see events-type rules and silently miss all scheduled rules:**
+**GET requires `isLegacy=false`**, without this query parameter, the list endpoint returns 0 results for scheduled rules even though they exist and are visible in the console UI. Always include it. **When listing all rules regardless of type (e.g. searching by name), always pass `isLegacy=false`; without it the response holds only events-type rules and omits every scheduled rule, with no error:**
 
 ```text
 GET /web/api/v2.1/cloud-detection/rules?isLegacy=false&limit=100
@@ -288,9 +291,9 @@ GET /web/api/v2.1/cloud-detection/rules?siteIds=<id>&queryType=scheduled&isLegac
 GET /web/api/v2.1/cloud-detection/rules?ids=<ruleId>&siteIds=<id>&isLegacy=false
 ```
 
-Note: `name__contains` filter silently returns 0 for scheduled rules when `isLegacy=false` is omitted. Always pair name searches with `isLegacy=false`.
+Note: a `name__contains` filter returns 0 scheduled rules, with no error, when `isLegacy=false` is omitted. Always pair name searches with `isLegacy=false`.
 
-**PUT requires `filter.siteIds`** in the body even though swagger marks `filter` as optional. Also requires all five data fields (name, queryType, severity, expirationMode, status). Additional PUT gotchas confirmed 2026-05-26:
+**PUT requires `filter.siteIds`** in the body even though swagger marks `filter` as optional. Also requires all five data fields (name, queryType, severity, expirationMode, status). Other PUT requirements:
 
 - `activeResponse` in the PUT body returns HTTP 400 "Unknown field": omit it (same as POST).
 - `treatAsThreat: null` in the PUT body returns HTTP 400 "Field may not be null": use `"UNDEFINED"` even though the GET response shows `null`. The API stores it as `null` but rejects `null` as input.
@@ -308,7 +311,7 @@ Note: `name__contains` filter silently returns 0 for scheduled rules when `isLeg
 }
 ```
 
-**ENABLE/DISABLE**, dedicated PUT endpoints. The filter takes `ids` plus an optional scope (`siteIds` or `accountIds`); `ids` alone works because rule IDs are globally unique. Do NOT include `isLegacy` in the body, it returns `400 filter: isLegacy: Unknown field` (`isLegacy` is a GET-listing param only). Tenant-validated 2026-06-16: `{"filter": {"ids": [...]}}` returned `{"affected": N}`.
+**ENABLE/DISABLE**, dedicated PUT endpoints. The filter takes `ids` plus an optional scope (`siteIds` or `accountIds`); `ids` alone works because rule IDs are globally unique. Do NOT include `isLegacy` in the body, it returns `400 filter: isLegacy: Unknown field` (`isLegacy` is a GET-listing param only). `{"filter": {"ids": [...]}}` returns `{"affected": N}`.
 
 ```text
 PUT /web/api/v2.1/cloud-detection/rules/enable   body: {"filter": {"ids": ["<ruleId>"], "siteIds": ["<siteId>"]}}
@@ -337,8 +340,9 @@ Send each repeat with only the ids that are still listed: a DELETE naming an id 
 
 ### Detection as Code endpoints
 
-The console's native Detection as Code (DaC) API. Neither endpoint is in the bundled swagger, so
-`search_endpoints.py` does not find them. Prefer the s1-secops-mcp tools (1.6.1 or later):
+The console's native Detection as Code (DaC) API. Both endpoints are in the bundled swagger:
+`scripts/describe_endpoint.py GET /web/api/v2.1/cloud-detection/rules/export-vcs` lists the
+parameters. Prefer the s1-secops-mcp tools (1.6.1 or later):
 `dac_export` (export), `dac_diff` (diff, read-only) and `dac_apply` (apply, write; it requires the
 reviewed bundle's `expectedZipSha256` and `expectedSummary`, and re-runs the diff). The workflow (bootstrap, manifest, PR gate,
 delete flow) is the sdl-solutions playbook `sdl-solutions/references/detection-as-code.md`.
@@ -413,7 +417,7 @@ Summary only; the full treatment (examples, error strings, multi-valued fan-out)
 - `correlationParams.entity: custom` with `entitiesAndFields: [[...], [...]]`: fields inside a
   group are OR'ed, groups are AND'ed. To correlate sources that name one identity differently,
   put each source's field in the same group (`[["actor.user.name", "user.name"]]`, one sub-query
-  per source); validated end to end on S-26.4.2.
+  per source); validated end to end.
 - `matchInOrder: true` needs stage 1 timestamped before stage 2, and stage 1 must not arrive in
   a later request than stage 2 (within one batch only event time counts). Use `false` across
   sources with different ingest delays.
@@ -433,7 +437,13 @@ Summary only; the full treatment (examples, error strings, multi-valued fan-out)
   value is `endpoint`.
 
 - `timeWindow.windowMinutes` must be one of `10`, `30`, `60`, `240`, `480`, `720`. Always send it:
-  a rule created without it stores 480. Use 60 for new rules.
+  a rule created without it stores 480. Use 60 for new rules. The window is judged on event time,
+  not arrival, and an alert uses up the events that completed it (measured; details under
+  "Sizing `windowMinutes`" in the `powerquery` reference).
+- Measured on synthetic events: the built-in `endpoint` entity joined on `agent.uuid` and on
+  `device.uid` but not on `endpoint.name`; `user` joined on `actor.user.name` and on
+  `src.process.user` but not on `user.name`. Key events by the fields in the table, not by a
+  display name.
 - At least 2 sub-queries (or 1 with `matchesRequired` of 2 or more); at most 10.
 - More than 2,000,000 tracked entities deactivates the rule.
 - At most 8,192 characters per sub-query. Avoid starting a sub-query with `!` and avoid

@@ -61,7 +61,7 @@ bug in the skill, not a habit to keep.
 - Show me dashboards in this account that already use `| datasource`.
 - Which `where (...)` operators does the `alerts` adapter actually accept?
 
-Two worked examples: "Fix the broken panels" already implies diagnosing the XDR scope trap, checking
+Two worked examples: "Fix the broken panels" already implies checking the XDR / All Data data selector, checking
 the visual's column contract and looking for hyphens in transposed values. "Add MTTA and MTTR panels"
 already implies checking whether the metrics source has data on this tenant and telling you if it
 does not, rather than shipping empty panels.

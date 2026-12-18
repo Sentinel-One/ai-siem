@@ -4,7 +4,7 @@
 **Schema endpoint:** `POST /web/api/v2.1/unifiedalerts/graphql/schema`
 **Auth:** same `Authorization: ApiToken <token>` header as REST; no extra permission grant required beyond the RBAC entries under "Unified Alerts".
 **Primary entry points:** the `s1-secops-mcp` tools `uam_list_alerts`, `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_available_actions`, `uam_post_alert` and `uam_ingest_alert`. They run on the user's machine, so they work from Cowork. The three write tools send the console's exact request and verify the change by re-reading the alert; see "What the console sends" below.
-**Global or multi-account token:** an unscoped `uam_list_alerts` lists every account's alerts (measured: 135,303 across accounts against 120,777 for one). Pass `scopeIds: ["<accountId>"]` (or a site id with `scopeType: "SITE"`) for the account or site the user named; each listed alert carries `accountId` and `siteId`. The write tools and `uam_available_actions` act in the alert's own account without a scope (s1-secops-mcp 1.5.3+).
+**Global or multi-account token:** an unscoped `uam_list_alerts` lists every account's alerts. Pass `scopeIds: ["<accountId>"]` (or a site id with `scopeType: "SITE"`) for the account or site the user named; each listed alert carries `accountId` and `siteId`. The write tools and `uam_available_actions` act in the alert's own account without a scope (s1-secops-mcp 1.5.3+).
 **Host-only Python entry points:** `scripts/unified_alerts.py` (module) and `scripts/call_unified_alerts.py` (CLI), for Claude Code or a terminal on the user's machine, with credentials from environment variables or the OS keychain.
 **Upstream docs:** <https://community.sentinelone.com/s/article/000010170>
 
@@ -98,9 +98,9 @@ Filter syntax: `fieldId=value` (stringEqual), `fieldId=v1,v2` (stringIn), `field
 | `alerts` | Primary alert list | `list_alerts`, `paginate_alerts` | Connection (edges/pageInfo/totalCount). `filters:` is `[FilterInput!]` (AND-joined). |
 | `alert(id)` | Fetch one alert | `get_alert` | Returns `Alert` with all enrichment fields. |
 | `alert(id) { indicators }` | The alert's rendered indicators | `get_alert_indicators` | This is what the inline `POST /v1/alerts` path populates and what the console Indicators tab renders, so it is what an ingest round-trip must be validated against. `Indicator` has `type`, `uid`, `title`, `description`, `message`, `severity`, plus the `observables { name value type }` sub-selection. No `name`, no `category`: either fails the whole query with `FieldUndefined`. |
-| `alertWithRawIndicators` | Alert + raw indicator JSON | `get_alert_with_raw_indicators` | Nested shape: `{ alert { ... }, rawIndicators }`. `rawIndicators` is a SCALAR (a JSON list): sub-selecting it returns `SubselectionNotAllowed`, so request it bare. It was fed by `POST /v1/indicators`, which no credential can drive any more, so on ingested alerts it is `[]`. Read `alert.indicators` via `get_alert_indicators` instead. |
+| `alertWithRawIndicators` | Alert + raw indicator JSON | `get_alert_with_raw_indicators` | Nested shape: `{ alert { ... }, rawIndicators }`. `rawIndicators` is a SCALAR (a JSON list): sub-selecting it returns `SubselectionNotAllowed`, so request it bare. Only `POST /v1/indicators` fills it, and that endpoint accepts neither the console API token nor the Log Write Key, so on ingested alerts it is `[]`. Read `alert.indicators` via `get_alert_indicators` instead. |
 | `alertColumnMetadata` | Discover fields/enums | `column_metadata` | Tells you what you can filter, sort, group on; enum values per field. |
-| `alertAvailableActions` | What can be triggered | `available_actions` | Needs `filter` (OrFilter); no filter ⇒ returns 0. `scope` is optional but changes the answer: measured 2026-10-09, an unscoped call returned 15 actions on 3 consoles, and on one of them the alert's own ACCOUNT scope returned 17. Pass the alert's account as `scope: {scopeIds, scopeType}`, as the console does; it also passes `viewType: ALL`. |
+| `alertAvailableActions` | What can be triggered | `available_actions` | Needs `filter` (OrFilter); no filter ⇒ returns 0. `scope` is optional but changes the answer: an unscoped call can return fewer actions than the alert's own ACCOUNT scope (15 against 17 on one console). Pass the alert's account as `scope: {scopeIds, scopeType}`, as the console does; it also passes `viewType: ALL`. |
 | `alertNotes` | List notes on an alert | `alert_notes` | `AlertNotesListResponse` wraps a bare `data` list. |
 | `alertHistory` | Audit history | `alert_history` | Connection; items are `AlertHistoryItem` with `eventType`/`eventText`/`createdAt` (no id). |
 | `alertTimeline` | Timeline view | `alert_timeline` | Same shape as alertHistory. |
@@ -128,8 +128,7 @@ Filter syntax: `fieldId=value` (stringEqual), `fieldId=v1,v2` (stringIn), `field
 A refused write returns `__typename: "ActionsTriggered"` with the alert id under
 `actions[].failure[]`, identical in shape to an accepted one apart from which
 sub-list the id lands in. Code that checks for an exception, or checks only the
-`__typename`, reads a refusal as a success. Three callers in this repo did, and
-one printed `CLEANUP ok` for an alert that never left `NEW`.
+`__typename`, reads a refusal as a success.
 
 The reason is in `actions[].failure[].errorMessage`, so `trigger_actions`
 selects `failure { id errorMessage __typename }`. Reduce the payload with
@@ -184,13 +183,13 @@ raises `Invalid input for enum 'Status'`). Live enum:
 manage permissions"` means the calling role lacks the **Unified Alerts >
 *type* Alerts: Manage** permission for that alert's type. The role editor
 groups them as STAR Alerts, Mobile Alerts, Identity Alerts, Generic Alerts
-and Endpoint Alerts, each with View and Manage. Custom roles created before
-those permissions existed have View and not Manage. `GET /web/api/v2.1/user`
+and Endpoint Alerts, each with View and Manage. A custom role can hold View
+without Manage, so check both. `GET /web/api/v2.1/user`
 gives the caller's `scopeRoles[].roleId`, and `GET /web/api/v2.1/rbac/role/{roleId}`
 lists the `unifiedAlerts` page with each permission's `value` (unset means not
 granted).
 
-Measured 2026-10-08 with a service user whose custom role had every Unified
+Results with a service user whose custom role had every Unified
 Alerts View permission and no Manage permission, but did have the legacy
 **STAR Rule Alerts > Update Incident Status / Update Analyst Verdict**:
 
@@ -209,7 +208,7 @@ users > Roles > (role) > Unified Alerts*. `alertAvailableActions` agrees with
 the gate: for the ingested alert it offered only `addNote`, `eventSearch` and
 the incident actions.
 
-### What the console sends (HAR, 2026-10-07)
+### What the console sends (HAR capture)
 
 Captured from the console while a user changed one STAR alert's status
 (New, In progress, Resolved), assignee and analyst verdict. Every write is one
@@ -245,12 +244,11 @@ NOTE, MITIGATION, HYPERAUTOMATION]`); the timeline records each change as an
 (`TreeLikeActionData` under `S1/alert/analystVerdictUpdate`). The capture held
 no note write and no mitigation result.
 
-`AssignUserInput` has one field, `value: Long`. The `{assignUser: {userEmail}}`
-payload that older docs and `scripts/unified_alerts.py assign_alerts` used is a
-ValidationError: "field name 'userEmail' that is not defined for input object
-type 'AssignUserInput'" (verified 2026-10-08). Resolve an email to an id with
+`AssignUserInput` has one field, `value: Long`. A `{assignUser: {userEmail}}`
+payload is a ValidationError: "field name 'userEmail' that is not defined for
+input object type 'AssignUserInput'". Resolve an email to an id with
 `GET /web/api/v2.1/users?email=<email>` first, as `uam_assign_alert` does.
-`assign_alerts` now does the same: pass `user_id`, `user_email` (exactly one
+`assign_alerts` does the same: pass `user_id`, `user_email` (exactly one
 matching user) or `unassign=True`.
 
 **AnalystVerdict enum** (introspected, 20 values): `UNDEFINED`;
@@ -265,11 +263,9 @@ headers in the console picker, not values, and there is no `SUSPICIOUS`.
 
 **Our tools against the capture.** `uam_set_status`, `uam_set_verdict` and
 `uam_assign_alert` send this document verbatim with the same variables in the
-same key order and `?opname=`. Before 1.5.0, `uam_set_status` sent no `scope`,
-no `viewType`, a nullable `$actions` type, a different operation name and a
-smaller selection. The bisect above shows those differences did not change the
-outcome; the tools match the console anyway so a captured request and ours can
-be compared field for field.
+same key order and `?opname=`, so a captured request and ours can be compared
+field for field. As the table above shows, sending or omitting `scope` and
+`viewType` does not change the outcome.
 
 ### Hyperautomation native actions
 
@@ -283,9 +279,9 @@ status), plus `Verdict False Positive Benign` and `Status In Progress` (against
 
 ---
 
-## Schema quirks you need to know
+## Schema details you need to know
 
-These are the traps the wrapper hides, in case you're writing GraphQL by hand.
+The wrapper handles these; they matter when you write GraphQL by hand.
 
 **`OrFilterSelectionInput` vs flat `[FilterInput!]`.**
 The `alerts` query takes `filters: [FilterInput!]`, a flat AND-joined list. Mutations and `alertAvailableActions` take `filter: OrFilterSelectionInput`, shaped as `{ or: [ { and: [FilterInput,...] }, ... ] }`. Passing a flat list to a mutation is a validation error; passing an or/and wrapper to `alerts` is also an error.
@@ -306,23 +302,23 @@ The `alerts` query takes `filters: [FilterInput!]`, a flat AND-joined list. Muta
 
 **`SortOrderType`, not `SortOrder`.** The enum name has the `Type` suffix.
 
-**Filter by name and sort on `alerts` (measured 2026-10-09).** Signature: `alerts(first, after, last, before, scope, viewType, sort, filters, sorts, orFilter)`. Filter by alert name server-side with `filters: [{fieldId: "alertName", match: {value: [...]}}]`; `fieldId: "name"` errors ("Field name does not exist or not supported for FILTER API call"). There is no `sortBy`/`sortOrder` argument (Validation error `UnknownArgument`); sort with `sort: {by: "<field>", order: ASC|DESC}` (`SortInput` has `by` and `order`). Mutation signature: `alertTriggerActions(filter, scope, viewType, actions: [TriggerActionInput {id: ID!, payload: TriggerPayloadInput}])`.
+**Filter by name and sort on `alerts`.** Signature: `alerts(first, after, last, before, scope, viewType, sort, filters, sorts, orFilter)`. Filter by alert name server-side with `filters: [{fieldId: "alertName", match: {value: [...]}}]`; `fieldId: "name"` errors ("Field name does not exist or not supported for FILTER API call"). There is no `sortBy`/`sortOrder` argument (Validation error `UnknownArgument`); sort with `sort: {by: "<field>", order: ASC|DESC}` (`SortInput` has `by` and `order`). Mutation signature: `alertTriggerActions(filter, scope, viewType, actions: [TriggerActionInput {id: ID!, payload: TriggerPayloadInput}])`.
 
-**Introspection works here, not on SDL GraphQL.** `__schema` / `__type` answer on the UAM endpoint. On the SDL GraphQL endpoint (`/sdl/v2/graphql`) every introspection form is rejected (`__schema{queryType}`, `__schema{types}`, `__type{fields}`, `__type{name}`); only `__typename` answers (measured 2026-10-09).
+**Introspection works here, not on SDL GraphQL.** `__schema` / `__type` answer on the UAM endpoint. On the SDL GraphQL endpoint (`/sdl/v2/graphql`) every introspection form is rejected (`__schema{queryType}`, `__schema{types}`, `__type{fields}`, `__type{name}`); only `__typename` answers.
 
 **`alertGroupByCount` takes `limit`, not `first`.** The rest of the group-by / connection family uses `first` / `after`. This one is an outlier (and the schema marks it deprecated in favour of `alertGroups`).
 
-**`ConfidenceLevel` has three values: `INFORMATIONAL`, `MALICIOUS`, `SUSPICIOUS`.** `INFORMATIONAL` is new in S-26.2.6 (detections from pre-production or suppressed logic, never auto-mitigated, 4 per agent per day by default). **Informational alerts are hidden from an unfiltered `alerts` query and from `| datasource alerts`.** Measured 2026-10-05 on S-26.3.4: a `detectedAt` window holding one alert of each level returned 2 unfiltered, and the Informational one appeared only with `{fieldId:"confidenceLevel", stringEqual:{value:"INFORMATIONAL"}}` (or a `stringIn` that names it). A triage sweep that must see everything has to ask for Informational explicitly. Many alerts have no confidence level at all (`---` in PowerQuery, `null` in GraphQL), so a `confidenceLevel` filter also drops those.
+**`ConfidenceLevel` has three values: `INFORMATIONAL`, `MALICIOUS`, `SUSPICIOUS`.** `INFORMATIONAL` covers detections from pre-production or suppressed logic (never auto-mitigated, 4 per agent per day by default). **Informational alerts are hidden from an unfiltered `alerts` query and from `| datasource alerts`.** A `detectedAt` window holding one alert of each level returns 2 unfiltered, and the Informational one appears only with `{fieldId:"confidenceLevel", stringEqual:{value:"INFORMATIONAL"}}` (or a `stringIn` that names it). A triage sweep that must see everything has to ask for Informational explicitly. Many alerts have no confidence level at all (`---` in PowerQuery, `null` in GraphQL), so a `confidenceLevel` filter also drops those.
 
-**Bulk actions: up to 10,000 alerts per selection (S-26.3.4).** A filter-based `alertTriggerActions` over a large set returns `TriggerActionsScheduled { bulkActionTriggerId }`, not `ActionsTriggered`: the work runs asynchronously. Measured: `S1/alert/addNote` over 3,657 STAR alerts was scheduled and every alert sampled afterwards had `noteExists: true`. Re-read the alerts to confirm; the console's Action Logs view (last 30 days) records the batch, but no API for it was found. Automatic alert actions (S-26.3.4 rules that act on matching alerts) are also console-only: neither the UAM GraphQL schema nor the REST spec exposes them.
+**Bulk actions: up to 10,000 alerts per selection.** A filter-based `alertTriggerActions` over a large set returns `TriggerActionsScheduled { bulkActionTriggerId }`, not `ActionsTriggered`: the work runs asynchronously. For example, `S1/alert/addNote` over 3,657 STAR alerts was scheduled, and every alert sampled afterwards had `noteExists: true`. Re-read the alerts to confirm. The console's Action Logs view (last 30 days) records the batch; this reference documents no API for that view. Automatic alert actions (rules that act on matching alerts) are also console-only: neither the UAM GraphQL schema nor the REST spec exposes them.
 
 ---
 
 ## Scope and view
 
-`ScopeSelectorInput` is `{ scopeIds: [ID!]!, scopeType: ScopeType }` where `scopeType ∈ { ACCOUNT, SITE, GROUP }`. `GLOBAL` is rejected: "Invalid input for enum 'ScopeType'. No value found for name 'GLOBAL'" (verified 2026-10-08). Use `uam.scope(["<id>"])` to build one.
+`ScopeSelectorInput` is `{ scopeIds: [ID!]!, scopeType: ScopeType }` where `scopeType ∈ { ACCOUNT, SITE, GROUP }`. `GLOBAL` is rejected: "Invalid input for enum 'ScopeType'. No value found for name 'GLOBAL'". Use `uam.scope(["<id>"])` to build one.
 
-`ViewType` (used by `alerts`, `alertsCsvExport`, `alertTriggerActions`, `alertAvailableActions`): introspection lists `ALL`, `CLOUD`, `CUSTOM_ALERTS`, `DLP`, `ENDPOINT`, `IDENTITY`, `THIRD_PARTY`. `STAR` is not listed but is still accepted (an `alerts` query with `viewType: STAR` returned STAR alerts on 2026-10-08), so treat it as deprecated. `ALL` is the default and what the console sends.
+`ViewType` (used by `alerts`, `alertsCsvExport`, `alertTriggerActions`, `alertAvailableActions`): introspection lists `ALL`, `CLOUD`, `CUSTOM_ALERTS`, `DLP`, `ENDPOINT`, `IDENTITY`, `THIRD_PARTY`. `STAR` is not listed but is accepted (an `alerts` query with `viewType: STAR` returns STAR alerts); treat it as deprecated. `ALL` is the default and what the console sends.
 
 ---
 
@@ -353,7 +349,7 @@ From live `alertAvailableActions` on a Singularity Platform tenant with EDR, Ide
 | `S1/aiInvestigation/run` | AI_INVESTIGATION | Kick off AI investigation |
 | `MARKETPLACE/<uuid>` | varies | Marketplace-installed apps (Virustotal, Carbon Black, etc.) |
 
-**AI Investigation availability is per alert type, not severity (measured 2026-10-09, 2 consoles).** `S1/aiInvestigation/run` was enabled on third-party platform alerts from Low to Critical, and disabled with `disabledReason: "This alert type is not supported by AI investigations"` on Info-severity platform alerts and on scheduled custom-rule alerts. Read `isDisabled` per alert from `alertAvailableActions`; do not infer it from severity.
+**AI Investigation availability is per alert type, not severity.** `S1/aiInvestigation/run` is enabled on third-party platform alerts from Low to Critical, and disabled with `disabledReason: "This alert type is not supported by AI investigations"` on Info-severity platform alerts and on scheduled custom-rule alerts. Read `isDisabled` per alert from `alertAvailableActions`; do not infer it from severity.
 
 ---
 
@@ -433,9 +429,9 @@ csv = uam.export_alerts_csv(c, filters=[
 | `Autocomplete requires minimum 3 characters` | `searchText` too short. | Send ≥ 3 chars. |
 | `Alert Note with ID ... does not have mgmt_note_id set, unable to [edit\|delete], try again later!` | Note freshly created; management-side id hasn't propagated. | Retry after 30-120s. The wrapper does this automatically. |
 | No actions returned from `alertAvailableActions` | Called it with no filter, or with a filter that matches no alert this token can see (an unknown id returns `{"data": [], "errors": null}`, no error). | Pass a non-empty `or_filter(...)` by a real alert id, and the alert's account as `scope`. |
-| **0 results with no error** when filtering `status="OPEN"` | `"OPEN"` is not a valid UAM status enum value. Returns 0 results silently; no GraphQL error is raised. Confirmed on live tenant. | Use `"NEW"` instead. Valid status values are `NEW`, `IN_PROGRESS`, `RESOLVED` only. |
+| **0 results with no error** when filtering `status="OPEN"` | `"OPEN"` is not a valid UAM status enum value. Returns 0 results and raises no GraphQL error. | Use `"NEW"` instead. Valid status values are `NEW`, `IN_PROGRESS`, `RESOLVED` only. |
 | `Validation error (FieldUndefined@[alert/indicators/name]) : Field 'name' in type 'Indicator' is undefined` | Selecting `name` or `category` on `Indicator`. Neither field exists, and either one fails the whole query before it executes. | Select from `type`, `uid`, `title`, `description`, `message`, `severity`, plus the `observables` sub-selection. `indicator.name` / `indicator.category` are SDL PowerQuery fields on EDR behavioural-indicator events, an unrelated schema. |
-| **0 results with no error** when filtering `status="FALSE_POSITIVE"` | `"FALSE_POSITIVE"` is an `analystVerdict` value, not a `status` value. Silently returns 0 results. | To filter by analyst verdict, use `fieldId="analystVerdict"` with `stringEqual {value: "FALSE_POSITIVE_USER_ERROR"}` (or whichever verdict value). Status and analystVerdict are separate fields. |
+| **0 results with no error** when filtering `status="FALSE_POSITIVE"` | `"FALSE_POSITIVE"` is an `analystVerdict` value, not a `status` value. Returns 0 results without an error. | To filter by analyst verdict, use `fieldId="analystVerdict"` with `stringEqual {value: "FALSE_POSITIVE_USER_ERROR"}` (or whichever verdict value). Status and analystVerdict are separate fields. |
 
 ---
 
@@ -472,8 +468,8 @@ s1_api_get /web/api/v2.1/unifiedalerts/export
   for the whole export.
 - **Optional filters (AND):** `limit` (default 50, maximum 100), `sortOrder` (`ASC` default or
   `DESC`), `id__in`, `groupId__in`, `status__in` / `status__nin`, `severity__in` /
-  `severity__nin`, `accountId__in`, `siteId__in`. Unknown parameter names are ignored, so a
-  misspelled filter gives an unfiltered export.
+  `severity__nin`, `accountId__in`, `siteId__in`. The endpoint does not reject unknown parameter
+  names, so a misspelled filter gives an unfiltered export.
 - **No default filters:** resolved and benign alerts are included. The response is
   `{data: [...], pagination: {nextCursor}}` with no total count; each alert carries identity,
   classification, verdict, severity, status, timestamps, product, assets, scope, indicators,
@@ -505,13 +501,13 @@ s1_api_get /web/api/v2.1/unifiedalerts/export
 ## Lateral Movement alerts: where the source and the exclusion hash live
 
 On consoles at S-26.3.5 or later, Lateral Movement engine alerts raised by Windows agents carry
-the attack's source and the exclusion hash in dedicated fields. Linux Lateral Movement alerts keep
-the earlier layout, and macOS agents do not raise them. An alert name gives the source IP and user,
+the attack's source and the exclusion hash in dedicated fields. Linux Lateral Movement alerts do
+not use these fields, and macOS agents do not raise Lateral Movement alerts. An alert name gives the source IP and user,
 then the indicator, and ends with "in lateral movement activity".
 
 | What you need | Read from (GraphQL `alert(id)` / `alerts`) | Raw OCSF JSON | Do not read |
 |---|---|---|---|
-| Source IP and host | `detectionTime { attacker { ip host } }` | the alert's source asset | `process.file.name` / `path` (now null) |
+| Source IP and host | `detectionTime { attacker { ip host } }` | the alert's source asset | `process.file.name` / `path` (null) |
 | Target user | `detectionTime { targetUser { name domain displayName emailAddress } }` | target asset details | `process.user` |
 | Exclusion hash | `exclusionHashes { sha1 sha256 }` (`exclusionHash` is the deprecated SHA-1-only form) | `related_analytics[]` entries named `LM Exclusion Signature`, value in `uid` | `process.file.sha1` / `sha256` / `md5` |
 
@@ -544,7 +540,7 @@ query { alert(id: "<alertId>") {
 
 ## Asset / entity binding on detection-rule alerts
 
-Findings from a live events-vs-scheduled reproduction (2026-06).
+Findings from a live events-vs-scheduled reproduction.
 
 - Scheduled (PowerQuery) custom rules populate the Target Asset ONLY when `data.entityMappings: [{"columnName": "<output col>"}]` is configured (UI: "Entity column mapping") referencing column(s) the query projects. Without it the alert is "Unknown Device" (`agentUuid: null`). Projecting the column is necessary but not sufficient; the `entityMappings` declaration is what binds it. Confirmed live.
 - Events-type rules bind the entity from the matched event. The entity TYPE is driven by the event's OCSF `class_uid`: authentication/identity classes (e.g. `3002`) bind an **Identity** (user); endpoint classes (e.g. `1008`) bind a **Device**, reconciled via `device.agent.uuid` against agent inventory. The class is the switch, not the presence of agent fields (a real `device.agent.uuid` on an auth-class event still bound an Identity).
@@ -555,5 +551,5 @@ Findings from a live events-vs-scheduled reproduction (2026-06).
 
 Two distinct ingest APIs share the ingest host URL. They are not connected, and they take different credentials.
 
-- **Raw log ingest** (event collector, `/services/collector/raw` and `/event`): raw logs/events + a named `parser`; feeds Event Search, PowerQuery, and detection rules. This is the log-ingestion path (replaces the removed SDL `uploadLogs`). It authenticates with an **SDL Log Write Key** (`S1_HEC_TOKEN`, `Splunk` or `Bearer` prefix), which returns `HTTP 200 {"text":"Success","code":0}`. The console API token is not a reliable substitute: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. The key is minted for one account or site at Console > Singularity Data Lake > API Keys > Log Write Key, and that fixes the ingest destination; no `S1-Scope` header is sent, and sending one does not change where the key's events land. For pre-structured / OCSF JSON ingested with `?isParsed=true` (no parser), each event MUST include `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security` for custom OCSF sources), `event.type` (as a FLAT dotted key, a nested `event:{...}` object is dropped since `event` is reserved), and `site_id`. OCSF omits these, and without them events land with a null source (no attribution; `dataSource.name`-based filters/detections miss).
-- **UAM alert ingest** (`uam_ingest_alert` / `uam_post_alert`, `POST /v1/alerts`): creates UAM alerts directly and builds the alert asset from the event `device` object. Still uses the console API token (`S1_CONSOLE_API_TOKEN`), with site routing via `scope = accountId:siteId`. Indicators have no separate endpoint: `/v1/indicators` refuses the console user token and the Log Write Key alike, so carry them inline in `finding_info.related_events[]`, which is also what feeds `alert.indicators` and the console Indicators tab.
+- **Raw log ingest** (event collector, `/services/collector/raw` and `/event`): raw logs/events + a named `parser`; feeds Event Search, PowerQuery, and detection rules. This is the log-ingestion path (SDL has no `uploadLogs` endpoint). It authenticates with an **SDL Log Write Key** (`S1_HEC_TOKEN`, `Splunk` or `Bearer` prefix), which returns `HTTP 200 {"text":"Success","code":0}`. The console API token is not a reliable substitute: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. The key is minted for one account or site at Console > Singularity Data Lake > API Keys > Log Write Key, and that fixes the ingest destination; no `S1-Scope` header is sent, and sending one does not change where the key's events land. For pre-structured / OCSF JSON ingested with `?isParsed=true` (no parser), each event MUST include `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security` for custom OCSF sources), `event.type` (as a FLAT dotted key, a nested `event:{...}` object is dropped since `event` is reserved), and `site_id`. OCSF omits these, and without them events land with a null source (no attribution; `dataSource.name`-based filters/detections miss).
+- **UAM alert ingest** (`uam_ingest_alert` / `uam_post_alert`, `POST /v1/alerts`): creates UAM alerts directly and builds the alert asset from the event `device` object. Uses the console API token (`S1_CONSOLE_API_TOKEN`), with site routing via `scope = accountId:siteId`. Indicators have no separate endpoint: `/v1/indicators` refuses the console user token and the Log Write Key alike, so carry them inline in `finding_info.related_events[]`, which is also what feeds `alert.indicators` and the console Indicators tab.

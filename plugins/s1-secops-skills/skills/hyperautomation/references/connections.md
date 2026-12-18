@@ -12,8 +12,8 @@ supplied by the human operator; do not hard-code, echo, or store it.
 POST /web/api/v2.1/hyper-automate/api/v1/connections?siteIds=<id>     (or ?accountIds=<acct>)
 ```
 
-Returns `201` with the connection (`id`, `scope_level`, `site_name`; measured 2026-10-09, see
-`api-integration.md` section 16 for the full measured body and error codes). Scope with `siteIds` / `accountIds` to place the connection
+Returns `201` with the connection (`id`, `scope_level`, `site_name`; see
+`api-integration.md` section 16 for the full body and error codes). Scope with `siteIds` / `accountIds` to place the connection
 where the flow lives; connections are per-scope, so a site flow needs a connection in that site
 (or an account-level one that covers it).
 
@@ -55,11 +55,11 @@ All three SentinelOne connections share one body shape; they differ only in `nam
 
 ### Connections are resolved by name at the workflow's own scope, at run time
 
-Measured 2026-10-09: an `http_request` action bound by name (`use_connection_name: true`,
-`connection_name: "<name>"`) imported and ACTIVATED (204) at a scope where no connection of that
-name existed, so activation does not check it. At run time the same workflow imported at the account,
-while the connection lived at a site under it, failed with "Connection with name '<name>' could not
-be found."; imported at the site it reached the connection (the call itself then ran with that
+An `http_request` action bound by name (`use_connection_name: true`,
+`connection_name: "<name>"`) imports and ACTIVATES (204) at a scope where no connection of that
+name exists, so activation does not check it. At run time a workflow imported at the account,
+while the connection lives at a site under it, fails with "Connection with name '<name>' could not
+be found."; imported at the site it reaches the connection (the call itself then runs with that
 connection's credential). Import a workflow at the scope that owns its connections, and treat a
 clean activation as no proof that its connections resolve: run it.
 
@@ -68,9 +68,8 @@ clean activation as no proof that its connections resolve: run it.
 `POST {HEC_INGEST_URL}/services/collector/event` and `/raw` take an **SDL Log Write Key**. A
 Hyperautomation connection passes its stored credential through verbatim as
 `Authorization: Bearer <value>`, so the binding is a `Bearer` connection created with the same body
-shape above but `api_key` set to the Log Write Key rather than the console token. Measured live
-2026-10-09: the write key returns `HTTP 200 {"text":"Success","code":0}` on every console where
-ingest worked. A connection holding the console token behaves exactly like the console token, and
+shape above but `api_key` set to the Log Write Key rather than the console token. The write key
+returns `HTTP 200 {"text":"Success","code":0}`. A connection holding the console token behaves exactly like the console token, and
 that differs per console: on some it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}`
 without an `S1-Scope` header and is accepted with one (the header then decides where events land);
 on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` with or
@@ -97,6 +96,12 @@ To replicate a connection from one site to another (e.g. copy Site A's setup to 
 `GET` the source connection, reuse its `name`, `url`, `port`, `protocol`, `integration_id`, and the
 `authentication_data` shape, and `POST` to the target site scope with the `api_key` filled in.
 Everything except the secret comes straight from the source connection.
+
+## Editing or deleting a connection
+
+Edit with `PATCH /web/api/v2.1/hyper-automate/api/v1/connections/{id}?siteIds=<id>` (or `accountIds`), the call the console's Edit Connection sends. The body is `{"data": {...}}` with the connection's editable fields: `id`, `integration_id`, `name`, `is_default`, `url`, `protocol`, `port`, `authentication_type`, `authentication_data`, `is_pna`. Read the connection first and change only the fields you mean to; the response is the updated connection. Use PATCH for edits.
+
+`DELETE /web/api/v2.1/hyper-automate/api/v1/connections/{id}?siteIds=<id>` is a soft delete: the connection leaves `GET .../connections/scope`, and a read by id returns it with `state: "disabled"`.
 
 ## Binding + activation
 

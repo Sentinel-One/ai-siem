@@ -7,12 +7,11 @@ description: >-
 # SentinelOne SDL API
 
 <!-- CONFIG-FILE-ADDRESSING v1 -->
-> **SDL config files: address by `udoId`, and do not trust a REST listing.**
+> **SDL config files: address by `udoId`, and list them through GraphQL.**
 > REST `listFiles` / `getFile` **cannot see** udoId-addressed `/dashboards/` files, so `getFile`
-> returns `404` on a dashboard the console is displaying and the listing under-reports (measured on
-> one tenant: REST 8, GraphQL 17, console 48 files). **If a listing disagrees with what the UI
-> shows, the listing is wrong until proven otherwise**, change read path before concluding the
-> object is missing or the token lacks scope. Use the GraphQL `configFiles` / `configFile` surface.
+> returns `404` on a dashboard the console is displaying and the REST listing returns fewer files
+> than the console shows. **If a listing disagrees with what the UI shows, treat the UI as
+> authoritative**: change read path before concluding the object is missing or the token lacks scope. Use the GraphQL `configFiles` / `configFile` surface.
 > A name-addressed `addConfigFile` to `/dashboards/` **creates a duplicate** instead of updating;
 > address dashboards by `udoId` with `expectedVersion`. `content` is HJSON, not JSON. `S1-Scope`
 > changes which files exist as far as the caller can tell.
@@ -25,6 +24,15 @@ The SDL API lives under `<console>/sdl` on the Management Console host. It speak
 > **Primary path: the `s1-secops-mcp` MCP tools.** Config files: `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`; dashboards: `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_save_dashboard_layout`, `sdl_share_dashboard`, `sdl_delete_dashboard`; queries: `powerquery_run`, `powerquery_enumerate_sources`, `powerquery_schema_discover`; ingest: `hec_ingest`. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot. It reads credentials from environment variables or the OS keychain and masks tokens in all output. If the tools are missing, the user has not connected the server: point them to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 >
 > **`SDLClient` and `scripts/sdl_cli.py` are host-only.** They run from Claude Code or a terminal on the user's machine, with the same environment variables or keychain entries. They cannot reach the tenant from the Cowork sandbox; never treat a proxy error there as an empty result, because that is how a fabricated schema gets into every downstream panel.
+
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
 
 ## IMPORTANT: the V1 query methods are deprecated; run queries through LRQ
 
@@ -49,7 +57,7 @@ The query methods on the host-only Python client (`query`, `powerQuery`, `facetQ
 (`/api/listFiles`, `/api/getFile`, `/api/putFile`) are **incomplete** and must not be used to
 decide whether a file exists.
 
-Measured live on `<console>`: REST `listFiles` returned **1,914** paths, GraphQL
+On one tenant, REST `listFiles` returned **1,914** paths, GraphQL
 `configFiles` returned **2,264**. The entire 350-file gap is `/dashboards/` files that carry a
 `udoId`, and REST `getFile` on any of them returns `success/noSuchFile`.
 
@@ -70,7 +78,7 @@ The console's Configuration Files grid displays a dashboard as:
 That display string is not a path. Reading it as one returns `no file exists at path`. Pass
 `6554761743556608` as `udoId`; the file's real `name` is `/dashboards/AI Usage`.
 
-`udoId` assignment is by **namespace** (verified live): only `/dashboards/` files get one.
+`udoId` assignment is by **namespace**: only `/dashboards/` files get one.
 `/lookups/`, `/datatables/`, `/logParsers/` and `/automaticLookups` all return `udoId: null` and
 are addressed by name.
 
@@ -78,6 +86,27 @@ are addressed by name.
 |---|---|---|
 | `/dashboards/` | `udoId` | **No, it creates a duplicate** |
 | `/lookups/`, `/datatables/`, `/logParsers/`, `/automaticLookups` | `name` | Yes |
+
+### Datatables over REST
+
+`/sdl/v2/api/datatables` manages the same `/datatables/` lookup tables as structured data. Use the
+s1-secops-mcp `sdl_datatable_*` tools (list, get, quota, get_content, create, put_content, update,
+delete); the raw API takes `Authorization: Bearer <token>` and `ApiToken` returns HTTP 500.
+
+- A table created with id `known_admins` is the config file `/datatables/known_admins` (no
+  extension), stored as JSON with `columnNames` and `rows`. It shows in `sdl_list_files` and
+  `sdl_get_file`, and deleting it removes the file.
+- PowerQuery reads it as `| dataset 'config://datatables/known_admins'` and
+  `| lookup role from known_admins by host`, with the id exactly as created.
+- Creating an existing id returns HTTP 409; replace rows with `sdl_datatable_put_content`.
+- A table whose id ends in `.csv` is a CSV config file (`/datatables/<name>.csv`): its content
+  comes back as CSV text, header row first, not the JSON document. `sdl_datatable_get_content`
+  returns the same `columnNames` and `rows` shape for both; an empty CSV table reads as no
+  columns and no rows, and a one-column row with an empty value is kept. Create and put-content accept only
+  the JSON document (CSV gets 400 "request is not valid JSON"). On the raw API, the content GET
+  takes `Accept: application/octet-stream` or `*/*`; `Accept: application/json` returns 406.
+- Tables are per scope, like every config file. Create one at account scope when a detection
+  rule reads it.
 
 ### Never write a dashboard by name
 
@@ -147,7 +176,7 @@ tenant.
 
 If a discovery call fails (proxy, 401/403, timeout), report the failure.
 A failure treated as an empty result produces a fabricated schema, causing
-every downstream panel to silently query non-existent fields.
+every downstream panel to query fields that do not exist.
 
 Host-only alternative (Claude Code or a terminal on the user's machine):
 `SDLClient().query(filter=f"dataSource.name=='{source}'", max_count=2, start_time="24h")`
@@ -173,17 +202,17 @@ Prefer numeric OCSF for filters; the string `severity_` is case-mixed
 
 Raw-log ingestion runs through the event collector (the `hec_ingest` tool; `POST {S1_HEC_INGEST_URL}/services/collector/raw` and `/event`).
 
-**Auth is an SDL Log Write Key, carried in `S1_HEC_TOKEN`,** sent as `Authorization: Splunk <key>` or `Authorization: Bearer <key>` (both accepted, live 2026-10-09 on 2 consoles). Mint it at Console > Singularity Data Lake > API Keys > Log Write Key; no API creates one. It is optional in config because only log ingest needs it. The key needs no `S1-Scope` header. (On one console both the key and the console token got `401`, so a 401 is not a sign that the other credential would work.)
+**Auth is an SDL Log Write Key, carried in `S1_HEC_TOKEN`,** sent as `Authorization: Splunk <key>` or `Authorization: Bearer <key>` (both accepted). Mint it at Console > Singularity Data Lake > API Keys > Log Write Key; no API creates one. It is optional in config because only log ingest needs it. The key needs no `S1-Scope` header. (On one console both the key and the console token got `401`, so a 401 is not a sign that the other credential would work.)
 
-**The console API token is not a reliable substitute; its behaviour at the collector differs per console** (live 2026-10-09). On one console it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one (`HTTP 200 {"text":"Success","code":0}`, events stored), and the header then decides the landing scope: `<accountId>:<siteId>` gave `site.id`, `<accountId>` gave account-only data. On another console it is refused with or without the header: `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}`. A `400 Missing S1-Scope header` means the call carried the console token without a scope header; a `403 code 4` means this console does not accept user tokens at the collector. Use the write key in both cases.
+**The console API token is not a reliable substitute; its behaviour at the collector differs per console**. On one console it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one (`HTTP 200 {"text":"Success","code":0}`, events stored), and the header then decides the landing scope: `<accountId>:<siteId>` gave `site.id`, `<accountId>` gave account-only data. On another console it is refused with or without the header: `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}`. A `400 Missing S1-Scope header` means the call carried the console token without a scope header; a `403 code 4` means this console does not accept user tokens at the collector. Use the write key in both cases.
 
-**With a write key the ingest scope cannot be overridden: the key's mint scope decides where events land.** A Log Write Key is minted for exactly one account or site and writes only there. For a write key the collector ignores `S1-Scope`: a site-minted key's events carried `site.id` whether the header named the account, the site or nothing. An account-minted key lands account-only data (no `site.id`), which site-scoped detection rules do not see. To write elsewhere, use a key minted for that scope.
+**With a write key the ingest scope cannot be overridden: the key's mint scope decides where events land.** A Log Write Key is minted for exactly one account or site and writes only there. For a write key the collector does not read `S1-Scope`: a site-minted key's events carried `site.id` whether the header named the account, the site or nothing. An account-minted key lands account-only data (no `site.id`), which site-scoped detection rules do not see. To write elsewhere, use a key minted for that scope.
 
 **Check where data landed with PowerQuery:** `<filter> | group n=count() by account.id, site.id`. Do not use V1 `/api/query` attributes or LRQ LOG `values` for this: on `addEvents` and agent-shipped data, account and site sit at session level, so those omit them (LOG shows them under `serverInfo`), while HEC events carry `site.id` as an event attribute. The PowerQuery group and a `site.id='<site>'` filter see both kinds. `site.id` is a string on some events and a number on others; `site.id='<site>'` matches both.
 
 UAM alert ingest (`POST /v1/alerts` on the same host) and IOCs are a different path and still use the console API token (`S1_CONSOLE_API_TOKEN`); that client is documented with `mgmt-console-api`.
 
-When injecting events into the data lake to validate a detection, these behaviours are confirmed live:
+When injecting events into the data lake to validate a detection, these behaviours apply:
 
 - **Use flat dotted keys, not nested JSON.** With `/event?isParsed=true`, nested OCSF such as `{"event":{"category":"firewall"}}` dropped `event.category` (read back null, since `event.*` is a reserved namespace). The flat key `{"event.category":"firewall"}` landed correctly. Flat dotted keys reliably populate arbitrary OCSF fields (`src.ip.address`, `dst.ip.address`, `threat.category`, ...) and even EDR-style S1QL column names (`EventType`, `TgtProcName`, `LogonResult`) as literal, queryable attributes. `dataSource.name` / `.category` / `.vendor` set via flat keys stick (e.g. `dataSource.category` stays `security`).
 - **HEC data can drive all three custom-rule types.** On an AI-SIEM tenant, `events` and `correlation` STAR rules evaluate HEC-ingested data (both fired from HEC events in testing), not only EDR-agent telemetry, and `scheduled` PowerQuery rules run over the same data lake. So HEC ingest of flat-key events is a working way to end-to-end test any of the three custom detection rule types. See the Detection-as-Code playbook in `sdl-solutions`.
@@ -192,7 +221,7 @@ When injecting events into the data lake to validate a detection, these behaviou
 
 - `scripts/sdl_client.py`: host-only importable Python client (`SDLClient`). Reads credentials from environment variables or the OS keychain, retries with exponential backoff, exposes ergonomic method names.
 - `scripts/sdl_cli.py`: host-only CLI runner: `python scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h`.
-- `references/methods.md`: single per-method reference (parameters, defaults, response shape, gotchas) for the SDL query and configuration-file endpoints.
+- `references/methods.md`: single per-method reference (parameters, defaults, response shape, common errors) for the SDL query and configuration-file endpoints.
 - `references/auth_and_limits.md`: key matrix, console-token rules, S1-Scope, leaky-bucket CPU rate-limit model, retry guidance, daily caps.
 
 ## Using the client (host only)
@@ -256,9 +285,9 @@ A 401 with `error/client/noPermission` means the token is wrong or expired. SDL 
 The MCP server and the Python client retry automatically on HTTP 429, 5xx, and SDL `status: error/server/backoff` (which can come back inside a 200), honouring `Retry-After`. Things to know up-front:
 
 - **Query budget is a leaky bucket of CPU seconds.** When `cpuUsageSecondsToWait` shows in a 429, back off by that many seconds. `priority: "low"` (the default) gets a more generous bucket than `"high"`. See `references/auth_and_limits.md` for the bucket model.
-- **From 19 March 2026, all query methods cap at 8 queries/sec per tenant.**
-- **Per-IP cap, all SDL endpoints, from 10 September 2026: 60-request burst, 30 req/s refill** (was 1,600 / 800). Measured 2026-10-05 it was not yet enforced (40 req/s sustained on `/api/query`, 137 req/s bursts on `/api/listFiles`, all 200), but throttle to 30 req/s per egress IP anyway.
-- **Concurrency cap:** 12 simultaneous requests per API key (non-query). This is what actually returns 429 today (`Too many concurrent requests` at 100 parallel calls). For loops, throttle in code.
+- **All query methods cap at 8 queries/sec per tenant.**
+- **Per-IP cap, all SDL endpoints: 60-request burst, 30 req/s refill.** Throttle to 30 req/s per egress IP.
+- **Concurrency cap:** 12 simultaneous requests per API key (non-query). Exceeding it returns 429 (`Too many concurrent requests` at 100 parallel calls). For loops, throttle in code.
 
 For long-running ingest, use the binary truncated exponential backoff loop in `references/integration_patterns.md` rather than the client's default retries; it is designed to stop on `discardBuffer` and to slowly relax wait times after success.
 
@@ -273,7 +302,8 @@ For long-running ingest, use the binary truncated exponential backoff loop in `r
 
 There is no undo. Configuration files are versioned but accidental deletes still take effect immediately.
 
-**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, the dashboard write tools and `powerquery_run` with `| savelookup` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `powerquery_run` and `powerquery_schema_discover` still run. Check the mode before a multi-file change: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, the dashboard write tools and `powerquery_run` with `| savelookup` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `powerquery_run` and `powerquery_schema_discover` still run. Check the mode before a multi-file change: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, another MCP server's query tool with `| savelookup`, a hand-built GraphQL mutation, the host Python client).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Offer the file content (parser, lookup, dashboard JSON, events to ingest) as a local file via `outputFile` or the Write tool so nothing is lost.
@@ -281,7 +311,7 @@ There is no undo. Configuration files are versioned but accidental deletes still
 
 ## Common high-value workflows
 
-- **Hunt with PowerQuery.** Use `powerquery_run`, which runs LRQ at `POST /sdl/v2/api/queries` on your console host. LRQ is NOT reachable via the old SDL host (`xdr.<region>.sentinelone.net`). The host-only client's `c.power_query()` hits the deprecated V1 endpoint and should only be used for a quick ad-hoc one-off before 2027-02-15.
+- **Hunt with PowerQuery.** Use `powerquery_run`, which runs LRQ at `POST /sdl/v2/api/queries` on your console host. LRQ is NOT reachable via the V1 SDL host (`xdr.<region>.sentinelone.net`). The host-only client's `c.power_query()` hits the deprecated V1 endpoint and should only be used for a quick ad-hoc one-off before 2027-02-15.
 - **Promote a parser/dashboard.** `sdl_get_file` with `path: "/logParsers/Foo"` and the staging `scope` → `sdl_put_file` with the same path, the new content and `expectedVersion` on the production scope. The `expected_version` guard catches concurrent edits. (Parser path is `/logParsers/`, `/parsers/` is API-accepted but not UI-visible.) Promote a dashboard by `udo_id` on the target tenant, creating it by name only the first time.
 - **Audit configuration drift.** `sdl_list_files`, then `sdl_get_file` by `path` for each name-addressed file and by `udoId` for each dashboard; diff against a checked-in copy.
 - **Quick stats panel.** `powerquery_run` with `... | group n=count() by srcIp | sort -n | limit 20` returns the top offenders fast.
@@ -300,13 +330,13 @@ The Cowork sandbox blocks outbound HTTPS to `*.sentinelone.net`, so `sdl_client.
 
 ## Raw log ingest (learnings)
 
-- **Auth is the SDL Log Write Key (`S1_HEC_TOKEN`, `Splunk` or `Bearer` prefix), and the key fixes the scope.** The console API token is not a reliable substitute: on some consoles it gets `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it gets `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. A key writes only to the account or site it was minted for; `S1-Scope` does not change where a key's events land. See "Raw log ingestion" above.
+- **Auth is the SDL Log Write Key (`S1_HEC_TOKEN`), and the key fixes the scope.** Headers, the console-token failure modes and scoping: "Raw log ingestion" above.
 - **Three mandatory attributes for the XDR / OCSF view:** `dataSource.name`, `dataSource.vendor`, `dataSource.category`. Set all three as query params on `POST {HEC}/services/collector/event?isParsed=true&dataSource.name=...&dataSource.vendor=...&dataSource.category=...`. With only `dataSource.name` the events land under **All Data** but are invisible under the **XDR** view (XDR-scoped dashboards and rules show nothing, while all-data API queries still return them).
-- **`dataSource.category` MUST be hard-coded to `security`. Do not derive it from the event's OCSF semantics.** This attribute is the ingestion routing category that places the event in the XDR / OCSF security pipeline where detections, STAR/scheduled rules, and Singularity Threat Intelligence IOC matching run. It is NOT the OCSF event category. Setting it from the log type (e.g. `network` for a firewall, `identity` for auth logs, `cloud` for CloudTrail) lands the event under All Data only: it stays fully queryable via all-data PowerQuery, but the security pipeline never evaluates it, so XDR detections and Threat Intelligence matches silently never fire. Always send `dataSource.category=security`. The OCSF `category_uid` / `category_name` inside the event body (e.g. `4` / `Network Activity` for a firewall) is a separate field and stays true to the event; only the ingest-time `dataSource.category` query param is pinned to `security`. Confirmed failure mode (2026-07): a Palo Alto OCSF event ingested with `dataSource.category=network` was queryable under All Data but produced no Threat Intelligence match; the fix is `dataSource.category=security`.
+- **`dataSource.category` MUST be hard-coded to `security`. Do not derive it from the event's OCSF semantics.** This attribute is the ingestion routing category that places the event in the XDR / OCSF security pipeline where detections, STAR/scheduled rules, and Singularity Threat Intelligence IOC matching run. It is NOT the OCSF event category. Setting it from the log type (e.g. `network` for a firewall, `identity` for auth logs, `cloud` for CloudTrail) lands the event under All Data only: it stays fully queryable via all-data PowerQuery, but the security pipeline never evaluates it, so XDR detections and Threat Intelligence matches never fire for it, and no error is reported. Always send `dataSource.category=security`. The OCSF `category_uid` / `category_name` inside the event body (e.g. `4` / `Network Activity` for a firewall) is a separate field and stays true to the event; only the ingest-time `dataSource.category` query param is pinned to `security`. Example: a Palo Alto OCSF event ingested with `dataSource.category=network` was queryable under All Data but produced no Threat Intelligence match; the fix is `dataSource.category=security`.
 - **Singularity Threat Intelligence IOC matching, ingest requirements:** for a HEC-ingested OCSF event to be eligible for a TI match it must (1) carry `metadata.version` with any non-empty value, this is the only "is OCSF" check the TI engine performs, it does NOT validate the full OCSF schema; (2) be ingested with `dataSource.category=security` (see above); and (3) carry the IOC value in the OCSF field the engine matches on, for an IP IOC that is `src_endpoint.ip` (also checks `dst_endpoint.ip`). A match generates a NEW event with `dataSource.name='Threat Intelligence'` and `metadata.labels[0]='s1_threat_intelligence_indicator'`; the event Name is the source data-source name. Matching is asynchronous, allow several minutes before querying for the match log.
 - **Backdating:** a top-level `time` field in **epoch SECONDS** backdates the event; a nested `event.time` (ms) does NOT. `isParsed=true` indexes the JSON keys directly as top-level attributes, so the field names you ingest are the field names you query (source-agnostic, no OCSF mapping needed).
 - **Query-time timestamp:** on HEC `isParsed` events `event.time` is NOT populated; the queryable event time is `timestamp` (epoch NANOSECONDS). Use `timestamp` for `newest()/oldest()`, `strftime()` hour-of-day, and time math; convert to ms with `number(ts)/1000000`.
-- **⚠ Every HEC POST also writes receive-time ingest-metering rows (`tag='logVolume'`) under the same `dataSource.name`. These are NOT copies of your events.** They carry the URL-supplied `dataSource.name` / `dataSource.vendor` plus `metric` (`logBytes` / `logEvents`), `value` and `path1`, and no body fields. Back-dated and non-back-dated POSTs both produce them. Live re-test 2026-10-03: a single POST of 100 events back-dated 72h indexed exactly 100 events at the back-dated times, plus 40 `logVolume` rows at receive time whose `logEvents` values summed to 100. Earlier notes (2026-07-29, 2026-08-09) called these "shadow copies" from a platform defect; that reading is superseded. Evidence, probes and the old ticket text: [references/hec-backdated-ingest.md](references/hec-backdated-ingest.md).
+- **⚠ Every HEC POST also writes receive-time ingest-metering rows (`tag='logVolume'`) under the same `dataSource.name`. These are NOT copies of your events.** They carry the URL-supplied `dataSource.name` / `dataSource.vendor` plus `metric` (`logBytes` / `logEvents`), `value` and `path1`, and no body fields. Back-dated and non-back-dated POSTs both produce them. Example: a single POST of 100 events back-dated 72h indexed exactly 100 events at the back-dated times, plus 40 `logVolume` rows at receive time whose `logEvents` values summed to 100. Evidence and probes: [references/hec-backdated-ingest.md](references/hec-backdated-ingest.md).
 
   Consequences when building synthetic test data:
   - Any unfiltered `dataSource.name='X'` count over a window that spans the ingest moment includes metering rows. Exclude them with `tag != 'logVolume'` (rows with no `tag` are kept).

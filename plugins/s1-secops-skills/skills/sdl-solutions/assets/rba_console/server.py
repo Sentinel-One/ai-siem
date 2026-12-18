@@ -15,7 +15,7 @@ import json, os, re, secrets, shutil, subprocess, urllib.request, urllib.error, 
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.11"
+USER_AGENT = "s1-secops-skills/1.4.13"
 
 HERE = pathlib.Path(__file__).resolve().parent
 PORT = int(os.environ.get("RBA_PORT", "8787"))

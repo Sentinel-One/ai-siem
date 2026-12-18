@@ -62,6 +62,8 @@ sys.path.insert(0, str(HERE))
 from s1_client import USER_AGENT, S1Client  # noqa: E402
 from pq import (list_data_sources, lrq_status_transient,  # noqa: E402
                 PQError, run_with_relaunch)
+from scope_guard import (ScopeError, add_scope_argument,  # noqa: E402
+                         add_site_filter, resolve_scope)
 
 
 # ---- classification -------------------------------------------------------
@@ -149,7 +151,8 @@ def _iso(t: datetime) -> str:
 
 def _run_sdl_query(client: Any, log_filter: str, *,
                    hours: float = 24, sample: int = 200,
-                   timeout_s: float = 60.0) -> Dict[str, Any]:
+                   timeout_s: float = 60.0,
+                   scoped: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Sync query against ``/sdl/api/query`` (SDL API).
 
     Returns ``{matches: [...], estimatedMatchCount: None}`` where
@@ -172,6 +175,13 @@ def _run_sdl_query(client: Any, log_filter: str, *,
     jwt = client.api_token
     if not jwt or not base:
         raise PQError("client is missing api_token or base_url")
+    # The guard decides first. This backend runs only where the guard allows
+    # tenant: true (a single-account token, or scope "all").
+    if scoped is None:
+        scoped = resolve_scope(base, jwt, None)
+    if scoped["body"].get("tenant") is not True:
+        raise PQError("The sync SDL backend cannot carry an account or site scope; "
+                      "use the LRQ LOG backend for a scoped query.")
 
     end = datetime.now(timezone.utc).replace(microsecond=0)
     start = end - timedelta(hours=hours)
@@ -215,7 +225,9 @@ def _run_sdl_query(client: Any, log_filter: str, *,
 
 def _run_lrq_log_query(client: Any, log_filter: str, *,
                        hours: float = 24, sample: int = 100,
-                       poll_deadline_s: float = 60.0) -> Dict[str, Any]:
+                       poll_deadline_s: float = 60.0,
+                       scope: Optional[str] = None,
+                       scoped: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Launch a LRQ LOG query, poll to completion, cancel, return data.
 
     Fallback path when the sync SDL ``/sdl/api/query`` endpoint is
@@ -232,23 +244,32 @@ def _run_lrq_log_query(client: Any, log_filter: str, *,
     A server error (5xx or 429) on launch or poll, a network error, or a
     404 on a poll (the query expired) relaunches the query with backoff,
     up to 4 times (pq.LRQ_RELAUNCHES). A 400 is raised at once.
+
+    The scope guard runs first (scope_guard.resolve_scope): on a token that
+    reaches more than one account an unscoped query raises ScopeError.
     """
     base = client.base_url.rstrip("/")
     jwt = client.api_token
     if not jwt or not base:
         raise PQError("client is missing api_token or base_url")
+    if scoped is None:
+        scoped = resolve_scope(base, jwt, scope)
+    if scoped["siteId"]:
+        log_filter = add_site_filter(log_filter, scoped["siteId"])
 
     end = datetime.now(timezone.utc).replace(microsecond=0)
     start = end - timedelta(hours=hours)
     headers = {"Authorization": f"Bearer {jwt}",
                "Content-Type": "application/json",
                "User-Agent": USER_AGENT}
+    if scoped["header"]:
+        headers["S1-Scope"] = scoped["header"]
 
     # Server-side cap. `log.limit` is the accepted field name; the
     # more obvious `maxCount`/`limit` on the outer body don't exist.
     body = {
         "queryType": "LOG",
-        "tenant": True,
+        **scoped["body"],
         "startTime": _iso(start),
         "endTime": _iso(end),
         "queryPriority": "HIGH",
@@ -341,7 +362,8 @@ _SDL_AVAILABLE: Optional[bool] = None
 
 def _run_log_query(client: Any, log_filter: str, *,
                    hours: float = 24, sample: int = 200,
-                   backend: str = "auto") -> Dict[str, Any]:
+                   backend: str = "auto",
+                   scope: Optional[str] = None) -> Dict[str, Any]:
     """Dispatch a schema-discovery sample query.
 
     ``backend``:
@@ -354,12 +376,24 @@ def _run_log_query(client: Any, log_filter: str, *,
     Returns ``{matches: [...], estimatedMatchCount: int}`` with
     ``matches[i].values`` being the parsed event dict (both backends
     are normalized to this shape).
+
+    The scope guard runs first. A scoped query (account, site or list)
+    always goes to LRQ LOG, which carries the scope as accountIds; the
+    sync backend runs only unscoped on a single-account token or for
+    scope "all".
     """
     global _SDL_AVAILABLE
+    scoped = resolve_scope(client.base_url, client.api_token, scope)
+    if scoped["body"].get("tenant") is False:
+        if backend == "sdl":
+            raise PQError("The sync SDL backend cannot carry an account or site scope; "
+                          "use backend 'lrq' or 'auto' for a scoped query.")
+        return _run_lrq_log_query(client, log_filter, hours=hours,
+                                  sample=sample, scoped=scoped)
     if backend == "sdl" or (backend == "auto" and _SDL_AVAILABLE is not False):
         try:
             res = _run_sdl_query(client, log_filter, hours=hours,
-                                 sample=sample)
+                                 sample=sample, scoped=scoped)
             if _SDL_AVAILABLE is None:
                 _SDL_AVAILABLE = True
             return res
@@ -376,7 +410,7 @@ def _run_log_query(client: Any, log_filter: str, *,
                 # rung if they need to.
                 raise
     return _run_lrq_log_query(client, log_filter, hours=hours,
-                              sample=sample)
+                              sample=sample, scoped=scoped)
 
 
 def discover_schema(client: Any, source: str, *, hours: float = 24,
@@ -385,7 +419,8 @@ def discover_schema(client: Any, source: str, *, hours: float = 24,
                     min_events: int = 50,
                     escalate: bool = True,
                     backend: str = "auto",
-                    include_metering: bool = False) -> Dict[str, Any]:
+                    include_metering: bool = False,
+                    scope: Optional[str] = None) -> Dict[str, Any]:
     """Sample events from ``source`` via a LOG query and return a
     schema description.
 
@@ -418,6 +453,10 @@ def discover_schema(client: Any, source: str, *, hours: float = 24,
         LRQ LOG fallback), "sdl" (sync only), or "lrq" (async only).
         SDL sync is ~30% faster on usea1-acme; LRQ is slightly more
         tolerant of scoping quirks.
+    scope : str, optional
+        "<accountId>", "<accountId>:<siteId>", "<a1>,<a2>" or "all";
+        default S1_SCOPE. Required on a token that reaches more than one
+        account (ScopeError otherwise).
 
     Returns
     -------
@@ -469,7 +508,7 @@ def discover_schema(client: Any, source: str, *, hours: float = 24,
     for rh in rungs:
         try:
             res = _run_log_query(client, log_filter, hours=rh,
-                                 sample=sample, backend=backend)
+                                 sample=sample, backend=backend, scope=scope)
         except PQError as e:
             last_err = str(e)
             continue
@@ -710,14 +749,15 @@ def main() -> int:
                     help="List all data sources on the tenant and exit.")
     ap.add_argument("--json", action="store_true",
                     help="Machine-readable JSON output.")
+    add_scope_argument(ap)
     args = ap.parse_args()
 
     client = S1Client()
 
     if args.list:
         try:
-            sources = list_data_sources(client, hours=24, limit=200)
-        except PQError as e:
+            sources = list_data_sources(client, hours=24, limit=200, scope=args.scope)
+        except (PQError, ScopeError) as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
         if args.json:
@@ -742,11 +782,16 @@ def main() -> int:
 
     extra_filter = args.extra_filter.strip() or None
 
-    schema = discover_schema(client, args.source, hours=hours,
-                             sample=args.sample,
-                             extra_filter=extra_filter,
-                             escalate=not args.no_escalate,
-                             backend=args.backend)
+    try:
+        schema = discover_schema(client, args.source, hours=hours,
+                                 sample=args.sample,
+                                 extra_filter=extra_filter,
+                                 escalate=not args.no_escalate,
+                                 backend=args.backend,
+                                 scope=args.scope)
+    except ScopeError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(schema, indent=2, default=str))
     else:

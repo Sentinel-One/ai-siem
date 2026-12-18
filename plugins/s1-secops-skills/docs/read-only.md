@@ -1,6 +1,6 @@
 # Read-Only Mode and Write Access
 
-**Applies to:** s1-secops-mcp 1.5.5 and later, image `sentinelone/secops-mcps:1.5.5` and later (current: `1.6.8`), plugin 1.3.16 and later
+**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.7.3`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
 
 > **WARNING: WRITE ACCESS CHANGES YOUR SENTINELONE TENANT**
 >
@@ -17,13 +17,13 @@
 
 ## 1. Default behaviour
 
-From 1.5.5, s1-secops-mcp starts in **read-only mode**. All tools remain listed, so the assistant can explain what it would do, but any tool call that would change the tenant is refused **before a network request is made**. The refusal tells the user how to enable write access.
+s1-secops-mcp starts in **read-only mode**. All tools remain listed, so the assistant can explain what it would do, but any tool call that would change the tenant is refused **before a network request is made**. The refusal tells the user how to enable write access.
 
 Read-only mode covers every s1-secops-mcp tool. `purple_ai_query` and the built-in VirusTotal and Shodan tools are read-only, so they always run. Other MCP servers you add yourself ([connect-optional-tools.md](./connect-optional-tools.md)) are outside this setting.
 
 | Mode | What runs | What is refused |
 |---|---|---|
-| Read-only (default) | Every query and read: PowerQuery, schema discovery, Mgmt API GET, query-type POSTs on an allowlist, UAM list and get, SDL file and dashboard reads, Hyperautomation list, get and export, Asset Inventory reads, Detection as Code export and diff, local file output (`outputFile`, `s1_api_download`) | Every tool or call that changes the tenant (see section 3) |
+| Read-only (default) | Every query and read: PowerQuery, schema discovery, Mgmt API GET, query-type POSTs on an allowlist, UAM list and get, SDL file, dashboard and datatable reads, Hyperautomation list, get and export, Asset Inventory reads, Case Management reads and the read actions of `case_post_message`, `case_files` and `case_watchers`, Detection as Code export and diff, local file output (`outputFile`, `s1_api_download`) | Every tool or call that changes the tenant (see section 3) |
 | Write enabled | Everything | Nothing beyond what the token's console role denies |
 
 ## 2. Enabling write access
@@ -46,27 +46,30 @@ To check the active mode, look for the `Mode:` line in the server log at startup
 
 ## 3. What read-only mode refuses
 
-### 3.1 Tools that always change the tenant (29)
+### 3.1 Tools that always change the tenant (33)
 
 | Area | Tools |
 |---|---|
 | Management Console API | `s1_api_put`, `s1_api_patch`, `s1_api_delete` |
 | Unified Alert Management | `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_post_alert`, `uam_ingest_alert` |
-| Singularity Data Lake | `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard` |
+| Singularity Data Lake | `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete` |
 | Hyperautomation | `ha_import_workflow`, `ha_delete_workflow` |
 | Detection as Code | `dac_apply` (creates, updates and deletes custom detection rules; marked destructive) |
-| Case Management | `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_rule_apply` and `case_rules_scope` (both marked destructive) |
+| Case Management | `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_alerts`, `case_assets`, `case_rule_apply` and `case_rules_scope` (`case_add_note`, `case_rule_apply` and `case_rules_scope` are marked destructive) |
 
-### 3.2 Tools that depend on their arguments (2)
+### 3.2 Tools that depend on their arguments (5)
 
 | Tool | Allowed in read-only mode | Refused in read-only mode |
 |---|---|---|
-| `s1_api_post` | GraphQL documents that contain only `query` operations; Deep Visibility query launch (`/dv/init-query`); query validation (`/cloud-funnel/validate-query`); graph explorer queries; `available-actions`; tag counts | Every other POST, including GraphQL `mutation` and any endpoint not on the allowlist. An endpoint missing from the allowlist is treated as a write. The check uses the path the request is actually sent to: a path containing a `#` fragment, `;` parameters, a backslash, whitespace, percent-encoded separators or dots, or `.` / `..` segments is treated as a write. |
+| `s1_api_post` | GraphQL documents that contain only `query` operations; under `/web/api/v2.1/` only: Deep Visibility query launch (`/dv/init-query`); query validation (`/cloud-funnel/validate-query`); graph explorer queries (saving a query under `/xdr/graph-explorer/query/management/` is a write); `available-actions`; tag counts | Every other POST, including GraphQL `mutation` and any endpoint not on the allowlist. An endpoint missing from the allowlist is treated as a write. The check uses the path the request is actually sent to: a path containing a `#` fragment, `;` parameters, a backslash, whitespace, percent-encoded separators or dots, or `.` / `..` segments is treated as a write. |
 | `powerquery_run` | Every query that does not write | Queries containing `\| savelookup`, which creates or overwrites a lookup table |
+| `case_post_message` | Actions `thread`, `pinned` and `search` | Every other action: post, edit, delete, pin, unpin, react, unreact |
+| `case_files` | Actions `list` and `download` (a download writes only to this machine, under the output folder rules) | `upload`, `update` and `delete` |
+| `case_watchers` | Action `list` | `add`, `remove`, `watch` and `unwatch` |
 
-### 3.3 Tools that never change the tenant (31)
+### 3.3 Tools that never change the tenant (35)
 
-`s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `sdl_list_files`, `sdl_get_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, the Detection as Code tools `dac_export` and `dac_diff`, the Asset Inventory tools `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (GraphQL `query` documents), the Case Management reads `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` (GraphQL `query` documents), and the built-in threat-intel tools `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host` and `ti_shodan_dns` (these call VirusTotal and Shodan, not your tenant).
+`s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `sdl_list_files`, `sdl_get_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, the datatable reads `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, the Detection as Code tools `dac_export` and `dac_diff`, the Asset Inventory tools `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (GraphQL `query` documents), the Case Management reads `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` (GraphQL `query` documents), and the built-in threat-intel tools `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host` and `ti_shodan_dns` (these call VirusTotal and Shodan, not your tenant).
 
 `dac_diff` sends a POST (`/cloud-detection/rules/parse-vcs?mode=diff`), but the console only validates the bundle and reports what an apply would do, so it runs in read-only mode. `dac_export` and `dac_diff` write only to the local machine (`outputFile`, `outputDir`).
 
@@ -94,10 +97,6 @@ Recommended practice:
 1. Investigation, hunting and reporting: read-only mode, token from a service user with a read-only role.
 2. Content deployment (dashboards, parsers, detections, workflows) or alert triage: write enabled, token from a service user whose role covers only those actions, scoped to the account or site concerned.
 3. Return to read-only mode when the change is complete.
-
-## 6. Upgrading from 1.5.4 or earlier
-
-Earlier versions allowed every tool to write. After upgrading, tools that change the tenant are refused until you opt in as described in section 2. Skills and workflows that deploy content (dashboards, parsers, detections, Hyperautomation workflows, alert status and notes) will report the refusal with instructions; no data is changed while read-only.
 
 ---
 

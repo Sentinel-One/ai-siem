@@ -1,14 +1,18 @@
 # Test Coverage
 
-This document records what has been validated against a live SentinelOne tenant, including which endpoints were tested, what passed, and confirmed gotchas discovered during testing.
+This document records what is validated against a live SentinelOne tenant: which endpoints and tools each test drives, what passes, and the console behaviour the tests rely on.
 
-Tests were run against a live SentinelOne demo tenant. Specific tenant URL, site ID, and account ID are intentionally omitted; replace placeholders in `tests/*.py` with values from your own tenant before running.
+The tests take the account, site and user from command-line flags, never from values in the scripts, and print counts, status codes and field names, not tenant values.
 
-Full test scripts live in `mgmt-console-api/tests/`. All lifecycle tests are reversible: they clean up after themselves.
+Full test scripts live in `mgmt-console-api/tests/`. Every lifecycle test is reversible: it cleans up in a `finally` block, so a failed step still removes what it created.
 
-`tools/live_learnings_check.mjs` re-checks, against a console you choose, every API behaviour the skills document as measured live on 2026-10-09 (detection-library paging and labels, UAM query shapes, Hyperautomation list/run/deactivate/delete/connections, functions, `addEvents` scoping, per-scope datatables, collector auth, the scheduled-rule toggle). It prints PASS, FAIL or INFO per check and exits 1 on any FAIL. Read-only by default; `--lab <accountId>:<siteId>` adds reversible writes in that site (objects named `zz-live-check-*`, all deleted). Credentials resolve as for the MCP server. Last run: every check passed on three consoles (42 to 44 checks each).
+`tools/live_learnings_check.mjs` re-checks, against a console you choose, every API behaviour the skills document as measured live (detection-library paging and labels, UAM query shapes, Hyperautomation list/run/deactivate/delete/connections, functions, `addEvents` scoping, per-scope datatables, collector auth, the scheduled-rule toggle). It prints PASS, FAIL or INFO per check and exits 1 on any FAIL. Read-only by default; `--lab <accountId>:<siteId>` (or `--account` with `--site`) adds reversible writes in that site (objects named `zz-live-check-*`, all deleted). Credentials resolve as for the MCP server.
 
 The Python tests are host-only: run them from a terminal or Claude Code on your machine, not from the Cowork sandbox. They read credentials from environment variables, then the OS keychain (service `sentinelone-mcp`, stored with `s1-secops-mcp setup`); there is no credentials file. The credential resolution itself is covered offline by `mgmt-console-api/tests/test_credential_resolution.py`, `test_s1_keystore.py` and their `sdl-api/tests/` twins, which run with `S1_KEYCHAIN=off` or a stubbed backend and need no tenant. The MCP server's own suite runs with `npm test` in `s1-secops-mcp/`.
+
+## Scope in the lifecycle tests
+
+Each lifecycle test names its scope on every create, update, list and delete. A write or list that names no account or site is taken by the console as global scope, which an account-level token answers with HTTP 403 or 400, or with an empty list. Pass `--site-id` or `--account-id`; with neither, the token must reach exactly one account, which is used. A test that cannot apply at the chosen scope (a group needs a site; the threat test needs a scope with at least one threat) exits 1 and says why, having changed nothing. A refusal (403, 404) always fails the test: it is never a skip.
 
 ---
 
@@ -16,30 +20,52 @@ The Python tests are host-only: run them from a terminal or Claude Code on your 
 
 | Area | Test | Script | Reversible? | Result |
 |---|---|---|---|---|
-| Full API surface read-only sweep | Non-destructive sweep across all 111 tags | `scripts/smoke_test_queries.py` | N/A (read-only) | PASSED |
-| Threat Intelligence IOCs | CREATE → LIST → DELETE → VERIFY | `tests/test_ioc_lifecycle.py` | Yes (single-account token required) | PASSED |
+| Full API surface read-only sweep | Non-destructive sweep across all 120 tags | `scripts/smoke_test_queries.py` | N/A (read-only) | PASSED |
+| Threat Intelligence IOCs | CREATE → LIST → DELETE → VERIFY, synthetic indicator values | `tests/test_ioc_lifecycle.py` | Yes | PASSED |
 | Unified Alerts (UAM) GraphQL + REST | list → detail → addNote → deleteNote → verify; parallel REST read | `tests/test_alerts_dual_api.py` | Yes | PASSED |
-| Saved filters | CREATE → LIST → UPDATE → DELETE → VERIFY | `tests/test_saved_filter_lifecycle.py` | Yes | PASSED |
+| Saved filters | CREATE (scope in the body `filter`) → LIST → UPDATE → DELETE → VERIFY | `tests/test_saved_filter_lifecycle.py` | Yes | PASSED |
+| Deep Visibility and Inventory saved filters | two round trips, each CREATE → LIST → UPDATE → DELETE → VERIFY; the Inventory filter through `/saved-filters/filters`, the route the Inventory page uses | `tests/test_dv_inventory_filter_lifecycle.py` | Yes | PASSED |
 | Custom Detection Rules | CREATE (disabled) → LIST → UPDATE → DELETE → VERIFY | `tests/test_custom_rule_lifecycle.py` | Yes | PASSED |
-| Alert status and verdict mutations | pick alert → status round-trip → verdict round-trip → history check | `tests/test_alert_mutation_lifecycle.py` | Yes (auto-restores to starting state) | PASSED |
-| Scheduled default-report tasks | CREATE → LIST → UPDATE → DELETE → VERIFY | `tests/test_scheduled_report_lifecycle.py` | Yes | PASSED |
-| Alert → Indicator pivot | read alert.rawIndicators → pin to TI IOC → verify link → delete | `tests/test_alert_indicator_pivot.py` | Yes (single-account token required) | PASSED |
+| Alert status and verdict mutations | ingest a test alert → status round-trip → verdict round-trip → history check (`--alert-id` uses an existing alert and restores it) | `tests/test_alert_mutation_lifecycle.py` | Yes (the test alert ends resolved) | PASSED |
+| Threat triage | note CREATE → read → edit → DELETE; verdict and incident status changed, read back, restored | `tests/test_threat_triage_lifecycle.py` | Yes (original verdict and status restored and read back) | PASSED |
+| Scheduled default-report tasks | CREATE → LIST → UPDATE → DELETE → VERIFY, generated reports deleted too | `tests/test_scheduled_report_lifecycle.py` | Yes | PASSED |
+| Alert → Indicator pivot | read alert.rawIndicators → pin to TI IOC → verify link → delete (synthetic hash by default, `--use-alert-hash` for the alert's own) | `tests/test_alert_indicator_pivot.py` | Yes | PASSED |
 | UAM Alert Interface (single) | one `POST /v1/alerts` carrying 1 OCSF indicator inline → assert exactly one request was made → poll UAM → verify the indicator surfaced → close | `tests/test_uam_alert_interface_single.py` | Semi (alert closed; ingested events not hard-deletable) | PASSED |
 | UAM Alert Interface (batch) | one `POST /v1/alerts` carrying 3 indicators inline (file/process/network, OCSF 1001/1007/4001) with 3+ observables each → poll UAM → verify all indicator and observable links → close | `tests/test_uam_alert_interface_batch.py` | Semi | PASSED |
-| Unified Exclusions v2.1 | CREATE (EDR path, site scope) → LIST → DELETE → VERIFY | `tests/test_unified_exclusion_lifecycle.py` | Yes | PASSED |
-| Hyperautomation workflow lifecycle | IMPORT (minimal manual-trigger workflow) → LIST → DELETE → VERIFY | `tests/test_hyperautomation_import_lifecycle.py` | Yes (REST DELETE, 204) | PASSED |
-| Detection rule ENABLE/DISABLE | CREATE (disabled) → ENABLE → VERIFY_ON → DISABLE → VERIFY_OFF → DELETE → VERIFY (scheduled + events) | `tests/test_detection_rule_activate_lifecycle.py` | Yes (demo site; 24h window prevents real firing) | PASSED |
-| XDR Graph Query | FORMAT DISCOVERY → SAVE → LIST → UPDATE → DELETE → VERIFY | `tests/test_xdr_graph_query_lifecycle.py` | Yes (skips gracefully if no saved queries exist for format template) | PASSED (skipped on demo: no saved queries) |
+| Unified Exclusions v2.1 | CREATE (EDR path) → LIST → DELETE → VERIFY | `tests/test_unified_exclusion_lifecycle.py` | Yes | PASSED |
+| Blocklist (restrictions) | CREATE `black_hash` (SHA1 of the run tag) → LIST by value and id → DELETE → VERIFY | `tests/test_restriction_lifecycle.py` | Yes | PASSED |
+| Tags and dynamic tag rules | endpoint tag CREATE → LIST by id and key → UPDATE → DELETE → VERIFY; asset tag CREATE → disabled rule CREATE → LIST → preview matches 0 assets → rule DELETE → tag DELETE → VERIFY | `tests/test_tag_lifecycle.py` | Yes | PASSED |
+| Static groups | CREATE → read → LIST → rename → DELETE → VERIFY (404 by id) | `tests/test_group_lifecycle.py` (`--site-id`) | Yes | PASSED |
+| Hyperautomation workflow import | IMPORT (minimal manual-trigger workflow) → LIST → DELETE → VERIFY | `tests/test_hyperautomation_import_lifecycle.py` | Yes (REST DELETE, 204) | PASSED |
+| Hyperautomation run | connection CREATE → read → rename (PATCH) → DELETE; workflow IMPORT → PUBLISH → ACTIVATE → run now → execution Completed with its output read back → DEACTIVATE → DELETE | `tests/test_hyperautomation_run_lifecycle.py` | Yes (deletes are soft: a deleted connection reads back disabled, a workflow is restorable) | PASSED |
+| Detection rule ENABLE/DISABLE | CREATE (disabled) → ENABLE → VERIFY_ON → DISABLE → VERIFY_OFF → DELETE → VERIFY (scheduled + events) | `tests/test_detection_rule_activate_lifecycle.py` | Yes (24 h window prevents real firing) | PASSED |
+| Platform detection rules | inheritance saved and turned off if on → one Low rule ENABLE → Active → DISABLE → inheritance and the scope's Active count restored and read back | `tests/test_platform_rule_lifecycle.py` | Yes | PASSED |
+| Graph Explorer saved queries | COUNT → CREATE → LIST → UPDATE (rename) → DELETE → VERIFY, through the console GraphQL saved-query operations the Graph Explorer uses | `tests/test_xdr_graph_query_lifecycle.py` | Yes | PASSED |
 | STAR rules (events-type detection) | CREATE (Draft) → LIST → UPDATE → DELETE → VERIFY | `tests/test_star_rule_lifecycle.py` | Yes (Draft status, never activates) | PASSED |
-| Parser lint rules (sdl-log-parser `scripts/parser_rules.py`) | per rule: deploy a bad and a good parser → HEC ingest a sample → query fields → delete (2026-10-13, 11 rules with an observable engine effect) | via MCP tools (`sdl_put_file`, `hec_ingest`, `powerquery_run`, `sdl_delete_file`) | Yes | PASSED; corrected three prior claims (v0 `constants` key, v0 same-name rename, anchored lazy prefix) |
+| RemoteOps script library | UPLOAD (echo-only shell script) → READ content → EDIT → DELETE → VERIFY; never executes | `tests/test_remote_script_library_lifecycle.py` | Yes | PASSED |
+| Detection rules fire alerts | events, correlation and scheduled rules deployed, each fires its UAM alert, rules deleted | `tools/e2e_detection_rules.py --account-id <id>` | Yes (rules deleted; alerts remain) | PASSED |
+| Parser lint rules (sdl-log-parser `scripts/parser_rules.py`) | per rule: deploy a bad and a good parser → HEC ingest a sample → query fields → delete (11 rules with an observable engine effect) | via MCP tools (`sdl_put_file`, `hec_ingest`, `powerquery_run`, `sdl_delete_file`) | Yes | PASSED |
 | PowerQuery Scheduled Detection lifecycle | CREATE → GET → ENABLE → verify activating → DISABLE → GET → DELETE → verify gone | via MCP tools directly | Yes | PASSED |
-| Case Management (s1-secops-mcp 1.6.4) | ingest test alerts → CREATE case → LIST / GET / case for alert → add an alert held by another case (reported) → UPDATE (read-then-write) → TRIAGE → note, tasks, IOCs, messages → creation rule CREATE → automatic case from a test alert → rule UPDATE / DISABLE / DELETE → CLOSE with and without `alsoAlerts` → read-only refusal | `s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>` | Partly: rules and IOCs are deleted; test alerts and closed cases remain (cases cannot be deleted). Needs a scope with its own creation rules | PASSED (47/47) |
+| Case Management | ingest test alerts → CREATE case → LIST / GET / case for alert → add an alert held by another case (reported) → UPDATE (read-then-write) → TRIAGE → note, tasks, IOCs, messages → creation rule CREATE → automatic case from a test alert → rule UPDATE / DISABLE / DELETE → CLOSE with and without `alsoAlerts` → read-only refusal | `s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>` | Partly: rules and IOCs are deleted; test alerts and closed cases remain (cases cannot be deleted). Needs a scope with its own creation rules | PASSED (130/130) |
+| MCP tool lifecycles | dashboards (create, layout, share to a user and back, delete), SDL files, `savelookup`, HEC ingest, UAM ingest and post with note, assign, verdict and status, Detection as Code apply and delete, Hyperautomation import, export and delete; ends with a leftover sweep | `s1-secops-mcp/tests/lifecycle-live.mjs` (`npm run test:lifecycle-live`) | Yes (test alerts end resolved; deleted workflows are restorable) | PASSED |
+| MCP end to end | every tool family through the MCP protocol, a tool error counted as a failure | `s1-secops-mcp/tests/e2e-live.mjs` | Yes | PASSED (37/37) |
+
+`lifecycle-live.mjs` takes the account, site and user from `LC_ACCOUNT_ID`, `LC_SITE_ID` and `LC_USER_ID` (or `--account`, `--site`, `--user`) and runs the server from `LC_SERVER_CMD`, so the same suite drives the Node server or the Docker image. It exits 2 when an id is missing.
+
+### Console UI checks
+
+What the tools write is also checked in the console:
+
+- **Dashboards:** a dashboard built from `sdl-dashboard/examples/panel-showcase.json` renders every panel type with no error panel: number, gauge, donut, pie, stacked bar (time and grouped), honeycomb, funnel, tabbed table, bullet, line, heatmap, sankey, scatter bubble, bar histogram, stacked area, distribution, area with plots, drillthrough and dashboard filters. A dashboard filed at a site shows only events that carry that site's `site.id`; events written with an account-level Log Write Key carry none and show at account scope.
+- **Alerts:** a note, assignee, analyst verdict and status set through the `uam_*` tools show on the alert's detail page and in its timeline.
+- **IOCs:** an IOC created through the API is listed under IOC Management with its type, value, severity and source, and is gone from it after the delete.
+- **Requests the console makes:** the calls the console sends to create, edit and delete asset tags, dynamic tag rules, Inventory saved filters and Hyperautomation connections are the ones the tests send.
 
 ---
 
 ## MCP tools validated (s1-secops-mcp)
 
-The s1-secops-mcp tools were exercised against the live demo tenant. The 1.5.x live A/B regression covered the 35 tools of that release, both natively and in the Docker image. The five tools added in 1.6.0 (`purple_ai_query`, `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host`, `ti_shodan_dns`) were verified live with real keys on 2026-11-05. The seven Detection as Code and Asset Inventory tools were verified live on 2026-11-09, for 47 in total. From 1.5.5 the server is read-only by default, so re-running the write rows below needs `S1_READ_ONLY=false` ([read-only.md](./read-only.md)):
+The s1-secops-mcp tools are exercised against a live tenant, natively and in the Docker image. The table below lists 47 tools with their tested operation. The eight `sdl_datatable_*` tools run in `s1-secops-mcp/tests/e2e-live.mjs`, and 17 of the 18 case tools (all but `case_metadata`) run in `s1-secops-mcp/tests/case_lifecycle.py`. The server is read-only by default, so the write rows need `S1_READ_ONLY=false` ([read-only.md](./read-only.md)):
 
 | Tool | Tested operation | Result |
 |---|---|---|
@@ -49,7 +75,7 @@ The s1-secops-mcp tools were exercised against the live demo tenant. The 1.5.x l
 | `s1_api_get` | agents, sites, accounts, threats, detection rules | PASSED |
 | `s1_api_post` | Create detection rule, create exclusion, import HA workflow | PASSED |
 | `s1_api_put` | Update detection rule body and description | PASSED |
-| `s1_api_patch` | Covered by the A/B regression (rare in the S1 API) | PASSED |
+| `s1_api_patch` | Rename a Hyperautomation connection (the PATCH the console sends) | PASSED |
 | `s1_api_delete` | Delete detection rule, delete exclusion | PASSED |
 | `s1_api_download` | Binary download saved with `outputFile` | PASSED |
 | `uam_list_alerts` | List open UAM alerts | PASSED |
@@ -112,10 +138,9 @@ Field schemas and usage patterns confirmed through live testing that are essenti
 
 Two paths share the ingest host and take different credentials.
 
-- **UAM alert ingest** (`POST /v1/alerts`) uses the console JWT (`S1_CONSOLE_API_TOKEN`) as the Bearer, posted to `S1_HEC_INGEST_URL`, with the `S1-Scope` header (accountId or accountId:siteId). Unchanged.
-- **Raw log ingest** over the event collector (`/services/collector/raw` and `/event`) uses an SDL Log Write Key, carried in `S1_HEC_TOKEN`, which returns `HTTP 200 {"text":"Success","code":0}`. The console API token is not a reliable substitute: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. Mint the key at Console > Singularity Data Lake > API Keys > Log Write Key; no API creates one.
-- **The ingest scope cannot be overridden.** A Log Write Key is minted for one account or site and writes only there. No `S1-Scope` header is sent for log ingest, and with a write key sending one does not change where events land. To write elsewhere, use a key minted for that scope.
-- **Indicators cannot be ingested separately.** `POST /v1/indicators` refuses the console user token and the SDL Log Write Key alike, so no credential can drive it. Carry indicators inline in the alert, in `finding_info.related_events[]`, in a single `POST /v1/alerts`. That inline copy populates `alert.indicators`, the field the console Indicators tab renders, so the sleep and ordering contract of the old two-call flow are gone. `tests/test_uam_alert_interface_single.py` and `tests/test_uam_alert_interface_batch.py` both drive the single POST, and each asserts that exactly one request went out so a regression back to the two-call flow fails the test.
+- **UAM alert ingest** (`POST /v1/alerts`) uses the console JWT (`S1_CONSOLE_API_TOKEN`) as the Bearer, posted to `S1_HEC_INGEST_URL`, with the `S1-Scope` header (accountId or accountId:siteId).
+- **Raw log ingest** over the event collector (`/services/collector/raw` and `/event`) uses an SDL Log Write Key in `S1_HEC_TOKEN`, and the key's own scope fixes where events land. Why the console token is not a substitute: [credentials.md](./credentials.md).
+- **Indicators travel with the alert.** Carry indicators inline in the alert, in `finding_info.related_events[]`, in a single `POST /v1/alerts`; that inline copy populates `alert.indicators`, the field the console Indicators tab renders. `tests/test_uam_alert_interface_single.py` and `tests/test_uam_alert_interface_batch.py` both drive the single POST and assert that exactly one request went out.
 - Ingested alerts do not populate `assets[].agentUuid`; real agent linkage comes from S1 agent detections, not synthetic ingest
 - The `metadata.product.name` + `metadata.product.vendor_name` envelope controls alert categorization
 
@@ -127,7 +152,7 @@ Two paths share the ingest host and take different credentials.
 - `queryLang` defaults to `"1.0"` for events rules; must be explicitly `"2.0"` for scheduled rules
 - After ENABLE, status transitions through `"activating"` before settling on `"active"`; both are valid post-enable states
 - DELETE body: top-level `{"filter": {"ids": [...], "siteIds": [...]}}` with no `"data"` wrapper
-- GET with both `nameSubstring` and `queryType` is not supported; use one filter at a time
+- Search rule names with `name__contains` (2 or more characters)
 - STAR rules use `cloud-detection/rules` with `queryType=events`; there is no separate `/star-rules` endpoint
 
 ### Hyperautomation (`/hyper-automate/api/`)
@@ -136,7 +161,7 @@ Two paths share the ingest host and take different credentials.
 - Import response uses `id` (not `workflowId`) and `version_id` (not `versionId`)
 - List response shape: `{id, workflow: {id, name, state, version_id, ...}, actions: []}`; `workflow.id` == top-level `id`
 
-#### Full lifecycle: validated end to end (2026-06-13, account scope)
+#### Full lifecycle: validated end to end (account scope)
 
 | Step | Call | Result |
 |---|---|---|
@@ -146,10 +171,8 @@ Two paths share the ingest host and take different credentials.
 | DELETE | `DELETE /api/v1/workflows/{id}?accountIds=<acct>` | `204`: soft, recoverable |
 | VERIFY | `GET /api/public/workflows` | workflow absent from active list |
 
-Tested with throwaway workflow id `3085c7ef-4157-4a82-8a93-1ac0dc2c7484` (account `<accountId>`); account workflow count moved 7 → 8 (after import) → 7 (after delete).
-
-- **Scope:** account import/publish/delete use `?accountIds=<acct>`; site-level use `?siteIds=<site>`. The v1 import path with `?_scopeId=<acct>&_scopeLevel=account` returns `403`, and a bare import with no scope returns a misleading `403` on a scoped tenant; always pass the scope query param.
-- **Delete** is the REST `DELETE` above. The older `POST /workflows/archive` (and the legacy archive wrapper) return `500` on this tenant and are superseded.
+- **Scope:** account import/publish/delete use `?accountIds=<acct>`; site-level use `?siteIds=<site>`. Always pass the scope query parameter.
+- **Delete** is the REST `DELETE` above.
 - `nextCursor` returns literal string `"null"` (truthy in Python); loop by skip/limit, not cursor
 - With large workflow counts, sort by `updated_at desc` and scan the top 20 to find a freshly imported workflow
 - Workflows imported with a service user token are not visible to human users in the console UI
@@ -177,36 +200,51 @@ Tested with throwaway workflow id `3085c7ef-4157-4a82-8a93-1ac0dc2c7484` (accoun
 
 ## Running the full test suite
 
-From `mgmt-console-api/` on your machine, with `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` in the keychain or the environment (run the two IOC tests with `S1_PROFILE` set to a profile holding a single-account token):
+From `mgmt-console-api/` on your machine, with `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` in the keychain or the environment:
 
 ```bash
 # Read-only sweep (~60s)
 python scripts/smoke_test_queries.py --workers 16 --timeout 10
 
-# Reversible lifecycle tests
-python tests/test_ioc_lifecycle.py                       # IOC CRUD (single-account token)
+# Reversible lifecycle tests: pass --site-id <id> or --account-id <id> to each
+python tests/test_ioc_lifecycle.py                       # IOC CRUD
 python tests/test_alerts_dual_api.py                     # UAM + REST alert surfaces
-python tests/test_saved_filter_lifecycle.py              # skips if token lacks scope
+python tests/test_saved_filter_lifecycle.py              # saved filter CRUD
+python tests/test_dv_inventory_filter_lifecycle.py             # Deep Visibility and Inventory saved filters
 python tests/test_custom_rule_lifecycle.py               # Custom Detection Rules
-python tests/test_alert_mutation_lifecycle.py            # status + verdict round-trip
-python tests/test_scheduled_report_lifecycle.py          # default-report tasks
-python tests/test_alert_indicator_pivot.py               # alert→IOC pivot (single-account token)
+python tests/test_alert_mutation_lifecycle.py            # status + verdict round-trip on its own test alert
+python tests/test_threat_triage_lifecycle.py             # threat note, verdict and status, restored
+python tests/test_scheduled_report_lifecycle.py          # default-report tasks and their reports
+python tests/test_alert_indicator_pivot.py               # alert→IOC pivot
 python tests/test_uam_alert_interface_single.py          # 1 alert, 1 inline indicator, single POST /v1/alerts
 python tests/test_uam_alert_interface_batch.py           # 1 alert, 3 inline indicators, single POST /v1/alerts
 python tests/test_unified_exclusion_lifecycle.py         # EDR path exclusion CRUD
+python tests/test_restriction_lifecycle.py               # blocklist entry CRUD
+python tests/test_tag_lifecycle.py                       # endpoint tag CRUD, dynamic tag rule round trip
+python tests/test_group_lifecycle.py --site-id <id>      # static group CRUD (a group lives in a site)
 python tests/test_hyperautomation_import_lifecycle.py    # workflow IMPORT/LIST/DELETE
+python tests/test_hyperautomation_run_lifecycle.py       # connection CRUD, workflow run to Completed
 python tests/test_detection_rule_activate_lifecycle.py   # ENABLE/DISABLE scheduled + events
-python tests/test_xdr_graph_query_lifecycle.py           # graph query CRUD (skips if no saved queries)
+python tests/test_platform_rule_lifecycle.py             # platform rule enable/disable, inheritance restored
+python tests/test_xdr_graph_query_lifecycle.py           # Graph Explorer saved query CRUD
 python tests/test_star_rule_lifecycle.py                 # STAR rule (events) CREATE/UPDATE/DELETE
+python tests/test_remote_script_library_lifecycle.py     # RemoteOps script library CRUD, never executed
 ```
 
-All tests exit 0 on success. The lifecycle tests listed above accept `--keep` to skip cleanup and inspect what was created. Scope flags vary by test:
+All tests exit 0 on success and non-zero on any failed step or failed cleanup. The lifecycle tests accept `--keep` to skip cleanup and inspect what was created. `test_detection_rule_activate_lifecycle.py` takes `--activate-timeout` (default 300 s): a rule can take a few minutes to go from enabled to Active.
 
-- `--site-id <id>`: `test_star_rule_lifecycle.py`, `test_detection_rule_activate_lifecycle.py`, `test_unified_exclusion_lifecycle.py`
-- `--account-id <id>`: `test_hyperautomation_import_lifecycle.py`
-- both: `test_uam_alert_interface_single.py`, `test_uam_alert_interface_batch.py`
+From the repo root, the MCP suites and the detection end to end:
 
-The other tests take neither and use the token's default scope.
+```bash
+cd s1-secops-mcp && npm test                                  # unit suite, no tenant
+LC_ACCOUNT_ID=<id> LC_SITE_ID=<id> LC_USER_ID=<id> npm run test:lifecycle-live
+node s1-secops-mcp/tests/e2e-live.mjs                         # see the file header for its flags
+python3 s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>
+python3 tools/e2e_detection_rules.py --account-id <id>
+node tools/live_learnings_check.mjs --account <id> --site <id>
+```
+
+The live suites change the tenant, so the server needs `S1_READ_ONLY=false` ([read-only.md](./read-only.md)).
 
 ### Skill evals and A/B tests
 
@@ -246,15 +284,15 @@ sh mcp/docker/launcher-test.sh                # macOS and Linux: every case unde
 pwsh -NoProfile -File mcp/docker/launcher-test.ps1   # Windows launcher, PowerShell 7 on any OS
 ```
 
-They cover: printed JSON is valid, carries the launcher's absolute path and holds the one `s1-secops-mcp` entry, `--with-shodan` / `-WithShodan` accepted with no effect, the removed server names exiting 78, read-only by default (no `S1_READ_ONLY` written) and `--read-write` / `-ReadWrite` writing `"S1_READ_ONLY": "false"` on the `s1-secops-mcp` entry only, plus the write NOTICE on `install`, `S1_READ_ONLY` forwarded to `docker run` only when the client sets it, `--profile`/`--output-dir`/`--claude-md`/`--image`, a fresh install, a merge that keeps other servers and settings (including a user's own purple-mcp that does not run this launcher), writes the `s1-secops-mcp` entry and drops the pre-1.6.0 `purple-mcp`, `virustotal` and `shodan` entries and older launcher entries, the `Built-in tools:` summary line, a backup identical to the previous file, idempotent re-runs, an invalid config left untouched, `--config-path`, a script piped into the shell refused without copying anything, (Linux) the fallback that prints the entry when no JSON tool exists, `--claude-code` against a stub `claude` (one user-scope entry, the write opt-out on `s1-secops-mcp` only, older entries removed only when they run this launcher, `MCP_TIMEOUT` merged into settings with a larger value and a symlinked file preserved, automatic selection inside Claude Code), (Linux) the WSL credential path against a stand-in `powershell.exe` (timeout on a hung call, concurrent reads, `setup` write and read-back, with pwsh), and, with Docker and the image present, the `initialize` handshake over a pipe and over a Unix socket, which is how Claude Code connects. On Windows, also run the `.ps1` test under Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File mcp\docker\launcher-test.ps1`).
+They cover: printed JSON is valid, carries the launcher's absolute path and holds the one `s1-secops-mcp` entry, `--with-shodan` / `-WithShodan` accepted with no effect, the removed server names exiting 78, read-only by default (no `S1_READ_ONLY` written) and `--read-write` / `-ReadWrite` writing `"S1_READ_ONLY": "false"` on the `s1-secops-mcp` entry only, plus the write NOTICE on `install`, `S1_READ_ONLY` forwarded to `docker run` only when the client sets it, `--profile`/`--output-dir`/`--claude-md`/`--image`, a fresh install, a merge that keeps other servers and settings (including a user's own purple-mcp that does not run this launcher), writes the `s1-secops-mcp` entry and drops older `purple-mcp`, `virustotal` and `shodan` entries and older launcher entries, the `Built-in tools:` summary line, a backup identical to the previous file, idempotent re-runs, an invalid config left untouched, `--config-path`, a script piped into the shell refused without copying anything, (Linux) the fallback that prints the entry when no JSON tool exists, `--claude-code` against a stub `claude` (one user-scope entry, the write opt-out on `s1-secops-mcp` only, older entries removed only when they run this launcher, `MCP_TIMEOUT` merged into settings with a larger value and a symlinked file preserved, automatic selection inside Claude Code), (Linux) the WSL credential path against a stand-in `powershell.exe` (timeout on a hung call, concurrent reads, `setup` write and read-back, with pwsh), and, with Docker and the image present, the `initialize` handshake over a pipe and over a Unix socket, which is how Claude Code connects. On Windows, also run the `.ps1` test under Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File docker\launcher-test.ps1`).
 
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.6.8` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.3` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
   - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
-  - T12 and T13: `tools/list` returns 58 tools with no threat-intel keys and 62 with both keys;
-  - T22: the server names removed in 1.6.0 exit 78 with the update instruction;
+  - T12 and T13: `tools/list` returns 69 tools with no threat-intel keys and 73 with both keys;
+  - T22: retired server names exit 78 with the update instruction;
   - T32: a write tool is refused in the default read-only mode, run with `--network none`, and the refusal says how to enable write;
   - T33: with `S1_READ_ONLY=false` the same call reaches its handler;
   - T34: a `powerquery_run` query containing `| savelookup` is refused;
@@ -264,11 +302,21 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 
 ---
 
-## Known limitations
+## Dependency and code scan baseline
 
-- **HA delete:** delete a workflow with `DELETE /api/v1/workflows/{id}?accountIds=<acct>` (204, soft/recoverable). The older `POST /workflows/archive` returns 500 on this tenant; do not use it.
-- **UAM indicator ingest:** there is no separate indicator POST. `/v1/indicators` refuses the console user token and the SDL Log Write Key alike, so indicators must ride inline in the alert's `finding_info.related_events[]`. Both UAM Alert Interface tests were rewritten onto the single-call shape: each makes one `post_alerts([alert], scope=...)` call with the indicators inline, and asserts that exactly one request went out.
-- **XDR graph query format:** The format is proprietary and server-validated. The test discovers it by reading an existing saved query. If no saved queries exist on the tenant, the test skips gracefully. Save one query via the XDR Graph Explorer UI to enable the test.
+The warn-only Snyk workflow reports against the findings recorded in [SNYK_BASELINE.md](./SNYK_BASELINE.md).
+
+## Console behaviour the tests rely on
+
+- **HA delete:** delete a workflow with `DELETE /api/v1/workflows/{id}?accountIds=<acct>` (204, soft and recoverable).
+- **UAM indicator ingest:** indicators ride inline in the alert's `finding_info.related_events[]`. Both UAM Alert Interface tests make one `post_alerts([alert], scope=...)` call with the indicators inline and assert that exactly one request went out.
+- **Graph Explorer saved queries:** the Graph Explorer saves, lists, renames and deletes queries through console GraphQL (`createEntityDbSavedQuery`, `entityDbSavedQueries`, `updateEntityDbSavedQuery`, `deleteEntityDbSavedQuery`), which the test uses. The REST `/xdr/graph-explorer/query/management/query` route is a separate store.
+- **Bearer routes:** the saved table filters under `/web/api/v2.1/saved-filters/` (Inventory and alert-table filters) take the token as `Authorization: Bearer <token>`. The MCP server and the Python client pick the scheme by path. A DELETE there carries a JSON body (`{}`).
+- **Dynamic tag rules:** a rule carries asset inventory tags, created through the unified tags GraphQL (`createTag` on `/web/api/v2.1/unifiedtags/graphql`); Tag Manager endpoint tags are a separate set. The console creates and deletes rules through the console GraphQL (`createTagRule`, `deleteTagRules`), which the test uses. `GET /xdr/assets/tags/rules` lists them.
+- **Hyperautomation connections:** the console's Edit Connection sends PATCH to `/hyper-automate/api/v1/connections/{id}`, and the test renames a connection the same way.
+- **Platform rules under inheritance:** while a scope inherits detection settings from its parent, rules are changed at the parent; the console shows each rule's toggle as disabled until inheritance is turned off. The platform rule test turns inheritance off first and restores it.
+- **Soft deletes:** a deleted Hyperautomation connection still reads back by id with state `disabled`, and a deleted workflow is archived and restorable.
+- **Detection as Code export:** rules already managed as code are not in `dac_export`; `lifecycle-live.mjs` asserts this for the rule it applies.
 - **Purple AI questions:** use `purple_ai_query`, which sends `purpleLaunchQuery` in the shape that works with a console API token. Each call is a new conversation; there is no follow-up context between calls.
 
 Full field reference per endpoint is in `mgmt-console-api/tests/README.md` and `mgmt-console-api/SKILL.md`.

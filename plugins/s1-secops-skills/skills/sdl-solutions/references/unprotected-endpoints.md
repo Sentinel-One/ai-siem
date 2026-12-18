@@ -47,7 +47,7 @@ Do not ask anything else. State the defaults in the report's method appendix.
 - **Deploy-ready**: unprotected and `{fieldId: "eppUnsupportedUnknown", stringIn: {values: ["Supported"]}}`.
   `eppUnsupportedUnknown = Unknown` is reported as its own group ("agent support unknown: review"), never
   merged into deploy-ready. Use `eppUnsupportedUnknown`, not `managedState`, because only the first is
-  filterable. Facts measured live that bear on this definition: `eppUnsupportedUnknown` (`Supported`, `Unknown`,
+  filterable. Facts that bear on this definition: `eppUnsupportedUnknown` (`Supported`, `Unknown`,
   `Unsupported`) is filterable; `managedState` (`Unsecured`, `Unknown`, `Unsupported`) is returned as a
   facet and node field but every filter operator on it is refused (`Invalid filter type ... for field managed_state`).
   On both tenants measured, within Missing EPP, `managedState = Unsecured` and
@@ -219,8 +219,8 @@ Attach the raw data of a sample device (Network Discovery, Actions, Show raw dat
 
 Network Discovery only sees the networks its scanners reach, so it cannot list a gap in a subnet with
 no scanning agent, a remote site or a cloud VPC. Two other inventories report coverage gaps that do not
-depend on the scanner. Measured on live consoles, IDENTITY listed AD and Entra computer objects with
-Missing EPP, and CLOUD listed EC2 instances and Kubernetes nodes with Missing CWS (the cloud workload
+depend on the scanner. IDENTITY lists AD and Entra computer objects with
+Missing EPP, and CLOUD lists EC2 instances and Kubernetes nodes with Missing CWS (the cloud workload
 agent).
 
 ```text
@@ -454,7 +454,7 @@ after the report, as an add-on for ongoing visibility, never instead of the repo
   before running. Without `assetStatus = 'Active'` the dataset includes Inactive records and will not
   match the console.
 
-## Gotchas
+## Known constraints
 
 - `asset_inventory_counts` Network Discovery is not the console number; the headline comes from
   `asset_inventory_search(surface: NETWORK_DISCOVERY).totalCount`.

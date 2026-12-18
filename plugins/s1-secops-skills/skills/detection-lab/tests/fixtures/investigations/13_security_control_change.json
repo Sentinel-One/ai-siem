@@ -1,0 +1,63 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "13_security_control_change",
+ "description": "Privilege change observed: later sensitive-data activity is investigated",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-IDENTITY_COM",
+   "type": "identity_compromise",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "identity_compromise"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {}
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "identity_privilege",
+     "rows": 1,
+     "finding": "synthetic: role added to the account",
+     "observations": [
+      "privilege_change"
+     ]
+    }
+   ]
+  }
+ ]
+}

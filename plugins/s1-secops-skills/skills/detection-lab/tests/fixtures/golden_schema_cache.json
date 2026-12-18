@@ -1,0 +1,22 @@
+{
+  "schema_cache_version": "2026-12-11T00:00:00Z",
+  "ttl_days": 30,
+  "_note": "Test fixture: the field list the golden specs' seeded source carries. Not a tenant's cache.",
+  "schemas": {
+    "DetectionLab Golden": [
+      "actor.user.name",
+      "dataSource.name",
+      "endpoint.name",
+      "event.time",
+      "event.type",
+      "src.ip.address",
+      "src.process.name",
+      "src.process.user",
+      "status",
+      "tgt.file.path",
+      "tgt.process.cmdline",
+      "tgt.process.name",
+      "timestamp"
+    ]
+  }
+}

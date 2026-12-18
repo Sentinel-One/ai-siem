@@ -29,14 +29,23 @@ export const WRITE_TOOLS = new Set([
   'uam_post_alert', 'uam_ingest_alert', 'hec_ingest',
   'sdl_put_file', 'sdl_delete_file',
   'sdl_create_dashboard', 'sdl_share_dashboard', 'sdl_save_dashboard_layout', 'sdl_delete_dashboard',
+  'sdl_datatable_create', 'sdl_datatable_put_content', 'sdl_datatable_update', 'sdl_datatable_delete',
   'ha_import_workflow', 'ha_delete_workflow',
   'dac_apply',
   'case_create', 'case_update', 'case_triage', 'case_add_note', 'case_task', 'case_iocs',
-  'case_post_message', 'case_alerts', 'case_rule_apply', 'case_rules_scope',
+  'case_alerts', 'case_assets', 'case_rule_apply', 'case_rules_scope',
 ]);
 
 // Tools that read or write depending on arguments.
-export const CONDITIONAL_TOOLS = new Set(['s1_api_post', 'powerquery_run']);
+export const CONDITIONAL_TOOLS = new Set(['s1_api_post', 'powerquery_run', 'case_post_message', 'case_files', 'case_watchers']);
+
+// Case tools whose action decides: these actions only read the tenant (a download writes only to
+// this machine, under the output-folder rules). Any other action, or none, is a write.
+export const CASE_READ_ACTIONS = Object.freeze({
+  case_post_message: Object.freeze(['thread', 'pinned', 'search']),
+  case_files: Object.freeze(['list', 'download']),
+  case_watchers: Object.freeze(['list']),
+});
 
 // Tools that never change tenant state. outputFile / s1_api_download write only to the local
 // machine, under the existing output-folder rules, and are allowed in read-only mode.
@@ -46,6 +55,7 @@ export const READ_TOOLS = new Set([
   'ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns',
   'powerquery_enumerate_sources', 'powerquery_schema_discover',
   'sdl_list_files', 'sdl_get_file', 'sdl_list_dashboards', 'sdl_get_dashboard',
+  'sdl_datatable_list', 'sdl_datatable_get', 'sdl_datatable_quota', 'sdl_datatable_get_content',
   'ha_list_workflows', 'ha_get_workflow', 'ha_export_workflow',
   'dac_export', 'dac_diff',
   'asset_inventory_counts', 'asset_inventory_search', 'asset_inventory_get', 'asset_inventory_filter_values',
@@ -56,7 +66,8 @@ export const READ_TOOLS = new Set([
 const DESTRUCTIVE = new Set([
   's1_api_put', 's1_api_patch', 's1_api_delete', 'sdl_put_file', 'sdl_delete_file',
   'sdl_delete_dashboard', 'sdl_save_dashboard_layout', 'ha_delete_workflow',
-  'dac_apply', 'case_rule_apply', 'case_rules_scope',
+  'sdl_datatable_put_content', 'sdl_datatable_delete',
+  'dac_apply', 'case_rule_apply', 'case_rules_scope', 'case_add_note', 'case_post_message', 'case_files',
 ]);
 
 let warnedValue = null;
@@ -87,11 +98,11 @@ export function accessOf(name) {
 // (create, update, actions, imports) is treated as a write. The list is deliberately small:
 // an endpoint missing from it is refused, never assumed to be a read.
 const READ_POST_PATHS = [
-  /\/dv\/init-query$/,                                   // Deep Visibility query launch
-  /\/cloud-funnel\/validate-query$/,                     // query syntax validation
-  /\/xdr\/graph-explorer\/query(\/[a-z0-9/_-]+)?$/i,     // graph explorer queries
-  /\/available-actions(\/with-status)?$/,                // which actions are offered
-  /\/xdr\/assets\/tags\/count$/,                         // counts
+  /^\/web\/api\/v2\.1\/dv\/init-query$/,                               // Deep Visibility query launch
+  /^\/web\/api\/v2\.1\/cloud-funnel\/validate-query$/,                 // query syntax validation
+  /^\/web\/api\/v2\.1\/xdr\/graph-explorer\/query(?!\/management(\/|$))(\/[a-z0-9/_-]+)?$/i, // graph explorer queries, not the saved-query store
+  /^\/web\/api\/v2\.1\/.*\/available-actions(\/with-status)?$/,        // which actions are offered
+  /^\/web\/api\/v2\.1\/xdr\/assets\/tags\/count$/,                     // counts
 ];
 
 /**
@@ -194,6 +205,7 @@ export function callWrites(name, args = {}) {
   if (a === 'read') return false;
   if (name === 's1_api_post') return !postIsRead(args.path, args.body);
   if (name === 'powerquery_run') return pqWrites(args.query);
+  if (CASE_READ_ACTIONS[name]) return !CASE_READ_ACTIONS[name].includes(args?.action);
   return true;   // unclassified: treat as a write
 }
 
@@ -216,7 +228,9 @@ function refusalText(name, args) {
     ? 'This query writes a lookup table (| savelookup).'
     : name === 's1_api_post'
       ? `POST ${String(args.path || '').split('?')[0]} is not on the read-only allowlist, so it is treated as a change to the tenant.`
-      : `${name} changes the tenant.`;
+      : CASE_READ_ACTIONS[name]
+        ? `${name} ${args.action ? `action ${args.action}` : 'without a read action'} changes the tenant (read actions: ${CASE_READ_ACTIONS[name].join(', ')}).`
+        : `${name} changes the tenant.`;
   return `s1-secops-mcp is in read-only mode (${ENV}). ${what} ${HOW_TO_ENABLE}`;
 }
 
@@ -241,7 +255,7 @@ export function gate(name, args = {}) {
 /** One stderr line per allowed write: what and where, never bodies, tokens or headers. */
 export function audit(name, args = {}) {
   const fields = { tool: name };
-  for (const k of ['path', 'udoId', 'id', 'alertId', 'caseId', 'ruleId', 'action', 'workflowId', 'name', 'scope', 'accountIds', 'siteIds']) {
+  for (const k of ['path', 'inputFile', 'udoId', 'id', 'alertId', 'caseId', 'ruleId', 'action', 'workflowId', 'name', 'scope', 'accountIds', 'siteIds']) {
     if (args[k] !== undefined && args[k] !== null && typeof args[k] !== 'object') fields[k] = String(args[k]).slice(0, 200);
   }
   if (Array.isArray(args.alertIds)) fields.alertIds = args.alertIds.length + ' alert(s)';

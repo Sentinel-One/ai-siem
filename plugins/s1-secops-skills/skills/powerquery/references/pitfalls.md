@@ -4,10 +4,10 @@ Curated failure modes. When a PowerQuery is misbehaving, check this list before 
 
 ## Syntax / grammar
 
-### `*` alone as a filter returns 500
+### `*` alone as a filter returns 400
 
 ```text
-*                           ← NOT a valid initial filter: HTTP 500 ("Don't understand [*]")
+*                           ← NOT a valid initial filter: HTTP 400 ("Don't understand [*]")
 * | limit 5                 ← same
 ```
 
@@ -15,7 +15,7 @@ There are three distinct `*` idioms in PowerQuery. They look similar but mean di
 
 **1. Field presence / attribute wildcard: `field=*`**
 
-Means "field is present and non-null". Use as a query-opener when you want all events that have a given field, or as the starting predicate for aggregations. Confirmed working on live tenant.
+Means "field is present and non-null". Use as a query-opener when you want all events that have a given field, or as the starting predicate for aggregations.
 
 ```text
 dataSource.name=* | group count=count() by dataSource.name | sort -count | limit 10
@@ -52,13 +52,13 @@ records, which quote command lines, domains and hashes. For telemetry hunts and 
 bodies add `!(dataSource.name in ('alert', 'indicator', 'ActivityFeed'))`, or group by `dataSource.name` and report those rows separately. A hit in
 these streams is not independent corroboration of the telemetry it describes.
 
-### SQL-style `sort` direction keywords cause parse error (HTTP 500)
+### SQL-style `sort` direction keywords cause a parse error (HTTP 400)
 
-PowerQuery uses `-`/`+` prefix for sort direction. `desc` and `asc` are not valid keywords and cause the LRQ API to return HTTP 500 "Unable to parse the entire query".
+PowerQuery uses `-`/`+` prefix for sort direction. `desc` and `asc` are not valid keywords and the LRQ API returns HTTP 400 "Unable to parse the entire query".
 
 ```text
-| sort count desc          ← HTTP 500, "desc" is not valid PowerQuery syntax
-| sort timestamp asc       ← HTTP 500, "asc" is not valid PowerQuery syntax
+| sort count desc          ← HTTP 400, "desc" is not valid PowerQuery syntax
+| sort timestamp asc       ← HTTP 400, "asc" is not valid PowerQuery syntax
 ```
 
 Fix: use `-` for descending, `+` for ascending (ascending is also the default when no prefix is given).
@@ -79,6 +79,24 @@ join (q1), (q2) on x         ← "join" is interpreted as a search keyword
 
 Fix: `| join (q1), (q2) on x`. The same rule applies to `union`.
 
+### `| group` after `| union` sees only what the branches output
+
+```text
+| union (event.type='Process Creation'), (event.type='DNS Resolved')
+| group n=count() by event.type          ← HTTP 400 "undefined field 'event.type'"
+```
+
+A branch with no `group` or `columns` stage hands on only `timestamp` and `message`. End each branch with `| columns` (or `| group`) that outputs every key the later `group` uses:
+
+```text
+| union (event.type='Process Creation' | group n=count() by event.type),
+        (event.type='DNS Resolved' | group n=count() by event.type)
+```
+
+`| union (event.type='Process Creation' | columns event.type, endpoint.name), (... | columns event.type, endpoint.name) | group n=count() by event.type` works too (regression case `union-columns-branch-keeps-key`).
+
+`union` (and `join`) must be the first command of its pipeline, at the top level and inside a subquery alike: `| join a=(| union (...), (...)), b=(...) on k` is valid, while a `union` after another command inside a join branch is HTTP 400 "union can only be used as the first command in a query". Regression cases `union-ungrouped-branch-undefined-field`, `union-first-in-join-subquery-valid`.
+
 ### `join` zips the two sides, it does not cross-product them
 
 This one returns rows and reports no error, which is why it survives review.
@@ -92,8 +110,8 @@ wrong here, and wrong quietly. The canonical victim is impossible travel: pair e
 with every other logon for the same principal and take the fastest pair. What you actually
 get is the speed of one arbitrary pair reported as the maximum, so a principal seen in
 three countries is scored on whichever two happened to be zipped, and can be scored on the
-slowest pair. This shipped in a real detection and passed review because it fired correctly
-on demo data.
+slowest pair. Such a detection still fires correctly on demo data, so a demo run does not
+prove it.
 
 Fix: do not pair at all. Compute the extremes inside a single `group` with
 `min_by(x, timestamp)` / `max_by(x, timestamp)`, then derive the rate afterwards. Worked
@@ -106,8 +124,8 @@ example under "Geo-velocity" in `examples/behavioral-baselines.md`.
 | let kmh = km / hours        # Wrong: 'Infinity' as a STRING, no error raised
 ```
 
-Not an error, not a number. A string sorts as a string, so `| sort -kmh` misplaces the
-broken rows, and any numeric threshold such as `| filter kmh >= 900` is comparing against
+Not an error, not a number. A string sorts as a string, so `| sort -kmh` misplaces those
+rows, and any numeric threshold such as `| filter kmh >= 900` is comparing against
 a string. Guard every division whose denominator is computed from data:
 
 ```text
@@ -145,7 +163,7 @@ Fix: hoist both sides into the join and put it first, filtering afterwards.
 | sort -count                ← too late; compare must be LAST
 ```
 
-Fix: move `sort` before `compare`. The display ordering is applied to the main results; the shifted column sits alongside.
+Fix: move `sort` before `compare`. The display ordering is applied to the main results; the shifted column sits alongside. A trailing `//` comment after `transpose` or `compare` is fine (regression case `transpose-comment-tail-valid`).
 
 ### Subquery after `group` / `sort` / `limit`
 
@@ -161,7 +179,7 @@ user in (role='admin' | columns user)
 | group count() by user
 ```
 
-### Subquery on a `let` field silently returns 0 rows
+### Subquery on a `let` field returns 0 rows
 
 A subquery filters the stored field at scan time, wherever it appears in the query. On a field created by `let` it matches nothing and returns 0 rows with HTTP 200; on a field overwritten by `let` it tests the original stored value.
 
@@ -258,6 +276,7 @@ These function names do not exist in PowerQuery and return `Unknown function '<n
 | `ifnull(a, b)` | same |
 | `if(cond, a, b)` in aggregates | `count(predicate)` or ternary in `let` |
 | `percentile(x, N)` | `p50(x)` / `p95(x)` / `p99(x)` |
+| `round(x)`, `bin(x, n)`, `substring(x, ...)`, `count_distinct(x)` | `floor(x * 10 + 0.5) / 10`, `timebucket(...)`, `substr(x, ...)`, `estimate_distinct(x)` |
 
 The valid date/time functions are: `strftime`, `simpledateformat`, `strptime`, `simpledateparse`, `timebucket`, `querystart`, `queryend`, `queryspan`. If you need a date function and aren't sure of the name, check `functions-reference.md §9` before writing the query.
 
@@ -268,6 +287,10 @@ The valid date/time functions are: `strftime`, `simpledateformat`, `strptime`, `
 - `first(x)` → `min_by(x, timestamp)` (no sort needed, ordering explicit), or `| sort timestamp` first
 - `last(x)` → `max_by(x, timestamp)`, or `| sort timestamp` first
 - `percentile(x, 0.95)` → `p95(x)` (also `p50`, `p99`, or `pct(95, x)`)
+
+### `a-b` without spaces is a name, not subtraction
+
+A hyphen with no spaces joins its neighbours into one identifier. When either side is a name the query used or defined earlier (in the initial filter, a `| filter`, or a `let`, `group` or `columns` stage), the query is rejected: `| group total=count(), lo=min(x) | columns total-lo` returns HTTP 400 `Identifier "total-lo" is ambiguous`, and so does `src.process.pid=* | let d = src.process.pid-tgt.process.pid`. When neither side was used earlier there is no error: `src.process.pid-tgt.process.pid` is then read as one field name and returns null. A real hyphenated field such as `detail-type` works bare in `columns` and `group by`. Put spaces around every subtraction: `total - lo`. Regression cases `hyphen-arith-ambiguous`, `hyphen-used-field-ambiguous`, `hyphen-raw-fields-one-name`.
 
 ### Ternary parsed as an identifier
 
@@ -281,15 +304,15 @@ Fix: spaces around the `:`.
 cond ? x : y
 ```
 
-### `(field = *) ? a : b` inside `let` returns 500
+### `(field = *) ? a : b` inside `let` returns 400
 
-PQ has no `coalesce()`. The intuitive way to fall back across multiple
-fields breaks because `field = *` is a filter operator, not a boolean
+PQ has no `coalesce()`. A fallback across multiple fields written as a
+filter does not work, because `field = *` is a filter operator, not a boolean
 expression usable in a computed column.
 
 ```text
 | let user_id = (actor.user.email_addr = *) ? actor.user.email_addr
-                                            : actor.user.name        ← HTTP 500
+                                            : actor.user.name        ← HTTP 400
 ```
 
 Fix, bare-field truthy test (the field's null-or-truthy value drives the
@@ -359,7 +382,7 @@ Fix, normalise before grouping:
 | transpose sev on timestamp                       ← 4 clean columns
 ```
 
-`lower()` is the working function; `lowercase()` does not exist and returns "Unknown function" (live-verified 2026-07-29 via LRQ v2).
+`lower()` is the working function; `lowercase()` does not exist and returns "Unknown function".
 
 Or skip the string field entirely and use the numeric OCSF `severity_id` for
 filters:
@@ -376,7 +399,7 @@ SDL/Scalyr indexes columns at first-write and locks the type. Once a numeric
 field has been written as string (because a parser declared `type: "string"` or
 the source data has been ingested untyped), the column stays string forever.
 Subsequent writes, even from a parser declaring `type: "long"`, get coerced
-back to string at index time. Numeric aggregation then breaks silently:
+back to string at index time. Numeric aggregation then returns NaN without an error:
 
 ```text
 dataSource.name='FortiGate' unmapped.action='close'
@@ -406,7 +429,7 @@ preemptively to:
 | Field family | Why |
 |---|---|
 | `severity_id`, `status_id`, `class_uid`, `type_uid`, `category_uid` | OCSF numerics, but column-type can drift between tenants |
-| `traffic.bytes_in`, `traffic.bytes_out`, `traffic.packets_in`, `traffic.packets_out`, `unmapped.duration` | FortiGate marketplace parser declared these as `string` for many tenant generations, string column lock is widespread |
+| `traffic.bytes_in`, `traffic.bytes_out`, `traffic.packets_in`, `traffic.packets_out`, `unmapped.duration` | The FortiGate marketplace parser declares these as `string`, so the string column lock is common |
 | Any vendor field carrying counts or sizes | If a parser ever wrote a non-numeric token (`"-"`, `"unknown"`, blank), the column is locked string |
 
 Same trick works for arithmetic comparisons and sorts:
@@ -418,7 +441,7 @@ Same trick works for arithmetic comparisons and sorts:
 | sort sev
 ```
 
-The previous tenant-specific workaround using `parse "$x{regex=\\d+}$"` still
+The alternative, `parse "$x{regex=\\d+}$"`, also
 works and is slightly more robust against fields like `"42 KB"` (where you
 want the digits, not a NaN), but `number()` is shorter and is the
 recommended default for OCSF counter fields.
@@ -430,12 +453,12 @@ dataSource.name='alert'
 | columns severity_id, resources[0].name, vulnerabilities[0].cve.uid     ← rejected
 ```
 
-Indexed access (`[0]`) fails in every position, measured as HTTP 400 on current
-platform versions and reported as 500 on some older ones. Quoting the field name
-is worse than useless: the parser then treats `"finding_info.attacks[0].technique.uid"`
-as a string literal and returns that literal back as the value, so the query appears
-to succeed and yields one row containing the column name. That silent success is the
-trap; a genuine rejection at least tells you.
+Indexed access (`[0]`) fails in every position with HTTP 400. Do not quote the field name: the parser then treats
+`"finding_info.attacks[0].technique.uid"` as a string literal and returns that literal
+as the value, so the query appears to succeed and yields one row containing the column
+name.
+
+Key access by name is rejected the same way: `obj['key']` (in `let`) and `obj."key"` (in `columns`) return HTTP 400 "Unable to parse the entire query" (regression cases `bracket-key-400`, `dot-quote-columns-400`).
 
 The **wildcard** accessor `[*]` is a different thing and does work as a grouping and
 filtering key on the alert stream, as described below.
@@ -469,7 +492,7 @@ dataSource.name='alert' class_uid=99602001
 | group hits = count() by entity = resources[*].name, tactic = finding_info.attacks[*].tactic.uid
 ```
 
-**Probe the shape first: on some tenants `resources` is a JSON string, and then `[*]` silently returns `[]`.**
+**Probe the shape first: on some tenants `resources` is a JSON string, and then `[*]` returns `[]` without an error.**
 Run `| let t = type(resources) | group n=count() by t`. When it says `string`, every
 `resources[*].name` is the literal `[]` (one group holding every alert, no error), and
 the working accessor is a JSON parse:
@@ -494,11 +517,23 @@ JSON.
 
 ### Regex backslashes eaten
 
+The string literal consumes one level of backslashes before the regex sees it, so a single backslash is dropped without an error: `matches '\s-'` returns the same rows as `matches 's-'`, and `'\bexe\b'` matches nothing (regression case `regex-single-backslash-overmatch`).
+
 ```text
-src.process.cmdline matches "\d+"         ← only one level of escaping; often matches nothing
+src.process.cmdline matches "\d+"         ← reaches the regex as d+
 ```
 
-Fix: double-escape everywhere except the `$"…"` shorthand.
+Whether a dropped backslash changes the result depends on the next character:
+
+| Single backslash before | Reaches the regex as | Result | `pq_lint` |
+|---|---|---|---|
+| a letter or digit (`\s`, `\d`, `\b`) | the letter (`s`, `d`, `b`) | wrong rows | `E_REGEX_BACKSLASH` |
+| an operator (`\+`, `\(`, `\*`) | the operator | wrong rows (`[a-z]\+[a-z]` matched far more than `\\+`) | `E_REGEX_BACKSLASH` |
+| `-` inside `[...]` | a range | wrong rows | `E_REGEX_BACKSLASH` |
+| a dot (`\.`) | `.` (any character) | can over-match; often the same rows (regression case `regex-lone-dot-is-any-char`) | `W_REGEX_BACKSLASH` |
+| `/`, `:`, `-` outside `[...]` | the same character | same rows (regression case `regex-lone-slash-same`) | none |
+
+Fix: double-escape everywhere except the `$"…"` shorthand, or use a raw string (`r'\s-'`).
 
 ```text
 src.process.cmdline matches "\\d+"
@@ -515,7 +550,7 @@ tgt.file.path matches '^C:\\\\Windows\\\\Temp\\\\[a-z]{8}\\.tmp$'
 - `contains` and `matches` default to **case-insensitive**. `contains:matchcase`, `matches:matchcase` to make them case-sensitive.
 - `in` and `=` (for strings) default to **case-sensitive**. `in:anycase` to make `in` case-insensitive.
 
-If a query "misses" something you can see in the data, check whether case was the issue. `lower(field) contains 'x'` is a pragmatic workaround when the field isn't suited to `contains:matchcase`.
+If a query "misses" something you can see in the data, check whether case was the issue. `lower(field) contains 'x'` is an alternative when the field isn't suited to `contains:matchcase`.
 
 ## Logic
 
@@ -523,30 +558,31 @@ If a query "misses" something you can see in the data, check whether case was th
 
 - `field = *` → field is present (non-null).
 - `!(field = *)` → field is null / missing.
-- `field = null`: only valid as a boolean test *after* the field has been computed by a preceding command (e.g., a left join or a `let`).
+- `field = null` / `field == null` in a filter that runs before the first `| limit`, `| group` or `| lookup` (the initial filter or an early `| filter` stage), including on a field from `let`, returns HTTP 500 `Illegal value [null]`: use `!(field = *)`. It is accepted in a `| filter` after `| limit`, `| group` or `| lookup`, and on a field a left `join` produced (regression cases `null-eq-filter-500`, `null-eq-after-limit-ok`, `null-eq-after-group-ok`).
+- Outside a filter `== null` is accepted: `count(field == null)` counts rows where the field is absent, and `let y = field == null ? 1 : 0` works (regression cases `null-eq-count-valid`, `null-eq-let-ternary-valid`).
 - `in (…)` cannot match null. If null should count as a match, use `OR !(field = *)`.
 
-### `NOT f contains 'x'` without parentheses silently returns 0 rows
+### `NOT f contains 'x'` without parentheses returns 0 rows
 
 The negation applies to the bare field before the comparison, so `NOT src.process.name contains 'svchost.exe'`, `!src.process.name contains '...'`, and `| filter NOT src.process.name = '...'` all return 0 rows with no error. Write `!(src.process.name contains 'svchost.exe')`. Regression cases `not-without-parens-is-silent-zero`, `bang-without-parens-is-silent-zero`.
 
-A related trap: a bare field or variable used as the whole predicate (`| filter x`) is read as a text search for that value, not as a truthiness test, and returns 0 rows. Use `| filter bool(x)` (regression case `bare-variable-filter-is-message-contains`).
+A related error: a bare field or variable used as the whole predicate (`| filter x`) is read as a text search for that value, not as a truthiness test, and returns 0 rows. Use `| filter bool(x)` (regression case `bare-variable-filter-is-message-contains`).
 
-### `x not in (...)` parses without error and silently returns 0 rows
+### `x not in (...)` returns 0 rows or a parse error
 
-`not in` is accepted by the parser and returns no error and no rows. In a matched A/B control (live-verified 2026-07-29 via LRQ v2), `!(x in (...))` returned ~38k rows while the identical predicate written as `x not in (...)` returned 0. Always write the negation as `!(x in (...))`:
+With one value `x not in ('a')` returns no error and no rows; with two or more values it is HTTP 400 `Expected ")"` (regression cases `not-in-silent-zero`, `not-in-two-values-400`). In a matched A/B control, `!(x in (...))` returned ~38k rows while the identical predicate written as `x not in (...)` returned 0. Always write the negation as `!(x in (...))`:
 
 ```text
 event.type = 'Process Creation'
 !(src.process.parent.name in ('explorer.exe', 'svchost.exe', 'services.exe'))
 ```
 
-### `field =:anycase 'val'` silently searches `message` text instead of the structured field
+### `field =:anycase 'val'` returns 0 rows on a structured field
 
-`=:anycase` does not perform case-insensitive equality on a structured column in normal filter expressions; it silently falls back to searching `message` text and returns 0 rows on populated structured fields. Always use `in:anycase ('val')` even for a single value:
+`=:anycase` is not case-insensitive equality on a structured column: on a populated structured field it returns 0 rows, without an error, while `in:anycase` matches. Always use `in:anycase ('val')` even for a single value:
 
 ```text
-// Wrong: silently searches message text
+// Wrong: returns 0 rows on the structured field
 dataSource.name = 'Okta' user.name =:anycase 'alice@example.com'
 
 // Correct: case-insensitive exact match on the structured field
@@ -563,7 +599,7 @@ If you want "count of rows where `login_success = false`", write `count(login_su
 
 `||` returns the first truthy *value*, not a boolean. `a || b` with `a = "0"` returns `"0"` (non-empty string, truthy), not a boolean `true`. If you want boolean behaviour, wrap with `bool(…)`.
 
-### `newest()` / `oldest()` after `sort` fails silently
+### `newest()` / `oldest()` after `sort` returns null or wrong results
 
 These functions require the original timestamp ordering of events. If you `sort` (or `group`, or `limit`) before using them, they produce null or wrong results. Use them in the same `group` as the aggregation; don't aggregate in two stages.
 
@@ -598,13 +634,13 @@ Note the chunking suggestion above cannot be spread across separate writers to o
 
 ### `savelookup` replaces its table, it does not append
 
-Each `| savelookup '<table>'` REPLACES the table's contents. Tenant-validated 2026-08-09: writing
-source A then source B to the same table left only B's rows. Any design where N flows each
-`savelookup` into a shared table silently keeps only whichever ran last. If you need N producers,
+Each `| savelookup '<table>'` REPLACES the table's contents: writing
+source A then source B to the same table leaves only B's rows. Any design where N flows each
+`savelookup` into a shared table keeps only whichever ran last. If you need N producers,
 give each its own table and add a merge pass that `| dataset`-unions them into the canonical table
 (the merge is cheap, it reads datatables rather than raw events).
 
-`savelookup '<table>', 'merge'` is the in-place alternative (live-verified 2026-10):
+`savelookup '<table>', 'merge'` is the in-place alternative:
 
 - **Ungrouped input** is appended: the result holds the new rows first, then the old rows, the columns are the union of both, and a column missing on one side is null. A key present in both appears twice.
 - **Input from `group ... by key`** is merged on the group-by columns: existing keys are updated, new keys are added, and keys absent from the new input are kept.
@@ -614,8 +650,8 @@ So a table built only by repeated ungrouped merges grows without bound; group th
 ### A wide `| union` is what gets a query killed, not the time window
 
 Query cost scales with the number of union blocks, roughly 15 execution steps per block, and the
-backend terminates long-running queries mid-flight. Measured on one tenant with a per-source union
-baseline (`| nolimit` savelookup):
+backend terminates long-running queries mid-flight. A per-source union baseline
+(`| nolimit` savelookup) on one tenant:
 
 | union blocks | `stepsTotal` | outcome |
 | --- | --- | --- |
@@ -677,7 +713,7 @@ A `lookup` before a `group` is evaluated per-event. When the join key survives t
 
 ### `lookup` table name and `by` direction
 
-Two ways this silently returns nothing:
+Two ways this returns nothing without an error:
 
 - The table name in `from <table>` is the **literal filename including any extension**. If the file is `/datatables/sid_username.csv`, use `from sid_username.csv`, not `from sid_username`.
 - The `by` clause is `lookupColumn = eventField` (lookup-table key column on the left, event field/expression on the right): `by sid = winEventLog.data.event.eventData.subjectUserSid`.
@@ -696,7 +732,7 @@ When editing `/automaticLookups`, every output value field name must be unique a
 
 ## LRQ / engine functions
 
-### `powerquery_run` time parameters: silent fallback to full-history scan
+### `powerquery_run` time parameters: an invalid value falls back to a wider scan
 
 The `powerquery_run` MCP tool exposes two time-scoping parameters:
 
@@ -705,13 +741,13 @@ The `powerquery_run` MCP tool exposes two time-scoping parameters:
 | `hours` | Positive number (decimal ok) | `hours=1`, `hours=0.5` |
 | `startTime` / `endTime` | ISO-8601 UTC string | `startTime="2026-05-26T13:00:00Z"` |
 
-**Critical:** an invalid value is silently ignored; the tool does NOT raise an error. It defaults to the last 24 hours or longer. This means:
+**Critical:** the tool does not read an invalid value and does NOT raise an error. It defaults to the last 24 hours or longer. This means:
 
-- `startTime="10 min"`: not ISO-8601, silently ignored → full history scan
-- `start_time="10m"`: wrong parameter name, silently ignored → full history scan
+- `startTime="10 min"`: not ISO-8601, not read → full history scan
+- `start_time="10m"`: wrong parameter name, not read → full history scan
 - `hours=0.17`: valid (≈ 10 minutes), correctly scoped
 
-When a bare `| group count()` with no `timebucket` dimension runs against a silently-expanded window, it aggregates across ALL SDL history for that source, not just the intended window. The result looks plausible (a single number) but can be off by orders of magnitude.
+When a bare `| group count()` with no `timebucket` dimension runs against an expanded window, it aggregates across ALL SDL history for that source, not just the intended window. The result looks plausible (a single number) but can be off by orders of magnitude.
 
 **Failsafe for time-bounded aggregations:** pass explicit validated UTC `startTime`/`endTime` bounds, and partition by `by bucket = timebucket(timestamp, "10m")`. Then `| sort -bucket | limit 1` returns the most recent bucket (note `timebucket` partitions scanned rows; it does not narrow the scan window on its own):
 
@@ -723,14 +759,14 @@ dataSource.name='MySource'
 | limit 1
 ```
 
-Run with `hours=1` so the scan window covers at least one complete 10-minute bucket. This enforces the time window at the query level and is not vulnerable to parameter silencing.
+Run with `hours=1` so the scan window covers at least one complete 10-minute bucket. This enforces the time window at the query level, whatever the time parameters say.
 
-Two annotations on this failsafe (live-verified 2026-07-29 via LRQ v2):
+Two annotations on this failsafe:
 
 - The unaliased `timebucket(timestamp, "10m")` group key is accepted by LRQ v2; the output column is named literally (`timebucket(timestamp, "10m")`). An alias (`by bucket=timebucket(timestamp, "10m")`) is still recommended for readability and for other runners.
 - `count(some.field)` counts TRUTHY values: rows where the field is 0, `false`, or the empty string are dropped along with nulls. `count(<predicate>)` counts matching rows and is valid, e.g. `count(some.field != null)` for an exact non-null count (`field != null` matches exactly the rows `field=*` matches). `count(field=*)` errors ("Don't understand [*]"), and `count(!(field = *))` is rejected the same way; count absent rows as `count() - count(field != null)`.
 
-### `count_distinct(x)` returns HTTP 500 "Unknown function"
+### `count_distinct(x)` returns HTTP 400 "Unknown function"
 
 `count_distinct` does not exist on the LRQ/DV engine. Two replacements depending on what you need:
 
@@ -782,7 +818,7 @@ The combination that works for any PowerQuery (pipe-syntax) rule body is `queryT
 | `events` | `"2.1"` | HTTP 400 `queryLang: "2.1" is not a valid choice`. |
 | `events` | `"1.0"` (default) | S1QL log-search only, no pipes. |
 
-**If `POST /cloud-detection/rules` fails with a feature-not-enabled / unlicensed response on a tenant where the body is otherwise correct, do not retry and do not silently downgrade to S1QL. Tell the user to enable the Scheduled Detections feature on their tenant and try again.** The console path is typically *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections*, varies by platform version.
+**If `POST /cloud-detection/rules` fails with a feature-not-enabled / unlicensed response on a tenant where the body is otherwise correct, do not retry and do not downgrade to S1QL without telling the user. Tell the user to enable the Scheduled Detections feature on their tenant and try again.** The console path is typically *Settings → Account → Detection / SDL Add-Ons → Scheduled Detections*, and varies by platform version.
 
 ### `queryLang` on cloud-detection/rules is NOT the LRQ `queryType`
 
@@ -799,9 +835,9 @@ Do not confuse them. On the LRQ API, `queryType: "2.1"` is invalid. On cloud-det
 
 ## Alert-specific issues
 
-### Rule silently under-counts
+### Rule under-counts
 
-The 1,000-row intermediate cap in Alerts means a heavy `group` silently drops rows. Validate the filter is narrow enough that you'd never exceed 1,000 rows in a reasonable window.
+The 1,000-row intermediate cap in Alerts means a heavy `group` drops rows without an error. Validate the filter is narrow enough that you'd never exceed 1,000 rows in a reasonable window.
 
 ### Rule uses `compare` or a subquery
 
@@ -827,7 +863,7 @@ dataSource.name='FortiGate' | limit 3 | columns message
 dataSource.name='FortiGate' message=* | limit 3 | columns message
 ```
 
-This rule applies to every field, not just `message`. Whenever you want to inspect, sample, or aggregate a field, include `field=*` in the initial filter. Confirmed on FortiGate: `message=*` surfaces the raw syslog; without it, every row returns null.
+This rule applies to every field, not just `message`. Whenever you want to inspect, sample, or aggregate a field, include `field=*` in the initial filter. On FortiGate, for example, `message=*` surfaces the raw syslog; without it, every row returns null.
 
 ### Empty results from a correct-looking query
 
@@ -840,14 +876,14 @@ Before blaming the query:
 
 Don't keep re-running slightly rephrased versions. If the data isn't there, no rewrite finds it.
 
-### One predicate silently takes the whole result to zero
+### One predicate takes the whole result to zero
 
 A pipeline stage can drop every row while the query still returns HTTP 200, so
 the result is indistinguishable from "no such data". Bisect: run the head
 predicate alone, then add one pipe at a time, recording the row count at each
-step. The stage where the count falls to zero is the bug.
+step. The stage where the count falls to zero is the cause.
 
-Measured: a `matches` regex used to exclude machine accounts took 112,680
+Example: a `matches` regex used to exclude machine accounts took 112,680
 matching events to 0 rows, with no error at any point.
 
 ```text
@@ -857,8 +893,8 @@ matching events to 0 rows, with no error at any point.
 ```
 
 Prefer `contains:matchcase("x")` over a regex for substring tests. It is easier
-to reason about and free of the backslash escaping that separately breaks
-Hyperautomation activation.
+to reason about and free of the backslash escaping that Hyperautomation
+activation also rejects.
 
 ### An age or dormancy threshold longer than the data span can never fire
 
@@ -879,14 +915,14 @@ Common cause: grouping dropped a field you assumed was still present, or duplica
 ## Ingest-health validated pitfalls
 
 - `replace_all(...)` returns "Unknown function" on this engine; use `replace(...)`.
-- `count(field=*)` and `count(!(field = *))` return "Don't understand [*]"; count non-null rows with a flag: `| let f = (field ? 1 : 0) | group n = sum(f)`. Note the flag idiom is a TRUTHY count: 0, `false`, and the empty string are dropped along with null. For an exact non-null count use a predicate: `count(field != null)` (live-verified 2026-07-29; `field != null` matches exactly the rows `field=*` matches).
+- `count(field=*)` and `count(!(field = *))` return "Don't understand [*]"; count non-null rows with a flag: `| let f = (field ? 1 : 0) | group n = sum(f)`. Note the flag idiom is a TRUTHY count: 0, `false`, and the empty string are dropped along with null. For an exact non-null count use a predicate: `count(field != null)` (`field != null` matches exactly the rows `field=*` matches).
 - A second `group` cannot reference a field renamed in the first group: after `group ... by source = dataSource.name`, key the next group on `by source`, not `by source = dataSource.name` ("undefined field 'dataSource.name'").
 - Do not transpose on `dataSource.name` or a device key (values contain spaces); use honeycomb, single-series time charts, or `grouped_data`.
 - `avg()`, `stddev()`, `pct(N, x)` and `p10/p90/p999` all work in `group` (do not treat them as missing).
 
 ### A space after a comma in a CSV header becomes part of the column name
 
-A header written `a, b` produces a second column whose name is `b` with a leading space, and its values keep the leading space too. The bare name then fails silently or loudly depending on where it is used: `| dataset ... | columns a, b` returns `b` as null with no error, while `| lookup b from <table> ...` is HTTP 400 `Column "b" not found in table`. Write CSV headers and values with no padding (`a,b`). Regression cases `lk-csv-header-space-dataset`, `lk-csv-header-space-lookup`.
+A header written `a, b` produces a second column whose name is `b` with a leading space, and its values keep the leading space too. The bare name then returns null or an error depending on where it is used: `| dataset ... | columns a, b` returns `b` as null with no error, while `| lookup b from <table> ...` is HTTP 400 `Column "b" not found in table`. Write CSV headers and values with no padding (`a,b`). Regression cases `lk-csv-header-space-dataset`, `lk-csv-header-space-lookup`.
 
 ### A comma in a CSV datatable breaks every query that joins it
 
@@ -906,8 +942,8 @@ entire detection set at once. The error names the consumer, not the corrupt file
 first-instinct debugging to the wrong place.
 
 Free-text columns (`reason`, `owner`, `notes`) are the usual culprit. Validate the column count
-before writing, or quote the field. Vigilance is not a fix: this was introduced, caught in a dry
-run, fixed, then reintroduced by hand in the same session.
+in code before every write, or quote the field: a manual check misses it, because a hand edit can
+reintroduce the comma at any time.
 
 ### `savelookup` has its own timeout budget
 
@@ -925,7 +961,7 @@ poll loop that retries on 5xx will burn its whole budget achieving nothing.
 
 Distinct writes seen returning HTTP success while producing something unusable: a malformed CSV
 (200), a duplicate dashboard from a name-addressed write (200), and a workflow that imported
-cleanly then failed activation. **On this platform HTTP success means "accepted", not "correct".**
+cleanly then failed activation. **HTTP success means "accepted", not "correct".**
 Every write needs a semantic read-back: parse the CSV, count the objects, activate the workflow.
 
 ### Abandoned queries keep running

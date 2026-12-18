@@ -273,6 +273,7 @@ Parameters:
 - `userPrincipalName__nin` [query, array]: The User Principal Name (not in)
 - `cloudProviderProjectId__contains` [query, array]: The cloud provider project ID
 - `body` [body, v2_1.inventory.identity.schemas_IdentityActionPayloadSchema]:
+  Body fields: `actionName` required; `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -407,6 +408,7 @@ Parameters:
 - `userPrincipalName__nin` [query, array]: The User Principal Name (not in)
 - `cloudProviderProjectId__contains` [query, array]: The cloud provider project ID
 - `body` [body, v2_1.inventory.schemas_AffectedResourcesSchema]:
+  Body fields: `id__in`; `id__nin`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

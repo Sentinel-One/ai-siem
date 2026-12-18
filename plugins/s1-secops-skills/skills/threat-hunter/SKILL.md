@@ -2,18 +2,18 @@
 name: threat-hunter
 author: Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
-  Principal threat hunter for SentinelOne. Hunts every MITRE ATT&CK tactic across every Data Lake
+  Principal SentinelOne threat hunter. Hunts every ATT&CK tactic across every Data Lake
   log source with a hunt library compiled per tenant, escalates through baseline, targeted and
-  per-entity DFIR queries, runs threat-led hunts from the platform's vulnerability data (CISA KEV,
+  per-entity DFIR queries, runs threat-led hunts from vulnerability data (CISA KEV,
   exploited in the wild, EPSS, exploit maturity) on the exposed assets, and hunts agentic attack
-  frameworks (ARTEX and others). Keeps state for continuous hunting and
+  frameworks (e.g. ARTEX). Keeps state for continuous hunting and
   writes a customer-owned hunt report with coverage, findings, CVE exposure and every
   query cited. Triggers: hunt my environment, proactive threat hunt, hunt all TTPs, what is the
   adversary doing that no alert caught, ATT&CK coverage of my logs, hunt the latest critical CVEs,
   exposed to or exploited by a KEV, CVE or campaign, AI agent or agentic attack
   frameworks, red or purple team exercise, sweep published indicators or hunt packages
   (detections.ai), scheduled hunt, hunter home, continuous hunting, hunt report. Not for
-  working one alert (use soc-investigator).
+  one alert (soc-investigator) or IOC store pushes (detection-lab).
 ---
 
 # Threat Hunter
@@ -27,6 +27,17 @@ Compatibility: requires the s1-secops-mcp server (`powerquery_run`, `powerquery_
 installed beside this one (its post-mortem case scripts record queries and build the report), and
 Python 3.10+ for the local scripts (standard library only, no network). Threat intel: the built-in
 `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, or another provider the user has connected.
+On the SentinelOne hosted MCP server, CVE ranking and the affected-asset reads in Loop B run with
+`--target hosted` (`vuln_search`); the hunts need a PowerQuery tool, which that server does not provide.
+
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
 
 ## What it reuses (do not duplicate)
 
@@ -39,7 +50,8 @@ Python 3.10+ for the local scripts (standard library only, no network). Threat i
 | One-alert triage and forensic timelines | `soc-investigator` (SHORT, MEDIUM, LONG) |
 | Alert-stream technique matrix | `soc-investigator` SWEEP phase 3 (`\| datasource alerts`, `mitreTechniques`) |
 | Long windows | `powerquery_run` `slices` (the query slicing solution) |
-| Turning a proven hunt into a detection | `powerquery` detection-rules guide, then `sdl-solutions` detection testing and custom detection MITRE mapping |
+| Turning a proven hunt into a detection | `detection-lab` (one rule: design, prove it fires, tune); `sdl-solutions` detection testing for a library, custom detection MITRE mapping |
+| Keeping report indicators matched on new events | `detection-lab` IOC feed (`dl_iocs.py`) pushes them to the IOC store |
 | Recurring benign hits | `sdl-solutions` detection exclusions (for promoted rules); hunter suppressions (for hunts) |
 | Asset criticality, coverage gaps | asset inventory (`asset_inventory_*`), `sdl-solutions` unprotected endpoints report |
 | A missing source family | `sdl-solutions` data source onboarding |
@@ -188,7 +200,8 @@ shared folder for a long run.
    goes to disk. Sets are read CVE by CVE, never paged in full: after each page, `cve_rank.py next
    --request <set> --pages <pages so far>` prints the next request (EPSS-sorted, CVEs already seen
    excluded) until it prints `{"done": true}`. GraphQL reference:
-   `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`.
+   `mgmt-console-api/references/XSPM_FINDINGS_GRAPHQL.md`. On the hosted MCP server add
+   `--target hosted` to `requests`, `next` and `assets`: see `references/threat-led-hunting.md`.
 2. `cve_rank.py rank --findings <pages> --kev-findings <kev pages> --state <home>/state.json --out
    <run>/analysis/hunt/cve_priorities.json`. Tiers: P1 KEV or exploited in the wild, P2 EPSS 0.75+
    or exploit maturity HIGH, P3 risk score 9+ or a functional exploit, then a watch list. Then
@@ -233,13 +246,13 @@ post-mortem for a multi-host incident. Do not re-run the hunt queries there; cit
    the baselines and fingerprints and sets the next interval (it backs off while runs are quiet).
    It refuses a run that fails the check (a plan not run, targets or ranked CVEs not hunted, or the
    report); fold a run that failed part way with `--incomplete "<reason>"`, which the history keeps.
-4. Offer, never apply: a detection for a hunt that found real activity (powerquery detection-rules
-   guide, then detection testing), a suppression for a recurring benign hit (`hunt_state.py
+4. Offer, never apply: a detection for a hunt that found real activity (detection-lab designs and
+   proves it), a suppression for a recurring benign hit (`hunt_state.py
    suppress`), and onboarding for each missing source family. Detail: `references/continuous-operation.md`.
 
 ## Read-only mode
 
-From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). This skill is
+s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). This skill is
 read-only end to end: PowerQuery, schema discovery, the vulnerability GraphQL (`query` operations
 only), `uam_list_alerts` and local files all run in read-only mode. Only the optional follow-ups need
 write: deploying a promoted detection, an alert note or verdict, or a case. Before offering one,

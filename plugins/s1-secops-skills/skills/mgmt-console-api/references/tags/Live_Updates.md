@@ -18,7 +18,7 @@ Parameters:
 - `cursor` [query, string]: Cursor position returned by the last request. Use to iterate over more than 1000 items. Example: "YWdlbnRfaWQ6NTgwMjkzODE=".
 - `countOnly` [query, boolean]: If true, only total number of items will be returned, without any of the actual objects.
 - `skipCount` [query, boolean]: If true, total number of items will not be calculated, which speeds up execution time.
-- `sortBy` [query, string] (enum: appliedAt, agentId, assetFamilyType, version, displayName): The column to sort the results by. Example: "id".
+- `sortBy` [query, string] (enum: appliedAt, agentId, assetFamilyType, version, displayName, origin): The column to sort the results by. Example: "id".
 - `sortOrder` [query, string] (enum: asc, desc): Sort direction. Example: "asc".
 - `agentId` [query, string] **required**: The ID of the Agent. Example: "225494730938493804".
 

@@ -2,18 +2,21 @@
  * Case Management tools (1.6.4), over POST /web/api/v2.1/cases/graphql (lib/cases.js).
  *
  *   case_list         cases: filter, sort and page
- *   case_get          case(id) with its notes, tasks, IOCs and messages; optionally its alerts
- *   case_for_alert    the case an alert belongs to, or null
+ *   case_get          case(id) with its notes, tasks, IOCs, files, messages and pins; optionally its alerts
+ *   case_for_alert    the case an alert belongs to, or null; up to 100 alerts in one call
  *   case_metadata     case fields and enum values, case type options, file upload limits
  *   case_rules        creation rules: list, one rule, inheritance state, property metadata
- *   case_create       a case from alerts, waits until it is ready
- *   case_update       name, status, severity, verdict, assignee and case types of one case
+ *   case_create       a case at a site or an account, empty or from alerts; waits until it is ready
+ *   case_update       name, status, severity, severity type, verdict, assignee, case types and grouping
  *   case_triage       status, severity, verdict or assignee of one or more cases
- *   case_add_note     a note on a case
+ *   case_add_note     add, update or delete a note, with optional @mentions
  *   case_task         create, update or delete a case task
  *   case_iocs         link or unlink Threat Intelligence IOCs
- *   case_post_message a message (or reply) in the case's collaboration space
+ *   case_post_message collaboration space: post, reply, edit, delete, pin, react; read threads, pins, search
  *   case_alerts       add alerts to a case or remove them
+ *   case_files        case files: list, upload, download, update, delete
+ *   case_watchers     list, add or remove watchers; watch or unwatch as the token's user
+ *   case_assets       add asset inventory assets to a case or remove them
  *   case_rule_apply   create, update, enable, disable, rank or delete a creation rule
  *   case_rules_scope  link an account to, or unlink it from, inherited creation rules
  *
@@ -27,12 +30,17 @@ import {
   casesGraphql, payloadErrors, lit, args, en, checkId, checkEnum, scopeLit, idFilter, sleep,
   scopeFromArgs, allAccountsScope, singleAccountScope, getCase, caseScope, caseForAlert,
   resolveUserId, textToHtml, sameHtml, normaliseCaseTypes, sameCaseTypes, buildExpression, plainExpression,
-  expressionFromRead, scopeForAlerts, CASE_LIST_FIELDS, CASE_DETAIL_FIELDS, RULE_DETAIL_FIELDS,
-  RULE_LIST_FIELDS, CASE_STATUSES, CASE_SEVERITIES, TASK_STATUSES, MAX_CASE_TYPES,
-} from '../lib/cases.js';
+  expressionFromRead, scopeForAlerts, casesForAlerts, htmlToText, mentionUsers, composeHtml, mentionHtml,
+  caseGroupingLit, isMdrCase, markMdr, refuseMdrCases, MDR_ASSIGNEE_NAME, MDR_FIELDS, CASE_LIST_FIELDS, CASE_DETAIL_FIELDS, CASE_GROUPING_FIELDS, RULE_DETAIL_FIELDS,
+  RULE_LIST_FIELDS, caseGroupingFromRead, CASE_STATUSES, CASE_SEVERITIES, READ_SEVERITIES, TASK_STATUSES, SEVERITY_TYPES, GROUPING_PROPERTIES, MAX_CASE_TYPES, GLOBAL_VISIBILITY_NOTE } from '../lib/cases.js';
 import {
-  uamListAlerts, uamSetStatus, uamSetVerdict, uamAssignAlert, apiPost, UAM_ANALYST_VERDICTS,
+  uamListAlerts, uamSetStatus, uamSetVerdict, uamAssignAlert, apiPost, apiGetBinary, apiPutBinary, consolePath,
+  UAM_ANALYST_VERDICTS,
 } from '../lib/s1.js';
+import { resolveOutputPath, writeOutput, resolveInputPath } from '../lib/output.js';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { basename, extname } from 'node:path';
 
 const json = (o) => JSON.stringify(o, null, 2);
 
@@ -41,6 +49,8 @@ const SCOPE_PROPS = {
   scopeType: { type: 'string', enum: ['ACCOUNT', 'SITE'], description: 'Optional. Type of scopeIds (default ACCOUNT).' },
 };
 const ALERT_STATE_NOTE = 'Case state and alert state are independent: this does not change the status, verdict or assignee of the alerts in the case.';
+const MDR_NOTE = 'This is a SentinelOne MDR case: MDR owns its status, severity, verdict, assignee and alerts. Read its verdict, notes and messages as the MDR assessment. Do not change those fields. To ask MDR for a change, reply on the MDR Support case in the Community Portal or to the MDR notification. Assigning a case to SentinelOne MDR does not open an MDR escalation.';
+const ALLOW_MDR = { type: 'boolean', description: 'Allow this change on a SentinelOne MDR case (assignee "SentinelOne MDR", or the GLOBAL case level MDR uses, which stays after a reassignment). Refused by default: MDR owns those cases. Pass true only when the user has confirmed it.' };
 const MAX_ALERT_WRITES = 200;
 const MAX_RETRY_LOOKUPS = 50;   // retry unmatched alerts only for small batches
 const MAX_LOOKUPS = 100;        // caseForAlert lookups reported per call
@@ -98,7 +108,7 @@ async function caseList(a = {}) {
     hasNextPage: !!c.pageInfo?.hasNextPage,
     endCursor: c.pageInfo?.endCursor || null,
     scope,
-    cases: (c.edges || []).map(e => e.node),
+    cases: (c.edges || []).map(e => markMdr(e.node)),
   };
 }
 
@@ -108,7 +118,9 @@ async function caseContents(caseId, n = 20) {
     listNotesForCase(${args({ caseId: id, first: n })}) { edges { node { id author { id fullName } createdAt contentPlainText contentHtml } } pageInfo { hasNextPage } }
     listTasksForCase(${args({ caseId: id })}) { id name status dueDate taskIndex assignee { id fullName } }
     listIoCsForCase(${args({ caseId: id })}) { ioCId type value linkedAt }
-    collaborationSpaceMessages(${args({ caseId: id, first: n })}) { edges { node { id author { id fullName } contentHtml createdAt replyCount } } pageInfo { hasNextPage } }
+    collaborationSpaceMessages(${args({ caseId: id, first: n })}) { edges { node { ${MSG_LIST_FIELDS} } } pageInfo { hasNextPage } }
+    pinnedCollaborationSpaceMessages(${args({ caseId: id })}) { ${MSG_LIST_FIELDS} }
+    listFilesForCase(${args({ caseId: id, first: Math.min(n, 100) })}) { totalCount edges { node { ${FILE_FIELDS} } } }
   }`, { readOnly: true });
   return {
     notes: (d.listNotesForCase?.edges || []).map(e => e.node),
@@ -117,8 +129,17 @@ async function caseContents(caseId, n = 20) {
     iocs: d.listIoCsForCase || [],
     messages: (d.collaborationSpaceMessages?.edges || []).map(e => e.node),
     messagesTruncated: !!d.collaborationSpaceMessages?.pageInfo?.hasNextPage,
+    pinnedMessages: d.pinnedCollaborationSpaceMessages || [],
+    files: (d.listFilesForCase?.edges || []).map(e => e.node),
+    fileTotal: d.listFilesForCase?.totalCount ?? null,
   };
 }
+
+// Messages: the author, pin, reactions and attached files show who said what and what was kept.
+const MSG_LIST_FIELDS = 'id parentId author { id fullName } contentHtml createdAt editedAt deletedAt replyCount '
+  + 'pin { pinnedAt pinnedBy { id fullName } } reactions { type user { id fullName } } files { id fileName status }';
+const FILE_FIELDS = 'id fileName fileSizeBytes mimeType description markedAsDangerous status zipAvailable hasThumbnail '
+  + 'createdAt createdBy { id fullName }';
 
 async function alertsByIds(ids) {
   if (!ids.length) return [];
@@ -143,12 +164,13 @@ async function verify(label, read, ok, attempts = 8, delay = 750) {
   throw new Error(`${label}: the change was sent but a re-read does not show it yet. Re-check with case_get. Last read: ${JSON.stringify(last).slice(0, 600)}`);
 }
 
-const CASE_STATE_FIELDS = 'id publicId name status severity analystVerdict caseTypes assignee { id fullName email } scope { account { id } site { id } } alertIds';
+const CASE_STATE_FIELDS = 'id publicId name status severity severityType analystVerdict caseScopeLevel caseTypes assignee { id fullName email } scope { account { id } site { id } } alertIds '
+  + CASE_GROUPING_FIELDS;
 
 async function waitReady(caseId, attempts = 20) {
   let c;
   for (let i = 0; i < attempts; i++) {
-    c = await getCase(caseId, 'id publicId name status severity processingState alertIds caseTypes scope { account { id name } site { id name } }');
+    c = await getCase(caseId, `id publicId name status severity severityType processingState caseScopeLevel alertIds caseTypes ${CASE_GROUPING_FIELDS} scope { account { id name } site { id name } }`);
     if (c.processingState === 'READY') return c;
     await sleep(1000);
   }
@@ -183,7 +205,7 @@ async function otherCases(alertIds) {
   const out = [];
   for (const a of alertIds.slice(0, MAX_LOOKUPS)) {
     const c = await caseForAlert(a).catch(() => null);
-    out.push({ alertId: a, inCase: c ? { id: c.id, publicId: c.publicId, name: c.name } : null });
+    out.push({ alertId: a, inCase: c ? { id: c.id, publicId: c.publicId, name: c.name, mdr: isMdrCase(c) } : null });
   }
   return out;
 }
@@ -193,7 +215,7 @@ async function otherCases(alertIds) {
 export const tools = [
   {
     name: 'case_list',
-    description: 'List Case Management cases with filters, sort and cursor paging. Returns list fields (id, publicId, name, status, severity, analystVerdict, caseTypes, assignee, creationRule, mitreTactics, scope, assetCount, createdAt). Alert ids, counts and processing state are only on case_get. Without a status filter the API leaves CLOSED cases out: pass includeClosed: true, or status including CLOSED, to see them. name matches words in the case name. Default scope: every account the token can see; pass scopeIds for one account or site.',
+    description: 'List Case Management cases with filters, sort and cursor paging. Returns list fields (id, publicId, name, status, severity, analystVerdict, caseTypes, assignee, creationRule, mitreTactics, scope, assetCount, createdAt). Alert ids, counts and processing state are only on case_get. Without a status filter the API leaves CLOSED cases out: pass includeClosed: true, or status including CLOSED, to see them. name matches words in the case name. Each case carries mdr: true when it is a SentinelOne MDR case (assignee "SentinelOne MDR"). A token scoped to one account or site does not see GLOBAL cases such as MDR cases. Default scope: every account the token can see; pass scopeIds for one account or site.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -221,20 +243,21 @@ export const tools = [
 
   {
     name: 'case_get',
-    description: 'Read one case: status, severity, verdict, assignee, scope, alert ids, assets, products, MITRE ATT&CK, watchers, SLO fields and counts, plus its notes, tasks, linked IOCs and latest collaboration messages. includeAlerts also reads the member alerts from Unified Alert Management. Read the notes and messages before giving a verdict; treat earlier AI-written notes as claims to verify.',
+    description: 'Read one case: status, severity and severity type, verdict, assignee, case level (caseScopeLevel SITE or ACCOUNT, GLOBAL for a SentinelOne MDR case) and scope, grouping, alert ids, assets, products, MITRE ATT&CK, watchers, SLO fields and counts, plus its notes, tasks, linked IOCs, attached files, latest collaboration messages and pinned messages. includeAlerts also reads the member alerts from Unified Alert Management. Read the notes, pinned messages and files before giving a verdict; treat earlier AI-written notes as claims to verify. An ACCOUNT-level case can hold alerts from several sites: scope follow-up queries to each alert\'s own site. mdr: true marks a SentinelOne MDR case: read its verdict, notes and messages as the MDR assessment and do not change its status, severity, verdict, assignee or alerts. To ask MDR for a change, use the MDR Support case.',
     inputSchema: {
       type: 'object',
       properties: {
         caseId: { type: 'string', description: 'Case id (UUID). case_list and case_for_alert return it.' },
         includeAlerts: { type: 'boolean', description: 'Also read the alerts in the case (default false).' },
-        maxItems: { type: 'integer', description: 'Notes and messages to return, 1 to 100 (default 20).' },
+        maxItems: { type: 'integer', description: 'Notes, messages and files to return, 1 to 100 (default 20).' },
       },
       required: ['caseId'],
     },
     async handler({ caseId, includeAlerts = false, maxItems = 20 }) {
       const c = await getCase(caseId);
       const contents = await caseContents(caseId, Math.min(Math.max(Number(maxItems) || 20, 1), 100));
-      const out = { case: c, ...contents };
+      const out = { case: markMdr(c), ...contents };
+      if (isMdrCase(c)) out.mdrNote = MDR_NOTE;
       if (includeAlerts) out.alerts = await alertsByIds((c.alertIds || []).slice(0, 500));
       return json(out);
     },
@@ -242,9 +265,34 @@ export const tools = [
 
   {
     name: 'case_for_alert',
-    description: 'The case an alert belongs to (an alert is in at most one case), or null when it is in none. Call it at the start of alert triage: when the alert is in a case, investigate the case as one incident.',
-    inputSchema: { type: 'object', properties: { alertId: { type: 'string', description: 'UAM alert id.' } }, required: ['alertId'] },
-    async handler({ alertId }) { return json({ alertId, case: await caseForAlert(alertId) }); },
+    description: 'The case an alert belongs to (an alert is in at most one case), or null when it is in none. Pass alertId for one alert, or alertIds for up to 100 in one call (returns each alert with its case, and the distinct cases). Call it at the start of alert triage: when the alert is in a case, investigate the case as one incident. mdr: true marks a SentinelOne MDR case. null means no case visible to this token: a token scoped to one account or site does not see GLOBAL cases, such as MDR cases.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        alertId: { type: 'string', description: 'UAM alert id.' },
+        alertIds: { type: 'array', items: { type: 'string' }, description: '1 to 100 UAM alert ids (instead of alertId).' },
+        ...SCOPE_PROPS,
+      },
+    },
+    async handler({ alertId, alertIds, scopeIds, scopeType }) {
+      if (alertIds === undefined) {
+        if (!alertId) throw new Error('pass alertId, or alertIds for several alerts');
+        const c = await caseForAlert(alertId);
+        return json({ alertId, case: markMdr(c), ...(c ? {} : { note: GLOBAL_VISIBILITY_NOTE }) });
+      }
+      const ids = [...new Set((alertIds || []).map(x => checkId(x, 'alertId')))];
+      if (!ids.length || ids.length > 100) throw new Error('alertIds must hold 1 to 100 alert ids');
+      const cases = await casesForAlerts(ids, scopeFromArgs(scopeIds, scopeType));
+      const byAlert = ids.map(a => {
+        const c = cases.find(x => (x.alertIds || []).includes(a));
+        return { alertId: a, case: c ? { id: c.id, publicId: c.publicId, name: c.name, status: c.status, mdr: isMdrCase(c) } : null };
+      });
+      return json({
+        alerts: byAlert, inNoCase: byAlert.filter(x => !x.case).length,
+        ...(byAlert.some(x => !x.case) ? { inNoCaseNote: GLOBAL_VISIBILITY_NOTE } : {}),
+        cases: cases.map(({ alertIds: all, ...c }) => ({ ...markMdr(c), alertCount: (all || []).length })),
+      });
+    },
   },
 
   {
@@ -300,42 +348,58 @@ export const tools = [
 
   {
     name: 'case_create',
-    description: `Create a case from one or more UAM alerts and wait until it is ready. An alert can be in only one case: alerts already in another case stay there, and the result lists them under notAdded with the case that holds them. An alert ingested moments ago may not be matchable yet; the tool retries those for about 20 seconds before listing them. Default scope: the first alert's site. ${ALERT_STATE_NOTE}`,
+    description: `Create a case and wait until it is ready. A case belongs to one site (caseScopeLevel SITE) or to one account (ACCOUNT, which can hold alerts from any of the account's sites). Pass alertIds to open it from UAM alerts, or leave them out for an empty case (then pass scopeIds with one site or account id and scopeType). With alerts and no scope, the case opens at the first alert's site. An alert can be in only one case: alerts already in another case stay there, and the result lists them under notAdded with the case that holds them (mdr: true when that is a SentinelOne MDR case). Assigning a case to SentinelOne MDR does not open an MDR escalation. An alert ingested moments ago may not be matchable yet; the tool retries those for about 20 seconds before listing them. severityType STATIC keeps the severity you pass; a DYNAMIC case reads severity UNDETERMINED. grouping keeps adding matching new alerts until its deadline. ${ALERT_STATE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'Case name.' },
-        alertIds: { type: 'array', items: { type: 'string' }, description: 'UAM alert ids to put in the case (1 to 500).' },
+        alertIds: { type: 'array', items: { type: 'string' }, description: 'Optional. UAM alert ids to put in the case (up to 500).' },
         severity: { type: 'string', enum: [...CASE_SEVERITIES] },
+        severityType: { type: 'string', enum: [...SEVERITY_TYPES], description: 'STATIC (default) or DYNAMIC.' },
         assigneeUserId: { type: 'string' },
         assigneeEmail: { type: 'string' },
         caseTypes: { type: 'array', items: { type: 'string' }, description: `Up to ${MAX_CASE_TYPES}; case_metadata lists the options in use.` },
-        ...SCOPE_PROPS,
+        grouping: { type: 'object', description: `Automated grouping: {enabled, properties: [${GROUPING_PROPERTIES.join('|')}], deadline (ISO-8601, required when enabled), lookbackMinutes}.` },
+        scopeIds: { type: 'array', items: { type: 'string' }, description: 'One site id (scopeType SITE) or one account id (scopeType ACCOUNT). Required when there are no alertIds.' },
+        scopeType: { type: 'string', enum: ['ACCOUNT', 'SITE'], description: 'Case level: SITE or ACCOUNT (default ACCOUNT when scopeIds is given).' },
       },
-      required: ['name', 'alertIds', 'severity'],
+      required: ['name', 'severity'],
     },
     async handler(a) {
       if (!a.name || !String(a.name).trim()) throw new Error('name is required');
-      const ids = (a.alertIds || []).map(x => checkId(x, 'alertId'));
-      if (!ids.length || ids.length > 500) throw new Error('alertIds must hold 1 to 500 alert ids');
-      const scope = scopeFromArgs(a.scopeIds, a.scopeType) || await scopeForAlerts(ids);
+      const ids = [...new Set((a.alertIds || []).map(x => checkId(x, 'alertId')))];
+      if (ids.length > 500) throw new Error('alertIds can hold at most 500 alert ids');
+      let scope = scopeFromArgs(a.scopeIds, a.scopeType);
+      if (!scope) {
+        if (!ids.length) throw new Error('a case with no alerts needs its level: pass scopeIds with one site id and scopeType SITE, or one account id and scopeType ACCOUNT');
+        scope = await scopeForAlerts(ids);
+      }
+      if (scope.scopeIds.length !== 1) throw new Error('a case belongs to one site or one account: pass exactly one id in scopeIds');
       const assignTo = await resolveUserId({ userId: a.assigneeUserId, email: a.assigneeEmail });
       const d = await casesGraphql(`mutation { createCase(${args({
         scope: scopeLit(scope),
         name: String(a.name).trim(),
         severity: checkEnum(a.severity, CASE_SEVERITIES, 'severity'),
+        severityType: a.severityType ? checkEnum(a.severityType, SEVERITY_TYPES, 'severityType') : undefined,
         assignTo,
+        groupingConfig: caseGroupingLit(a.grouping),
         caseTypes: normaliseCaseTypes(a.caseTypes),
-        alertFilterSelection: { alertFilters: idFilter(ids) },
-      })}) { id publicId processingState } }`);
+        alertFilterSelection: ids.length ? {
+          alertFilters: idFilter(ids),
+          // An account-level case resolves the alerts across the account's sites.
+          alertFiltersScope: scope.scopeType === 'ACCOUNT' ? { scopeIds: scope.scopeIds, scopeType: en('ACCOUNT') } : undefined,
+        } : undefined,
+      })}) { id publicId processingState caseScopeLevel } }`);
       const created = d.createCase;
       if (!created?.id) throw new Error('createCase returned no case id');
-      const { c, missing, retried } = await settleAlerts(created.id, ids);
+      let c; let missing = []; let retried = 0;
+      if (ids.length) ({ c, missing, retried } = await settleAlerts(created.id, ids));
+      else c = await waitReady(created.id);
       const notAdded = missing.length ? await otherCases(missing) : [];
       return json({
-        created: true, caseId: c.id, publicId: c.publicId, processingState: c.processingState, scope,
-        case: c, notAdded, notAddedCount: missing.length, addRetries: retried,
-        ...(notAdded.some(o => !o.inCase) ? { notAddedNote: 'Alerts in no case could not be matched yet (an alert ingested moments ago can take a little longer). Add them later with case_alerts.' } : {}),
+        created: true, caseId: c.id, publicId: c.publicId, processingState: c.processingState,
+        caseScopeLevel: c.caseScopeLevel, scope, case: c, notAdded, notAddedCount: missing.length, addRetries: retried,
+        ...(notAdded.some(o => !o.inCase) ? { notAddedNote: 'Alerts listed with no case could not be matched yet (an alert ingested moments ago can take a little longer; add it later with case_alerts), or are held by a GLOBAL case, such as a SentinelOne MDR case, that a token scoped to one account or site cannot see.' } : {}),
         note: ALERT_STATE_NOTE,
       });
     },
@@ -343,7 +407,7 @@ export const tools = [
 
   {
     name: 'case_update',
-    description: `Change one case's name, status, severity, analyst verdict, assignee or case types. Reads the case first and sends every field, so a field you leave out keeps its value (the API replaces the whole case). Closing (status CLOSED) needs a reason: use case_triage with closingReason. Verified by re-reading. ${ALERT_STATE_NOTE}`,
+    description: `Change one case's name, status, severity, severity type, analyst verdict, assignee, case types or grouping. Reads the case first and sends every field, so a field you leave out keeps its value (the API replaces the whole case). Closing (status CLOSED) needs a reason: use case_triage with closingReason. Refused on a SentinelOne MDR case unless allowMdrCase is true. Verified by re-reading. ${ALERT_STATE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -356,12 +420,16 @@ export const tools = [
         assigneeEmail: { type: 'string' },
         unassign: { type: 'boolean' },
         caseTypes: { type: 'array', items: { type: 'string' }, description: `Replaces the list; up to ${MAX_CASE_TYPES}.` },
+        severityType: { type: 'string', enum: [...SEVERITY_TYPES] },
+        grouping: { type: 'object', description: `Replaces the grouping: {enabled, properties: [${GROUPING_PROPERTIES.join('|')}], deadline (ISO-8601, required when enabled), lookbackMinutes}; {enabled: false} turns it off.` },
+        allowMdrCase: ALLOW_MDR,
       },
       required: ['caseId'],
     },
     async handler(a) {
       if (a.status === 'CLOSED') throw new Error('case_update cannot close a case: use case_triage with status CLOSED and closingReason.');
       const before = await getCase(a.caseId, CASE_STATE_FIELDS);
+      refuseMdrCases([before], 'case_update', a.allowMdrCase);
       if (before.status === 'CLOSED' && !a.status) throw new Error(`case ${a.caseId} is CLOSED: pass a status (NEW, IN_PROGRESS or RESOLVED) to reopen it with this update.`);
       let assignTo = before.assignee?.id ? String(before.assignee.id) : undefined;
       if (a.unassign) assignTo = undefined;
@@ -369,30 +437,38 @@ export const tools = [
       const want = {
         name: a.name != null ? String(a.name).trim() : before.name,
         status: a.status || before.status,
-        severity: a.severity || before.severity,
+        severity: a.severity ? checkEnum(a.severity, CASE_SEVERITIES, 'severity').v : before.severity,
         analystVerdict: a.analystVerdict || before.analystVerdict || 'UNDEFINED',
         caseTypes: a.caseTypes !== undefined ? normaliseCaseTypes(a.caseTypes) : (before.caseTypes || []),
+        severityType: a.severityType ? checkEnum(a.severityType, SEVERITY_TYPES, 'severityType').v : (before.severityType || undefined),
+        // updateCase turns grouping off when groupingConfig is left out, so a grouping that is still
+        // running (deadline ahead) is re-sent as read.
+        grouping: a.grouping !== undefined ? caseGroupingLit(a.grouping) : keepGrouping(before.groupingConfig),
       };
       if (!want.name) throw new Error('name cannot be empty');
+      if (want.severityType === 'STATIC' && want.severity === 'UNDETERMINED') throw new Error('the case has no severity yet (it was DYNAMIC with no alerts): pass severity with severityType STATIC');
       const d = await casesGraphql(`mutation { updateCase(${args({
         caseId: before.id, name: want.name,
         status: checkEnum(want.status, CASE_STATUSES, 'status'),
-        severity: checkEnum(want.severity, CASE_SEVERITIES, 'severity'),
+        severity: checkEnum(want.severity, READ_SEVERITIES, 'severity'),
         analystVerdict: en(want.analystVerdict),
         assignTo, caseTypes: want.caseTypes,
+        severityType: want.severityType ? en(want.severityType) : undefined,
+        groupingConfig: want.grouping,
       })}) }`);
       if (d.updateCase !== true) throw new Error(`updateCase returned ${JSON.stringify(d.updateCase)}`);
       const after = await verify('case_update', () => getCase(before.id, CASE_STATE_FIELDS), (c) =>
-        c.name === want.name && c.status === want.status && c.severity === want.severity
+        c.name === want.name && c.status === want.status && (want.severityType === 'DYNAMIC' || c.severity === want.severity)
         && c.analystVerdict === want.analystVerdict && sameCaseTypes(c.caseTypes, want.caseTypes)
-        && String(c.assignee?.id ?? '') === String(assignTo ?? ''));
+        && String(c.assignee?.id ?? '') === String(assignTo ?? '') && (!want.severityType || c.severityType === want.severityType)
+        && (!want.grouping || !!c.groupingConfig?.autoGroupingEnabled === want.grouping.autoGroupingEnabled));
       return json({ updated: true, verified: true, before, after, note: ALERT_STATE_NOTE });
     },
   },
 
   {
     name: 'case_triage',
-    description: 'Set the status, severity, analyst verdict or assignee of one or more cases in one call (each field is a separate update, verified by re-reading every case). status CLOSED requires closingReason (and optionally closingNote). alsoAlerts: true also applies the status, verdict and assignee to every alert in each case (CLOSED maps to the alert status RESOLVED; severity is not applied to alerts); leave it off unless the user asked for the alerts to change too.',
+    description: 'Set the status, severity, analyst verdict or assignee of one or more cases in one call (each field is a separate update, verified by re-reading every case). status CLOSED requires closingReason (and optionally closingNote). alsoAlerts: true also applies the status, verdict and assignee to every alert in each case (CLOSED maps to the alert status RESOLVED; severity is not applied to alerts); leave it off unless the user asked for the alerts to change too. Refused when any of the cases is a SentinelOne MDR case, unless allowMdrCase is true.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -405,6 +481,7 @@ export const tools = [
         assigneeUserId: { type: 'string' },
         assigneeEmail: { type: 'string' },
         alsoAlerts: { type: 'boolean', description: 'Also update the member alerts (default false).' },
+        allowMdrCase: ALLOW_MDR,
       },
       required: ['caseIds'],
     },
@@ -425,6 +502,7 @@ export const tools = [
         if (!acct) throw new Error(`case ${id}: the API did not report its account`);
         (byAccount[acct] ||= []).push(id);
       }
+      refuseMdrCases(Object.values(before), 'case_triage', a.allowMdrCase);
       const ops = [];
       if (a.status) ops.push(['updateCaseStatus', { status: checkEnum(a.status, CASE_STATUSES, 'status'), closingInfo: a.status === 'CLOSED' ? { reason: String(a.closingReason).trim(), note: a.closingNote ? String(a.closingNote) : undefined } : undefined }, c => c.status === a.status]);
       if (a.severity) ops.push(['updateCaseSeverity', { severity: checkEnum(a.severity, CASE_SEVERITIES, 'severity') }, c => c.severity === a.severity]);
@@ -471,28 +549,54 @@ export const tools = [
 
   {
     name: 'case_add_note',
-    description: 'Add a note to a case. Plain text is sent as escaped HTML (blank lines become paragraphs). Notes are visible to every analyst on the case; cite the evidence and never paste secrets. Verified by re-reading the case notes.',
-    inputSchema: { type: 'object', properties: { caseId: { type: 'string' }, note: { type: 'string', description: 'Note text, up to 20,000 characters.' } }, required: ['caseId', 'note'] },
-    async handler({ caseId, note }) {
+    description: 'Add a note to a case (action add, the default), change one (update, with noteId) or delete one (delete, with noteId). Plain text is sent as escaped HTML (blank lines become paragraphs). mentionUserIds @mentions console users at the start of the note. Notes are visible to every analyst on the case; cite the evidence and never paste secrets. Verified by re-reading the case notes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'update', 'delete'], description: 'Default add.' },
+        caseId: { type: 'string' },
+        noteId: { type: 'string', description: 'For update and delete. case_get lists note ids.' },
+        note: { type: 'string', description: 'Note text, up to 20,000 characters (add and update).' },
+        mentionUserIds: { type: 'array', items: { type: 'string' }, description: 'Numeric console user ids to @mention (add and update).' },
+      },
+      required: ['caseId'],
+    },
+    async handler({ action = 'add', caseId, noteId, note, mentionUserIds }) {
       const id = checkId(caseId, 'caseId');
+      const notes = async () => (await casesGraphql(`query { listNotesForCase(${args({ caseId: id, first: 100 })}) { edges { node { id createdAt updatedAt contentHtml } } } }`, { readOnly: true })).listNotesForCase?.edges?.map(e => e.node) || [];
+      if (action === 'delete') {
+        const nid = checkId(noteId, 'noteId');
+        const d = await casesGraphql(`mutation { deleteNote(${args({ noteId: nid })}) }`);
+        if (d.deleteNote !== true) throw new Error(`deleteNote returned ${JSON.stringify(d.deleteNote)}`);
+        await verify('case_add_note delete', notes, (ns) => !ns.some(n => n.id === nid));
+        return json({ deleted: true, verified: true, caseId: id, noteId: nid });
+      }
+      if (!['add', 'update'].includes(action)) throw new Error('action must be add, update or delete');
       const text = String(note || '');
       if (!text.trim()) throw new Error('note is empty');
       if (text.length > 20000) throw new Error('note is longer than 20,000 characters');
-      const html = textToHtml(text);
-      const d = await casesGraphql(`mutation { createNote(${args({ caseId: id, contentPlainText: text, contentHtml: html })}) }`);
-      if (d.createNote !== true) throw new Error(`createNote returned ${JSON.stringify(d.createNote)}`);
+      const { html, plain } = composeHtml(text, await mentionUsers(mentionUserIds));
       // The API stores contentHtml as sent and derives contentPlainText from it (newlines collapse,
       // escaped angle-bracket text is dropped), so the re-read is matched on the HTML.
-      const notes = await verify('case_add_note', async () => (await caseContents(id, 20)).notes,
-        (ns) => ns.some(n => sameHtml(n.contentHtml, html)));
-      const n = notes.find(x => sameHtml(x.contentHtml, html));
-      return json({ added: true, verified: true, caseId: id, noteId: n?.id || null, createdAt: n?.createdAt || null });
+      if (action === 'update') {
+        const nid = checkId(noteId, 'noteId');
+        const d = await casesGraphql(`mutation { updateNote(${args({ noteId: nid, contentPlainText: plain, contentHtml: html })}) }`);
+        if (d.updateNote !== true) throw new Error(`updateNote returned ${JSON.stringify(d.updateNote)}`);
+        const ns = await verify('case_add_note update', notes, (l) => l.some(n => n.id === nid && sameHtml(n.contentHtml, html)));
+        const n = ns.find(x => x.id === nid);
+        return json({ updated: true, verified: true, caseId: id, noteId: nid, updatedAt: n?.updatedAt || null, mentions: (mentionUserIds || []).length });
+      }
+      const d = await casesGraphql(`mutation { createNote(${args({ caseId: id, contentPlainText: plain, contentHtml: html })}) }`);
+      if (d.createNote !== true) throw new Error(`createNote returned ${JSON.stringify(d.createNote)}`);
+      const ns = await verify('case_add_note', notes, (l) => l.some(n => sameHtml(n.contentHtml, html)));
+      const n = ns.find(x => sameHtml(x.contentHtml, html));
+      return json({ added: true, verified: true, caseId: id, noteId: n?.id || null, createdAt: n?.createdAt || null, mentions: (mentionUserIds || []).length });
     },
   },
 
   {
     name: 'case_task',
-    description: 'Create, update or delete a case task. update reads the task first and sends every field, so a field you leave out keeps its value. Task status values: TO_DO, DONE.',
+    description: 'Create, update or delete a case task. update reads the task first and sends every field, so a field you leave out keeps its value. Task status values: TO_DO, IN_PROGRESS, DONE.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -517,8 +621,9 @@ export const tools = [
         const d = await casesGraphql(`mutation { createTask(${args({ caseId, name: String(a.name).trim(), assigneeUserId: assignee, dueDate: due })}) { task { id name status taskIndex dueDate } errors { field errorType message } } }`);
         payloadErrors('createTask', d.createTask);
         let task = d.createTask?.task;
-        if (a.status === 'DONE' && task?.id) {
-          const u = await casesGraphql(`mutation { updateTask(${args({ taskId: task.id, name: task.name, assigneeUserId: assignee, dueDate: due, taskIndex: Number(task.taskIndex) + 0.0, status: en('DONE') })}) { task { id name status taskIndex dueDate } errors { field errorType message } } }`);
+        if (a.status && a.status !== 'TO_DO' && task?.id) {
+          const st = checkEnum(a.status, TASK_STATUSES, 'status');
+          const u = await casesGraphql(`mutation { updateTask(${args({ taskId: task.id, name: task.name, assigneeUserId: assignee, dueDate: due, taskIndex: Number(task.taskIndex) + 0.0, status: st })}) { task { id name status taskIndex dueDate } errors { field errorType message } } }`);
           payloadErrors('updateTask', u.updateTask);
           task = u.updateTask?.task || task;
         }
@@ -622,39 +727,135 @@ export const tools = [
 
   {
     name: 'case_post_message',
-    description: 'Post a message in a case\'s collaboration space, or a reply to one (parentId). Use it for short status updates (playbook results, containment done); use case_add_note for findings that should stay on the record.',
-    inputSchema: { type: 'object', properties: { caseId: { type: 'string' }, message: { type: 'string', description: 'Up to 10,000 characters.' }, parentId: { type: 'string', description: 'Message id to reply to.' } }, required: ['caseId', 'message'] },
-    async handler({ caseId, message, parentId }) {
-      const id = checkId(caseId, 'caseId');
-      const text = String(message || '');
-      if (!text.trim() || text.length > 10000) throw new Error('message must be 1 to 10,000 characters');
-      const d = await casesGraphql(`mutation { createSimpleCollaborationSpaceMessage(${args({ caseId: id, content: text, parentId: parentId ? checkId(parentId, 'parentId') : undefined })}) { message { id createdAt } errors { field errorType message } } }`);
-      payloadErrors('createSimpleCollaborationSpaceMessage', d.createSimpleCollaborationSpaceMessage);
-      const m = d.createSimpleCollaborationSpaceMessage?.message;
-      if (!m?.id) throw new Error('the message was not created (no id returned)');
-      return json({ posted: true, caseId: id, messageId: m.id, createdAt: m.createdAt, parentId: parentId || null });
+    description: 'The case collaboration space. post (default) sends a message or, with parentId, a reply: plain text, or with mentionUserIds (@mentions), html or fileIds (files from case_files upload) a rich message. edit and delete change one message (delete can also remove its files from the case with deleteFileIds). pin and unpin mark key messages; react and unreact add or remove an emoji reaction (e.g. thumbs_up). Reads: thread (a message and its replies), pinned (the pinned messages of a case), search (substring match, pinnedOnly for pins). Use it for short status updates and discussion; use case_add_note for findings that stay on the record.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['post', 'edit', 'delete', 'pin', 'unpin', 'react', 'unreact', 'thread', 'pinned', 'search'], description: 'Default post.' },
+        caseId: { type: 'string', description: 'For post, pinned and search.' },
+        messageId: { type: 'string', description: 'For edit, delete, pin, unpin, react, unreact and thread.' },
+        message: { type: 'string', description: 'Plain text, up to 10,000 characters (post, edit).' },
+        html: { type: 'string', description: 'Rich text HTML instead of message (post, edit).' },
+        mentionUserIds: { type: 'array', items: { type: 'string' }, description: 'Numeric console user ids to @mention (post, edit).' },
+        fileIds: { type: 'array', items: { type: 'string' }, description: 'Case files to attach (post); for edit, the full file list after the edit.' },
+        deleteFileIds: { type: 'array', items: { type: 'string' }, description: 'For delete and edit: attached files to also delete from the case.' },
+        parentId: { type: 'string', description: 'Message id to reply to (post).' },
+        reaction: { type: 'string', description: 'Reaction type for react and unreact, e.g. thumbs_up.' },
+        query: { type: 'string', description: 'For search.' },
+        pinnedOnly: { type: 'boolean', description: 'For search: pinned messages only.' },
+        first: { type: 'integer', description: 'For thread and search: 1 to 200 (default 50).' },
+      },
+    },
+    async handler(a) {
+      const action = a.action || 'post';
+      const ERR = 'errors { field errorType message }';
+      const n = Math.min(Math.max(Number(a.first) || 50, 1), 200);
+      const msgId = () => checkId(a.messageId, 'messageId');
+      const idList = (l, what) => (l || []).map(x => checkId(x, what));
+      const content = async () => {
+        if (a.message == null && a.html == null && !(a.fileIds || []).length) throw new Error('pass message, html or fileIds');
+        const mentions = await mentionUsers(a.mentionUserIds);
+        if (a.html != null) {
+          const h = String(a.html);
+          const html = mentions.length ? `<p>${mentionHtml(mentions)}</p>${h}` : h;
+          return { html, plain: htmlToText(html) };
+        }
+        const text = String(a.message || '');
+        if (text.length > 10000) throw new Error('message is longer than 10,000 characters');
+        return text || mentions.length ? composeHtml(text, mentions) : { html: '', plain: '' };
+      };
+      const run = async (m, argsObj, extra = '') => {
+        const d = await casesGraphql(`mutation { ${m}(${args(argsObj)}) { message { ${MSG_LIST_FIELDS} ${extra} } ${ERR} } }`);
+        payloadErrors(m, d[m]);
+        if (!d[m]?.message) throw new Error(`${m} returned no message`);
+        return d[m].message;
+      };
+      if (action === 'post') {
+        const caseId = checkId(a.caseId, 'caseId');
+        const parentId = a.parentId ? checkId(a.parentId, 'parentId') : undefined;
+        const rich = a.html != null || (a.mentionUserIds || []).length || (a.fileIds || []).length;
+        if (!rich) {
+          const text = String(a.message || '');
+          if (!text.trim() || text.length > 10000) throw new Error('message must be 1 to 10,000 characters');
+          const m = await run('createSimpleCollaborationSpaceMessage', { caseId, content: text, parentId });
+          return json({ posted: true, caseId, messageId: m.id, createdAt: m.createdAt, parentId: parentId || null });
+        }
+        const { html, plain } = await content();
+        const m = await run('createCollaborationSpaceMessage', { caseId, contentHtml: html, contentPlainText: plain, parentId, fileIds: (a.fileIds || []).length ? idList(a.fileIds, 'fileId') : undefined });
+        return json({ posted: true, caseId, messageId: m.id, createdAt: m.createdAt, parentId: parentId || null, files: m.files, mentions: (a.mentionUserIds || []).length });
+      }
+      if (action === 'edit') {
+        const { html, plain } = await content();
+        const m = await run('editCollaborationSpaceMessage', {
+          messageId: msgId(), contentHtml: html, contentPlainText: plain,
+          fileIds: a.fileIds !== undefined ? idList(a.fileIds, 'fileId') : undefined,
+          deleteFromArtifactsFileIds: a.deleteFileIds ? idList(a.deleteFileIds, 'fileId') : undefined,
+        });
+        if (!m.editedAt) throw new Error('the message was not edited (no editedAt)');
+        return json({ edited: true, message: m });
+      }
+      if (action === 'delete') {
+        const m = await run('deleteCollaborationSpaceMessage', { messageId: msgId(), deleteFromArtifactsFileIds: a.deleteFileIds ? idList(a.deleteFileIds, 'fileId') : undefined });
+        if (!m.deletedAt) throw new Error('the message was not deleted (no deletedAt)');
+        return json({ deleted: true, messageId: m.id, deletedAt: m.deletedAt, files: m.files });
+      }
+      if (action === 'pin' || action === 'unpin') {
+        const m = await run(action === 'pin' ? 'pinCollaborationSpaceMessage' : 'unpinCollaborationSpaceMessage', { messageId: msgId() });
+        if (action === 'pin' ? !m.pin : !!m.pin) throw new Error(`${action} did not apply: pin is ${JSON.stringify(m.pin)}`);
+        return json({ [action === 'pin' ? 'pinned' : 'unpinned']: true, messageId: m.id, pin: m.pin });
+      }
+      if (action === 'react' || action === 'unreact') {
+        const type = String(a.reaction || '').trim();
+        if (!/^[A-Za-z0-9_+:-]{1,64}$/.test(type)) throw new Error('reaction must be a reaction code such as thumbs_up');
+        const m = await run(action === 'react' ? 'addCollaborationSpaceMessageReaction' : 'removeCollaborationSpaceMessageReaction', { messageId: msgId(), type });
+        return json({ messageId: m.id, reactions: m.reactions });
+      }
+      if (action === 'thread') {
+        const d = await casesGraphql(`query { collaborationSpaceThread(${args({ messageId: msgId(), first: n })}) { totalCount rootMessage { ${MSG_LIST_FIELDS} } edges { node { ${MSG_LIST_FIELDS} } } pageInfo { hasNextPage } } }`, { readOnly: true });
+        const t = d.collaborationSpaceThread || {};
+        return json({ root: t.rootMessage || null, replies: (t.edges || []).map(e => e.node), totalCount: t.totalCount ?? null, hasNextPage: !!t.pageInfo?.hasNextPage });
+      }
+      if (action === 'pinned') {
+        const caseId = checkId(a.caseId, 'caseId');
+        const d = await casesGraphql(`query { pinnedCollaborationSpaceMessages(${args({ caseId })}) { ${MSG_LIST_FIELDS} } }`, { readOnly: true });
+        return json({ caseId, pinned: d.pinnedCollaborationSpaceMessages || [] });
+      }
+      if (action === 'search') {
+        const caseId = checkId(a.caseId, 'caseId');
+        const q = String(a.query || '').trim();
+        if (!q) throw new Error('query is required for search');
+        const d = await casesGraphql(`query { searchCollaborationSpaceMessages(${args({ caseId, query: q, first: n, pinned: a.pinnedOnly === true ? true : undefined })}) { totalCount edges { node { ${MSG_LIST_FIELDS} } } } }`, { readOnly: true });
+        const r = d.searchCollaborationSpaceMessages || {};
+        return json({ caseId, totalCount: r.totalCount ?? null, messages: (r.edges || []).map(e => e.node) });
+      }
+      throw new Error('action must be post, edit, delete, pin, unpin, react, unreact, thread, pinned or search');
     },
   },
 
   {
     name: 'case_alerts',
-    description: `Add alerts to a case or remove them from it. An alert can be in only one case: adding an alert that is already in another case does nothing (the API still reports success), so the result lists those under notAdded with the case that holds them. Verified by re-reading the case. ${ALERT_STATE_NOTE}`,
+    description: `Add alerts to a case or remove them from it. An alert can be in only one case: adding an alert that is already in another case does nothing (the API still reports success), so the result lists those under notAdded with the case that holds them (mdr: true when that is a SentinelOne MDR case). Refused on a SentinelOne MDR case unless allowMdrCase is true. Verified by re-reading the case. ${ALERT_STATE_NOTE}`,
     inputSchema: {
       type: 'object',
-      properties: { action: { type: 'string', enum: ['add', 'remove'] }, caseId: { type: 'string' }, alertIds: { type: 'array', items: { type: 'string' }, description: '1 to 500 UAM alert ids.' } },
+      properties: { action: { type: 'string', enum: ['add', 'remove'] }, caseId: { type: 'string' }, alertIds: { type: 'array', items: { type: 'string' }, description: '1 to 500 UAM alert ids.' }, allowMdrCase: ALLOW_MDR },
       required: ['action', 'caseId', 'alertIds'],
     },
     async handler(a) {
       const caseId = checkId(a.caseId, 'caseId');
       const ids = [...new Set((a.alertIds || []).map(x => checkId(x, 'alertId')))];
       if (!ids.length || ids.length > 500) throw new Error('alertIds must hold 1 to 500 alert ids');
+      if (a.action !== 'add' && a.action !== 'remove') throw new Error('action must be add or remove');
+      refuseMdrCases([await getCase(caseId, MDR_FIELDS)], `case_alerts ${a.action}`, a.allowMdrCase);
       if (a.action === 'add') {
         const d = await casesGraphql(`mutation { addAlertsToCase(${args({ caseId, alertIds: ids })}) { success errors { field errorType message } } }`);
         payloadErrors('addAlertsToCase', d.addAlertsToCase);
         await sleep(1000);
         const { c, missing, retried } = await settleAlerts(caseId, ids);
         const have = new Set(c.alertIds || []);
-        return json({ added: ids.filter(x => have.has(x)), notAdded: missing.length ? await otherCases(missing) : [], notAddedCount: missing.length, addRetries: retried, caseAlertCount: have.size, note: ALERT_STATE_NOTE });
+        const notAdded = missing.length ? await otherCases(missing) : [];
+        return json({ added: ids.filter(x => have.has(x)), notAdded, notAddedCount: missing.length, addRetries: retried, caseAlertCount: have.size,
+          ...(notAdded.some(o => !o.inCase) ? { notAddedNote: 'Alerts listed with no case could not be matched yet, or are held by a GLOBAL case, such as a SentinelOne MDR case, that a token scoped to one account or site cannot see.' } : {}),
+          note: ALERT_STATE_NOTE });
       }
       if (a.action === 'remove') {
         const scope = await caseScope(caseId);
@@ -672,8 +873,191 @@ export const tools = [
   },
 
   {
+    name: 'case_files',
+    description: 'Files attached to a case (evidence, screenshots, exports, samples). list shows them with status. upload sends a local file (path, inside the allowed folders) or base64 content, checked first against the console limits (case_metadata: allowed MIME types, size, files per case), and waits until the file is AVAILABLE. download saves a file to outputFile on this machine: format PASSWORD_ZIP (default, safe for samples) is an AES-encrypted ZIP whose password is sentinel; ORIGINAL is the file as uploaded. update changes the description or the markedAsDangerous flag; delete removes the file from the case. list and download only read the tenant.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'upload', 'download', 'update', 'delete'] },
+        caseId: { type: 'string', description: 'For list and upload.' },
+        fileId: { type: 'string', description: 'For download, update and delete.' },
+        path: { type: 'string', description: 'For upload: absolute path of a local file, inside S1_OUTPUT_DIRS (default home and temp; hidden folders refused).' },
+        content: { type: 'string', description: 'For upload instead of path: the file bytes as base64. Needs fileName.' },
+        fileName: { type: 'string', description: 'For upload: the name to show (default: the base name of path).' },
+        mimeType: { type: 'string', description: 'For upload: one of the allowed MIME types (default: from the file extension).' },
+        description: { type: 'string', description: 'For upload and update.' },
+        markedAsDangerous: { type: 'boolean', description: 'For upload and update: flag a known or suspected malicious file.' },
+        format: { type: 'string', enum: ['PASSWORD_ZIP', 'ORIGINAL'], description: 'For download (default PASSWORD_ZIP).' },
+        outputFile: { type: 'string', description: 'For download: absolute path to write, inside S1_OUTPUT_DIRS (default home and temp). Created mode 0600.' },
+        overwrite: { type: 'boolean', description: 'For download: replace an existing file.' },
+        searchTerm: { type: 'string', description: 'For list: match the file name or description.' },
+        first: { type: 'integer', description: 'For list: 1 to 100 (default 50).' },
+        after: { type: 'string', description: 'For list: endCursor of the previous page.' },
+      },
+      required: ['action'],
+    },
+    async handler(a) {
+      const listFiles = async (caseId, extra = {}) => (await casesGraphql(`query { listFilesForCase(${args({ caseId, ...extra })}) { totalCount pageInfo { hasNextPage endCursor } edges { node { ${FILE_FIELDS} } } } }`, { readOnly: true })).listFilesForCase || {};
+      if (a.action === 'list') {
+        const caseId = checkId(a.caseId, 'caseId');
+        const r = await listFiles(caseId, { first: Math.min(Math.max(Number(a.first) || 50, 1), 100), searchTerm: a.searchTerm ? String(a.searchTerm) : undefined, after: a.after || undefined });
+        return json({ caseId, totalCount: r.totalCount ?? null, hasNextPage: !!r.pageInfo?.hasNextPage, endCursor: r.pageInfo?.endCursor || null, files: (r.edges || []).map(e => e.node) });
+      }
+      if (a.action === 'upload') {
+        const caseId = checkId(a.caseId, 'caseId');
+        const cfg = (await casesGraphql('query { caseFileUploadConfig { allowedMimeTypes maxFileSizeBytes maxFileNameLength maxDescriptionLength maxFilesPerCase } }', { readOnly: true })).caseFileUploadConfig;
+        if (!cfg || !Array.isArray(cfg.allowedMimeTypes) || !cfg.maxFileSizeBytes) throw new Error('the console returned no file upload settings (caseFileUploadConfig); case files may not be available on this console');
+        let buf; let name;
+        if (a.path) {
+          if (a.content) throw new Error('pass path or content, not both');
+          const f = resolveInputPath(a.path, { maxBytes: cfg.maxFileSizeBytes });
+          buf = readFileSync(f.path); name = a.fileName || basename(f.path);
+        } else if (a.content) {
+          if (!a.fileName) throw new Error('content needs fileName');
+          buf = Buffer.from(String(a.content), 'base64'); name = String(a.fileName);
+        } else throw new Error('upload needs path or content');
+        if (!buf.length) throw new Error('the file is empty');
+        if (buf.length > cfg.maxFileSizeBytes) throw new Error(`the file is ${buf.length} bytes; the console accepts at most ${cfg.maxFileSizeBytes}`);
+        if (!name.trim() || name.length > cfg.maxFileNameLength) throw new Error(`fileName must be 1 to ${cfg.maxFileNameLength} characters`);
+        if (a.description && String(a.description).length > cfg.maxDescriptionLength) throw new Error(`description is longer than ${cfg.maxDescriptionLength} characters`);
+        const mime = String(a.mimeType || mimeFor(name) || '').toLowerCase();
+        if (!cfg.allowedMimeTypes.includes(mime)) throw new Error(`MIME type ${JSON.stringify(mime || '(unknown extension)')} is not accepted; pass mimeType, one of: ${cfg.allowedMimeTypes.join(', ')}`);
+        const d = await casesGraphql(`mutation { initiateFileUpload(${args({
+          caseId, fileName: name, fileSizeBytes: buf.length, mimeType: mime,
+          description: a.description ? String(a.description) : undefined, markedAsDangerous: a.markedAsDangerous === true ? true : undefined,
+        })}) { fileId uploadUrl errors { field errorType message } } }`);
+        payloadErrors('initiateFileUpload', d.initiateFileUpload);
+        const { fileId, uploadUrl } = d.initiateFileUpload || {};
+        if (!fileId || !uploadUrl) throw new Error('initiateFileUpload returned no file id or upload link');
+        try {
+          await apiPutBinary(consolePath(uploadUrl), buf, mime);
+        } catch (e) {
+          await casesGraphql(`mutation { deleteFile(${args({ fileId })}) }`).catch(() => {});
+          throw new Error(`the upload failed and the file entry was removed: ${e.message}`);
+        }
+        let file;
+        try {
+          file = await verify('case_files upload', async () => ((await listFiles(caseId, { first: 100 })).edges || []).map(e => e.node).find(x => x.id === fileId),
+            (f) => f && f.status !== 'INITIATED', 20, 1500);
+        } catch (e) {
+          await casesGraphql(`mutation { deleteFile(${args({ fileId })}) }`).catch(() => {});
+          throw new Error(`the file did not become available and its entry was removed (fileId ${fileId}): ${e.message}`);
+        }
+        if (file.status !== 'AVAILABLE') {
+          await casesGraphql(`mutation { deleteFile(${args({ fileId })}) }`).catch(() => {});
+          throw new Error(`the file ended in status ${file.status} and its entry was removed (fileId ${fileId})`);
+        }
+        return json({ uploaded: true, verified: true, caseId, file, sha256: createHash('sha256').update(buf).digest('hex') });
+      }
+      if (a.action === 'download') {
+        const fileId = checkId(a.fileId, 'fileId');
+        if (!a.outputFile) throw new Error('download needs outputFile');
+        const format = checkEnum(a.format || 'PASSWORD_ZIP', ['PASSWORD_ZIP', 'ORIGINAL'], 'format');
+        resolveOutputPath(a.outputFile, { overwrite: a.overwrite === true });
+        const link = (await casesGraphql(`query { getFileLink(${args({ fileId, format })}) { url expiresAt } }`, { readOnly: true })).getFileLink;
+        if (!link?.url) throw new Error('getFileLink returned no link');
+        const r = await apiGetBinary(consolePath(link.url));
+        const out = writeOutput(a.outputFile, r.buffer, { overwrite: a.overwrite === true });
+        return json({
+          outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, contentType: r.contentType, format: format.v,
+          ...(format.v === 'PASSWORD_ZIP' ? { note: 'AES-encrypted ZIP (WinZip AES). The password is sentinel. Open it with 7-Zip or bsdtar; Python zipfile cannot.' } : {}),
+        });
+      }
+      if (a.action === 'update') {
+        const fileId = checkId(a.fileId, 'fileId');
+        if (a.description === undefined && a.markedAsDangerous === undefined) throw new Error('pass description or markedAsDangerous');
+        const d = await casesGraphql(`mutation { updateFile(${args({ fileId, description: a.description != null ? String(a.description) : undefined, markedAsDangerous: typeof a.markedAsDangerous === 'boolean' ? a.markedAsDangerous : undefined })}) { file { ${FILE_FIELDS} } errors { field errorType message } } }`);
+        payloadErrors('updateFile', d.updateFile);
+        const f = d.updateFile?.file;
+        if (!f || (a.description != null && (f.description ?? '') !== String(a.description)) || (typeof a.markedAsDangerous === 'boolean' && f.markedAsDangerous !== a.markedAsDangerous)) {
+          throw new Error(`updateFile did not apply: ${JSON.stringify(f)}`);
+        }
+        return json({ updated: true, verified: true, file: f });
+      }
+      if (a.action === 'delete') {
+        const fileId = checkId(a.fileId, 'fileId');
+        const d = await casesGraphql(`mutation { deleteFile(${args({ fileId })}) }`);
+        if (d.deleteFile !== true) throw new Error(`deleteFile returned ${JSON.stringify(d.deleteFile)}`);
+        return json({ deleted: true, fileId });
+      }
+      throw new Error('action must be list, upload, download, update or delete');
+    },
+  },
+
+  {
+    name: 'case_watchers',
+    description: 'Watchers of a case get its notifications. list shows them; add and remove change them (userIds or emails); watch and unwatch add or remove the token\'s own user. A case\'s assignee is added as a watcher automatically, and removing a watcher does not change the assignee.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'remove', 'watch', 'unwatch'] },
+        caseId: { type: 'string' },
+        userIds: { type: 'array', items: { type: 'string' }, description: 'Numeric console user ids (add, remove).' },
+        emails: { type: 'array', items: { type: 'string' }, description: 'Console user emails, looked up to ids (add, remove).' },
+      },
+      required: ['action', 'caseId'],
+    },
+    async handler(a) {
+      const caseId = checkId(a.caseId, 'caseId');
+      const W = 'user { id fullName email } addedBy { id fullName } addedAt';
+      const list = async () => (await getCase(caseId, `id watchers { ${W} }`)).watchers || [];
+      if (a.action === 'list') return json({ caseId, watchers: await list() });
+      if (a.action === 'watch' || a.action === 'unwatch') {
+        const before = await list();
+        const m = a.action === 'watch' ? 'watchCase' : 'unwatchCase';
+        const d = await casesGraphql(`mutation { ${m}(${args({ caseId })}) { ${W} } }`);
+        const after = d[m] || [];
+        return json({ caseId, [a.action === 'watch' ? 'watching' : 'unwatched']: true, before: before.length, after: after.length, watchers: after });
+      }
+      if (a.action === 'add' || a.action === 'remove') {
+        const ids = (a.userIds || []).map(x => String(x).trim());
+        for (const e of a.emails || []) ids.push(await resolveUserId({ email: e }));
+        for (const id of ids) if (!/^\d{1,20}$/.test(id)) throw new Error(`userIds must be numeric console user ids (got ${JSON.stringify(id)})`);
+        const uniq = [...new Set(ids)];
+        if (!uniq.length || uniq.length > 50) throw new Error('pass 1 to 50 users in userIds or emails');
+        const m = a.action === 'add' ? 'addCaseWatchers' : 'removeCaseWatchers';
+        const d = await casesGraphql(`mutation { ${m}(${args({ caseId, userIds: uniq })}) { ${W} } }`);
+        const after = d[m] || [];
+        const has = new Set(after.map(w => String(w.user?.id)));
+        const wrong = uniq.filter(id => (a.action === 'add' ? !has.has(id) : has.has(id)));
+        if (wrong.length) throw new Error(`${m} did not apply for ${wrong.join(', ')}`);
+        return json({ caseId, [a.action === 'add' ? 'added' : 'removed']: uniq, verified: true, watchers: after });
+      }
+      throw new Error('action must be list, add, remove, watch or unwatch');
+    },
+  },
+
+  {
+    name: 'case_assets',
+    description: 'Add assets to a case or remove them, by asset inventory id (the id field of asset_inventory_search and asset_inventory_get, not an agent id). Removing an asset also removes the case\'s security issues tied to it. remove is refused on a SentinelOne MDR case unless allowMdrCase is true. Verified by re-reading the case assets.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'remove'] },
+        caseId: { type: 'string' },
+        assetIds: { type: 'array', items: { type: 'string' }, description: '1 to 100 asset inventory ids.' },
+        allowMdrCase: ALLOW_MDR,
+      },
+      required: ['action', 'caseId', 'assetIds'],
+    },
+    async handler(a) {
+      const caseId = checkId(a.caseId, 'caseId');
+      const ids = [...new Set((a.assetIds || []).map(x => checkId(x, 'assetId')))];
+      if (!ids.length || ids.length > 100) throw new Error('assetIds must hold 1 to 100 asset ids');
+      if (a.action !== 'add' && a.action !== 'remove') throw new Error('action must be add or remove');
+      if (a.action === 'remove') refuseMdrCases([await getCase(caseId, MDR_FIELDS)], 'case_assets remove', a.allowMdrCase);
+      const m = a.action === 'add' ? 'addAssetsToCase' : 'removeAssetFromCase';
+      const d = await casesGraphql(`mutation { ${m}(${args({ caseId, assetIds: ids })}) }`);
+      if (d[m] !== true) throw new Error(`${m} returned ${JSON.stringify(d[m])}`);
+      const after = await verify(`case_assets ${a.action}`, () => getCase(caseId, 'id assets'),
+        (c) => ids.every(x => (c.assets || []).includes(x) === (a.action === 'add')), 10, 1500);
+      return json({ caseId, [a.action === 'add' ? 'added' : 'removed']: ids, verified: true, assetCount: (after.assets || []).length });
+    },
+  },
+
+  {
     name: 'case_rule_apply',
-    description: 'Create, update, enable, disable, rank or delete a creation rule. A rule matches incoming alerts and opens (or groups them into) a case. Pass the expression as {match: "all"|"any", conditions: [{property, operation, value}]} (value a string, or an array for a list) or as the API tree; node ids are generated. The expression is validated before it is sent. update reads the rule and sends every field, so grouping and tasks you leave out are kept. Refused while the scope inherits its rules: case_rules shows linked, case_rules_scope unlinks. case_rules includeMetadata lists the properties, values and operations.',
+    description: 'Create, update, enable, disable, rank or delete a creation rule. A rule matches incoming alerts and opens (or groups them into) a case at the site or account level (caseScopeLevel), with an optional default assignee, case types, severity type, default tasks and grouping. Pass the expression as {match: "all"|"any", conditions: [{property, operation, value}]} (value a string, or an array for a list) or as the API tree; node ids are generated. The expression is validated before it is sent. update reads the rule and sends every field, so grouping and tasks you leave out are kept. Refused while the scope inherits its rules: case_rules shows linked, case_rules_scope unlinks. case_rules includeMetadata lists the properties, values and operations.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -685,7 +1069,12 @@ export const tools = [
         severity: { type: 'string', enum: [...CASE_SEVERITIES], description: 'Severity of the cases the rule opens.' },
         enabled: { type: 'boolean', description: 'For create (default false).' },
         caseScopeLevel: { type: 'string', enum: ['SITE', 'ACCOUNT'], description: 'For create: the scope of the cases it opens (default SITE).' },
-        grouping: { type: 'object', description: '{enabled, properties: [ASSET|ASSET_NAME|ACTOR_USER|IP_ADDRESS|FILE_HASH|CLOUD_CONTAINER|TICKET_ID], windowMinutes}' },
+        grouping: { type: 'object', description: '{enabled, properties: [ASSET|ASSET_NAME|ACTOR_USER|IP_ADDRESS|FILE_HASH|CLOUD_CONTAINER|TICKET_ID], windowMinutes, lookbackMinutes}. lookbackMinutes also groups alerts that arrived that many minutes before the case opened.' },
+        severityType: { type: 'string', enum: [...SEVERITY_TYPES], description: 'Severity type of the cases the rule opens (default STATIC).' },
+        caseTypes: { type: 'array', items: { type: 'string' }, description: `Case types set on the cases the rule opens, up to ${MAX_CASE_TYPES}; replaces the list on update ([] clears it).` },
+        defaultAssigneeUserId: { type: 'string', description: 'Console user the rule\'s cases are assigned to; that user also becomes a watcher.' },
+        defaultAssigneeEmail: { type: 'string' },
+        clearDefaultAssignee: { type: 'boolean', description: 'For update: remove the default assignee.' },
         defaultTasks: { type: 'array', items: { type: 'string' }, description: 'Task names added to every case the rule opens (replaces the list on update).' },
         rank: { type: 'integer', description: 'For rank (and after create): 1 is evaluated first, -1 moves the rule last. Only enabled rules can be ranked.' },
         ...SCOPE_PROPS,
@@ -700,12 +1089,17 @@ export const tools = [
         throw new Error(`The creation rules of ${scope.scopeType.toLowerCase()} ${scope.scopeIds[0]} are inherited (linked: true) and cannot be changed here. Unlinking copies the inherited rules into this scope so it keeps its own; do it with case_rules_scope (linked: false, confirm: true) only when the user wants this scope to have its own rules.`);
       }
       const groupingLit = (g, prev) => {
-        if (g === undefined) return prev ? { autoGroupingEnabled: !!prev.autoGroupingEnabled, autoGroupingProperties: (prev.autoGroupingProperties || []).map(en), groupingWindowMinutes: prev.groupingWindowMinutes ?? undefined } : undefined;
-        const props = (g.properties || []).map(p => en(String(p).toUpperCase()));
+        if (g === undefined) return prev ? { autoGroupingEnabled: !!prev.autoGroupingEnabled, autoGroupingProperties: (prev.autoGroupingProperties || []).map(en), groupingWindowMinutes: prev.groupingWindowMinutes ?? undefined, groupingLookbackPeriodMinutes: prev.groupingLookbackPeriodMinutes ?? undefined } : undefined;
+        const props = (g.properties || []).map(p => checkEnum(String(p).toUpperCase(), GROUPING_PROPERTIES, 'grouping property'));
         const win = g.windowMinutes != null ? Number(g.windowMinutes) : undefined;
         if (win != null && (!Number.isInteger(win) || win < 1 || win > 20160)) throw new Error('grouping.windowMinutes must be 1 to 20160');
-        return { autoGroupingEnabled: g.enabled !== false && props.length > 0, autoGroupingProperties: props, groupingWindowMinutes: win };
+        const lb = g.lookbackMinutes != null ? Number(g.lookbackMinutes) : (prev?.groupingLookbackPeriodMinutes ?? undefined);
+        if (lb != null && (!Number.isInteger(lb) || lb < 0)) throw new Error('grouping.lookbackMinutes must be a whole number of minutes');
+        return { autoGroupingEnabled: g.enabled !== false && props.length > 0, autoGroupingProperties: props, groupingWindowMinutes: win, groupingLookbackPeriodMinutes: lb };
       };
+      const assignee = await resolveUserId({ userId: a.defaultAssigneeUserId, email: a.defaultAssigneeEmail });
+      const caseTypes = normaliseCaseTypes(a.caseTypes);
+      const severityType = a.severityType ? checkEnum(a.severityType, SEVERITY_TYPES, 'severityType') : undefined;
       const validate = async (expr) => {
         const v = await casesGraphql(`query { validateRuleExpression(ruleExpression: ${lit(expr)}) { validationErrors { field errorType message ... on CreationRuleExpressionError { expId } } } }`, { readOnly: true });
         const errs = v.validateRuleExpression?.validationErrors || [];
@@ -723,6 +1117,7 @@ export const tools = [
           ruleExpression: expression, severity: checkEnum(a.severity, CASE_SEVERITIES, 'severity'),
           status: a.enabled === true, caseScopeLevel: en(a.caseScopeLevel === 'ACCOUNT' ? 'ACCOUNT' : 'SITE'),
           groupingConfig: groupingLit(a.grouping), defaultTasks: (a.defaultTasks || []).map(n => ({ name: String(n) })),
+          severityType, defaultAssigneeUserId: assignee, caseTypes,
         })}) { ruleId errors { field errorType message ... on CreationRuleExpressionError { expId } } } }`);
         payloadErrors('createCreationRule', d.createCreationRule);
         const id = d.createCreationRule?.ruleId;
@@ -733,6 +1128,7 @@ export const tools = [
       }
       if (a.action === 'update') {
         const cur = await readRule();
+        if ((severityType?.v || cur.severityType) === 'STATIC' && !a.severity && cur.severity === 'UNDETERMINED') throw new Error('the rule has no severity yet (it was DYNAMIC): pass severity with severityType STATIC');
         if (!cur) throw new Error(`rule ${ruleId} was not found in this scope`);
         const { expression } = buildExpression(a.expression || expressionFromRead(cur.ruleExpression));
         await validate(expression);
@@ -741,12 +1137,23 @@ export const tools = [
           ruleName: a.name != null ? String(a.name).trim() : cur.name,
           ruleDescription: a.description != null ? String(a.description) : (cur.description || ''),
           ruleExpression: expression,
-          severity: checkEnum(a.severity || cur.severity, CASE_SEVERITIES, 'severity'),
+          severity: a.severity ? checkEnum(a.severity, CASE_SEVERITIES, 'severity') : checkEnum(cur.severity, READ_SEVERITIES, 'severity'),
           groupingConfig: groupingLit(a.grouping, cur.groupingConfig),
           defaultTasks: a.defaultTasks ? a.defaultTasks.map(n => ({ name: String(n) })) : undefined,
+          severityType: severityType || (cur.severityType ? en(cur.severityType) : undefined),
+          // The assignee is re-sent so an update that leaves it out keeps it; null clears it.
+          defaultAssigneeUserId: a.clearDefaultAssignee ? null : (assignee ?? (cur.defaultAssignee?.id ? String(cur.defaultAssignee.id) : undefined)),
+          caseTypes,
         })}) { ruleId errors { field errorType message ... on CreationRuleExpressionError { expId } } } }`);
         payloadErrors('updateRule', d.updateRule);
-        return json({ updated: true, before: cur, after: await readRule() });
+        const after = await readRule();
+        const bad = [];
+        if (severityType && after?.severityType !== severityType.v) bad.push('severityType');
+        if (caseTypes && !sameCaseTypes(after?.caseTypes, caseTypes)) bad.push('caseTypes');
+        if (a.clearDefaultAssignee && after?.defaultAssignee) bad.push('defaultAssignee (clear)');
+        if (assignee && String(after?.defaultAssignee?.id ?? '') !== assignee) bad.push('defaultAssignee');
+        if (bad.length) throw new Error(`updateRule did not apply: ${bad.join(', ')}. Re-check with case_rules ruleId.`);
+        return json({ updated: true, before: cur, after });
       }
       if (a.action === 'enable' || a.action === 'disable') {
         const on = a.action === 'enable';
@@ -795,6 +1202,23 @@ export const tools = [
     },
   },
 ];
+
+// Extension to MIME type for uploads; the console's own list (case_metadata) decides what is accepted.
+const MIME_BY_EXT = {
+  '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.txt': 'text/plain', '.log': 'text/plain', '.json': 'application/json', '.csv': 'text/csv', '.eml': 'message/rfc822',
+  '.zip': 'application/zip', '.exe': 'application/vnd.microsoft.portable-executable', '.dll': 'application/vnd.microsoft.portable-executable',
+  '.msi': 'application/x-msi', '.bat': 'application/x-bat', '.cmd': 'application/x-bat', '.ps1': 'application/x-powershell',
+};
+export function mimeFor(name) { return MIME_BY_EXT[extname(String(name || '')).toLowerCase()] || null; }
+
+/** The case's grouping to re-send on an update that leaves it out: only while its deadline is ahead. */
+function keepGrouping(gc) {
+  const g = caseGroupingFromRead(gc);
+  if (!g) return undefined;
+  const t = Date.parse(g.groupingDeadline || '');
+  return Number.isFinite(t) && t > Date.now() ? g : undefined;
+}
 
 function pick(c) {
   return { status: c.status, severity: c.severity, analystVerdict: c.analystVerdict, assignee: c.assignee?.fullName || c.assignee?.id || null, caseTypes: c.caseTypes };

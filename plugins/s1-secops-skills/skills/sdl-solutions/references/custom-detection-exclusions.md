@@ -75,13 +75,13 @@ Body shape (goes in `data.s1ql`):
 <base single-event filter> AND NOT (<EXCL_FIELD> in:anycase ('<val1>','<val2>',...))
 ```
 
-Worked example (encoded PowerShell, excluding engineering accounts), tenant-validated 2026-06-24:
+Worked example (encoded PowerShell, excluding engineering accounts):
 
 ```text
 dataSource.name = 'SentinelOne' AND event.type = 'Process Creation'
 AND src.process.name in ('powershell.exe','pwsh.exe')
-AND src.process.cmdline matches '(?i)\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\b'
-AND NOT (src.process.user in:anycase ('corp\jdoe','corp\asmith'))
+AND src.process.cmdline matches '(?i)\\s-(e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\\b'
+AND NOT (src.process.user in:anycase ('corp\\jdoe','corp\\asmith'))
 ```
 
 Deploy envelope (render `assets/exclusion_detection_single_event.template.json`):
@@ -125,7 +125,7 @@ Sub-query body shape (each entry in `subQueries[]`):
 <base sub-query filter> AND NOT (<EXCL_FIELD> in:anycase ('<val1>','<val2>',...))
 ```
 
-Worked example (encoded-PowerShell spike per user, excluding engineering accounts). The base body is tenant-validated 2026-06-24; the full rule below (base + inline exclusion) was created and deleted on the <site> site 2026-07-01 to confirm it validates:
+Worked example (encoded-PowerShell spike per user, excluding engineering accounts). The full rule below (base + inline exclusion) passes the rule-create validator:
 
 ```json
 {
@@ -189,20 +189,23 @@ Chain more than one list by adding a second `lookup` + `filter` pair (for exampl
 allowlist AND a domain allowlist in the same rule). Use distinct join-variable names
 (`excl_asset`, `excl_domain`) so the two stages do not collide.
 
-All five operators are tenant-validated on Akamai DNS (2026-06-22):
+All five operators work on Akamai DNS data:
 `=:cidr` (51 internal RFC1918 + 1 scanner /32), `=:anycase` on a custom value (domain), `=:anycase`
 on a host-style field (`edge`: list entry `EDGE-NYC` matched `edge-nyc`, proving case-insensitivity,
 3,375 rows), `=:wildcard` (`api.%` matched `api.example.com` 3,074; `%.example.net` matched
 `app.example.net` 2,933), and exact `=` (`www.example.com`, 3,007).
 
-**STAR scheduled-rule operator support (tenant-confirmed).** The rule trigger validator accepts
+**STAR scheduled-rule operator support.** The rule trigger validator accepts
 `=`, `=:anycase`, and `left join`, but before the first `| group` (where an exclusion anti-join sits) it REJECTS `=:cidr` ("lookupType 'CIDR' is not supported") and
 `=:wildcard` ("lookupType 'WILDCARD' is not supported"). So a `=:cidr` or `=:wildcard` exclusion
-cannot live in a STAR scheduled rule. Options for those two: (a) run the detection from a
+cannot sit before the first `| group` of a STAR scheduled rule. Options for those two: (a) run the detection from a
 Hyperautomation flow that POSTs the PowerQuery to the SDL query endpoint (CIDR and wildcard both run
 fine there, see `assets/exclusion_detection_ha_workflow.template.json`); (b) for assets, use exact-IP
 or hostname `=:anycase` in the rule; (c) pre-expand the subnet/pattern to literal member values when
-building the list. `=:cidr` and `=:wildcard` work normally in ad-hoc PowerQuery and in dashboards.
+building the list; (d) for a CIDR list keyed on a field the rule groups by, place the
+`=:cidr` lookup and its `filter` after the `| group`: the validator accepts it there, and the
+anti-join removes the matching groups (lab check: 1,751 groups = 1,729 kept + 22 excluded).
+`=:cidr` and `=:wildcard` work normally in ad-hoc PowerQuery and in dashboards.
 
 ## Questions to configure the solution (ask only what the prompt left out)
 
@@ -225,8 +228,10 @@ with one word; only the source and the list are truly required.
    - prefix or suffix pattern, `=:wildcard`
    - exact case-sensitive token, `=`
 5. **Where it runs** (the CIDR/wildcard caveat). A STAR scheduled rule supports `=` and `=:anycase`.
-   If the match is `=:cidr` or `=:wildcard`, the detection must run as a Hyperautomation flow instead
-   (the rule validator rejects those operators). Confirm that is acceptable, or supply exact values.
+   If the match is `=:cidr` on a field the rule groups by, the lookup goes after the `| group`. For any
+   other `=:cidr` or `=:wildcard` match, the detection runs as a Hyperautomation flow instead (the rule
+   validator rejects those operators before the first `| group`). Confirm that is acceptable, or supply
+   exact values.
 6. **Scope** (default account). Account-wide for SDL sources, or resolve a site name to a siteId.
 7. **Severity, cadence, prefix** (defaults: Medium severity; run every 60 min over a 24h lookback;
    re-notify per entity every 240 min; a short `{{PREFIX}}` code; alert when the query returns
@@ -242,7 +247,7 @@ null asset.
 Single-event-path tokens (used only when the rule type is `events`): `{{DETECTION_NAME}}`,
 `{{DETECTION_DESCRIPTION}}`, `{{MITRE_TECHNIQUE}}`, `{{BASE_FILTER}}` (the boolean single-event
 filter, no pipes), `{{EXCL_FIELD}}` (the field the inline list matches, e.g. `src.process.user`),
-and `{{EXCL_LIST}}` (the quoted, comma-separated hardcoded values, e.g. `'corp\jdoe'`).
+and `{{EXCL_LIST}}` (the quoted, comma-separated hardcoded values, e.g. `'corp\\jdoe'`).
 
 Correlation-path tokens (used only when the rule type is `correlation`): `{{DETECTION_NAME}}`,
 `{{DETECTION_DESCRIPTION}}`, `{{ENTITY}}` (the correlation entity, e.g. `user`), `{{MATCH_IN_ORDER}}`
@@ -311,7 +316,7 @@ Keep the list an opt-in allowlist (bounded), not an open-ended denylist.
 
 ## Step 2: render and preview the detection
 
-**Regression check before deploying a suppression.** List the entities it removes over the same window and check each against analyst verdicts on past alerts for the rule (`uam_list_alerts`, any `TRUE_POSITIVE_*` verdict except `TRUE_POSITIVE_BENIGN`). If the rule has tagged positive test events, run the tuned body over them: it must still match every one. A removed entity with a true-positive verdict blocks the change (`references/detection-testing.md`, step 7).
+**Regression check before deploying a suppression.** List the entities it removes over the same window and check each against analyst verdicts on past alerts for the rule (`uam_list_alerts`, any `TRUE_POSITIVE_*` verdict except `TRUE_POSITIVE_BENIGN`). If the rule has tagged positive test events, run the tuned body over them: it must still match every one. A removed entity with a true-positive verdict blocks the change (`references/detection-testing.md`, step 7). For one rule, detection-lab's tuning gate (`dl_tune_gate.py`) asks for a benign citation for every excluded value and blocks a change that loses a labeled positive.
 
 Render `assets/exclusion_detection.template.json`. The body is the base detection wrapped with the
 anti-join. Because the STAR scheduled-rule validator accepts only `=` and `=:anycase` before the first `| group`, and REJECTS
@@ -333,8 +338,9 @@ dataSource.name='{{SOURCE}}' {{BASE_FILTER}} {{KEY_FIELD}} = *
 | limit 500
 ```
 
-For an IP/subnet (`=:cidr`) or prefix/suffix (`=:wildcard`) exclusion, do NOT render it into a STAR
-scheduled rule: route it to the Hyperautomation LRQ path
+For an IP/subnet (`=:cidr`) exclusion on a field the rule groups by, render the lookup and its `filter`
+after the `| group` (option (d) above). For any other `=:cidr` or a prefix/suffix (`=:wildcard`)
+exclusion, do NOT render it into a STAR scheduled rule: route it to the Hyperautomation LRQ path
 (`assets/exclusion_detection_ha_workflow.template.json`), where the CIDR anti-join
 (`| lookup excl_asset = reason from {{ASSET_TABLE}} by cidr =:cidr src_endpoint.ip`) runs fine, or
 pre-expand the subnet to literal member values, or fall back to the hostname `=:anycase` key as
@@ -359,7 +365,7 @@ at account scope (the inline single-event and correlation variants may stay site
 rules land Disabled. Validate by running the body once through the LRQ
 runner, confirm it parses and returns the expected rows, then enable with
 `PUT /web/api/v2.1/cloud-detection/rules/enable`. The rule shows `Activating` then `Active` within
-about an hour. List rules with `isLegacy=false` or scheduled PowerQuery rules are silently omitted.
+about an hour. List rules with `isLegacy=false`, or the response leaves out scheduled PowerQuery rules.
 
 ## Step 4 (optional): refresh the list on a schedule
 
@@ -390,8 +396,8 @@ The dashboard doubles as the tuning tool: a single value dominating "top exclude
 climbing "excluded over time" is the signal to review whether the list is too broad and is hiding
 something real.
 
-**Dashboard readability rules (do not regress).** (1) No markdown banner panels, on this tenant
-`graphStyle: "markdown"` renders as an empty "Untitled" box; put context in the dashboard-level
+**Dashboard readability rules (do not regress).** (1) No markdown banner panels: a
+`graphStyle: "markdown"` panel can render as an empty "Untitled" box; put context in the dashboard-level
 `description`, which renders under the title. (2) Never give a number panel a `suffix` that repeats
 its title (title "Excluded (suppressed)" + value "17,478 suppressed" is redundant). Use
 `options.format: "commas"` for counts and reserve `suffix` for a real unit the title lacks, such as
@@ -408,7 +414,7 @@ panel. Read back the lookup table. Confirm the rule exists (GET with `isLegacy=f
 dashboard is present. Summarise the deployed artifacts (table path, rule id, dashboard path,
 scope), the total / excluded / kept counts, and the top suppressed values.
 
-## Gotchas
+## Known constraints
 
 - **`from <table>` takes the literal filename.** If the file is `dnsExclDomains.csv`, write
   `from dnsExclDomains.csv` (keep the `.csv`). A bare name can miss the file, and
@@ -437,7 +443,7 @@ scope), the total / excluded / kept counts, and the top suppressed values.
   tab anyway. Alert creation itself is unaffected and still uses the console API token. The alert MUST use
   `class_uid 99602001` (S1 Security Alert), top-level `resources[]`, `metadata.version "1.6.0-dev"`,
   observables carrying `typeName`, and `state_id`/`s1_classification_id`. Generic OCSF `class_uid 2002`
-  returns HTTP 202 but is silently dropped (this was the real bug). Also remember the async LRQ
+  returns HTTP 202 but creates no alert. Also remember the async LRQ
   launch+poll pattern (capture `id` + `X-Dataset-Query-Forward-Tag`, then GET for `data.values`). Full
   field list is in the `hyperautomation` skill.
 

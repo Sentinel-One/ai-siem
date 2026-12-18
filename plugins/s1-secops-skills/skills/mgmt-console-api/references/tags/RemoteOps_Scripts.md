@@ -14,6 +14,7 @@ Required permissions: `Remote Script Orchestration.delete`
 Parameters:
 
 - `body` [body, schemas_ScriptDeleteSchema]:
+  Body fields: `consoleData`; `sendActivity`; `filter` required (accountIds, groupIds, siteIds, query, scriptType, ids, osTypes).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -23,6 +24,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_remote-scripts_get`
 
 Get data of the scripts in the SentinelOne Script Library. <br>The SentinelOne Script Library, used for the Remote Script Orchestration feature, gives you a wide range of scripts to collect various forensic artifacts, parse them, and show them in formats that are easy to analyze. Use the scripts to collect information such as hardware and software inventory and configuration, running applications and processes, files and directories, network connections, and more.
+
 Optional permissions: `Remote Script Orchestration.view, Remote Script Orchestration.delete`
 
 Parameters:
@@ -120,11 +122,13 @@ Responses: 400 Invalid user input received. See error details for further i, 404
 `operationId`: `_web_api_remote-scripts_execute_post`
 
 Run a remote script that was uploaded to the SentinelOne Script Library.
+
 Optional permissions: `Remote Script Orchestration.view, Remote Script Orchestration.runArtifactCollectionScript, Remote Script Orchestration.runDataCollectionScript, Remote Script Orchestration.runActionScript`
 
 Parameters:
 
 - `body` [body, cloud_proxy.remote_scripts_ExecuteScriptSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +179 more); `data` (scriptId, inputParams, outputDestination, password, outputFilePaths, outputDirectory, taskDescription, scriptRuntimeTimeoutSeconds, singularityxdrUrl, apiKey, singularityxdrKeyword, requiresApproval, passwordFromScope, destinationProfileId, destinationProfileKeyword).
 
 Responses: 200 Run remote script request was successful, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -140,6 +144,7 @@ Required permissions: `Remote Script Orchestration.view`
 Parameters:
 
 - `body` [body, _FetchScriptsResultsSchema]:
+  Body fields: `data` required (taskIds, computerNames).
 
 Responses: 200 Get remote script results was successful, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -166,6 +171,7 @@ Required permissions: `Remote Script Orchestration.view`
 Parameters:
 
 - `body` [body, schemas_EncapsulatedPostGuardrailCheckSchema]:
+  Body fields: `data` required (agentIds, scriptId).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -181,6 +187,7 @@ Required permissions: `Remote Script Orchestration.manageGuardrails`
 Parameters:
 
 - `body` [body, schemas_EncapsulatedDeleteGuardrailsSchema]:
+  Body fields: `data` required (scopeId, scopeLevel).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -212,6 +219,7 @@ Required permissions: `Remote Script Orchestration.manageGuardrails`
 Parameters:
 
 - `body` [body, schemas_EncapsulatedPostGuardrailsSchema]:
+  Body fields: `data` required (endpointsQuantity, scopeLevel, scriptTypes, scopeId, enabled).
 
 Responses: 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -252,6 +260,7 @@ Parameters:
 
 - `pending_execution_id` [path, string] **required**: Pending execution ID. Example: "225494730938493804".
 - `body` [body, schemas_ApproveDeclinePendingExecutionRequestSchema]:
+  Body fields: `data` required (action).
 
 Responses: 404 Pending execution not found, 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -328,5 +337,6 @@ Parameters:
 
 - `script_id` [path, string] **required**: Script ID. Example: "225494730938493804".
 - `body` [body, schemas_UpdateScript]:
+  Body fields: `consoleData`; `data` required (inputInstructions, scriptDescription, packageEndpointExpirationSeconds, inputExample, scriptName, inputRequired, packageEndpointExpiration, scriptType, osTypes, scriptRuntimeTimeoutSeconds); `sendActivity`.
 
 Responses: 404 Script not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

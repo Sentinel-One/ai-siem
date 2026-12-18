@@ -46,6 +46,7 @@ Has policy
 Parameters:
 
 - `payload` [body, v2_1.models.HasPoliciesRequest] **required**: Policy payload
+  Body fields: `groups`; `osType`.
 
 Responses: 200 Success, 400 Bad request
 
@@ -136,6 +137,7 @@ Required permissions: `Auto-Upgrade Policy.create`
 Parameters:
 
 - `payload` [body, v2_1.models.Policy] **required**: Policy payload
+  Body fields: `activatedAt`; `allEndpoints`; `createdAt`; `description`; `id`; `isActive`; `isScheduled`; `maxRetries`; `name`; `osType`; `package` (build, fileId, major, minor); `priority`; `scopeId`; `scopeLevel`; `tags`; `updatedAt`.
 
 Responses: 200 Success, 400 Bad request
 
@@ -151,6 +153,7 @@ Required permissions: `Auto-Upgrade Policy.policyAction`
 Parameters:
 
 - `payload` [body, v2_1.models.EndpointActionRequest] **required**: Policy payload
+  Body fields: `action`.
 - `policyid` [path, string] **required**: Policy id
 
 Responses: 200 Success, 400 Bad request
@@ -167,6 +170,7 @@ Required permissions: `Auto-Upgrade Policy.edit`
 Parameters:
 
 - `payload` [body, v2_1.models.CreatePolicyRequest] **required**: Policy payload
+  Body fields: `allEndpoints`; `description`; `isActive`; `isScheduled`; `maxRetries`; `name`; `osType`; `package` (build, fileId, major, minor); `scopeId`; `scopeLevel`; `tags`.
 - `policyid` [path, string] **required**: Policy id
 
 Responses: 200 Success, 400 Bad request
@@ -198,6 +202,7 @@ Required permissions: `Auto-Upgrade Policy.edit`
 Parameters:
 
 - `payload` [body, v2_1.models.ReorderPolicyRequest] **required**: Policy payload
+  Body fields: `policies`.
 
 Responses: 200 Success, 400 Bad request
 
@@ -213,5 +218,6 @@ Required permissions: `Auto-Upgrade Policy.edit`
 Parameters:
 
 - `payload` [body, v2_1.models.ScopeInheritanceRequest] **required**: payload
+  Body fields: `isInheriting`; `scopeId`; `scopeLevel`.
 
 Responses: 200 Success, 400 Bad request

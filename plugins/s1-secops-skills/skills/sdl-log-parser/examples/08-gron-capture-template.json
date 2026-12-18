@@ -41,8 +41,7 @@
     {
       // One format, captures EVERYTHING into `unmapped.*`.
       //
-      // NOTE (live-tested 2026-07-29, deployed parser on the demo
-      // tenant): a format-level `rewrites` entry that reads from a
+      // NOTE: a format-level `rewrites` entry that reads from a
       // gron-captured `unmapped.*` field writes an EMPTY string to its
       // output. This was confirmed for both `unmapped.timestamp` and a
       // plain-string `unmapped.user.name` control, so it is not a
@@ -64,9 +63,8 @@
           // --- Time handling ------------------------------------------
           // Keep a copy of the raw stamp as `ts_raw` via a mappings
           // `copy` (NOT a format rewrite; see the format NOTE above).
-          // Live-verified 2026-07-29: this copy populates `ts_raw` with
-          // the original stamp string, whereas the previous format
-          // rewrite left it empty. Do NOT target the reserved
+          // This copy populates `ts_raw` with the original stamp
+          // string; a format rewrite leaves it empty. Do NOT target the reserved
           // `timestamp` field with the raw stamp: a non-epoch string
           // written into reserved `timestamp` is IGNORED (receive time
           // is used); `ts_raw` keeps the original stamp queryable
@@ -82,7 +80,6 @@
           // resulting field is a FLAT dotted key (`unmapped.user.email`),
           // not a nested object. The mapper treats the `from:` path as
           // the literal field name. Do NOT escape the source dots.
-          // (Tenant-validated April 2026.)
           { "rename": { "from": "unmapped.user.email", "to": "actor.user.email_addr" } },
           { "rename": { "from": "unmapped.user.name",  "to": "actor.user.name" } },
 

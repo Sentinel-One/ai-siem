@@ -204,7 +204,7 @@ it needs the MDR add-on.
 
 ### Simple condition (nested `condition` object, `condition_type: "simple"`)
 
-Reference only, for reading older exported flows. Never emit it: the active corpus uses `multi` for
+Reference only, for reading existing exported flows. Never emit it: the active corpus uses `multi` for
 every condition (see `validation-rules.md` → Condition rules).
 
 ```json

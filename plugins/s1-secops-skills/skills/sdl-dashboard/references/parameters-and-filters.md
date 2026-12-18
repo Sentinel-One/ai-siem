@@ -6,9 +6,9 @@ Deep detail on SDL dashboard dynamic filtering: `filters[]`, `#VarName#` substit
 
 SDL has two distinct filtering mechanisms that look similar but behave very differently depending on dashboard type.
 
-### `filters[]`: use this in TABBED dashboards (actually works)
+### `filters[]`: use this in TABBED dashboards
 
-`filters[]` declared inside a tab object creates a live facet-based filter widget. Selecting a value from the dropdown applies that filter to **all panels in the tab** in real time. This is the correct filtering mechanism for `configType: "TABBED"` dashboards. Confirmed working.
+`filters[]` declared inside a tab object creates a live facet-based filter widget. Selecting a value from the dropdown applies that filter to **all panels in the tab** in real time. This is the correct filtering mechanism for `configType: "TABBED"` dashboards.
 
 ```json
 {
@@ -25,9 +25,9 @@ The dropdown options are populated dynamically from live field values in the cur
 
 ### `#VarName#` substitution: works in FLAT and TABBED dashboards; refiltering applies on Search
 
-`#VarName#` query injection is confirmed working in flat dashboards (no `configType`, no `tabs`, top-level `parameters` and `graphs`).
+`#VarName#` query injection works in flat dashboards (no `configType`, no `tabs`, top-level `parameters` and `graphs`).
 
-On a `configType: "TABBED"` dashboard, live visual verification (2026-07-29): a tab-level `parameters` entry renders its dropdown, a panel query using `#VarName#` renders WITHOUT error with the `defaultValue` substituted, and selecting a dropdown value re-filters the panel to exactly that value once the user presses **Search** (the dropdown does not auto-refresh the view). Test panel: `dataSource.name=#SrcName#` with facet `dataSource.name`, defaultValue `"*"`. The earlier claim that TABBED passes the literal `#` and throws `Don't understand [#]` was wrong; remember the Search-to-apply gotcha when demoing.
+On a `configType: "TABBED"` dashboard, a tab-level `parameters` entry renders its dropdown, a panel query using `#VarName#` renders WITHOUT error with the `defaultValue` substituted, and selecting a dropdown value re-filters the panel to exactly that value once the user presses **Search** (the dropdown does not auto-refresh the view). Example panel: `dataSource.name=#SrcName#` with facet `dataSource.name`, defaultValue `"*"`. When demoing, press Search after changing the dropdown.
 
 Flat dashboard example (the only context where `#VarName#` works):
 

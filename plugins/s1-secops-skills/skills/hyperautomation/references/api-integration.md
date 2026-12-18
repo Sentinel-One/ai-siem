@@ -82,13 +82,11 @@ All POST request bodies follow the S1 envelope pattern:
 
 All scope-filtering query params are **plural**: `accountIds`, `siteIds`, `groupIds`.
 
-### ⚠️ Common scope-param pitfall
+### ⚠️ Common scope-param mistake
 
-You will see two different scope-filter shapes in SentinelOne tutorials and
-Slack snippets. Only the **plural query-string** shape works on the
-Hyperautomation API. The other variants all return `HTTP 403 "Insufficient
-permissions"`, a misleading error that looks like a missing role, but is
-actually a wrong parameter name.
+You will see several scope-filter shapes in examples. On the Hyperautomation API, use the
+**plural query-string** shape (or the body `filter`). The other variants return `HTTP 403
+"Insufficient permissions"`; here that 403 means a wrong parameter name, not a missing role.
 
 | Shape | Result |
 |---|---|
@@ -113,12 +111,6 @@ problem**.
 
 **Permission**: `Hyper Automate.workflowsCreateEdit`
 
-<!-- Section reconstructed 2026-07-29: the original text was committed corrupted (garbled
-     interleaved lines) in every git revision. Rebuilt from the readable fragments,
-     references/workflow-schema.md, and the tenant-validated import client in
-     s1-secops-mcp/tools/hyperautomation.js. Re-validate details against a live tenant
-     before treating any single field name here as authoritative. -->
-
 **Query params** (at least one required to set scope):
 
 | Param | Type | Description |
@@ -128,7 +120,7 @@ problem**.
 | `groupIds` | string | Comma-separated group IDs |
 
 **Request body**: the workflow JSON wrapped in the standard S1 envelope,
-`{ "data": { <workflow object> } }` (this is what the validated import client sends).
+`{ "data": { <workflow object> } }` (this is what the `ha_import_workflow` tool sends).
 The workflow object is the same shape `export` produces; authored-from-scratch workflows
 need at minimum `name` (required, max 255 chars), `description`, and `actions`
 (see workflow-schema.md). Export-produced objects also carry scope and tenant metadata:
@@ -204,7 +196,7 @@ curl -s -H "Authorization: ApiToken $TOKEN" \
         | {id, version_id, name, state, activated_at}'
 ```
 
-Live-verified 2026-07-29: the response shape is `{"versions": [...]}` and versions are listed
+The response shape is `{"versions": [...]}` and versions are listed
 **newest-first**, so `.versions[0]` can be a NEWER inactive draft rather than the running
 version. Select on `state == "active"` (as above) when you want the activation-ready
 `version_id`; fall back to `[0]` only for never-activated workflows.
@@ -221,10 +213,9 @@ Sample response:
 }
 ```
 
-On at least some tenants, `GET /workflows/{workflow_id}` and
-`GET /workflow-import-export/export/{workflow_id}` return **HTTP 404** even for
-workflows that exist. Only the `/workflows/versions/list/{id}` path is guaranteed
-to work for post-import retrieval.
+`GET /workflows/{workflow_id}` and `GET /workflow-import-export/export/{workflow_id}` (without a
+`version_id`) can return **HTTP 404** for a workflow that exists. Use the
+`/workflows/versions/list/{id}` path for post-import retrieval.
 
 **Notes**:
 
@@ -244,31 +235,31 @@ to work for post-import retrieval.
 
 **Permission**: `Hyper Automate.workflowsCreateEdit`
 
-**Query params**: same as single import (`accountIds`, `siteIds`, `groupIds`)
+Imports several workflows in one call. Use it for bulk deployments.
 
-Accepts multiple workflow objects. Use for bulk deployments.
+**Body** (`multipart/form-data`):
 
-**Body params** (multipart/form-data):
-
-- `file` (required): the batch import file (workflow JSON or ZIP archive)
-- `filter` (required): JSON-encoded string. Send `{}` for "no filter".
-  ⚠️ Sending `filter` as an **empty string** (`""`) triggers a server-side
-  parse error that surfaces as **HTTP 500**, *not* HTTP 4xx. If you see a 500
-  on batch import, suspect the `filter` field first.
-- `body` (optional): `{ "data": {...}, "filter": {"type": "JsonPath"|"JsonSchema", "value": "..."} }`
+- `file` (required): a ZIP archive of workflow JSON files, each in the shape that
+  `GET .../workflow-import-export/export` returns (`name`, `description`, `actions`, `notes`).
+  A bare JSON file returns HTTP 400 "Invalid payload supplied".
+- `filter` (required): a JSON string carrying the target scope, for example
+  `{"accountIds": ["<accountId>"]}`. Scope goes here, not in query parameters: with `filter` set
+  to `{}`, an account-scoped token gets HTTP 403 "Insufficient permissions" even when the query
+  carries `accountIds`. An empty string returns 422 "Field required"; `accountIds` as a plain
+  string instead of a list returns 500.
 
 Example:
 
 ```bash
-curl -X POST "$S1_CONSOLE/web/api/v2.1/hyper-automate/api/public/workflow-import-export/import/batch?siteIds=$SITE_ID" \
+curl -X POST "$S1_CONSOLE/web/api/v2.1/hyper-automate/api/public/workflow-import-export/import/batch" \
   -H "Authorization: ApiToken $TOKEN" \
-  -F "file=@workflows.json;type=application/json" \
-  -F 'filter={};type=application/json'
+  -F "file=@workflows.zip;type=application/zip" \
+  -F "filter={\"accountIds\": [\"$ACCOUNT_ID\"]};type=application/json"
 ```
 
-**Responses**: `201` success, `422` validation error (missing field),
-`403` (real permission check; fires only after schema validation passes;
-don't trust a 500 from a malformed `filter` as evidence about permissions).
+**Responses**: `201` success (empty body: find the imported workflows by name in the workflow
+list), `400` file not a ZIP of workflow JSON, `403` scope missing or not allowed for the token,
+`422` missing field.
 
 ---
 
@@ -345,8 +336,8 @@ returns only action stubs (`id`, `integration_id`, `type`) with no `data`.
 | `siteIds` | string | Scope to site(s) |
 | `groupIds` | string | Scope to group(s) |
 
-Measured 2026-10-09: of the name filters tested, only `name__contains` is honoured. `name`,
-`search` and `query` are silently ignored and return the unfiltered page; the v1 base behaves the
+Of the name filters, only `name__contains` is honoured. `name`,
+`search` and `query` are not read and return the unfiltered page; the v1 base behaves the
 same. Each row is `{id, workflow: {...}, actions: [{id, integration_id, type}]}`: name, state,
 `version_id` and scope live under `row.workflow`, not at the top of the row.
 
@@ -410,10 +401,10 @@ to deactivate the currently active version (you do not need to look the version 
 
 **Body**: `{ "data": null }` or empty `{}`
 
-**Responses**: `204` success (no body), `422` validation error. Validated 2026-07-11: a bodyless
-`POST .../workflows/{id}/deactivate?siteIds=<id>` with no `version_id` returned `204`.
+**Responses**: `204` success (no body), `422` validation error. A bodyless
+`POST .../workflows/{id}/deactivate?siteIds=<id>` with no `version_id` returns `204`.
 
-Path variants (measured 2026-10-09): `POST /public/workflows/{id}/deactivate` (unversioned) and
+Path variants: `POST /public/workflows/{id}/deactivate` (unversioned) and
 `POST /hyper-automate/api/v1/workflows/{id}/{version_id}/deactivate` both return `204`. The
 versioned public paths `/public/workflows/{id}/{version_id}/deactivate` and `.../deactivation`
 return `404`.
@@ -432,7 +423,7 @@ importing user until it is published or activated.
 
 **Body**: none (bodyless POST; send `{}`).
 
-**Responses**: `204` success (no body). Validated 2026-06-13.
+**Responses**: `204` success (no body).
 
 ---
 
@@ -441,14 +432,12 @@ importing user until it is published or activated.
 `DELETE /hyper-automate/api/v1/workflows/{workflow_id}?accountIds=<acct>`
 
 Soft, recoverable delete (the UI offers a "Restore workflow" action). This is the correct delete
-mechanism. Validated end to end 2026-06-13 (import → publish → delete → gone from list).
+mechanism.
 
 **Deactivate an ACTIVE workflow before deleting it.** Deleting a running workflow returns
 `400 {"detail": "Active workflows cannot be archived"}`. The correct sequence for an active
 workflow is two calls: (1) deactivate it (section 8: `POST .../workflows/{id}/deactivate?siteIds=<id>`,
-returns `204`), then (2) `DELETE .../workflows/{id}?siteIds=<id>` (returns `204`). Validated
-2026-07-11 on two active watchdog flows: deactivate `204` then delete `204`; a direct delete of the
-still-active flow first returned the 400 above.
+returns `204`), then (2) `DELETE .../workflows/{id}?siteIds=<id>` (returns `204`).
 
 **Query params**: `accountIds` or `siteIds`, match where the workflow lives. A `404 "Object not
 found"` means the id is not under that scope (or already deleted).
@@ -457,7 +446,7 @@ found"` means the id is not under that scope (or already deleted).
 `workflow.scope_level` / `workflow.scope_id` belong to another site (see section 5).
 
 Delete exists only on the v1 base: `DELETE /hyper-automate/api/v1/workflows/{id}` works and
-`DELETE /hyper-automate/api/public/workflows/{id}` returns `404` (measured 2026-10-09).
+`DELETE /hyper-automate/api/public/workflows/{id}` returns `404`.
 
 **Responses**: `204` success (no body).
 
@@ -487,17 +476,17 @@ Delete exists only on the v1 base: `DELETE /hyper-automate/api/v1/workflows/{id}
 
 **Responses**: `201` success (returns the execution object with `id` and `state: "Running"`), `422` validation error, `400` for a workflow whose trigger cannot run on demand (below).
 
-> **Run-now needs the `data` object.** Measured 2026-10-09 on 2 consoles: `{"data": {}}` returned
-> `201`; an empty `{}` body returned a bare `500 {"detail":"Internal server error"}`, which reads
-> like a server fault rather than a malformed request; no body at all returned `422 "Field
+> **Run-now needs the `data` object.** `{"data": {}}` returned
+> `201`; an empty `{}` body returned a bare `500 {"detail":"Internal server error"}`, so treat
+> that 500 as a malformed request; no body at all returned `422 "Field
 > required"`. Always send at least `{"data": {}}`.
 >
 > **A `singularity_response_trigger` workflow cannot be run on demand.** Run-now returns `400
 > "On-demand execution is not supported for trigger type 'singularity_response_trigger'. Only
-> workflows with a manual or scheduled trigger can be run on demand."` (2 consoles). UAM
+> workflows with a manual or scheduled trigger can be run on demand."`. UAM
 > `alertAvailableActions` never lists such a workflow either (0 `MARKETPLACE` actions for the
 > workflow's own alert). It starts from alerts with `run_automatically: true` on a filter group:
-> measured, the workflow started 6 to 8 s after each matching alert, and the execution carried
+> the workflow starts 6 to 8 s after each matching alert, and the execution carried
 > `singularity_response_event_type: "alert"` and `singularity_response_event_id: <alert id>`.
 >
 > **Converting a response-trigger workflow to manual.** Swapping `action.type` to `manual_trigger`
@@ -511,14 +500,12 @@ Delete exists only on the v1 base: `DELETE /hyper-automate/api/v1/workflows/{id}
 > singularity-response-trigger test data for available attributes." Converting means rewriting every
 > `{{singularity-response-trigger.*}}` reference to the manual trigger's own input.
 >
-> **Run-now also works on a SCHEDULED-trigger workflow (validated 2026-06-22).** Despite the name
+> **Run-now also works on a SCHEDULED-trigger workflow.** Despite the name
 > "manual", `POST .../workflow-execution/manual/{id}/{version_id}?accountIds=<acct>` triggers an
 > active scheduled-trigger workflow immediately, no need to wait for its cron. The workflow must be
 > `state: "active"` (bind connections + activate first). Verify the run via the executions endpoints
 > below: poll `GET .../workflow-execution/{execution_id}` until `state` is `"Completed"`, then check
 > `executed_actions` (should equal the action count) and `error_actions` (empty = clean run).
-> Tenant-validated end to end: a CIDR-excluded LRQ + UAM alert flow ran via this endpoint in ~34s,
-> 10/10 actions, `error_actions: []`.
 
 ---
 
@@ -553,7 +540,7 @@ Delete exists only on the v1 base: `DELETE /hyper-automate/api/v1/workflows/{id}
 
 **Response** includes `data` (array) and `pagination: { nextCursor, totalItems }`. List rows carry
 `state` (not `status`) and no `error_actions`; only `GET /workflow-execution/{id}` (section 11)
-returns `error_actions` (measured 2026-10-09). `GET /v1/workflow-execution/{id}` returns the same
+returns `error_actions`. `GET /v1/workflow-execution/{id}` returns the same
 object. There is no route for action outputs (`/workflow-execution/{id}/output` and `/actions` are
 404 on both bases): one step's result is not readable on its own. Prove a run by its `state`,
 `error_actions` and side effects, or by the workflow's own output (next section).
@@ -652,14 +639,14 @@ Same body as Evaluate Expression. Returns a parsed breakdown of expression compo
 
 ---
 
-### 16. Integrations and connections (measured 2026-10-09)
+### 16. Integrations and connections
 
 Base `/hyper-automate/api/v1`. `GET /integrations/{integration_id}` returns the integration,
 including `default_connection_data`. `GET /connections` and `GET /integrations` return `405`;
 `GET /integrations/connections` returns `422` (the path segment is parsed as a UUID).
 `GET /connections/{id}` reads one connection; there is no plain list route at `/connections`.
 
-Connections CAN be created by API: `POST /connections?siteIds=<site>` returned `201` with the
+Connections CAN be created by API: `POST /connections?siteIds=<site>` returns `201` with the
 connection (`id`, `scope_level`, `site_name`) for this body:
 
 ```json
@@ -687,7 +674,7 @@ connection (`id`, `scope_level`, `site_name`) for this body:
 
 - Group: `PUT /web/api/v2.1/groups/{groupId}/move-agents`, body `{"filter":{"ids":["<agentId>"]}}`. Needs the `Groups.moveToGroup` permission and moves only agents already in the group's site. Success is HTTP **200** with `{"data":{"agentsMoved":1}}` (the API spec says 204). Check `status_code equals 200` AND `body.data.agentsMoved equals 1`; both inputs are numbers, so the literals compare normally.
 - `POST /agents/actions/move-to-group` does not exist (404, HTML error page).
-- Site: `POST /web/api/v2.1/agents/actions/move-to-site`, body `{"filter":{"ids":["<agentId>"]},"data":{"targetSiteId":"<siteId>"}}`. Needs Account or Global scope and the `Endpoints.moveToAnotherSite` permission. Wait briefly before a following group move, and make sure the target group belongs to the target site. The API spec documents HTTP 200; the response body has not been observed yet, so check the status code only.
+- Site: `POST /web/api/v2.1/agents/actions/move-to-site`, body `{"filter":{"ids":["<agentId>"]},"data":{"targetSiteId":"<siteId>"}}`. Needs Account or Global scope and the `Endpoints.moveToAnotherSite` permission. Wait briefly before a following group move, and make sure the target group belongs to the target site. The API spec documents HTTP 200 and does not define the response body, so check the status code only.
 - A `401 Authentication Failed` on a move is a connection credential problem (token or auth type), not a flow problem.
 
 ---
@@ -772,8 +759,8 @@ Common import `422` messages:
 
 When a workflow writes back to the alert that triggered it, add a note, set the analyst verdict,
 change status, assign an owner, or set a ticket id; use the **Unified Alerts GraphQL API**, not the
-legacy REST threats endpoints. The old `POST /web/api/v2.0/threats/*` note/verdict/status paths are
-**decommissioned and return HTTP 405.**
+REST threats endpoints. The `POST /web/api/v2.0/threats/*` note/verdict/status paths
+**return HTTP 405.**
 
 **Endpoint**: `POST {console}/web/api/v2.1/unifiedalerts/graphql`
 (in an `http_request` action, target `{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/unifiedalerts/graphql`).
@@ -791,7 +778,7 @@ the rest of the write-back actions, pass a different `id` in `actions[]`:
 | `S1/alert/assignUser` | assign an owner to the alert |
 | `S1/alert/setTicketId` | set an external ticket id |
 
-**Gotchas (each cost a live debugging cycle):**
+**Rules:**
 
 - **Enum values are UNQUOTED GraphQL literals**, not strings. `AnalystVerdict`:
   `FALSE_POSITIVE_BENIGN` / `TRUE_POSITIVE_MALWARE` / `UNDEFINED` / … ; `Status`:
@@ -800,12 +787,12 @@ the rest of the write-back actions, pass a different `id` in `actions[]`:
   `String`, so an `ID!` variable raises `VariableTypeMismatch`.
 - **`ContentType` enum** for `formattedNote.type` is `HTML | MARKDOWN | PLAIN_TEXT`. `MARKDOWN` renders
   headings, bold, tables, and links in the alert Notes panel; prefer it for rich evidence notes.
-- **Unknown or unavailable action ids come back as FAILURES, not silent no-ops.** The mutation returns
+- **Unknown or unavailable action ids come back as FAILURES, not no-ops.** The mutation returns
   HTTP 200 with the bad action under `actions[].failure` (`errorMessage: "No result returned by target
   service"`), NOT an empty `actions: []` and NOT under `skip`. Always check `actions[].failure` and
   `actions[].skip`, not just `success`: a wrong or deprecated id (e.g. `setAnalystVerdict` / `setStatus`,
   which are absent from the live catalog) fails here while the HTTP action still reports 200. Enumerate
-  the valid ids for an alert first via the `alertAvailableActions` query. (Live-validated 2026-07-24.)
+  the valid ids for an alert first via the `alertAvailableActions` query.
 - Writes are **eventually consistent (~5s)**: don't read-after-write immediately and assume failure.
 - **Availability depends on the caller's permissions AND the alert type.** A service-user token can
   be offered `statusUpdate` on a native STAR alert and not on one ingested via `POST /v1/alerts`,
@@ -827,26 +814,33 @@ results to the case: a note, a collaboration-space message, linked IOCs, a statu
 connection as the alert write-backs (`Bearer` and `ApiToken` both work). Payload:
 `{"query": "<operation>", "variables": { ... }}`.
 
-**Variable types** (verified live): every id is `ID!` (case, alert, scope, IOC, task, message ids),
+**Variable types**: every id is `ID!` (case, alert, scope, IOC, task, message ids),
 text is `String!`. A `String!` variable in an `ID!` position fails with `VariableTypeMismatch`.
 Variables work inside object literals, so pass workflow values as variables rather than splicing
 them into the query text:
 
 | Step | Query | Variables |
 |---|---|---|
-| Find the alert's case | `query q($a: ID!) { caseForAlert(alertId: $a) { id publicId status } }` | `{"a": "{{singularity-response-trigger.data.id}}"}`; `caseForAlert` is `null` when the alert is in no case |
+| Find the alert's case | `query q($a: ID!) { caseForAlert(alertId: $a) { id publicId status assignee { fullName } } }` | `{"a": "{{singularity-response-trigger.data.id}}"}`; `caseForAlert` is `null` when the alert is in no case |
 | Open a case from the alert | `mutation c($site: ID!, $name: String!, $alert: String!) { createCase(scope: { scopeIds: [$site], scopeType: SITE }, name: $name, severity: HIGH, alertFilterSelection: { alertFilters: { or: [{ and: [{ fieldId: "id", stringEqual: { value: $alert } }] }] } }) { id publicId } }` | `site` is the alert's site id; `alert` is a `String!` because it sits in a filter value |
 | Add a note | `mutation n($c: ID!, $t: String!, $h: String!) { createNote(caseId: $c, contentPlainText: $t, contentHtml: $h) }` | `contentHtml` is required; wrap plain text as `<p>…</p>` and keep `<`, `>`, `&` out of it or escape them |
 | Post a status message | `mutation m($c: ID!, $t: String!) { createSimpleCollaborationSpaceMessage(caseId: $c, content: $t) { message { id } errors { message } } }` | |
 | Link an IOC | `mutation k($c: ID!, $i: ID!, $v: String!, $t: String!) { linkIoCsToCase(caseId: $c, ioCs: [{ ioCId: $i, value: $v, type: $t }]) { linkedIoCIds } }` | `ioCId` is the Threat Intelligence IOC `uuid` (create it first with `POST /web/api/v2.1/threat-intelligence/iocs`) |
 | Close the case | `mutation s($c: String!, $acct: ID!, $r: String!) { updateCaseStatus(filter: { or: [{ and: [{ fieldId: "id", stringEqual: { value: $c } }] }] }, scope: { scopeIds: [$acct], scopeType: ACCOUNT }, status: CLOSED, closingInfo: { reason: $r }) { updatedCaseIds } }` | `closingInfo` is required for CLOSED; enums (`CLOSED`, `HIGH`, `SITE`) are unquoted literals |
 
-**Gotchas:**
+**Rules:**
 
 - **Case state and alert state are independent.** Closing the case does not resolve its alerts;
   add the alert write-backs (above) when both should change.
 - **An alert is in at most one case.** Check `caseForAlert` before `createCase`: an alert already
   in a case stays there and the new case is created without it.
+- **Leave SentinelOne MDR cases alone.** A case whose assignee is `SentinelOne MDR` was opened by
+  MDR, which owns its status, severity, verdict, assignee and alerts. Branch on
+  `caseForAlert.assignee.fullName` and, for an MDR case, write at most a note or a collaboration
+  message; never close, retriage, reassign or move alerts. Assigning a case to SentinelOne MDR does not open an MDR escalation. MDR cases are
+  GLOBAL: a connection whose token is scoped to one account or site does not see them, and
+  `caseForAlert` returns `null` for an alert in one, so do not open a new case on `null` alone when
+  the alert may be in MDR's hands.
 - **Mutation payload errors are data, not HTTP errors.** `createSimpleCollaborationSpaceMessage`,
   `addAlertsToCase` and the rule mutations return HTTP 200 with an `errors` list; branch on it.
 - Cases are opened asynchronously (`processingState` `CREATING_FROM_ALERTS` then `READY`, a few
@@ -878,7 +872,7 @@ render as native on the canvas, the vendor's `integration_id`.
   `connection_id` from the source tenant imports as `404 "connection not found"` in another tenant;
   leaving it `null` imports clean (the user binds the connection after import).
 - **Prefer NEW API endpoints over deprecated ones** for every native action, and verify the real
-  endpoint before wiring, deprecated paths can reject functions or return empty rows silently.
+  endpoint before wiring: deprecated paths can reject functions or return empty rows without an error.
 
 ---
 
@@ -886,11 +880,11 @@ render as native on the canvas, the vendor's `integration_id`.
 
 - **`GET {base}/workflow-import-export/export`** returns every workflow and is the fastest source of
   known-good templates: round-trip a member and bisect your nodes into it to debug a persistent import
-  `422`. The `ids` param is NOT honored (any value, including `ids=all`, returns ALL workflows because
-  the param is ignored); the real filter is **`workflow_ids=<comma-separated ids>`**, which returns only
+  `422`. The endpoint does not read an `ids` param (any value, including `ids=all`, returns ALL
+  workflows); the filter is **`workflow_ids=<comma-separated ids>`**, which returns only
   those workflows. A single-`workflow_ids` response is the raw `{name, description, actions, notes}` JSON
   envelope. (For the replace-in-place lifecycle, no in-place update: deactivate, delete, import,
-  activate, see sections 8, 8a, and 8b above.) Param behaviour live-validated 2026-07-24.
+  activate, see sections 8, 8a, and 8b above.)
 - **Per-action execution output is NOT exposed via the API** (the per-action output endpoints 404).
   Validate a deployed workflow by triggering it and reading the resulting alert notes / downstream side
   effects, not by inspecting action outputs over the API.

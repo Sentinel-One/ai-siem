@@ -3,6 +3,7 @@
  *
  * Auth patterns:
  *   Mgmt REST API   → Authorization: ApiToken <jwt>
+ *   SDL REST API    → Authorization: Bearer  <jwt>   (/sdl/v2/api/*, chosen by authHeaderFor)
  *   LRQ             → Authorization: Bearer  <jwt>   (same token, different prefix)
  *   Purple AI       → Authorization: ApiToken <jwt>   (POST /web/api/v2.1/graphql)
  *   UAM GraphQL     → Authorization: ApiToken <jwt>   (POST /web/api/v2.1/unifiedalerts/graphql)
@@ -12,6 +13,7 @@ import { randomBytes } from 'crypto';
 import { setTimeout as sleepLrq } from 'node:timers/promises';
 import { getCreds, setupHint } from './credentials.js';
 import { parseJsonExact } from './json.js';
+import { isPreSendError } from './http.js';
 import { scopeHeaders } from './sdl.js';
 import { excludeMetering, firstTopLevelPipe } from './metering.js';
 import { lrqScope, addSiteFilter, isAccountAccessRefusal } from './lrq-scope.js';
@@ -79,6 +81,22 @@ function safeUrl(path) {
   return u;
 }
 
+/**
+ * Authorization header for a resolved request URL. Two API families accept only
+ * "Bearer <token>": the SDL REST API under /sdl/v2/api/ (datatables, saved searches, LRQ),
+ * which answers "ApiToken" with HTTP 500 "Header must start with Bearer", and the console's
+ * saved table filters under /web/api/v2.1/saved-filters/ (Inventory and alert-table filters),
+ * which answer it with HTTP 401 "No token provided". Everything else on the console takes
+ * "ApiToken". Same token, same pinned origin; only the prefix differs. Decided on the parsed
+ * pathname, the URL that is actually fetched.
+ */
+export const SDL_REST_PREFIX = '/sdl/v2/api/';
+export const BEARER_PREFIXES = [SDL_REST_PREFIX, '/web/api/v2.1/saved-filters/'];
+export function authHeaderFor(u) {
+  const pathname = typeof u === 'string' ? new URL(u).pathname : u.pathname;
+  return BEARER_PREFIXES.some((p) => pathname.startsWith(p)) ? `Bearer ${jwt()}` : `ApiToken ${jwt()}`;
+}
+
 async function doFetch(url, opts, retries = 3, { allowRetry = null } = {}) {
   // Status-based retry is restricted to idempotent methods (GET/HEAD) unless the
   // caller opts in: a 5xx received after the server committed a write would
@@ -92,7 +110,10 @@ async function doFetch(url, opts, retries = 3, { allowRetry = null } = {}) {
     try {
       res = await fetch(url, opts);
     } catch (err) {
-      if (attempt === retries) throw err;
+      // A network error on a write may come after the server committed it, so a write is not
+      // re-sent unless the failure happened before the request reached the server (connection
+      // refused, DNS failure) or the caller opted in.
+      if (attempt === retries || !(methodRetryable || isPreSendError(err))) throw err;
       await sleep(delay);
       delay = Math.min(delay * 2, 8000);
       continue;
@@ -130,7 +151,7 @@ function sleep(ms) {
 
 // ─── Mgmt REST API ────────────────────────────────────────────────────────────
 
-/** GET /web/api/v2.1/<path> */
+/** GET <path> under /web/api/v2.1/ (ApiToken) or /sdl/v2/api/ (Bearer). */
 export async function apiGet(path, params = {}) {
   const u = safeUrl(path);
   for (const [k, v] of Object.entries(params)) {
@@ -139,56 +160,60 @@ export async function apiGet(path, params = {}) {
   return doFetch(u.toString(), {
     method: 'GET',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
   });
 }
 
-/** POST /web/api/v2.1/<path>.
+/** POST <path>; auth prefix chosen by authHeaderFor.
  *  Pass { allowRetry: true } ONLY for read-only POSTs (GraphQL queries, Purple AI
  *  launches, validate endpoints); mutating POSTs must not auto-retry on 5xx. */
 export async function apiPost(path, body = {}, { allowRetry = false } = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'POST',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
   }, 3, { allowRetry });
 }
 
-/** PUT /web/api/v2.1/<path> */
+/** PUT <path>; auth prefix chosen by authHeaderFor. */
 export async function apiPut(path, body = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'PUT',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
   });
 }
 
-/** DELETE /web/api/v2.1/<path> */
+/** DELETE <path>; auth prefix chosen by authHeaderFor. */
 export async function apiDelete(path, body = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'DELETE',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
   });
 }
 
-/** PATCH /web/api/v2.1/<path> */
+/** PATCH <path>; auth prefix chosen by authHeaderFor. */
 export async function apiPatch(path, body = {}) {
-  return doFetch(safeUrl(path).toString(), {
+  const u = safeUrl(path);
+  return doFetch(u.toString(), {
     method: 'PATCH',
     headers: {
-      Authorization: `ApiToken ${jwt()}`,
+      Authorization: authHeaderFor(u),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -214,7 +239,7 @@ export async function apiGetBinary(path, params = {}) {
     try {
       res = await fetch(u.toString(), {
         method: 'GET',
-        headers: { Authorization: `ApiToken ${jwt()}` },
+        headers: { Authorization: authHeaderFor(u) },
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       });
     } catch (e) {
@@ -254,6 +279,37 @@ export async function apiGetBinary(path, params = {}) {
       contentDisposition: res.headers.get('Content-Disposition') || '',
     };
   }
+}
+
+/**
+ * Console path of a link the console returned (an upload or download URL). The console gives
+ * these as paths such as /web/api/v2.2/private/fileupload/...; an absolute URL is accepted only
+ * on the console's own origin, so the token is never sent to another host.
+ */
+export function consolePath(link) {
+  const s = String(link || '');
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  let u;
+  try { u = new URL(s); } catch { throw new Error('the console returned a link that is not a URL'); }
+  if (u.origin !== new URL(base()).origin) throw new Error(`the console returned a link on another host (${u.origin}); refusing to send the token there`);
+  return u.pathname + u.search;
+}
+
+/**
+ * PUT raw bytes to a console path (case file uploads). Same origin pinning and auth choice as
+ * every other call. Sent once: an upload is a write and is not retried.
+ */
+export async function apiPutBinary(path, buffer, contentType) {
+  const u = safeUrl(path);
+  const res = await fetch(u.toString(), {
+    method: 'PUT',
+    headers: { Authorization: authHeaderFor(u), 'Content-Type': contentType || 'application/octet-stream' },
+    body: buffer,
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+  });
+  const text = await res.text().catch(() => '');
+  if (!res.ok) throw new Error(`S1 API PUT ${u.pathname.split('/').slice(0, 6).join('/')}/... → ${res.status}: ${text.slice(0, 300)}`);
+  return { status: res.status };
 }
 
 // ─── LRQ PowerQuery ───────────────────────────────────────────────────────────
@@ -375,11 +431,20 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
         pq: { query, resultType: 'TABLE' },
       };
   // What the caller asked for and how it was applied; returned with the result.
+  // No scope at all is tenant:true. On a token that reaches more than one account that is
+  // refused unless the caller asked for every account (scope null, from scope "all").
+  if (!lrqScopeInfo.resolved && scope !== null) {
+    const { assertUnscopedLrqAllowed } = await import('./scope-guard.js');
+    await assertUnscopedLrqAllowed();
+  }
+  const reach = (await import('./scope-guard.js')).peekReach();
   const scopeApplied = lrqScopeInfo.resolved
-    ? { scope: lrqScopeInfo.resolved, mode: 'accountIds', accountIds: launchBody.accountIds,
+    ? { scope: lrqScopeInfo.resolved, mode: 'accountIds', accountIds: launchBody.accountIds, accountCount: launchBody.accountIds.length,
+        ...(lrqScopeInfo.list ? { note: 'Account list: no S1-Scope header is sent, and without it | dataset and | lookup can find no lookup table. Use one account for a query that reads a lookup table.' } : {}),
         siteFilter: site.applied ? `site.id='${lrqScopeInfo.siteId}'` : null,
         ...(lrqScopeInfo.siteId ? { siteFilterApplied: site.applied ? site.reason : `none: ${site.reason}` } : {}) }
-    : { scope: null, mode: 'tenant', note: 'Unscoped: runs across every account this token can reach. Pass scope "<accountId>" or "<accountId>:<siteId>" to narrow.' };
+    : { scope: scope === null ? 'all' : null, mode: 'tenant', accountCount: reach?.known ? reach.accountCount : null,
+        note: 'Runs across every account this token can reach. Pass scope "<accountId>" or "<accountId>:<siteId>" to narrow.' };
   // Top-level scheme=edr (platform S-26.2.6): an unknown or wrongly cased EDR field is
   // HTTP 400 "Unknown EDR field" instead of a silent matchCount=0. It must be top level;
   // inside pq it is HTTP 400 "Invalid JSON". Correct fields return the same rows.
@@ -388,7 +453,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
   // S1-Scope is still sent. It narrows an account-level token, it is ignored for
   // event rows on a multi-account one (accountIds does that), and on every token it
   // picks which scope's copy of a lookup table `| dataset` / `| lookup` reads.
-  const scopeHdrs = scopeHeaders(scope);
+  const scopeHdrs = lrqScopeInfo.list ? {} : scopeHeaders(lrqScopeInfo.resolved ? lrqScopeInfo.resolved : scope);
 
   // Launch. A launch only creates a read-only query, so retrying a 429/5xx is
   // safe; measured limits put 429s on launches only (never polls or cancels).
@@ -431,9 +496,11 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
     if (!launchRes.ok) {
       const body = errText ?? await launchRes.text();
       if (isAccountAccessRefusal(launchRes.status, body) && launchBody.tenant === false) {
-        if (lrqScopeInfo.siteId && site.applied) {
+        const fallbackReach = (await import('./scope-guard.js')).peekReach();
+        if (lrqScopeInfo.siteId && site.applied && fallbackReach?.known && fallbackReach.accountCount <= 1) {
           // A site-level user cannot name the account. tenant:true covers only what
-          // the token can reach, and the site.id term still narrows to the site.
+          // the token can reach (one account at most, checked above), and the site.id
+          // term still narrows to the site.
           delete launchBody.accountIds;
           launchBody.tenant = true;
           scopeApplied.mode = 'tenant+siteFilter';
@@ -620,7 +687,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
 }
 
 // ─── Purple AI ────────────────────────────────────────────────────────────────
-// Reverse-engineered from live network traffic on usea1-acme.sentinelone.net.
+// Reverse-engineered from live network traffic on a lab console.
 //
 // Endpoints:
 //   Purple AI LLM  → POST /web/api/v2.1/graphql       (ApiToken auth)
@@ -629,7 +696,7 @@ export async function lrqRun(query, { startTime, endTime, hours = 24, maxRows = 
 // purpleLaunchQuery (1.6.0): a synchronous NATURAL_LANGUAGE query works with a console API
 // token when the request carries the same tenantDetails block twice, at request.tenantDetails and
 // at request.inputContent.tenantDetails (the shape the official Sentinel-One/purple-mcp sends).
-// Measured 2026-11-05 on usea1-purple: HTTP 200 in about 6 s, resultType POWER_QUERY for a hunt
+// Measured 2026-11-05 on a test tenant: HTTP 200 in about 6 s, resultType POWER_QUERY for a hunt
 // question and MESSAGE for a knowledge question. The 2026-05-03 attempt that failed with
 // AsimovError / SERVICE_ERROR sent a different request shape. aiInvestigation/run still needs a
 // browser session and is not exposed.
@@ -852,7 +919,7 @@ export async function uamListAlerts({
   searchText = null,       // fullText search across all fields
   // Time range: specify either ISO strings OR epoch ms; both become dateRange { from, to }
   startTime = null,        // ISO string "2026-05-03T07:32:00Z" or epoch ms number
-  endTime = null,          // ISO string or epoch ms; defaults to now when startTime is set
+  endTime = null,          // ISO string or epoch ms; defaults to now when startTime is set; needs startTime
   // Raw FilterInput list: overrides all convenience params above when provided
   filters = null,
   // UAM ScopeSelectorInput {scopeIds, scopeType}. Omitted = every account the token
@@ -878,14 +945,22 @@ export async function uamListAlerts({
     if (searchText) {
       builtFilters.push({ fieldId: 'alertName', match: { value: [searchText] } }); // fieldId '*' is rejected live; alertName verified 2026-10-08
     }
-    if (startTime !== null) {
-      // Convert ISO string to epoch ms if needed
-      const fromMs = typeof startTime === 'number' ? startTime : new Date(startTime).getTime();
-      const toMs = endTime
-        ? (typeof endTime === 'number' ? endTime : new Date(endTime).getTime())
-        : Date.now();
+    const given = v => v !== null && v !== undefined && v !== '';
+    if (given(endTime) && !given(startTime)) {
+      throw new Error('endTime needs startTime: pass both, or startTime alone (endTime then defaults to now).');
+    }
+    if (given(startTime)) {
+      // ISO-8601 string or epoch ms; anything that does not parse is refused, never sent as null.
+      const toMs = (v, name) => {
+        const ms = typeof v === 'number' ? v : new Date(v).getTime();
+        if (!Number.isFinite(ms)) throw new Error(`${name} is not an ISO-8601 time or epoch ms: ${String(v).slice(0, 60)}`);
+        return ms;
+      };
+      const fromMs = toMs(startTime, 'startTime');
+      const endMs = given(endTime) ? toMs(endTime, 'endTime') : Date.now();
+      if (fromMs > endMs) throw new Error('startTime is after endTime.');
       // Correct FilterInput field: dateTimeRange { start, end }, NOT dateRange, NOT date_range
-      builtFilters.push({ fieldId: 'detectedAt', dateTimeRange: { start: fromMs, end: toMs } });
+      builtFilters.push({ fieldId: 'detectedAt', dateTimeRange: { start: fromMs, end: endMs } });
     }
   }
 

@@ -3,28 +3,37 @@ Detection rule activate/deactivate lifecycle test, REVERSIBLE.
 
 Exercises the full enable/disable surface for BOTH rule types:
   - Scheduled (PowerQuery 2.0): queryType=scheduled, queryLang=2.0
-  - Events (legacy S1QL): queryType=events
+  - Events (S1QL): queryType=events
 
-For each type:
+Both rules live at ONE scope (a site or an account) and every call names it:
 
-    CREATE   POST   /web/api/v2.1/cloud-detection/rules  (status=Disabled)
-    ENABLE   PUT    /web/api/v2.1/cloud-detection/rules/enable
-    VERIFY_ON GET   confirm status is Active/Enabled (isLegacy=false for scheduled)
-    DISABLE  PUT    /web/api/v2.1/cloud-detection/rules/disable
-    VERIFY_OFF GET  confirm status is not Active
-    DELETE   DELETE /web/api/v2.1/cloud-detection/rules
-    VERIFY   GET    (expect 0 hits)
+    CREATE     POST   /web/api/v2.1/cloud-detection/rules          (status=Disabled, filter: <scope>)
+    READ       GET    ?ids=<id>&isLegacy=false&<scope>             (must return the rule)
+    ENABLE     PUT    /web/api/v2.1/cloud-detection/rules/enable   (filter: {ids, <scope>}, affected == 1)
+    VERIFY_ON  GET    poll until status is Active
+    DISABLE    PUT    /web/api/v2.1/cloud-detection/rules/disable  (filter: {ids, <scope>}, affected == 1)
+    VERIFY_OFF GET    poll until status is no longer Active
+    DELETE     DELETE /web/api/v2.1/cloud-detection/rules          (filter: {ids, <scope>}, affected == 1)
+    VERIFY     GET    ?ids=<id>&isLegacy=false&<scope>             (expect 0 hits)
 
-The scheduled rule runs on a 1440-minute (24h) window so even if it is
-briefly enabled it cannot fire within the test's lifetime. The events rule
-is never enabled with an alert-generating query. The site defaults to the
-first active site visible to the token; pass --site-id to override.
+A rule write or list that names no account or site is treated as global
+scope, and an account- or site-level token then gets a 403 or acts on 0
+rules. --site-id wins, then --account-id; with neither flag the token must
+reach exactly one account, which is used. READ proves the VERIFY read can see
+the rule, so an empty VERIFY means it is gone.
+
+A rule can take up to about 3 minutes to move from Activating to Active, so
+VERIFY_ON polls (--activate-timeout, default 300 s). The scheduled rule runs
+on a 1440-minute window with a threshold it cannot reach, and the events
+rule matches a process name that does not exist, so neither can raise an
+alert while enabled. A finally block disables and then deletes every rule
+the run created, so a failed step never leaves an Active rule behind.
 
 Usage
 -----
-    python tests/test_detection_rule_activate_lifecycle.py
     python tests/test_detection_rule_activate_lifecycle.py --site-id <id>
-    python tests/test_detection_rule_activate_lifecycle.py --keep
+    python tests/test_detection_rule_activate_lifecycle.py --account-id <id>
+    python tests/test_detection_rule_activate_lifecycle.py --site-id <id> --keep
 
 Exit code 0 on success, non-zero on any step failure.
 """
@@ -61,41 +70,49 @@ EVENTS_QUERY = (
     " AND ProcessName = \"zzz-smoke-test-does-not-exist.exe\""
 )
 
+Scope = Dict[str, List[str]]
+
+
+class StepError(RuntimeError):
+    def __init__(self, rc: int, msg: str):
+        super().__init__(msg)
+        self.rc = rc
+
 
 def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def _pick_account_id(client: S1Client) -> str:
-    resp = client.get("/web/api/v2.1/accounts", params={"limit": 1})
-    data = resp.get("data") or []
-    if not data:
-        raise RuntimeError("No accounts visible to this token")
-    return data[0]["id"]
-
-
-def _pick_site_id(client: S1Client) -> str:
-    resp = client.get("/web/api/v2.1/sites", params={"limit": 1, "state": "active"})
-    sites = (resp.get("data") or {}).get("sites") or []
-    if not sites:
-        raise RuntimeError("No active sites visible to this token")
-    return sites[0]["id"]
+def resolve_scope(client: S1Client, account_id: Optional[str],
+                  site_id: Optional[str]) -> Scope:
+    if site_id:
+        return {"siteIds": [site_id]}
+    if account_id:
+        return {"accountIds": [account_id]}
+    resp = client.get("/web/api/v2.1/accounts", params={"limit": 2})
+    accts = resp.get("data") or []
+    total = (resp.get("pagination") or {}).get("totalItems") or len(accts)
+    if total != 1:
+        raise SystemExit(f"token reaches {total} accounts: pass --site-id or --account-id")
+    return {"accountIds": [accts[0]["id"]]}
 
 
 # ---------------------------------------------------------------------------
 # CREATE helpers
 # ---------------------------------------------------------------------------
 
-def create_scheduled_rule(client: S1Client, name: str, site_id: str,
-                           account_id: str) -> Dict[str, Any]:
+def create_scheduled_rule(client: S1Client, name: str, scope: Scope) -> Dict[str, Any]:
     body = {
         "data": {
             "name": name,
+            "description": f"Smoke test. run_tag={RUN_TAG}. Safe to delete.",
             "queryType": "scheduled",
             "queryLang": "2.0",         # required, HTTP 400 without it
             "severity": "Low",
             "expirationMode": "Permanent",
             "status": "Disabled",
+            "treatAsThreat": "UNDEFINED",
+            "networkQuarantine": False,
             "scheduledParams": {
                 "query": SCHEDULED_QUERY,
                 "runIntervalMinutes": 1440,     # 24h, never fires during test
@@ -105,16 +122,16 @@ def create_scheduled_rule(client: S1Client, name: str, site_id: str,
                 "disableStreaksLogic": False,
             },
         },
-        "filter": {"siteIds": [site_id]},
+        "filter": dict(scope),
     }
     resp = client.post(RULES_BASE, json_body=body)
     data = resp.get("data") or {}
     if not data.get("id"):
-        raise RuntimeError(f"CREATE (scheduled) returned no id. Response: {resp}")
+        raise RuntimeError(f"CREATE (scheduled) returned no id. Response keys: {sorted(resp)}")
     return data
 
 
-def create_events_rule(client: S1Client, name: str, account_id: str) -> Dict[str, Any]:
+def create_events_rule(client: S1Client, name: str, scope: Scope) -> Dict[str, Any]:
     body = {
         "data": {
             "name": name,
@@ -125,122 +142,150 @@ def create_events_rule(client: S1Client, name: str, account_id: str) -> Dict[str
             "status": "Disabled",
             "s1ql": EVENTS_QUERY,
         },
-        "filter": {"accountIds": [account_id]},
+        "filter": dict(scope),
     }
     resp = client.post(RULES_BASE, json_body=body)
     data = resp.get("data") or {}
     if not data.get("id"):
-        raise RuntimeError(f"CREATE (events) returned no id. Response: {resp}")
+        raise RuntimeError(f"CREATE (events) returned no id. Response keys: {sorted(resp)}")
     return data
 
 
 # ---------------------------------------------------------------------------
-# ENABLE / DISABLE
+# ENABLE / DISABLE / GET / DELETE (isLegacy is a GET parameter only)
 # ---------------------------------------------------------------------------
 
-def enable_rule(client: S1Client, rule_id: str, site_id: str) -> Dict[str, Any]:
+def enable_rule(client: S1Client, rule_id: str, scope: Scope) -> Dict[str, Any]:
     return client.put(f"{RULES_BASE}/enable",
-                      json_body={"filter": {"ids": [rule_id], "siteIds": [site_id]}})
+                      json_body={"filter": {"ids": [rule_id], **scope}})
 
 
-def disable_rule(client: S1Client, rule_id: str, site_id: str) -> Dict[str, Any]:
+def disable_rule(client: S1Client, rule_id: str, scope: Scope) -> Dict[str, Any]:
     return client.put(f"{RULES_BASE}/disable",
-                      json_body={"filter": {"ids": [rule_id], "siteIds": [site_id]}})
+                      json_body={"filter": {"ids": [rule_id], **scope}})
 
 
-# ---------------------------------------------------------------------------
-# GET / DELETE / VERIFY
-# ---------------------------------------------------------------------------
-
-def get_rule(client: S1Client, rule_id: str, site_id: str,
-             is_scheduled: bool = False) -> Optional[Dict[str, Any]]:
-    params: Dict[str, Any] = {"ids": rule_id, "siteIds": site_id}
-    if is_scheduled:
-        params["isLegacy"] = "false"   # required for scheduled rules
+def get_rule(client: S1Client, rule_id: str, scope: Scope) -> Optional[Dict[str, Any]]:
+    params: Dict[str, Any] = {"ids": rule_id, "isLegacy": "false"}
+    params.update({k: ",".join(v) for k, v in scope.items()})
     resp = client.get(RULES_BASE, params=params)
-    items = resp.get("data") or []
-    return items[0] if items else None
+    return next((r for r in (resp.get("data") or []) if r.get("id") == rule_id), None)
 
 
-def delete_rule(client: S1Client, rule_id: str, account_id: str) -> Dict[str, Any]:
-    body = {"filter": {"ids": [rule_id], "accountIds": [account_id]}}
-    return client.delete(RULES_BASE, json_body=body)
+def delete_rule(client: S1Client, rule_id: str, scope: Scope) -> Dict[str, Any]:
+    return client.delete(RULES_BASE, json_body={"filter": {"ids": [rule_id], **scope}})
+
+
+def _affected(resp: Dict[str, Any]) -> Any:
+    return (resp.get("data") or {}).get("affected")
+
+
+def _status(rule: Optional[Dict[str, Any]]) -> str:
+    return ((rule or {}).get("status") or "").lower()
+
+
+def _poll_status(client: S1Client, rule_id: str, scope: Scope, done, timeout: int) -> str:
+    """Poll the rule's status until done(status) is true or timeout; return the last status."""
+    deadline = time.time() + timeout
+    wait = 2
+    while True:
+        status = _status(get_rule(client, rule_id, scope))
+        if done(status) or time.time() >= deadline:
+            return status
+        time.sleep(wait)
+        wait = min(wait * 1.5, 15)
 
 
 # ---------------------------------------------------------------------------
 # Per-rule lifecycle
 # ---------------------------------------------------------------------------
 
-def run_rule_lifecycle(client: S1Client, label: str, rule_id: str,
-                       site_id: str, account_id: str,
-                       is_scheduled: bool, keep: bool) -> int:
-    """Returns 0 on success, non-zero on failure. Cleans up unless keep=True."""
+def run_rule_lifecycle(client: S1Client, label: str, rule_id: str, scope: Scope,
+                       keep: bool, activate_timeout: int) -> None:
+    """Raises StepError on any failure. Leaves cleanup of a failed rule to the caller."""
+    # READ
+    rule = get_rule(client, rule_id, scope)
+    if not rule:
+        raise StepError(9, f"[{label}] READ FAILED: rule not returned by ids at its scope")
+    _log(f"[{label}] READ ok: status={_status(rule)!r}")
 
     # ENABLE
     _log(f"[{label}] ENABLE: PUT {RULES_BASE}/enable")
     try:
-        en_resp = enable_rule(client, rule_id, site_id)
+        affected = _affected(enable_rule(client, rule_id, scope))
     except S1APIError as e:
-        _log(f"[{label}] ENABLE FAILED: HTTP {e.status} {e}")
-        _log(f"[{label}] Manual cleanup: rule_id={rule_id}")
-        return 10
-    affected = (en_resp.get("data") or {}).get("affected")
+        raise StepError(10, f"[{label}] ENABLE FAILED: HTTP {e.status} {e}")
+    if affected != 1:
+        raise StepError(10, f"[{label}] ENABLE FAILED: affected={affected}, expected 1")
     _log(f"[{label}] ENABLE ok: affected={affected}")
 
-    # VERIFY ON
-    # "activating" is the transitional status immediately after enable, fully valid.
-    # The rule moves to "active" after a short delay. Accept both.
-    time.sleep(1)
-    rule = get_rule(client, rule_id, site_id, is_scheduled)
-    status = (rule or {}).get("status", "").lower()
-    if status not in ("active", "enabled", "activating"):
-        _log(f"[{label}] VERIFY_ON: unexpected status {status!r} (expected active/activating/enabled)")
-    else:
-        _log(f"[{label}] VERIFY_ON ok: status={status!r}")
+    # VERIFY ON: "activating" is the transitional status; wait for "active".
+    t0 = time.time()
+    status = _poll_status(client, rule_id, scope, lambda s: s == "active", activate_timeout)
+    if status != "active":
+        raise StepError(10, f"[{label}] VERIFY_ON FAILED: status={status!r} after "
+                            f"{int(time.time() - t0)}s (expected 'active')")
+    _log(f"[{label}] VERIFY_ON ok: status={status!r} after {int(time.time() - t0)}s")
 
     # DISABLE
     _log(f"[{label}] DISABLE: PUT {RULES_BASE}/disable")
     try:
-        dis_resp = disable_rule(client, rule_id, site_id)
+        affected = _affected(disable_rule(client, rule_id, scope))
     except S1APIError as e:
-        _log(f"[{label}] DISABLE FAILED: HTTP {e.status} {e}")
-        _log(f"[{label}] Manual cleanup: rule_id={rule_id}")
-        return 11
-    affected = (dis_resp.get("data") or {}).get("affected")
+        raise StepError(11, f"[{label}] DISABLE FAILED: HTTP {e.status} {e}")
+    if affected != 1:
+        raise StepError(11, f"[{label}] DISABLE FAILED: affected={affected}, expected 1")
     _log(f"[{label}] DISABLE ok: affected={affected}")
 
     # VERIFY OFF
-    time.sleep(1)
-    rule = get_rule(client, rule_id, site_id, is_scheduled)
-    status = (rule or {}).get("status", "").lower()
-    if status in ("active", "enabled"):
-        _log(f"[{label}] VERIFY_OFF: rule still active after disable, status={status!r}")
-    else:
-        _log(f"[{label}] VERIFY_OFF ok: status={status!r}")
+    status = _poll_status(client, rule_id, scope,
+                          lambda s: s not in ("active", "activating", "enabled"), 60)
+    if status in ("active", "activating", "enabled", ""):
+        raise StepError(11, f"[{label}] VERIFY_OFF FAILED: status={status!r} after disable")
+    _log(f"[{label}] VERIFY_OFF ok: status={status!r}")
 
     if keep:
-        _log(f"[{label}] KEEP flag set. Leaving rule {rule_id}")
-        return 0
+        _log(f"[{label}] KEEP flag set. Leaving rule {rule_id} (disabled)")
+        return
 
     # DELETE
     _log(f"[{label}] DELETE: rule_id={rule_id}")
     try:
-        del_resp = delete_rule(client, rule_id, account_id)
+        affected = _affected(delete_rule(client, rule_id, scope))
     except S1APIError as e:
-        _log(f"[{label}] DELETE FAILED: HTTP {e.status} {e}")
-        _log(f"[{label}] Manual cleanup: rule_id={rule_id}")
-        return 12
-    affected = (del_resp.get("data") or {}).get("affected")
+        raise StepError(12, f"[{label}] DELETE FAILED: HTTP {e.status} {e}")
+    if affected != 1:
+        raise StepError(12, f"[{label}] DELETE FAILED: affected={affected}, expected 1")
     _log(f"[{label}] DELETE ok: affected={affected}")
 
-    # VERIFY GONE
+    # VERIFY GONE (the same ids read returned the rule at READ)
     time.sleep(1)
-    rule = get_rule(client, rule_id, site_id, is_scheduled)
-    if rule:
-        _log(f"[{label}] VERIFY_GONE FAILED: rule still present after delete")
-        return 13
+    if get_rule(client, rule_id, scope):
+        raise StepError(13, f"[{label}] VERIFY_GONE FAILED: rule still present after delete")
     _log(f"[{label}] VERIFY_GONE ok: rule removed")
-    return 0
+
+
+def cleanup_rule(client: S1Client, label: str, rule_id: str, scope: Scope) -> bool:
+    """Disable, then delete, then confirm absence. Returns True when the rule is gone."""
+    _log(f"[{label}] CLEANUP (finally): disable then delete rule {rule_id}")
+    try:
+        disable_rule(client, rule_id, scope)
+    except Exception as e:  # noqa: BLE001 - still try the delete
+        _log(f"[{label}] CLEANUP disable raised {e}")
+    for attempt in (1, 2):
+        try:
+            delete_rule(client, rule_id, scope)
+        except Exception as e:  # noqa: BLE001 - report, never mask
+            _log(f"[{label}] CLEANUP delete attempt {attempt} raised {e}")
+        time.sleep(1)
+        try:
+            if not get_rule(client, rule_id, scope):
+                _log(f"[{label}] CLEANUP ok: rule absent")
+                return True
+        except Exception as e:  # noqa: BLE001
+            _log(f"[{label}] CLEANUP read raised {e}")
+    _log(f"[{label}] CLEANUP FAILED. Manual cleanup: disable and delete rule_id={rule_id}")
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -249,68 +294,43 @@ def run_rule_lifecycle(client: S1Client, label: str, rule_id: str,
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--site-id", default=None,
-                    help="site to scope rules to (default: first active site "
-                         "visible to the token)")
+    ap.add_argument("--site-id", default=None, help="create both rules at this site")
+    ap.add_argument("--account-id", default=None, help="create both rules at this account")
+    ap.add_argument("--activate-timeout", type=int, default=300,
+                    help="seconds to wait for a rule to become Active (default 300)")
     ap.add_argument("--keep", action="store_true", help="skip delete after run")
     args = ap.parse_args()
 
     client = S1Client(timeout=30)
-
-    # Resolve site ID: explicit flag wins; otherwise pick the first active
-    # site visible to this token (mirrors test_scheduled_report_lifecycle.py).
-    if args.site_id:
-        site_id = args.site_id
-    else:
-        try:
-            site_id = _pick_site_id(client)
-        except Exception as e:
-            _log(f"site resolution failed: {e}")
-            return 1
-    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}  site_id={site_id}")
-
-    try:
-        account_id = _pick_account_id(client)
-    except Exception as e:
-        _log(f"Could not resolve account ID: {e}")
-        return 1
-    _log(f"account_id={account_id}")
+    scope = resolve_scope(client, args.account_id, args.site_id)
+    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}  scope={sorted(scope)[0]}")
 
     overall = 0
-
-    # ---- Scheduled rule ----
-    sched_name = f"{RUN_TAG}-sched-act"
-    _log(f"=== SCHEDULED RULE: {sched_name} ===")
-    try:
-        sched = create_scheduled_rule(client, sched_name, site_id, account_id)
-    except S1APIError as e:
-        _log(f"CREATE (scheduled) FAILED: HTTP {e.status} {e}")
-        overall = max(overall, 2)
-        sched = None
-    if sched:
-        sched_id = sched["id"]
-        _log(f"CREATE (scheduled) ok: rule_id={sched_id}")
-        rc = run_rule_lifecycle(client, "scheduled", sched_id, site_id,
-                                account_id, is_scheduled=True, keep=args.keep)
-        if rc:
-            overall = max(overall, rc)
-
-    # ---- Events rule ----
-    events_name = f"{RUN_TAG}-events-act"
-    _log(f"=== EVENTS RULE: {events_name} ===")
-    try:
-        evts = create_events_rule(client, events_name, account_id)
-    except S1APIError as e:
-        _log(f"CREATE (events) FAILED: HTTP {e.status} {e}")
-        overall = max(overall, 2)
-        evts = None
-    if evts:
-        evts_id = evts["id"]
-        _log(f"CREATE (events) ok: rule_id={evts_id}")
-        rc = run_rule_lifecycle(client, "events", evts_id, site_id,
-                                account_id, is_scheduled=False, keep=args.keep)
-        if rc:
-            overall = max(overall, rc)
+    for label, suffix, create in (
+        ("scheduled", "sched-act", create_scheduled_rule),
+        ("events", "events-act", create_events_rule),
+    ):
+        name = f"{RUN_TAG}-{suffix}"
+        _log(f"=== {label.upper()} RULE: {name} ===")
+        try:
+            rule_id = create(client, name, scope)["id"]
+        except S1APIError as e:
+            _log(f"CREATE ({label}) FAILED: HTTP {e.status} {e}")
+            overall = max(overall, 2)
+            continue
+        _log(f"CREATE ({label}) ok: rule_id={rule_id}")
+        finished = False
+        try:
+            run_rule_lifecycle(client, label, rule_id, scope, args.keep,
+                               args.activate_timeout)
+            finished = True
+        except StepError as e:
+            _log(str(e))
+            overall = max(overall, e.rc)
+        finally:
+            if not finished:
+                if not cleanup_rule(client, label, rule_id, scope):
+                    overall = max(overall, 14)
 
     if overall == 0:
         _log("Detection rule activate lifecycle: ALL OK (scheduled + events)")

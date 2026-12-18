@@ -82,7 +82,7 @@ python scripts/sdl_cli.py delete-config-file --name /datatables/Stale
 
 The CLI subcommands are `config-files`, `config-file`, `put-config-file`, `delete-config-file`, `query`, `power-query`, `facet-query`, `numeric-query`, and `timeseries-query`. The legacy `list-files` / `get-file` / `put-file` subcommands remain but use the incomplete REST surface; prefer the `config-*` set.
 
-**Log/event ingestion is not part of this CLI.** The former `upload-logs` and `add-events` subcommands were removed when ingestion moved to the event collector. To ingest raw logs or events, use the `hec_ingest` tool in `s1-secops-mcp` (posts to `S1_HEC_INGEST_URL` and applies a named parser via `sourcetype`). It authenticates with an SDL Log Write Key in `S1_HEC_TOKEN`, not the console API token, and the key's own scope fixes the ingest destination.
+**Log/event ingestion is not part of this CLI.** To ingest raw logs or events, use the `hec_ingest` tool in `s1-secops-mcp` (posts to `S1_HEC_INGEST_URL` and applies a named parser via `sourcetype`). It authenticates with an SDL Log Write Key in `S1_HEC_TOKEN`, not the console API token, and the key's own scope fixes the ingest destination.
 
 ## Python (host only)
 
@@ -118,7 +118,7 @@ The client reads credentials from the environment or the OS keychain, retries on
 - `scripts/sdl_client.py`: host-only `SDLClient` (console token, `Bearer` auth, retries, `iter_query` pagination, GraphQL config-file operations)
 - `scripts/sdl_cli.py`: shell CLI covering every method
 - `references/methods.md`: per-method reference (params, defaults, response shape, field requirements)
-- `references/auth_and_limits.md`: key matrix, console-token + S1-Scope rules, CPU leaky-bucket model, daily caps, 2026-03-19 8 QPS cap
+- `references/auth_and_limits.md`: key matrix, console-token + S1-Scope rules, CPU leaky-bucket model, daily caps, 8 QPS query cap
 - `references/integration_patterns.md`: ingestion moved to HEC (pointer)
 - `tests/smoke_test.py`: end-to-end test that hits every method
 

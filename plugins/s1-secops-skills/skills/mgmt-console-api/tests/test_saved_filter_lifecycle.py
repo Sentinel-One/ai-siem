@@ -5,21 +5,27 @@ Demonstrates that the skill can exercise CREATE → UPDATE → LIST → DELETE �
 VERIFY for a console "saved filter" (Filters tag) without leaving state
 behind.
 
-    CREATE  POST   /web/api/v2.1/filters                     (body: {data: {name, filterFields}})
-    LIST    GET    /web/api/v2.1/filters?name__contains=<run_tag>
-    UPDATE  PUT    /web/api/v2.1/filters/{filter_id}         (body: {data: {name}})
+    CREATE  POST   /web/api/v2.1/filters      (body: {data: {name, filterFields}, filter: {accountIds|siteIds}})
+    LIST    GET    /web/api/v2.1/filters?ids=<id>&accountIds|siteIds=<scope>
+    UPDATE  PUT    /web/api/v2.1/filters/{filter_id}
     DELETE  DELETE /web/api/v2.1/filters/{filter_id}
-    VERIFY  GET    /web/api/v2.1/filters?name__contains=<run_tag>
+    VERIFY  GET    /web/api/v2.1/filters?ids=<id>&accountIds|siteIds=<scope>
 
-A saved filter is a personal saved-search definition; no protection impact,
-no detection impact, no other user can see it. This is the lowest blast-
-radius content-create path in the REST API. Safe to run on any shared
-tenant at any time.
+A saved filter is an Endpoints saved-search definition filed at the account or
+site it is created in. It has no protection or detection impact.
+
+The create MUST name its scope in a top-level `filter` (accountIds or siteIds).
+Without it the console treats the create as global scope: an account- or
+site-level token gets HTTP 403 4030020 "This operation is limited to Admin
+users", even when its role is Admin.
 
 Usage
 -----
-    python tests/test_saved_filter_lifecycle.py
-    python tests/test_saved_filter_lifecycle.py --keep    # leave the filter
+    python tests/test_saved_filter_lifecycle.py --site-id <site id>
+    python tests/test_saved_filter_lifecycle.py --account-id <account id>
+    python tests/test_saved_filter_lifecycle.py --site-id <id> --keep    # leave the filter
+
+With neither flag, the token must reach exactly one account, which is used.
 
 Exit code 0 on full round-trip success, non-zero on any step failure.
 """
@@ -47,7 +53,7 @@ def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def create_filter(client: S1Client, name: str) -> str:
+def create_filter(client: S1Client, name: str, scope: Dict[str, list]) -> str:
     # Minimal non-matching filter: a harmless UUID that won't match any agent.
     body = {
         "data": {
@@ -56,6 +62,7 @@ def create_filter(client: S1Client, name: str) -> str:
                 "computerName__contains": f"zz-no-match-{uuid.uuid4().hex[:6]}",
             },
         },
+        "filter": scope,
     }
     resp = client.post("/web/api/v2.1/filters", json_body=body)
     data = resp.get("data") or {}
@@ -77,14 +84,23 @@ def update_filter(client: S1Client, filter_id: str, new_name: str) -> None:
     client.put(f"/web/api/v2.1/filters/{filter_id}", json_body=body)
 
 
-def list_by_name_contains(client: S1Client, needle: str) -> list:
-    out = []
-    for item in client.iter_items(
-        "/web/api/v2.1/filters",
-        params={"name__contains": needle, "limit": 50},
-    ):
-        out.append(item)
-    return out
+def list_by_id(client: S1Client, filter_id: str, scope: Dict[str, list]) -> list:
+    params = {"ids": filter_id, "limit": 50}
+    params.update({k: ",".join(v) for k, v in scope.items()})
+    return list(client.iter_items("/web/api/v2.1/filters", params=params))
+
+
+def resolve_scope(client: S1Client, account_id: Optional[str], site_id: Optional[str]) -> Dict[str, list]:
+    if site_id:
+        return {"siteIds": [site_id]}
+    if account_id:
+        return {"accountIds": [account_id]}
+    resp = client.get("/web/api/v2.1/accounts", params={"limit": 2})
+    accts = resp.get("data") or []
+    total = (resp.get("pagination") or {}).get("totalItems") or len(accts)
+    if total != 1:
+        raise SystemExit(f"token reaches {total} accounts: pass --site-id or --account-id")
+    return {"accountIds": [accts[0]["id"]]}
 
 
 def delete_filter(client: S1Client, filter_id: str) -> Dict[str, Any]:
@@ -95,26 +111,29 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--keep", action="store_true",
                     help="do not delete the test filter after")
+    ap.add_argument("--account-id", help="create the filter at this account")
+    ap.add_argument("--site-id", help="create the filter at this site")
     args = ap.parse_args()
 
     client = S1Client(timeout=30)
-    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}")
+    scope = resolve_scope(client, args.account_id, args.site_id)
+    _log(f"tenant={client.base_url}  run_tag={RUN_TAG}  scope={sorted(scope)[0]}")
 
     # --- 1. CREATE ---
     _log(f"CREATE: POST /filters name={FILTER_NAME!r}")
     try:
-        fid = create_filter(client, FILTER_NAME)
+        fid = create_filter(client, FILTER_NAME, scope)
     except S1APIError as e:
         _log(f"CREATE FAILED: HTTP {e.status} {e}")
         return 2
     _log(f"CREATE ok: filter_id={fid}")
 
-    # --- 2. LIST (name__contains) ---
+    # --- 2. LIST (ids, at the same scope) ---
     time.sleep(1)
-    _log(f"LIST: filters where name__contains={RUN_TAG!r}")
-    hits = list_by_name_contains(client, RUN_TAG)
-    if not any(h.get("id") == fid for h in hits):
-        _log(f"LIST FAILED: created filter {fid} not surfaced by name__contains filter")
+    _log(f"LIST: filters where ids={fid}")
+    hits = list_by_id(client, fid, scope)
+    if not any(h.get("id") == fid for h in hits) or not any(h.get("name") == FILTER_NAME for h in hits):
+        _log(f"LIST FAILED: created filter {fid} not listed at its scope")
         _log(f"Hits ({len(hits)}): {[h.get('id') for h in hits]}")
         # don't bail out: cleanup below will still remove it
         list_ok = False
@@ -150,7 +169,7 @@ def main() -> int:
 
     # --- 5. VERIFY ---
     time.sleep(1)
-    remaining = [h for h in list_by_name_contains(client, RUN_TAG)
+    remaining = [h for h in list_by_id(client, fid, scope)
                  if h.get("id") == fid]
     if remaining:
         _log(f"VERIFY FAILED: filter {fid} still present after delete")
@@ -158,9 +177,8 @@ def main() -> int:
     _log("VERIFY ok: filter removed")
 
     if not list_ok:
-        _log("NOTE: LIST stage flagged a consistency issue earlier; "
-             "CREATE/UPDATE/DELETE/VERIFY still passed. Returning 0 but "
-             "investigate name__contains search indexing if this repeats.")
+        _log("LIST stage failed earlier: the created filter was not listed at its scope.")
+        return 6
 
     _log("Saved-filter lifecycle: CREATE → LIST → UPDATE → DELETE → VERIFY, ALL OK")
     return 0

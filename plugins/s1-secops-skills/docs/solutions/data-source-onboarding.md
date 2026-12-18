@@ -28,6 +28,7 @@ Name a source and that is enough to start. Example prompts:
 - *"Onboard Okta"*
 - *"Bring our new FortiGate firewall source into AI SIEM and build detections and a dashboard"*
 - *"Set up detections and a dashboard for the Zscaler source"*
+- *"Onboard cisco_meraki and add the response automation that VirusTotal-checks the destination, then blocks the IOC and quarantines the source host on a malicious verdict"*
 
 The skill discovers everything else and asks only one question: where to deploy the detections and
 the Hyperautomation flow (which site or account scope). It previews the parser, dashboard,
@@ -63,7 +64,7 @@ exist), a `<prefix> Overview` dashboard, a set of STAR scheduled PowerQuery dete
 draft unless you ask to enable them), and a SOC threat-response Hyperautomation playbook
 (imported deactivated, with VirusTotal-gated containment).
 
-## Notes and gotchas
+## Notes
 
 - A source with no `dataSource.name` is not empty, it is un-normalised; find it by `parser=`.
 - Field placement varies by parser and connector version: the playbook lists the field checks to run for common third-party sources before a detection or panel reads them.
@@ -77,8 +78,8 @@ draft unless you ask to enable them), and a SOC threat-response Hyperautomation 
   webhook before activating. Containment is gated on a VirusTotal-malicious verdict, never on the
   detection alone.
 - HA import needs the **Hyper Automate.write** scope and a scope on the URL: `?accountIds=<acct>`
-  for an account-level import or `?siteIds=<site>` for a site; with no scope it returns a misleading
-  `403`. To make an imported draft visible to the team without running it, call the publish endpoint
+  for an account-level import or `?siteIds=<site>` for a site; with no scope it returns `403`, even
+  when the token has the right permission. To make an imported draft visible to the team without running it, call the publish endpoint
   (`POST /hyper-automate/api/v1/workflows/{id}/publish`, returns `204`), it becomes an inactive
   Shared Draft. Delete a workflow with `DELETE /hyper-automate/api/v1/workflows/{id}?accountIds=<acct>`
   (`204`, soft/recoverable); scope it to where the workflow lives.

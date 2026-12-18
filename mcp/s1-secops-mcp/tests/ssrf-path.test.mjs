@@ -11,14 +11,14 @@
  */
 
 // Credentials must be present before importing s1.js (getCreds reads env live).
-process.env.S1_CONSOLE_URL = 'https://usea1-acme.sentinelone.net';
+process.env.S1_CONSOLE_URL = 'https://console.example.test';
 process.env.S1_CONSOLE_API_TOKEN = 'test-token-xxxxxxxxxxxxxxxxxxxx';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { apiGet, apiPost, apiPut, apiDelete, apiPatch } from '../lib/s1.js';
 
-const CONSOLE_ORIGIN = 'https://usea1-acme.sentinelone.net';
+const CONSOLE_ORIGIN = 'https://console.example.test';
 
 // Malicious paths that must never reach fetch().
 const MALICIOUS = [
@@ -90,5 +90,35 @@ test('ssrf: origin-pinning backstops paths that pass the leading-slash check', a
   // normalises the backslash to "/", yielding a foreign authority; the origin
   // check is what stops it. This proves the two layers are both load-bearing.
   await assert.rejects(() => apiPost('/\\evil.example/x', {}), /may not change the request origin/);
+  assert.equal(calls.length, 0);
+});
+
+test('auth: /sdl/v2/api/ paths go out with Bearer, everything else with ApiToken, same origin', async () => {
+  const cases = [
+    ['/sdl/v2/api/datatables', 'Bearer'],
+    ['/sdl/v2/api/datatables:account-quota', 'Bearer'],
+    ['/web/api/v2.1/agents', 'ApiToken'],
+    ['/sdl/v2/graphql', 'ApiToken'],                       // not the REST prefix
+    ['/web/api/v2.1/../../../sdl/v2/api/datatables', 'Bearer'], // decided on the fetched pathname
+    ['/web/api/v2.1/../../sdl/v2/api/datatables', 'ApiToken'],  // resolves to /web/sdl/...
+  ];
+  for (const [path, scheme] of cases) {
+    const calls = stubFetch();
+    await apiGet(path);
+    const u = new URL(calls[0].url);
+    assert.equal(u.origin, CONSOLE_ORIGIN, path);
+    assert.equal(calls[0].opts.headers.Authorization, `${scheme} test-token-xxxxxxxxxxxxxxxxxxxx`, path);
+  }
+  for (const fn of [(p) => apiPost(p, {}), (p) => apiPut(p, {}), (p) => apiDelete(p, {}), (p) => apiPatch(p, {})]) {
+    const calls = stubFetch();
+    await fn('/sdl/v2/api/datatables/t1');
+    assert.match(calls[0].opts.headers.Authorization, /^Bearer /);
+  }
+});
+
+test('auth: an /sdl/v2/api/ path still cannot change the origin', async () => {
+  const calls = stubFetch();
+  await assert.rejects(() => apiGet('//evil.example/sdl/v2/api/datatables'), /single/);
+  await assert.rejects(() => apiGet('/\\evil.example/sdl/v2/api/datatables'), /origin/);
   assert.equal(calls.length, 0);
 });

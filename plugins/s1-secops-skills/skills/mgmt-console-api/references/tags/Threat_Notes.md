@@ -14,6 +14,7 @@ Required permissions: `Threats.view`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatsNoteCreateSchema]:
+  Body fields: `data` required (text); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Threats note successfully created, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -71,5 +72,6 @@ Parameters:
 - `threat_id` [path, string] **required**: Threat ID. Example: "225494730938493804".
 - `note_id` [path, string] **required**: Threat Note ID. Example: "225494730938493804".
 - `body` [body, threats.schemas_PostThreatNoteDataSchema]:
+  Body fields: `data` required (text).
 
 Responses: 200 Threat note successfully updated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

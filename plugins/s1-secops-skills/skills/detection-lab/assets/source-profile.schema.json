@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dl-source-profile/1",
+  "title": "Detection Lab source profile",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "family",
+    "source",
+    "template",
+    "claims",
+    "verificationQuestions"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dl-source-profile/1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "family": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "name",
+        "aliases"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "template": {
+      "type": "boolean"
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "value",
+          "status",
+          "evidence"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "field",
+              "selector",
+              "parser_version",
+              "event_semantics",
+              "actor",
+              "target",
+              "application",
+              "delegation",
+              "event_time",
+              "ingest_time",
+              "latency",
+              "identity_key",
+              "device_key",
+              "document_key",
+              "session_key",
+              "ocsf_mapping",
+              "benign_pattern",
+              "limitation",
+              "monitor",
+              "detection",
+              "parser_name",
+              "schema_version"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {},
+          "status": {
+            "enum": [
+              "UNKNOWN",
+              "REPORTED",
+              "OBSERVED"
+            ]
+          },
+          "evidence": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "verificationQuestions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "additionalProperties": false
+}

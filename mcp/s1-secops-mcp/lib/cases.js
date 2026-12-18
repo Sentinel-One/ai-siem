@@ -20,15 +20,19 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { apiPost, allAccountIds, uamAlertState, uamResolveUser } from './s1.js';
+import { apiPost, apiGet, allAccountIds, uamAlertState, uamResolveUser } from './s1.js';
 import { graphqlOperation } from './access.js';
 
 export const CASES_PATH = '/web/api/v2.1/cases/graphql';
 
 export const CASE_STATUSES = Object.freeze(['NEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']);
 export const CASE_SEVERITIES = Object.freeze(['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+// A DYNAMIC case or rule reads back UNDETERMINED; it may be re-sent as read.
+export const READ_SEVERITIES = Object.freeze([...CASE_SEVERITIES, 'UNDETERMINED']);
 export const MAX_CASE_TYPES = 5;
-export const TASK_STATUSES = Object.freeze(['TO_DO', 'DONE']);
+export const TASK_STATUSES = Object.freeze(['TO_DO', 'IN_PROGRESS', 'DONE']);
+export const SEVERITY_TYPES = Object.freeze(['STATIC', 'DYNAMIC']);
+export const GROUPING_PROPERTIES = Object.freeze(['ACTOR_USER', 'ASSET_NAME', 'ASSET', 'IP_ADDRESS', 'FILE_HASH', 'CLOUD_CONTAINER', 'TICKET_ID']);
 export const SCOPE_TYPES = Object.freeze(['ACCOUNT', 'SITE']);
 
 const ENUM_RX = /^[A-Z][A-Z0-9_]*$/;
@@ -150,16 +154,99 @@ export async function singleAccountScope(scope, label) {
 // ─── Case reads ──────────────────────────────────────────────────────────────
 
 // List-node fields only (see the header): verified live.
-export const CASE_LIST_FIELDS = 'id publicId name status severity analystVerdict caseScopeLevel caseTypes createdAt lastModifiedAt '
+export const CASE_LIST_FIELDS = 'id publicId name status severity severityType analystVerdict caseScopeLevel caseTypes createdAt lastModifiedAt watcherCount '
   + 'assetCount assignee { id fullName email } creationRule { id name } mitreTactics { id tacticName } '
   + 'scope { account { id name } site { id name } }';
 
 // Detail fields, verified live.
-export const CASE_DETAIL_FIELDS = 'id publicId name status severity analystVerdict processingState caseTypes '
+export const CASE_GROUPING_FIELDS = 'groupingConfig { autoGroupingEnabled autoGroupingProperties groupingDeadline groupingLookbackPeriodMinutes }';
+export const CASE_DETAIL_FIELDS = 'id publicId name status severity severityType analystVerdict processingState caseScopeLevel caseTypes '
+  + `${CASE_GROUPING_FIELDS} `
   + 'assignee { id fullName email } scope { account { id name } site { id name } } '
   + 'alertIds assets products noteCount taskCount iocCount fileCount '
   + 'mitreAttacks { tactic { id tacticName } techniques { id techniqueName subTechniques { id subTechniqueName } } } '
   + 'watchers { user { id fullName } addedAt } sloTimeToRespond sloTimeToResolve';
+
+// ─── MDR cases ───────────────────────────────────────────────────────────────
+
+/**
+ * SentinelOne MDR opens a case for each P1 and P2 incident and P3 RFI, at GLOBAL scope, assigned to the
+ * "SentinelOne MDR" user, and owns its status, severity, verdict, assignee and alerts
+ * (KB 000013174). A case counts as an MDR case when either marker is present: the assignee is the
+ * "SentinelOne MDR" user, or caseScopeLevel is GLOBAL. Cases opened from the console, the API or a
+ * creation rule are SITE or ACCOUNT, and the GLOBAL level stays when someone reassigns the case,
+ * so a reassigned MDR case is still recognised. A token scoped to one account or site does not
+ * see GLOBAL cases at all, so for such a token an empty answer does not rule an MDR case out.
+ */
+export const MDR_ASSIGNEE_NAME = 'SentinelOne MDR';
+
+/** The fields isMdrCase reads: add them to any case query whose result is checked. */
+export const MDR_FIELDS = 'id publicId caseScopeLevel assignee { id fullName }';
+
+/** Why a case counts as an MDR case ('assignee', 'global' or null). */
+export function mdrReason(c) {
+  if (!c) return null;
+  if (String(c.assignee?.fullName || '').trim().toLowerCase() === MDR_ASSIGNEE_NAME.toLowerCase()) return 'assignee';
+  if (String(c.caseScopeLevel || '').toUpperCase() === 'GLOBAL') return 'global';
+  return null;
+}
+
+export function isMdrCase(c) {
+  return mdrReason(c) !== null;
+}
+
+/** The case with an mdr flag added (null stays null). */
+export function markMdr(c) {
+  return c ? { ...c, mdr: isMdrCase(c) } : c;
+}
+
+function describeMdr(c) {
+  const id = c.publicId || c.id;
+  return mdrReason(c) === 'assignee'
+    ? `case ${id} (assignee "${MDR_ASSIGNEE_NAME}")`
+    : `case ${id} (GLOBAL case level, used by SentinelOne MDR, now assigned to ${c.assignee?.fullName ? `"${c.assignee.fullName}"` : 'nobody'})`;
+}
+
+/** Refuse a write that changes MDR-owned state on an MDR case unless the caller opted in. */
+export function refuseMdrCases(cases, tool, allow, { alerts } = {}) {
+  if (allow === true) return;
+  const mdr = (cases || []).filter(isMdrCase);
+  if (!mdr.length) return;
+  const what = mdr.map(describeMdr).join('; ');
+  const subject = alerts
+    ? `${alerts.length === 1 ? `alert ${alerts[0]} is` : `alerts ${alerts.join(', ')} are`} in a SentinelOne MDR case: ${what}.`
+    : `${mdr.length === 1 ? 'this is a SentinelOne MDR case' : 'these are SentinelOne MDR cases'}: ${what}.`;
+  throw new Error(`mdr_case: ${subject} MDR owns the status, severity, verdict, assignee and alerts of its cases, and a change made here `
+    + `can disrupt its investigation. ${tool} did not change anything. To ask MDR for a change (close, retriage, dispute the verdict), `
+    + 'reply on the MDR Support case in the Community Portal or to the MDR notification. '
+    + 'Pass allowMdrCase: true only when the user has confirmed this change to an MDR case.');
+}
+
+export const GLOBAL_VISIBILITY_NOTE = 'No case visible to this token. A token scoped to one account or site does not see GLOBAL cases, such as SentinelOne MDR cases, so the alert may still be in one: check the alert notes and history for MDR activity, or use a global-scope token.';
+
+/**
+ * Before an alert write (status, verdict, assignee): refuse when an alert sits in an MDR case,
+ * unless allow is true. Returns how the check went, for the tool result. A lookup that fails (for
+ * example a tenant without Case Management) does not block the write; the result says so.
+ */
+export async function guardAlertsInMdrCases(alertIds, tool, allow) {
+  if (allow === true) return { checked: false, reason: 'allowMdrCase: true' };
+  let cases;
+  try {
+    cases = alertIds.length === 1
+      ? [await caseForAlert(alertIds[0])].filter(Boolean).map(c => ({ ...c, alertIds: [String(alertIds[0])] }))
+      : await casesForAlerts(alertIds);
+  } catch (e) {
+    return { checked: false, reason: `case lookup failed: ${String(e.message || e).slice(0, 200)}` };
+  }
+  const inMdr = cases.filter(isMdrCase);
+  if (inMdr.length) {
+    const held = alertIds.filter(a => inMdr.some(c => (c.alertIds || []).map(String).includes(String(a))));
+    refuseMdrCases(inMdr, tool, false, { alerts: held.length ? held : alertIds });
+  }
+  const noCase = alertIds.filter(a => !cases.some(c => (c.alertIds || []).map(String).includes(String(a))));
+  return { checked: true, inMdrCase: false, ...(noCase.length ? { noCaseVisible: noCase.map(String), note: GLOBAL_VISIBILITY_NOTE } : {}) };
+}
 
 export async function getCase(caseId, fields = CASE_DETAIL_FIELDS) {
   const id = checkId(caseId, 'caseId');
@@ -176,10 +263,22 @@ export async function caseScope(caseId) {
   return { scopeIds: [String(acct)], scopeType: 'ACCOUNT' };
 }
 
+/**
+ * The cases holding any of these alerts (casesForSecurityIssues): one call for up to 100 alerts.
+ * Alerts in no case are not returned by the API; the caller maps each alert to its case.
+ */
+export async function casesForAlerts(alertIds, scope) {
+  const ids = alertIds.map(a => checkId(a, 'alertId'));
+  const d = await casesGraphql(`query { casesForSecurityIssues(${args({
+    scope: scope ? scopeLit(scope) : undefined, securityIssueIds: ids, securityIssueType: en('ALERT'),
+  })}) { id publicId name status severity analystVerdict caseScopeLevel alertIds assignee { id fullName } } }`, { readOnly: true });
+  return d.casesForSecurityIssues || [];
+}
+
 export async function caseForAlert(alertId) {
   const id = checkId(alertId, 'alertId');
   const d = await casesGraphql(
-    `query { caseForAlert(${args({ alertId: id })}) { id publicId name status severity analystVerdict assignee { id fullName } } }`,
+    `query { caseForAlert(${args({ alertId: id })}) { id publicId name status severity analystVerdict caseScopeLevel assignee { id fullName } } }`,
     { readOnly: true });
   return d.caseForAlert || null;
 }
@@ -208,6 +307,85 @@ export function sameHtml(a, b) {
   const n = (h) => String(h || '').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   return n(a) === n(b);
+}
+
+/** Strip HTML to the plain text the API stores beside it (tags removed, entities decoded). */
+export function htmlToText(html) {
+  return String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p[^>]*>/gi, '\n\n').replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&').trim();
+}
+
+/**
+ * Mention markup the console writes for an @mention: <span data-type="mention" data-user-id="<id>">@Name</span>.
+ * users is [{ id, name }]; the name is display text only, the id is what notifies.
+ */
+export function mentionHtml(users) {
+  return users.map(u => {
+    const id = String(u.id);
+    if (!/^\d{1,20}$/.test(id)) throw new Error(`mention user id must be a numeric console user id (got ${JSON.stringify(u.id)})`);
+    const name = String(u.name || 'user').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    return `<span data-type="mention" data-user-id="${id}">@${name}</span>`;
+  }).join(' ');
+}
+
+/** Display names for mention user ids: console users, then service users. Falls back to "user". */
+export async function mentionUsers(userIds) {
+  const ids = [...new Set((userIds || []).map(x => String(x).trim()))];
+  if (!ids.length) return [];
+  for (const id of ids) if (!/^\d{1,20}$/.test(id)) throw new Error(`mentionUserIds must be numeric console user ids (got ${JSON.stringify(id)})`);
+  if (ids.length > 20) throw new Error('at most 20 mentions per note or message');
+  let names = {};
+  try {
+    const r = await apiGet('/web/api/v2.1/users', { ids: ids.join(','), limit: ids.length });
+    for (const u of r?.data || []) names[String(u.id)] = u.fullName || u.email || 'user';
+  } catch { /* fall through to service users */ }
+  const rest = ids.filter(id => !names[id]);
+  if (rest.length) {
+    try {
+      const r = await apiGet('/web/api/v2.1/service-users', { ids: rest.join(','), limit: rest.length });
+      for (const u of r?.data || []) names[String(u.id)] = u.name || 'user';
+    } catch { /* keep the fallback */ }
+  }
+  return ids.map(id => ({ id, name: names[id] || 'user' }));
+}
+
+/** Note or message HTML and plain text from text and optional mentions (mentions lead the first paragraph). */
+export function composeHtml(text, mentions = []) {
+  const body = text ? textToHtml(text) : '';
+  if (!mentions.length) return { html: body || '<p></p>', plain: String(text || '') };
+  const m = mentionHtml(mentions);
+  const mp = mentions.map(u => `@${u.name || 'user'}`).join(' ');
+  const html = body.startsWith('<p>') ? `<p>${m} ${body.slice(3)}` : `<p>${m}</p>`;
+  return { html, plain: `${mp}${text ? ' ' + text : ''}` };
+}
+
+/**
+ * groupingConfig literal for a case: {enabled, properties, deadline, lookbackMinutes}. The API
+ * refuses auto-grouping without a deadline (the time after which no more alerts are grouped in).
+ */
+export function caseGroupingLit(g) {
+  if (g === undefined || g === null) return undefined;
+  if (typeof g !== 'object') throw new Error('grouping must be an object');
+  const enabled = g.enabled !== false;
+  if (!enabled) return { autoGroupingEnabled: false, autoGroupingProperties: [] };
+  const props = (g.properties || []).map(p => checkEnum(String(p).toUpperCase(), GROUPING_PROPERTIES, 'grouping property'));
+  if (!props.length) throw new Error(`grouping.properties needs at least one of ${GROUPING_PROPERTIES.join(', ')}`);
+  if (!g.deadline) throw new Error('grouping.deadline (ISO-8601) is required when grouping is enabled: alerts stop being grouped into the case after it');
+  const t = Date.parse(g.deadline);
+  if (!Number.isFinite(t)) throw new Error('grouping.deadline must be ISO-8601');
+  const lb = g.lookbackMinutes != null ? Number(g.lookbackMinutes) : undefined;
+  if (lb != null && (!Number.isInteger(lb) || lb < 0)) throw new Error('grouping.lookbackMinutes must be a whole number of minutes');
+  return { autoGroupingEnabled: true, autoGroupingProperties: props, groupingDeadline: new Date(t).toISOString(), groupingLookbackPeriodMinutes: lb };
+}
+
+/** A case's groupingConfig read back, as the literal to re-send so an update keeps it. */
+export function caseGroupingFromRead(gc) {
+  if (!gc || !gc.autoGroupingEnabled) return undefined;
+  return {
+    autoGroupingEnabled: true, autoGroupingProperties: (gc.autoGroupingProperties || []).map(en),
+    groupingDeadline: gc.groupingDeadline || undefined, groupingLookbackPeriodMinutes: gc.groupingLookbackPeriodMinutes ?? undefined,
+  };
 }
 
 // ─── Case types ──────────────────────────────────────────────────────────────
@@ -322,8 +500,9 @@ const EXPR_ITEM = 'id type condition propertyName operation value { type stringV
 // re-sends the whole tree rather than a truncated one.
 const exprLevels = (n) => (n <= 1 ? EXPR_ITEM : `${EXPR_ITEM} expressions { ${exprLevels(n - 1)} }`);
 export const RULE_EXPRESSION_FIELDS = `ruleExpression { ${exprLevels(9)} }`;
-export const RULE_DETAIL_FIELDS = 'id name description rank enabled severity caseScopeLevel '
-  + 'groupingConfig { autoGroupingEnabled autoGroupingProperties groupingWindowMinutes } '
+export const RULE_DETAIL_FIELDS = 'id name description rank enabled severity severityType caseScopeLevel caseTypes '
+  + 'defaultAssignee { id fullName } '
+  + 'groupingConfig { autoGroupingEnabled autoGroupingProperties groupingWindowMinutes groupingLookbackPeriodMinutes } '
   + `defaultTasks { id name taskIndex } ${RULE_EXPRESSION_FIELDS}`;
 export const RULE_LIST_FIELDS = 'id name rank enabled severity ruleKind caseScopeLevel createdAt';
 

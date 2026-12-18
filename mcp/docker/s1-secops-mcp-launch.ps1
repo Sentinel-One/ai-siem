@@ -36,7 +36,8 @@
 
   Environment: S1_MCP_IMAGE, S1_PROFILE, S1_OUTPUT_DIR (mounted at /output),
   S1_CLAUDE_MD_PATH (host CLAUDE.md, mounted read-only), S1_READ_ONLY (passed
-  to s1-secops-mcp when set; default inside is true). S1_SCOPE is
+  to s1-secops-mcp when set; default inside is true), S1_MAX_TENANT_ACCOUNTS
+  and S1_ALLOW_TENANT_WIDE (scope guard, passed when set). S1_SCOPE is
   <accountId> or <accountId>:<siteId>.
 
   MCP client config example (no secrets; JSON does not expand %USERPROFILE%,
@@ -48,7 +49,7 @@
   language mode, use the native server with `s1-secops-mcp setup` instead.
 #>
 param(
-  [string]$Image = $(if ($env:S1_MCP_IMAGE) { $env:S1_MCP_IMAGE } else { 'sentinelone/secops-mcps:1.6.8' }),
+  [string]$Image = $(if ($env:S1_MCP_IMAGE) { $env:S1_MCP_IMAGE } else { 'sentinelone/secops-mcps:1.7.3' }),
   [Alias('Profile')][string]$KeyProfile = $(if ($env:S1_PROFILE) { $env:S1_PROFILE } else { 'default' }),
   [string]$OutputDir,
   [string]$ClaudeMd,
@@ -365,6 +366,9 @@ $dargs = @('run','-i','--rm','--name',$cname,'-e','S1_SECRETS_STDIN=1')
 # Read-only mode is decided inside the container (default true); forward the
 # client's setting only when it set one.
 if ($null -ne $env:S1_READ_ONLY) { $dargs += @('-e', "S1_READ_ONLY=$($env:S1_READ_ONLY)") }
+# Scope guard settings (docs/scope.md), forwarded the same way.
+if ($null -ne $env:S1_MAX_TENANT_ACCOUNTS) { $dargs += @('-e', "S1_MAX_TENANT_ACCOUNTS=$($env:S1_MAX_TENANT_ACCOUNTS)") }
+if ($null -ne $env:S1_ALLOW_TENANT_WIDE) { $dargs += @('-e', "S1_ALLOW_TENANT_WIDE=$($env:S1_ALLOW_TENANT_WIDE)") }
 if ($env:S1_OUTPUT_DIR) {
   if (-not (Test-Path -LiteralPath $env:S1_OUTPUT_DIR -PathType Container)) { throw "S1_OUTPUT_DIR $($env:S1_OUTPUT_DIR) is not a directory" }
   # Windows paths cannot be mirrored inside a Linux container, so the directory is

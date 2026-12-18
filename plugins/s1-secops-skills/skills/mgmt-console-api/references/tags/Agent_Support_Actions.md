@@ -14,5 +14,6 @@ Required permissions: `Endpoints.clearRemoteShellSession`
 Parameters:
 
 - `body` [body, agents.schemas_AgentsActionSchema]:
+  Body fields: `filter` required (siteIds, accountIds, groupIds, filteredGroupIds, filteredSiteIds, registeredAt__between, lastActiveDate__between, lastSuccessfulScanDate__between, isActive, isPendingUninstall, infected, isUpToDate, query, agentVersions, agentVersionsNin, rangerVersions, rangerVersionsNin, osArch, osArches, osArchesNin, osTypes, osTypesNin, scanStatuses, scanStatusesNin, machineTypes, +178 more); `data`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

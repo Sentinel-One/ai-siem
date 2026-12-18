@@ -2,7 +2,7 @@
 
 Implement the Risk-Based Alerting (RBA) paradigm in SentinelOne SDL. Instead of alerting on every noisy-but-interesting observation, each observation is published as a low-noise **risk event** into a dedicated risk index. Risk accumulates per **risk object** (user or host), amplified by **risk factors** (asset criticality, privileged, watchlist). A single high-fidelity alert fires only when a risk object crosses a cumulative-score or distinct-MITRE-tactic threshold. The analyst gets a contextualised story (a timeline of contributing events across tactics), not a flood of disconnected alerts.
 
-Every mechanic in this playbook is tenant-validated end to end (2026-06-24/25): risk index, contributors, factor multipliers, collector flow, incident rules, dashboard, and a real fired alert.
+Every mechanic in this playbook works end to end: risk index, contributors, factor multipliers, collector flow, incident rules, dashboard, and a real fired alert.
 
 > **Two RBA approaches, pick per need.** This playbook is the heavyweight **risk-index** model: a
 > dedicated `risk` index populated by a collector flow from contributor PowerQueries, with
@@ -50,7 +50,7 @@ Every mechanic in this playbook is tenant-validated end to end (2026-06-24/25): 
 
 HEC (HTTP Event Collector) is SentinelOne's HTTP event-ingest endpoint; the risk index is a custom SDL data source written through it.
 
-**Credential: the collector takes an SDL Log Write Key.** Measured live 2026-10-09: `/services/collector/event` and `/services/collector/raw` accept `Authorization: Bearer <SDL Log Write Key>` (or `Splunk <key>`) and return `HTTP 200 {"text":"Success","code":0}`. The console API token is not a reliable substitute: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. Send **no** `S1-Scope` header: the Log Write Key is minted for one account or site and writes only there, so the ingest scope cannot be overridden and the header does not change where its events land. Mint the key in the console (Singularity Data Lake, API keys, Log Write Key) for the account or site the risk index should live in, and export it as `S1_HEC_TOKEN`.
+**Credential: the collector takes an SDL Log Write Key.** `/services/collector/event` and `/services/collector/raw` accept `Authorization: Bearer <SDL Log Write Key>` (or `Splunk <key>`) and return `HTTP 200 {"text":"Success","code":0}`. The console API token is not a reliable substitute: on some consoles it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. Send **no** `S1-Scope` header: the Log Write Key is minted for one account or site and writes only there, so the ingest scope cannot be overridden and the header does not change where its events land. Mint the key in the console (Singularity Data Lake, API keys, Log Write Key) for the account or site the risk index should live in, and export it as `S1_HEC_TOKEN`.
 
 The risk index is created implicitly on first publish: ingest one sample risk event to materialise it, then confirm it queries back:
 
@@ -87,11 +87,11 @@ Write `{{PREFIX}}RiskFactors.csv` to `/datatables/`. Header `factor_key,factor_t
 | let risk_score = base_score * (mult ? number(mult) : 1)
 ```
 
-`mult ? number(mult) : 1` is the bare-field coalesce (no `coalesce()` in PQ); unmatched objects keep multiplier 1. `=:anycase` matches case-insensitively. Validated: a privileged user (x2) amplified base 15 to risk_score 30.
+`mult ? number(mult) : 1` is the bare-field coalesce (no `coalesce()` in PQ); unmatched objects keep multiplier 1. `=:anycase` matches case-insensitively. Example: a privileged user (x2) amplifies base 15 to risk_score 30.
 
 ### Risk factors from AD objects (ISPM)
 
-This is the SentinelOne equivalent of Splunk RBA "importing customer assets via AD objects." If the customer has **ISPM (Identity Security Posture Management / Ranger AD)**, Active Directory objects sync into the Asset Inventory **identity surface**, so the factor table is built directly from AD, no manual CSV. Confirmed live (2026-06-25): identity assets carry `activeCoverage: ["ISPM"]`, `assetEnvironment: "Active Directory"`, and per-object AD attributes `privileged` (bool), `adminCount` (number), `serviceAccount` (bool), `memberOf` (group DNs), `distinguishedName` (OU), `objectSid`, `principalName` / `samAccountName`, and `riskFactors` (e.g. `["Unresolved Alerts"]`). Real examples seen: `IMPERIUM\adm.webb` (`privileged=true`, `adminCount=1`), `MOHIT\admin.one` (`riskFactors=["Unresolved Alerts"]`).
+This is the SentinelOne equivalent of Splunk RBA "importing customer assets via AD objects." If the customer has **ISPM (Identity Security Posture Management / Ranger AD)**, Active Directory objects sync into the Asset Inventory **identity surface**, so the factor table is built directly from AD, no manual CSV. Identity assets carry `activeCoverage: ["ISPM"]`, `assetEnvironment: "Active Directory"`, and per-object AD attributes `privileged` (bool), `adminCount` (number), `serviceAccount` (bool), `memberOf` (group DNs), `distinguishedName` (OU), `objectSid`, `principalName` / `samAccountName`, and `riskFactors` (e.g. `["Unresolved Alerts"]`). Examples: `CORP\adm.alice` (`privileged=true`, `adminCount=1`), `CORP\admin.carol` (`riskFactors=["Unresolved Alerts"]`).
 
 Build the factor table from AD with a `savelookup`:
 
@@ -105,7 +105,7 @@ Build the factor table from AD with a `savelookup`:
 | savelookup '{{PREFIX}}RiskFactors'
 ```
 
-`principalName` (e.g. `IMPERIUM\adm.webb`) is the join key against the `risk_object` a user contributor emits. Layer extra weight from `riskFactors` (an account flagged `"Unresolved Alerts"`), Tier-0 OU membership (`distinguishedName` contains the privileged OU), or `memberOf` (Domain Admins) as the environment warrants. Refresh nightly (the collector or a refresh flow) so multipliers track AD changes. `privileged`/`serviceAccount` are booleans, compare with `=true` (not `'true'`). For hosts, the same pattern on `'surface/endpoint'` gives criticality/tags.
+`principalName` (e.g. `CORP\adm.alice`) is the join key against the `risk_object` a user contributor emits. Layer extra weight from `riskFactors` (an account flagged `"Unresolved Alerts"`), Tier-0 OU membership (`distinguishedName` contains the privileged OU), or `memberOf` (Domain Admins) as the environment warrants. Refresh nightly (the collector or a refresh flow) so multipliers track AD changes. `privileged`/`serviceAccount` are booleans, compare with `=true` (not `'true'`). For hosts, the same pattern on `'surface/endpoint'` gives criticality/tags.
 
 **No ISPM?** Fall back to the endpoint surface (`'surface/endpoint'`) for host context plus a hand-maintained static CSV (`assets/rba_risk_factors.csv.template`) for the rest.
 
@@ -168,7 +168,7 @@ Dynamic windowed scoring (the incident rules over 24h / 7d) is the recommended d
 
 ## Scoring example (worked)
 
-A privileged AD user, `IMPERIUM\adm.webb` (ISPM: `privileged=true`, `adminCount=1`), so the factor table gives a x2.0 multiplier. Over a 24h window the collector publishes these risk events:
+A privileged AD user, `CORP\adm.alice` (ISPM: `privileged=true`, `adminCount=1`), so the factor table gives a x2.0 multiplier. Over a 24h window the collector publishes these risk events:
 
 | Time (UTC) | Contributor | MITRE tactic / technique | base_score | x factor | risk_score |
 |---|---|---|---|---|---|
@@ -179,10 +179,10 @@ A privileged AD user, `IMPERIUM\adm.webb` (ISPM: `privileged=true`, `adminCount=
 
 Cumulative 24h `risk_score_total` = **150** across **4 distinct MITRE tactics**.
 
-- The **user 24h cumulative-score** rule (threshold >= 50) fires: 150 >= 50. One HIGH alert, entity-bound to `IMPERIUM\adm.webb`, carrying the four contributing events as its timeline.
+- The **user 24h cumulative-score** rule (threshold >= 50) fires: 150 >= 50. One HIGH alert, entity-bound to `CORP\adm.alice`, carrying the four contributing events as its timeline.
 - The **user 7d multi-tactic** rule (threshold >= 4 tactics) also fires if the same four spread over days rather than one burst.
 
-The amplification is the point. The same four observations on a standard, non-privileged user (`IMPERIUM\adm.kowalski`, x1.0) total **75**, over threshold but ranked far below the privileged user. On a service account factored down to x0.5 they total **37.5**, *below* the 50 threshold, so it stays quiet, which is the intended noise suppression. Identical behaviour, different outcome, driven entirely by the AD-derived risk factor.
+The amplification is the point. The same four observations on a standard, non-privileged user (`CORP\adm.bob`, x1.0) total **75**, over threshold but ranked far below the privileged user. On a service account factored down to x0.5 they total **37.5**, *below* the 50 threshold, so it stays quiet, which is the intended noise suppression. Identical behaviour, different outcome, driven entirely by the AD-derived risk factor.
 
 ## Validation
 
@@ -193,12 +193,12 @@ The amplification is the point. The same four observations on a standard, non-pr
 5. Confirm an incident rule produces one row per over-threshold object (run the body via LRQ); enable and confirm a UAM alert fires.
 6. Open the dashboard; confirm panels render (send screenshots, render is a separate path from query validation).
 
-## Gotchas
+## Known constraints
 
 - **Collector connection is a console step.** Deploy as Shared Draft and prompt the user to bind the connections before activating. The API cannot bind connections; do not auto-activate.
 - **Two credentials, one flow, two connections.** Run Contributors (`/sdl/api/powerQuery`) uses the console JWT via the "SentinelOne SDL" connection; Publish Risk Events (`/services/collector/event`) uses a separate Bearer connection holding an SDL Log Write Key, and sends no `S1-Scope` header. A Hyperautomation connection passes its credential through verbatim as `Authorization: Bearer <value>`, so one connection per credential is the whole mechanism. Binding the console connection to the ingest action without a scope header fails with `HTTP 400 {"text":"Missing S1-Scope header","code":5}`: the 400 means the action carried the console token without a scope header. Adding the header makes it work on some consoles only; others refuse the console token either way with `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}`. The fix is the write key in both cases. Log Write Key scope is fixed at mint time and cannot be overridden per request.
 - **Do not conflate the collector with UAM alert ingest.** `POST /v1/alerts` on the same ingest host is the opposite case: it takes the console API token AND requires the `S1-Scope` header. Only `/services/collector/*` is Log-Write-Key-and-no-scope-header.
-- **Ingest manual-authoring backslash trap.** When hand-crafting ingest JSON, `DOMAIN\user` needs careful escaping and is easy to double. The collector's server-side JQ avoids this; prefer the collector over manual ingest for real data.
+- **Backslashes in hand-written ingest JSON.** When hand-crafting ingest JSON, `DOMAIN\user` needs careful escaping and is easy to double. The collector's server-side JQ avoids this; prefer the collector over manual ingest for real data.
 - **Numeric cast.** Always `number(risk_score)` before `sum`/arithmetic; SDL columns can be string-typed.
 - **Cadence vs lookback.** Match the collector `startTime` and the cumulative-rule `lookbackWindowMinutes` to avoid double-publishing / overlap. Hourly collector with a 1h contributor window; 24h cumulative rule run hourly with dedup on (`disableStreaksLogic:false`) + a cool-off.
 - **SYSTEM and service accounts dominate volume.** `NT AUTHORITY\SYSTEM` and update tooling generate the most observations. Factor them down (multiplier < 1) or exclude them from contributors, or they top the leaderboard with benign noise. This is the standard RBA tuning lesson ("cultivate the ecology"). Add `!(src.process.user in:anycase ('NT AUTHORITY\\SYSTEM','NT AUTHORITY\\LOCAL SERVICE','NT AUTHORITY\\NETWORK SERVICE'))` to the contributor filter, or a `risk_multiplier` < 1 row for these principals. Keep the parentheses: an unparenthesised `NOT` applies to the bare field and the contributor then returns no rows.

@@ -1,6 +1,6 @@
 ## Querying logs via the mgmt console API: the foolproof procedure
 
-Every time somebody rolls their own `requests.post(...)` for a PowerQuery, one of the same six things goes wrong: wrong auth prefix, wrong endpoint path, missing `tenant: true`, missing `X-Dataset-Query-Forward-Tag`, no retry on transient 5xx, or 0 rows and the wrong debugging reflex. The fix is: do not hand-roll the call. Use the `powerquery_run` MCP tool from `s1-secops-mcp`. It runs on the user's machine, so it works from Cowork, where the sandbox cannot reach `*.sentinelone.net`. On the user's host (Claude Code or a terminal), `scripts/pq.py` is the Python equivalent; it reads credentials from environment variables or the OS keychain.
+Every time somebody rolls their own `requests.post(...)` for a PowerQuery, one of the same six things goes wrong: wrong auth prefix, wrong endpoint path, a wrong or missing scope, missing `X-Dataset-Query-Forward-Tag`, no retry on transient 5xx, or 0 rows and the wrong debugging reflex. The fix is: do not hand-roll the call. Use the `powerquery_run` MCP tool from `s1-secops-mcp`. It runs on the user's machine, so it works from Cowork, where the sandbox cannot reach `*.sentinelone.net`. On the user's host (Claude Code or a terminal), `scripts/pq.py` is the Python equivalent; it reads credentials from environment variables or the OS keychain.
 
 ### Step 0: pick the right surface before you write a query
 
@@ -55,7 +55,7 @@ The tool and the helper do ALL of this for you, so there is nothing to remember:
 - `Authorization: Bearer <jwt>` (flipped from the REST `ApiToken` prefix; same JWT, different scheme).
 - `POST /sdl/v2/api/queries` on the tenant console host. **NOT** `/web/api/v2.1/sdl/v2/api/queries`, **NOT** `xdr.<region>.sentinelone.net`. Do not "fix" a 404 by adding `/web/api/v2.1`; that path does not exist; the fix is the shorter path.
 - Captures `X-Dataset-Query-Forward-Tag` from the POST response and echoes it on every GET / DELETE (mandatory for shard routing; without it you get rejections).
-- Sets `queryType: "PQ"`, `tenant: true`, `pq: {query, resultType: "TABLE"}` (omit `tenant` and you silently get `matchCount=0`).
+- Sets `queryType: "PQ"`, the scope and `pq: {query, resultType: "TABLE"}`. With a `scope` it sends `tenant: false` and `accountIds` (plus a `site.id` term for a site). Without one it sends `tenant: true` on a single-account token and refuses on a token that reaches more than one account, so ask the user which account or site to use. Omitting the scope fields entirely returns `matchCount=0` without an error.
 - Polls at 1s (query expires 30s after the last poll: slower polling means you lose the query).
 - Retries 5xx / 429 / connection errors with exponential backoff. Honors `Retry-After`. The DNS-cache-overflow 503s behind some egress proxies are exactly what this is for.
 - Cancels on every exit path (success, deadline, failure) to release the per-account concurrent-query budget.
@@ -91,7 +91,7 @@ For ranges past 2-3 days with `event.type=*`-scale aggregates, slice the window 
 | group n = count() by day = timebucket('1d'), action     ← works
 ```
 
-The bare positional form (no alias) and references inside `let` / `filter` are unreliable across tenant versions and have historically returned HTTP 500 `"undefined field 'timebucket'"`. Even when `timebucket` does work, a single 7d / 30d aggregate against a busy source frequently exceeds the LRQ per-call deadline (~38s observed), a 7d aggregate that finishes in 60s on the older `/api/powerQuery` endpoint will time out on LRQ.
+Use only that named form: the bare positional form (no alias) and references inside `let` / `filter` can return HTTP 500 `"undefined field 'timebucket'"`. Even with the named form, a single 7d / 30d aggregate against a busy source often exceeds the LRQ per-call deadline (about 38 s observed).
 
 **Default to slicing for any window > 24h.** It's faster, avoids the deadline budget, and produces the same end result. The named-form `day = timebucket('1d')` is fine inside a single 24h-or-less slice when you really do need per-hour or per-15-min buckets. For per-day rows, run one `powerquery_run` call per day as parallel tool calls in the same turn, each with its own `startTime` / `endTime`, and label each result with its day. Host-only Python equivalent:
 
@@ -123,34 +123,34 @@ with cf.ThreadPoolExecutor(max_workers=7) as ex:   # one token sustains ~30 call
 | 7d to 30d | `slices: 15` plus `merge` | 30-day aggregate in about 5 s, identical totals |
 | 30d+ | `slices: 15` plus `merge`, cache results with `outputFile` | long windows are a cost, not a wall |
 
-### Step 3c: LRQ response-shape gotchas (handled by `powerquery_run` and `run_pq`)
+### Step 3c: LRQ response shape (handled by `powerquery_run` and `run_pq`)
 
 If you ever have to read a raw LRQ response (e.g. debugging), know:
 
 - `columns` is a list of dicts `{name, cellType, decimalPlaces}`, not a list of strings. Zipping values by `col["name"]` (not `str(col)`) is mandatory.
-- `matchCount` lives inside the `data` block (`response["data"]["matchCount"]`), not at top level. Default to that path; fall back to top-level for older engines.
+- `matchCount` lives inside the `data` block (`response["data"]["matchCount"]`), not at top level. Default to that path; fall back to top level when it is absent.
 - `values` is an array of arrays (one per row); `powerquery_run` and `run_pq` pair it with column names for you.
 
 ### Step 4: when NOT to use `powerquery_run`
 
 - If the user asked a natural-language question rather than giving a query, start with `purple_ai_query` for a draft PQ; then come back to `powerquery_run` to run it.
-- If the user is working with alerts as entities (listing, filtering, note, status), that's UAM GraphQL (`uam_*` tools), not PowerQuery. UAM filter syntax is `[{fieldId, stringEqual: {...}}]`; it is NOT PowerQuery `| filter` syntax. Mixing them is a common trap in screenshot-driven debugging.
+- If the user is working with alerts as entities (listing, filtering, note, status), that's UAM GraphQL (`uam_*` tools), not PowerQuery. UAM filter syntax is `[{fieldId, stringEqual: {...}}]`; it is NOT PowerQuery `| filter` syntax. Mixing them is a common mistake in screenshot-driven debugging.
 
 ### Checklist before running a PQ programmatically
 
 - [ ] You called `powerquery_run` / `powerquery_enumerate_sources` (host-only Python: `run_pq` / `list_data_sources`), not inline `requests.post`.
 - [ ] Base URL is the tenant console (e.g. `https://your-tenant.sentinelone.net`), not `xdr.<region>.sentinelone.net`.
 - [ ] Endpoint path is `/sdl/v2/api/queries` (short form). If you see 404s, do NOT add `/web/api/v2.1`; that's wrong.
-- [ ] If you're filtering on EDR data (`src.process.*`, `event.type=*`, `tgt.file.*`), prepend `dataSource.name='SentinelOne' dataSource.category='security'`: on mixed tenants the default scope carries Scalyr/infra logs too and wide filters silently return `matchCount=0`.
+- [ ] If you're filtering on EDR data (`src.process.*`, `event.type=*`, `tgt.file.*`), prepend `dataSource.name='SentinelOne' dataSource.category='security'`: on mixed tenants the default scope carries Scalyr/infra logs too, and wide filters can return `matchCount=0` without an error.
 - [ ] 0 rows → ran `powerquery_enumerate_sources` and checked `matchCount` vs `row_count` BEFORE widening the window.
 
 ## Unified Alert Management (UAM): PRIMARY alert API
 
 > **Alert API precedence, important:**
 >
-> 1. **PRIMARY: GraphQL UAM** at `POST /web/api/v2.1/unifiedalerts/graphql`. This is the modern, multi-source alerts inbox (EDR, XDR, Identity, STAR, Cloud, NGFW, and ingested third-party telemetry). IDs are UUIDs (e.g. `019db24c-8b6d-7451-8697-b1b2e1a270f1`). Use this for any alert listing, filtering, triage, note, status, verdict, assignment, group-by, facet, or CSV-export task.
-> 2. **SECONDARY: REST** at `GET /web/api/v2.1/cloud-detection/alerts`. Older surface, scoped to cloud-detection events (STAR rule hits, EDR overflow). IDs are int64 (e.g. `2055164731151448891`). Use only when you specifically need the denormalized REST payload (`agentDetectionInfo`, `sourceProcess`, `targetProcess`, `ruleInfo`) or when UAM is unavailable. These are **parallel surfaces, not redundant**, the same alert will have different IDs in each.
-> 3. **No create mutation in UAM GraphQL.** Its mutations are `addAlertNote`, `updateAlertNote`, `deleteAlertNote` and `alertTriggerActions` (introspected 2026-12-10, S-26.4.2). To raise an alert without a rule, post one through the UAM Alert Interface (`uam_post_alert`, see `UNIFIED_ALERTS.md`) or mark an EDR event suspicious or a threat (`POST /web/api/v2.1/threats/dv-mark-as-threat`, see "From a hunt finding to an alert" in `WORKFLOWS.md`). Otherwise alerts come from detections: a custom detection rule (`POST /web/api/v2.1/cloud-detection/rules`), an IOC that matches live telemetry, or real endpoint activity.
+> 1. **PRIMARY: GraphQL UAM** at `POST /web/api/v2.1/unifiedalerts/graphql`. This is the modern, multi-source alerts inbox (EDR, XDR, Identity, STAR, Cloud, NGFW, and ingested third-party telemetry). IDs are UUIDs (e.g. `00000000-0000-7000-8000-000000000001`). Use this for any alert listing, filtering, triage, note, status, verdict, assignment, group-by, facet, or CSV-export task.
+> 2. **SECONDARY: REST** at `GET /web/api/v2.1/cloud-detection/alerts`. Older surface, scoped to cloud-detection events (STAR rule hits, EDR overflow). IDs are int64 (e.g. `1234567890123456789`). Use only when you specifically need the denormalized REST payload (`agentDetectionInfo`, `sourceProcess`, `targetProcess`, `ruleInfo`) or when UAM is unavailable. These are **parallel surfaces, not redundant**, the same alert will have different IDs in each.
+> 3. **No create mutation in UAM GraphQL.** Its mutations are `addAlertNote`, `updateAlertNote`, `deleteAlertNote` and `alertTriggerActions` (from schema introspection). To raise an alert without a rule, post one through the UAM Alert Interface (`uam_post_alert`, see `UNIFIED_ALERTS.md`) or mark an EDR event suspicious or a threat (`POST /web/api/v2.1/threats/dv-mark-as-threat`, see "From a hunt finding to an alert" in `WORKFLOWS.md`). Otherwise alerts come from detections: a custom detection rule (`POST /web/api/v2.1/cloud-detection/rules`), an IOC that matches live telemetry, or real endpoint activity.
 
 Auth is the same `Authorization: ApiToken` header as REST; no extra credentials. Full reference in `references/UNIFIED_ALERTS.md`. The end-to-end dual-API round-trip test is `tests/test_alerts_dual_api.py`.
 
@@ -200,14 +200,14 @@ python scripts/call_unified_alerts.py csv-export --filter severity=CRITICAL -o c
 
 ### UAM domain: what belongs here vs REST
 
-UAM owns everything in the modern Alerts inbox, including alert notes, alert history, mitigation results, trigger-actions, and Cursor-paginated group-by / facet views. The older `/web/api/v2.1/threats` REST surface still exists and covers the classic endpoint-protection threat lifecycle, when the user says "alerts", "unified alerts", "alert notes", or mentions XDR / multi-source detections, route to UAM. When they say "threat", "threat group", "incident", or reference `/threats`, stay on REST.
+UAM owns everything in the modern Alerts inbox, including alert notes, alert history, mitigation results, trigger-actions, and Cursor-paginated group-by / facet views. The `/web/api/v2.1/threats` REST surface covers the classic endpoint-protection threat lifecycle, when the user says "alerts", "unified alerts", "alert notes", or mentions XDR / multi-source detections, route to UAM. When they say "threat", "threat group", "incident", or reference `/threats`, stay on REST.
 
-### Important quirks (hidden by the wrapper, but mind them if writing raw GraphQL)
+### Important details (handled by the wrapper, but mind them if writing raw GraphQL)
 
 - The `alerts` query takes a flat `filters: [FilterInput!]` (AND-joined); mutations and `alertAvailableActions` take `filter: OrFilterSelectionInput` shaped as `{ or: [{ and: [FilterInput, ...] }, ...] }`. Mixing these up is a validation error. The wrapper exposes `build_filter(...)`, `or_filter(...)`, and `scope(...)` helpers so callers don't have to hand-assemble them.
 - `updateAlertNote` and `deleteAlertNote` fail for ~30-90s after a note is freshly created (`"Alert Note with ID ... does not have mgmt_note_id set, unable to [edit|delete], try again later!"`) because the management-console backend is still propagating an internal id. The wrapper retries automatically with backoff, callers don't need to sleep.
 - `aiInvestigations` has no `data` wrapper, but `alertNotes` / `alertFiltersCount` / `alertGroupByCount` / `alertAvailableActions` / `alertMitigationActionResults` / CSV exports all do. `alerts` / `alertHistory` / `alertTimeline` / `alertGroups` use connection shape (`edges`/`pageInfo`/`totalCount`).
-- Full list of traps, including the `SortOrderType` enum name, `alertGroupByCount` using `limit` (not `first`), subselection requirements on `CsvResponse` / `ActionsError`, and the actual shape of `alertsViewDataAvailability`, is in `references/UNIFIED_ALERTS.md` under "Schema quirks".
+- Full list, including the `SortOrderType` enum name, `alertGroupByCount` using `limit` (not `first`), subselection requirements on `CsvResponse` / `ActionsError`, and the actual shape of `alertsViewDataAvailability`, is in `references/UNIFIED_ALERTS.md` under "Schema details you need to know".
 
 ### Destructive actions: blast radius
 
@@ -219,21 +219,21 @@ UAM owns everything in the modern Alerts inbox, including alert notes, alert his
 
 ## UAM Alert Interface (Unified Alert Management) -- pushing OCSF alerts INTO UAM
 
-Everything else in this skill talks to `<tenant>.sentinelone.net/web/api/v2.1/...` (the Mgmt Console) and is read-or-mutate on pre-existing server state. The **UAM Alert Interface** (formerly "Ingestion Gateway") is a separate API family on a separate host for the write-side path: it lets you push OCSF-formatted alerts INTO UAM so they show up in the console as real alerts with attached indicators. Use it when a user asks to "create an alert", "ingest indicators", "send alerts from my pipeline", or "test alert ingestion".
+Everything else in this skill talks to `<tenant>.sentinelone.net/web/api/v2.1/...` (the Mgmt Console) and is read-or-mutate on pre-existing server state. The **UAM Alert Interface** is a separate API family on a separate host for the write-side path: it lets you push OCSF-formatted alerts INTO UAM so they show up in the console as real alerts with attached indicators. Use it when a user asks to "create an alert", "ingest indicators", "send alerts from my pipeline", or "test alert ingestion".
 
 **Host and wire contract:**
 
 - Prod (US1): `https://ingest.us1.sentinelone.net`. This is the SentinelOne ingest host, shared between raw log ingest and OCSF alert ingest. Configure `S1_HEC_INGEST_URL` as an environment variable or in the OS keychain (`s1-secops-mcp setup`); the host-only Python client also takes a `--uam-url` flag.
 - From Cowork or any MCP client, push the alert with the `uam_post_alert` tool (one alert per call). The Python client below is host-only.
-- Auth: `Authorization: Bearer <JWT>`. NOT `ApiToken`. The mgmt-console JWT from `S1_CONSOLE_API_TOKEN` works; the endpoint rejects `ApiToken ...` with HTTP 401 `"Unsupported auth type"`. Alert creation and IOCs remain console-token operations. Only raw log ingest over the event collector (`/services/collector/raw` and `/event`) moved to the SDL Log Write Key, and that is a separate path on the same host.
+- Auth: `Authorization: Bearer <JWT>`. NOT `ApiToken`. The mgmt-console JWT from `S1_CONSOLE_API_TOKEN` works; the endpoint rejects `ApiToken ...` with HTTP 401 `"Unsupported auth type"`. Alert creation and IOCs remain console-token operations. Only raw log ingest over the event collector (`/services/collector/raw` and `/event`) uses the SDL Log Write Key, and that is a separate path on the same host.
 - Body: concatenated JSON (one or more objects back-to-back, optionally newline-separated), gzip-compressed. `Content-Encoding: gzip` is mandatory. zstd also accepted.
 - Scope: `S1-Scope: <accountId>` or `<accountId>:<siteId>[:<groupId>]` is mandatory on `/v1/alerts`.
 - Success shape: `202 Accepted` with `{"details":"Success","status":202}`.
 
 ### Indicators cannot be ingested separately
 
-There is no usable `POST /v1/indicators`. It refuses the console user token AND the SDL Log Write
-Key, so no credential can drive it:
+`POST /v1/indicators` accepts neither the console user token nor the SDL Log Write Key, so it
+cannot be used:
 
 | credential | `/v1/alerts` | `/v1/indicators` |
 |---|---|---|
@@ -247,8 +247,8 @@ Bearer JWT for the `/v1/*` family.
 
 **Carry every indicator inline in the alert instead.** One `POST /v1/alerts`, with the indicator
 content in `finding_info.related_events[]`. That inline copy is what populates `alert.indicators`,
-which is what the console Indicators tab renders. The old two-call flow (post indicator, sleep
-~3s, post alert referencing it by uid) is gone, along with its sleep and its ordering contract.
+which is what the console Indicators tab renders. No separate indicator call, sleep or ordering
+is needed.
 
 Per `related_events[]` entry the mapping into the `Indicator` type is:
 
@@ -265,9 +265,8 @@ entry is sufficient: inlining a whole indicator body (`device` / `actor` / `meta
 into the entry and adding an OCSF `evidences[]` array alongside it were both tested and changed
 nothing.
 
-`alertWithRawIndicators.rawIndicators` was the store `/v1/indicators` fed, and the UI never read
-it. On this design it stays `[]`, which is expected and not a failure. Two teams have chased that
-empty array as if it were a bug.
+`alertWithRawIndicators.rawIndicators` is filled only by `/v1/indicators`, and the console does
+not read it. On the inline path it stays `[]`, which is expected and not a failure.
 
 **The `Indicator` GraphQL type has these fields: `type`, `uid`, `title`, `description`,
 `message`, `severity`, plus the `observables` sub-selection.** There is no `name` and no
@@ -278,7 +277,7 @@ PowerQuery fields on EDR behavioural-indicator events, an unrelated schema.)
 
 **Endpoint:**
 
-- `POST /v1/alerts` -- SecurityAlert wrappers, each carrying its indicators inline in `finding_info.related_events[]`. **Call with ONE alert per POST.** The wire format accepts multi-alert bodies and the gateway returns HTTP 202, but the stitcher silently drops all but one alert in a multi-alert batch; loop one at a time.
+- `POST /v1/alerts` -- SecurityAlert wrappers, each carrying its indicators inline in `finding_info.related_events[]`. **Call with ONE alert per POST.** The wire format accepts multi-alert bodies and the gateway returns HTTP 202, but the stitcher keeps only one alert from a multi-alert batch and reports no error for the rest; loop one at a time.
 
 **Supported indicator classes (via builders):**
 
@@ -286,9 +285,8 @@ PowerQuery fields on EDR behavioural-indicator events, an unrelated schema.)
 - `build_process_indicator(...)` -- OCSF class 1007 Process Activity. Observables: Hostname, Process Name, Resource UID (pid), User Name, IP Address, plus parent process.
 - `build_network_indicator(...)` -- OCSF class 4001 Network Activity. Observables: Hostname, src/dst IP Address, URL, User Name.
 
-**Python usage (host-only).** `post_indicators()` and `post_alert_with_indicators()` were removed from
-`scripts/uam_alert_interface.py`; both drove the unreachable `/v1/indicators` endpoint, and
-tombstone comments in the module record why. Build the alert with its indicators inline and send
+**Python usage (host-only).** `scripts/uam_alert_interface.py` has no `post_indicators()` or
+`post_alert_with_indicators()`, because `/v1/indicators` cannot be used. Build the alert with its indicators inline and send
 it with `post_alerts([alert])`, one alert per call, as in the worked example at the end of this
 section.
 
@@ -334,7 +332,7 @@ uam_iface.post_alerts([alert], scope=f"{account_id}:{site_id}")
 # Then poll UAM GraphQL (unified_alerts.list_alerts) to see it surface.
 ```
 
-**Validation:** after ingest, find the alert via UAM GraphQL (`unified_alerts.list_alerts` filtered by name, or `get_alert(alert_id)` once you know it) and read `alert.indicators`. Do NOT validate with `get_alert_with_raw_indicators`: `rawIndicators` was fed by `/v1/indicators` and stays `[]` on this path.
+**Validation:** after ingest, find the alert via UAM GraphQL (`unified_alerts.list_alerts` filtered by name, or `get_alert(alert_id)` once you know it) and read `alert.indicators`. Do NOT validate with `get_alert_with_raw_indicators`: `rawIndicators` is filled only by `/v1/indicators` and stays `[]` on this path.
 
 **Cleanup:** ingested alerts are not hard-deletable via public API. The standard reversibility pattern is to set `status=RESOLVED` and `analystVerdict=TRUE_POSITIVE_BENIGN` via the bulk-ops mutations in `unified_alerts` so the alert exits the active SOC queue and is tagged as synthetic.
 
@@ -342,11 +340,11 @@ uam_iface.post_alerts([alert], scope=f"{account_id}:{site_id}")
 
 - **One alert per `POST /v1/alerts` call.** The wire format accepts
   concatenated JSON for N alerts in one body and the gateway returns
-  HTTP 202, but the stitcher silently drops all but one of the alerts.
+  HTTP 202, but the stitcher keeps one alert and drops the rest, with no error.
   Callers with many alerts MUST loop. `post_alerts` emits a
   `RuntimeWarning` when `len(alerts) > 1` to flag the hazard.
 - Alerts with multiple `resources[]` entries (i.e. indicators spanning
-  different `device.uid` values) are silently dropped by the stitcher.
+  different `device.uid` values) are dropped by the stitcher.
   Return: HTTP 202 at the wire, NEVER surfaces in UAM. The builder
   collapses to a single `resources[]` entry (first indicator's device)
   to avoid this. If you truly need per-indicator assets, emit separate
@@ -355,13 +353,13 @@ uam_iface.post_alerts([alert], scope=f"{account_id}:{site_id}")
   `type_uid`, `category_uid`, `activity_id`, `severity_id`, `time`,
   `message`, and enriched `observables[]` (each with `type` +
   `typeName` alongside `type_id`/`name`/`value`). `build_alert_referencing()`
-  populates all of these. Omitting any of them tends to cause the
-  stitcher to silently drop the alert.
+  populates all of these. If any is missing, the stitcher can drop
+  the alert while the POST still returns 202.
 - **`file.hashes` MUST be an OCSF Fingerprint array, not a dict.**
   OCSF 1.6.0 defines `file.hashes` as `Array of Fingerprint objects`:
   `[{"algorithm_id": 3, "algorithm": "SHA-256", "value": "<hex>"}, ...]`.
-  Posting `{"sha256": "<hex>"}` (dict form) causes the stitcher to
-  silently drop the file indicator even though POST returns 202.
+  Posting `{"sha256": "<hex>"}` (dict form) makes the stitcher drop
+  the file indicator, even though the POST returns 202.
   `build_file_indicator()` emits the correct array shape; custom
   payload builders must follow the same convention (algorithm_id 2=MD5,
   3=SHA-256, 4=SHA-1, 5=SHA-512).
@@ -428,7 +426,7 @@ What IS controllable is the asset classification. `metadata.product.name` + `met
 - Defaults (`smoke-product` / `smoke-vendor`) classify as "Device / Other Device"
 - `SentinelOne` / `SentinelOne` classifies as "Server / Virtual Machine"
 
-Pass these via `build_alert_referencing(detection_product=..., detection_vendor=...)` when you want a demo alert to visually resemble an agent-generated alert. `get_alert` now defaults to `_ALERT_DETAIL_FIELDS` which includes the `assets { ... }` block; `list_alerts` / `paginate_alerts` still default to `_ALERT_CORE_FIELDS` (cheap) and accept an explicit `fields=_ALERT_DETAIL_FIELDS` override when callers want the asset join on every edge.
+Pass these via `build_alert_referencing(detection_product=..., detection_vendor=...)` when you want a demo alert to visually resemble an agent-generated alert. `get_alert` defaults to `_ALERT_DETAIL_FIELDS`, which includes the `assets { ... }` block; `list_alerts` / `paginate_alerts` default to `_ALERT_CORE_FIELDS` (cheap) and accept an explicit `fields=_ALERT_DETAIL_FIELDS` override when callers want the asset join on every edge.
 
 Full empirical matrix including per-field behaviour and probing recipes: `references/ASSET_LINKAGE.md`.
 
@@ -490,9 +488,9 @@ SDL writes ingest-metering rows alongside real data, tagged `tag='logVolume'`, u
 extra_filter="(tag != 'logVolume' OR !(tag = *))"
 ```
 
-Both are now the default, so you rarely need to pass it:
+Both are the default, so you rarely need to pass it:
 
-- **PowerQuery (`scripts/pq.py` `run_pq()`, and the `s1-secops-mcp` `powerquery_run` tool):** `tag != 'logVolume'` is ANDed into the initial filter of every query. In PowerQuery `!=` already keeps rows with no `tag`, so the `OR !(tag = *)` half is redundant there: live-verified 2026-10-03 over a fixed 12h window, both forms returned 375,654, and unfiltered 383,044 minus 7,390 metering rows reconciles exactly. `include_metering=True` (MCP: `includeMetering`) opts out. Queries that mention `logVolume`, or open with `| datasource`, `| dataset`, `| join` or `| union`, are passed through unchanged.
+- **PowerQuery (`scripts/pq.py` `run_pq()`, and the `s1-secops-mcp` `powerquery_run` tool):** `tag != 'logVolume'` is ANDed into the initial filter of every query. In PowerQuery `!=` already keeps rows with no `tag`, so the `OR !(tag = *)` half is redundant there: verified live over a fixed 12h window, both forms returned 375,654, and unfiltered 383,044 minus 7,390 metering rows reconciles exactly. `include_metering=True` (MCP: `includeMetering`) opts out. Queries that mention `logVolume`, or open with `| datasource`, `| dataset`, `| join` or `| union`, are passed through unchanged.
 - **Schema discovery (`inspect_source.discover_schema`, V1 / LOG backends):** the explicit `(tag != 'logVolume' OR !(tag = *))` form is applied by default, because absent-field `!=` semantics have not been verified on those backends. `include_metering=True` opts out. Passing it as `extra_filter` still works and is not doubled.
 
 ### Benchmarked results (5 sources, your-tenant, 24h ceiling)
@@ -579,7 +577,7 @@ A source-agnostic pipeline for producing CTO-grade Word + PowerPoint reports on 
 
 Order: `user`, then `src.hostname`, then `src.ip.address`, then none. The collector picks the first dim that returned non-null; the renderer reads `summary.prim_key` and labels stat cards and takeaways accordingly (e.g. "Dominant host" vs "Dominant user").
 
-### Renderer gotchas (learned the hard way)
+### Renderer notes
 
 - **Never use em-dashes or en-dashes in any commentary string.** They read as AI-generated. Use commas, colons, or parentheses.
 - **Stat card overflow.** Long labels (e.g. "Windows Event Log Creation") wrap through the card edge at 40pt. Use length-based font sizing: len<=7 gets 40pt, <=12 gets 28pt, <=18 gets 20pt, else 16pt.
@@ -613,17 +611,17 @@ The collector creates `reports/<slug>_<window>/` on first run. The `reports/` di
 - **Threat triage (legacy)**: `GET /threats` filtered by `createdAt__gte` + `resolved=false`; enrich with agent details from `/agents?ids=...`; output a table.
 - **Endpoint isolation**: find agent IDs (`/agents` with name/IP filter), confirm count, `POST /agents/actions/disconnect` with filter.
 - **Hunt across DV / PowerQuery** -- `POST /sdl/v2/api/queries` with `queryType="LOG"` (S1QL) or `queryType="PQ"` (PowerQuery), then poll `GET /sdl/v2/api/queries/{id}` echoing the `X-Dataset-Query-Forward-Tag` response header. Auth is Bearer, not ApiToken. `powerquery_run` (with `queryType: "LOG"` or the default `"PQ"`) does all of this. Legacy `/dv/init-query` + `/dv/query-status` + `/dv/events` + `/dv/events/pq` flows are deprecated (sunset 2027-02-15). See `references/WORKFLOWS.md` Section 4 for the canonical runner.
-- **Natural-language hunt via Purple AI**: use the `purple_ai_query` MCP tool, review the returned PQ, then run it with `powerquery_run`. The `purple_query()` Python helper and `scripts/call_purple.py` send an older request shape that failed for API tokens (2026-05-03). Only for SDL-telemetry questions; route entity questions to REST or UAM.
+- **Natural-language hunt via Purple AI**: use the `purple_ai_query` MCP tool, review the returned PQ, then run it with `powerquery_run`. The `purple_query()` Python helper and `scripts/call_purple.py` send the browser request shape, which returns an error for API tokens. Only for SDL-telemetry questions; route entity questions to REST or UAM.
 - **Site/Group inventory**: `/sites`, `/groups`, `/accounts` are the tenant-structure endpoints; many resources require filtering by `siteIds` / `accountIds`.
 - **Bulk action audit**: `/activities` is the system-wide audit log; filter by `activityTypes` and `createdAt__gte`.
-- **Push alerts INTO UAM** -- build one OCSF alert carrying its indicators inline in `finding_info.related_events[]`, then call `uam_post_alert` (host-only Python: `UAMAlertInterfaceClient.post_alerts([alert], scope=...)`) once per alert (loop for many). There is no separate indicator POST: `/v1/indicators` refuses every credential. See "UAM Alert Interface" above for the required fields and the multi-alert silent-drop trap. Use for pipeline integrations, synthetic-alert generation, and detection testing.
-- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --window <7d|24h>` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer gotchas.
+- **Push alerts INTO UAM** -- build one OCSF alert carrying its indicators inline in `finding_info.related_events[]`, then call `uam_post_alert` (host-only Python: `UAMAlertInterfaceClient.post_alerts([alert], scope=...)`) once per alert (loop for many). There is no separate indicator POST: `/v1/indicators` accepts neither the console token nor the Log Write Key. See "UAM Alert Interface" above for the required fields and the one-alert-per-POST rule. Use for pipeline integrations, synthetic-alert generation, and detection testing.
+- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --window <7d|24h>` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
 
 Consult the per-tag reference files for exact parameter names, the above are orientation, not copy-paste ready.
 
 ## Hyperautomation (HA): workflow management
 
-API root (confirmed via live network capture 2026-05-03):
+API root (confirmed from a live network capture):
 
 ```text
 /web/api/v2.1/hyper-automate/api/v1
@@ -645,14 +643,13 @@ Auth: same `Authorization: ApiToken <token>` header as all other S1 REST calls.
 
 **Important:** the single-workflow fetch requires BOTH `workflowId` AND `revisionId`. The `revisionId` is the `workflow.version_id` field returned in the list response. `GET /workflows/single/{id}` without a revision returns 404.
 
-**Deletion is a REST `DELETE` (soft, recoverable).** `DELETE /web/api/v2.1/hyper-automate/api/v1/workflows/{id}?accountIds=<acct>` returns `204` (validated 2026-06-13: import then publish then delete then gone-from-list). Scope with `accountIds` or `siteIds` to match where the workflow lives. The older `POST /workflows/archive` and the legacy archive wrapper return HTTP 500 on this tenant; do not use them; the REST `DELETE` is the correct mechanism.
+**Deletion is a REST `DELETE` (soft, recoverable).** `DELETE /web/api/v2.1/hyper-automate/api/v1/workflows/{id}?accountIds=<acct>` returns `204` (validated: import, publish, delete, then absent from the list). Scope with `accountIds` or `siteIds` to match where the workflow lives. `POST /workflows/archive` and the legacy archive wrapper return HTTP 500; use the REST `DELETE`.
 
 Export/import were not captured in the v1 network trace. They are confirmed working at the `/public` base path; the `/v1` equivalents have not been verified.
 
-**⚠ Listing workflows: the page is alphabetical and capped, and the name filter 502s on spaces.**
-Both bite any "does this workflow already exist?" check, and both fail SILENTLY as "not found",
-which makes a deploy re-import and leave a duplicate ACTIVE copy of every flow. Tenant-validated
-2026-08-09 (one redeploy produced 4 active duplicates on a 400+ workflow tenant).
+**⚠ Listing workflows: the page is alphabetical and capped, and a name filter containing a space returns HTTP 502.**
+Both affect any "does this workflow already exist?" check. A lookup that reads either result as
+"not found" makes a deploy re-import and leave a duplicate ACTIVE copy of every flow.
 
 | Call | Result |
 | --- | --- |
@@ -668,7 +665,7 @@ reporting not-found.
 
 **Parked run-now executions.** A manually triggered execution can sit at `state: Running` with
 `executed_actions: 0` indefinitely, and abandoned ones accumulate and hold scheduler slots (10
-observed after a day of interrupted test runs, blocking new executions). Clear one with
+parked executions were enough to block new ones). Clear one with
 `deactivate` → `activate` → run again, or delete the workflow. Never trigger multiple flows
 concurrently. Check `GET /workflow-execution` for `Running` + `executed_actions: 0` before
 debugging a flow that "will not start".
@@ -727,10 +724,10 @@ Console operations use the `s1-secops-mcp` MCP tools, which run on the user's ma
 from environment variables or the OS keychain and masks tokens in every response; if a credential
 is missing, ask the user to run `s1-secops-mcp setup` on their machine.
 
-## STAR / Custom Detection rule lifecycle (learnings)
+## STAR / Custom Detection rule lifecycle
 
 - **Update in place:** `PUT /web/api/v2.1/cloud-detection/rules/{id}` requires the FULL body `{data, filter}`; omitting `filter` returns HTTP 400 "filter: Missing data for required field". PUT resets the rule to the body's `status` (typically Disabled), so re-enable afterward.
 - **Delete:** `DELETE /web/api/v2.1/cloud-detection/rules` with `{"filter": {"ids": [...], "siteIds" | "accountIds": [...]}}` (a `DELETE` on `/rules/{id}` returns 405).
-- **List:** always pass `isLegacy=false` or scheduled / PowerQuery rules are silently omitted.
+- **List:** always pass `isLegacy=false`, or the response omits scheduled / PowerQuery rules without an error.
 - **Scheduled rules run on a pre-aggregated data layer**: the evaluator rejects `dataset` and `datasource` as the source and `savelookup` anywhere. Before the first `| group` it also rejects `now()`, `querystart` / `queryend` / `queryspan`, CIDR and wildcard lookups, and exact lookups over 10,000 rows; all of these work after the first `group`. `timebucket` must be at least 30 seconds, and the body must include a `group`. Keep `topK` and time-shifted `timebucket` out of scheduled bodies too. Measured table: `powerquery` skill, `references/detection-rules.md` ("Scheduled-rule limits"). Logic that needs a rejected form runs as an HA watchdog (`hyperautomation` skill).
 - **Lookup-reading rules are account-scope only.** Lookup tables / datatables are ACCOUNT-level objects, so any rule whose PQ body reads one (`| lookup ... from <table>`) can only be created with `filter.accountIds`; site-scoped creation of lookup-reading rules is invalid.

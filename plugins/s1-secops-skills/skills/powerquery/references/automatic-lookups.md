@@ -49,9 +49,9 @@ This is the always-on, tenant-wide counterpart to the per-query `| lookup` comma
 
 ---
 
-## Hard rules confirmed on-tenant
+## Hard rules
 
-These were verified live while building the Windows Event Logs SID enrichment (<console>, 2026-06-01):
+These apply to every spec, for example the Windows Event Logs SID enrichment below:
 
 1. **Output value field names must be globally unique across ALL `lookupSpecs`.** Two specs writing the same output field (even when keyed on different event fields) returns:
 
@@ -63,7 +63,7 @@ These were verified live while building the Windows Event Logs SID enrichment (<
 
 2. **Append, never blind-overwrite.** The file is shared tenant-wide and usually already has specs. Read it first (`sdl_get_file '/automaticLookups'`), add your spec to the existing `lookupSpecs` array, then write back with the returned version as `expectedVersion` for optimistic locking.
 
-3. **`schemaVersion` is a string on a live tenant.** The published doc shows `"schemaVersion": 0` (numeric); the live config file held `"schemaVersion": "0"` (string) and accepted the string on write. Match whatever the existing file uses.
+3. **`schemaVersion` can be a string.** The published doc shows `"schemaVersion": 0` (numeric); a tenant's config file can hold `"schemaVersion": "0"` (string), and a write accepts the string. Match whatever the existing file uses.
 
 4. **Output fields overwrite on name collision.** If a `values` output name equals an existing event field, the lookup value replaces the native value. Namespace your outputs (e.g. `sid_username`, `sid_domain`) when you want enrichment *alongside* the native fields rather than on top of them.
 
@@ -71,7 +71,7 @@ These were verified live while building the Windows Event Logs SID enrichment (<
 
 Documented limits ([automatic lookups KB](https://community.sentinelone.com/s/article/000010968)): **100 rows, 5 MB and 50 columns, combined across all referenced tables**. Design specs to these.
 
-The write-time checks below were measured on a tenant (live-verified 2026-10, re-run 2026-12). Every one is checked when the config file is written: an over-limit spec is rejected with HTTP 400 and nothing is applied, so a deploy that returns success passed these checks. Re-test with `tools/pq_autolookup_probe.py` (a maintainer harness at the root of the s1-secops-skills source repo, not shipped in the plugin).
+The write-time checks below were measured on a tenant. Every one is checked when the config file is written: an over-limit spec is rejected with HTTP 400 and nothing is applied, so a deploy that returns success passed these checks. Re-test with `tools/pq_autolookup_probe.py` (a maintainer harness at the root of the s1-secops-skills source repo, not shipped in the plugin).
 
 | Limit | Value | Rejection text |
 |---|---|---|
@@ -113,11 +113,11 @@ Goal: resolve a Windows Security Identifier (SID) to the account name across all
 | Field | Example | Notes |
 |---|---|---|
 | `winEventLog.data.event.eventData.subjectUserSid` | `S-1-5-18` | Structured subject SID. Authoritative, present where the event schema carries it. |
-| `winEventLog.data.event.eventData.subjectUserName` | `THIB-DC01$` | Structured subject account name. |
-| `winEventLog.data.event.eventData.subjectDomainName` | `LETIBE` | Structured subject domain. |
+| `winEventLog.data.event.eventData.subjectUserName` | `CORP-DC01$` | Structured subject account name. |
+| `winEventLog.data.event.eventData.subjectDomainName` | `CORP` | Structured subject domain. |
 | `winEventLog.description.securityId` | `S-1-5-18` | Parsed from the human-readable description. Broader coverage but only the first ("Subject") Security ID. |
-| `winEventLog.description.userid` | `THIB-DC01$` | Parsed account name. |
-| `winEventLog.description.accountDomain` | `LETIBE` | Parsed domain. |
+| `winEventLog.description.userid` | `CORP-DC01$` | Parsed account name. |
+| `winEventLog.description.accountDomain` | `CORP` | Parsed domain. |
 
 Note: the OCSF-mapped sibling source `dataSource.name='Windows Event Log'` (singular) does **not** carry the raw `S-...` SID; its `account.id` is a numeric value. Use the plural `Windows Event Logs` source for SID work.
 
@@ -129,8 +129,8 @@ S-1-0-0,NULL SID,,well-known
 S-1-5-18,SYSTEM,NT AUTHORITY,well-known
 S-1-5-19,LOCAL SERVICE,NT AUTHORITY,well-known
 S-1-5-20,NETWORK SERVICE,NT AUTHORITY,well-known
-S-1-5-21-2462337904-732002373-3379971585-1108,victim,LETIBE,user
-S-1-5-21-3186755526-1278685290-640695292-1109,jeanluc,STARFLEET,user
+S-1-5-21-1111111111-2222222222-3333333333-1108,jdoe,CORP,user
+S-1-5-21-4444444444-5555555555-6666666666-1109,asmith,BRANCH,user
 ...
 ```
 
@@ -152,7 +152,7 @@ S-1-5-21-3186755526-1278685290-640695292-1109,jeanluc,STARFLEET,user
 }
 ```
 
-After deploy, any matching event gains the searchable fields `sid_username`, `sid_domain`, `sid_account_type`. Verification confirmed `S-1-5-18` rows whose native name is a machine account (`THIB-DC01$`) correctly resolve to canonical `SYSTEM` / `NT AUTHORITY`, while domain SIDs resolve to real users (`victim`, `jeanluc`).
+After deploy, any matching event gains the searchable fields `sid_username`, `sid_domain`, `sid_account_type`. `S-1-5-18` rows whose native name is a machine account (`CORP-DC01$`) resolve to canonical `SYSTEM` / `NT AUTHORITY`, while domain SIDs resolve to the real user names.
 
 ---
 
@@ -187,7 +187,7 @@ dataSource.name='Windows Event Logs' winEventLog.data.event.eventData.subjectUse
 | sort -cnt
 ```
 
-### `lookup` / `dataset` gotchas confirmed on-tenant
+### `lookup` / `dataset` rules
 
 - **`from <table>` uses the literal filename.** If the file is `sid_username.csv`, write `from sid_username.csv` (keep the extension). A bare name without the extension can miss the file.
 - **`by` direction is `lookupColumn = eventField`.** Left of the `=` is the lookup-table key column, right is the event field or expression.

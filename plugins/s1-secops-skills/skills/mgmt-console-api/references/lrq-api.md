@@ -12,7 +12,7 @@ GET    https://<console>.sentinelone.net/sdl/v2/api/queries/{id}?lastStepSeen=N
 DELETE https://<console>.sentinelone.net/sdl/v2/api/queries/{id}
 ```
 
-The console host is tenant-specific (for example `your-tenant.sentinelone.net`), not a centralized URL. Do not point at `xdr.<region>.sentinelone.net` - that was the V1 SDL endpoint.
+The console host is tenant-specific (for example `your-tenant.sentinelone.net`), not a centralized URL. Do not point at `xdr.<region>.sentinelone.net`: that is the V1 SDL endpoint.
 
 ## Auth: Bearer, not ApiToken
 
@@ -33,7 +33,8 @@ Service user tokens are preferred over personal user tokens: they do not expire 
 ```json
 {
   "queryType": "PQ",
-  "tenant": true,
+  "tenant": false,
+  "accountIds": ["<accountId>"],
   "startTime": "2026-04-21T00:00:00Z",
   "endTime":   "2026-04-22T00:00:00Z",
   "queryPriority": "HIGH",
@@ -44,12 +45,14 @@ Service user tokens are preferred over personal user tokens: they do not expire 
 }
 ```
 
+Pick the scope before the first launch. Read the token's reach with `GET /web/api/v2.1/user` (`data.scope`) and `GET /web/api/v2.1/accounts?countOnly=true` (`pagination.totalItems`). On a token that reaches more than one account, ask the user which account or site to query and send `tenant: false` with that `accountIds`. Send `tenant: true` only on a single-account token, or when the user asked for every account. The `powerquery_run` MCP tool and the mgmt-console-api `pq.py` runner enforce this and refuse an unscoped query on a multi-account token.
+
 ### Field-by-field
 
 | Field | Required | Notes |
 |---|---|---|
 | `queryType` | yes | `"PQ"` for PowerQuery, `"LOG"` for log search, also `TOP_FACETS`, `FACET_VALUES`, `PLOT`, `DISTRIBUTION`. Omit and you get HTTP 400 "Query type must be specified". |
-| `tenant` | conditional | `true` = query every account the token can reach: ALL of them on a global or multi-account token. Omit (and omit `accountIds`) and the query runs against a near-empty default scope and returns `matchCount=0` with 200 OK. `false` without `accountIds` returns only global-level rows. |
+| `tenant` | conditional | `true` = query every account the token can reach: ALL of them on a global or multi-account token. Use it only on a single-account token or when the user asked for every account. Omit (and omit `accountIds`) and the query runs against a near-empty default scope and returns `matchCount=0` with 200 OK. `false` without `accountIds` returns only global-level rows. |
 | `accountIds` | optional | Array of account IDs (a string is 400 "Invalid JSON"). Must pair with `tenant: false`. Passing `accountIds` with `tenant: true` (or true-by-default) returns 400 "tenant=false should be used when querying accountIds". This is how to scope a multi-account token to one account; there is no `siteIds` field, so narrow to a site with a `site.id='<siteId>'` term in the query. |
 | `startTime` / `endTime` | yes | ISO-8601 with `Z`. Relative forms like `"48h"` also accepted in the launch body. |
 | `queryPriority` | no | `"LOW"` / `"HIGH"`. Use `HIGH` for interactive work. |
@@ -80,7 +83,7 @@ Headers:
   X-Dataset-Query-Forward-Tag: <from POST response>
 ```
 
-Done when `stepsCompleted >= stepsTotal` and `stepsTotal > 0`. **Check the POST response first:** most small queries come back already complete from the launch (measured 2026-10-05: of 348 one-day slices launched at 40 calls/s, only 9 needed a GET), so a runner that always sleeps before its first poll wastes a second per slice. `data.values` is a 2D array `[[row1col1, row1col2, ...], [row2col1, ...], ...]` whose columns are listed in `data.columns[]`.
+Done when `stepsCompleted >= stepsTotal` and `stepsTotal > 0`. **Check the POST response first:** most small queries come back already complete from the launch (in a test of 348 one-day slices launched at 40 calls/s, only 9 needed a GET), so a runner that always sleeps before its first poll wastes a second per slice. `data.values` is a 2D array `[[row1col1, row1col2, ...], [row2col1, ...], ...]` whose columns are listed in `data.columns[]`.
 
 **Poll every 1-2 seconds.** The query **expires 30 seconds after launch or 30 seconds after the last poll.** If you poll slower than that, you get a dead query and have to relaunch. A poll of an expired query returns HTTP 404 (`Requested token=... not found`): the query itself is fine, so relaunch it rather than reporting it as a bad query. The mgmt-console-api `scripts/pq.py` and `scripts/inspect_source.py` relaunch with backoff, up to 4 times, on a 404 poll, a 429, a gateway error, a 5xx on a poll or a launch 500 that names throttling; a 400, or a plain launch 500 (SDL answers some invalid queries that way), is raised without a relaunch.
 
@@ -97,7 +100,7 @@ Always cancel when you're done, even after a successful completion. It releases 
 
 ## Rate limits
 
-Measured 2026-10-05 on S-26.3.4 with **one service-user token from one egress IP**, pacing every
+Measured with **one service-user token from one egress IP**, pacing every
 call (launch, poll and cancel) through a token bucket and keeping 1.5x the rate in slices in flight:
 
 | Target rate | Achieved | 429s | Which calls |
@@ -111,14 +114,14 @@ call (launch, poll and cancel) through a token bucket and keeping 1.5x the rate 
 
 What that means:
 
-- **The old "3 requests/s per user" cap is not what you hit.** One token sustained about 30 calls/s
-  with zero 429s. The two-token round-robin trick is no longer needed for speed.
+- **One token is enough.** One token sustained about 30 calls/s with zero 429s, so there is no
+  need to spread load across several tokens for speed.
 - **Only launches are throttled.** GET (poll) and DELETE (cancel) never returned 429. The throttle
   behaves like a cap on new or concurrent queries, not a request-rate cap.
 - **Safe defaults:** a token bucket at about 25 calls/s, 15 to 20 slices in flight, retry a 429 on
   launch with exponential backoff plus jitter (0.5 s doubling, 8 tries). Do not retry a 400.
-- The SDL per-IP limit published for 2026-09-10 (60 burst / 30 req/s) also covers this host; it was
-  not enforced at measurement time, which is one more reason to stay at or below 30 calls/s per IP.
+- The published SDL per-IP limit (60 burst / 30 req/s) also covers this host: stay at or below
+  30 calls/s per IP.
 - Each API call (POST, GET, DELETE) counts. A slice that completes on launch costs 2 calls (POST,
   DELETE); one that runs for a few seconds adds one GET per poll.
 
@@ -138,16 +141,16 @@ i.scheme="edr"
 
 Without this, an `event.type=*` aggregate on `your-tenant` over 30 days returned `matchCount=0` until the filter was added; with it, 574M events across 50 types.
 
-## Silent `matchCount=0`: the diagnostic ladder
+## `matchCount=0` with HTTP 200: the diagnostic ladder
 
-LRQ returning `matchCount=0` with HTTP 200 is the most common silent-failure mode. Walk these in order before widening the time range or rewriting the query.
+`matchCount=0` with HTTP 200 usually means the query ran in a different scope or window than intended. Walk these in order before widening the time range or rewriting the query.
 
 1. **Confirm the data source string.** Call `powerquery_enumerate_sources` (host-only Python: `list_data_sources(c, hours=24)`), or run `| group ct=count() by dataSource.name | sort -ct | limit 50`) on the same tenant scope. The exact spelling, capitalization, and punctuation must match what's in the index. `'SentinelOne'` and `'sentinelone'` are different strings to the engine.
 
 2. **Confirm the request body has the right scope.**
-   - `tenant: true` is required unless `accountIds` is passed. Without either, the query runs against a near-empty default scope and silently returns zero rows.
+   - The body needs `tenant: false` with `accountIds`, or `tenant: true`. Without either, the query runs against a near-empty default scope and returns zero rows.
    - `accountIds` must pair with `tenant: false`. Sending both `tenant: true` and `accountIds` returns HTTP 400.
-   - **Scope goes in the body; the `S1-Scope` header is not enough.** `tenant: true` covers every account the token is authorized for: one account on an account-level token, all of them on a global or multi-account token (measured 2026-10-09: a 385-account service user returned 20 accounts in one hour). `S1-Scope` narrows an account-level token but is ignored for a multi-account one, so a "scoped" query silently answers for every account. To query one account send `tenant: false, accountIds: ["<accountId>"]`; for one site also add `site.id='<siteId>'` to the initial filter. An account the token cannot reach is HTTP 403 "Not allowed to access requested resource" (or 500 "You do not have access to this account"). The `powerquery_run`, `powerquery_enumerate_sources` and `powerquery_schema_discover` MCP tools do all of this from `scope: "<accountId>[:<siteId>]"` (s1-secops-mcp 1.5.3+) and report it as `scopeApplied`; for a leading `| join` or `| union` the site term goes into every subquery. **Keep sending `S1-Scope` anyway:** lookup tables are per scope (the same path at account and at site scope is two files), and `| dataset` / `| lookup` read the copy at the header's scope on every token. On a global token with `accountIds` and no header, the table was not found.
+   - **Scope goes in the body; the `S1-Scope` header is not enough.** `tenant: true` covers every account the token is authorized for: one account on an account-level token, all of them on a global or multi-account token (a 385-account service user returned 20 accounts in one hour). `S1-Scope` narrows an account-level token but does not narrow a multi-account one, so a query "scoped" only by the header answers for every account. To query one account send `tenant: false, accountIds: ["<accountId>"]`; for one site also add `site.id='<siteId>'` to the initial filter. An account the token cannot reach is HTTP 403 "Not allowed to access requested resource" (or 500 "You do not have access to this account"). The `powerquery_run`, `powerquery_enumerate_sources` and `powerquery_schema_discover` MCP tools do all of this from `scope: "<accountId>[:<siteId>]"` (s1-secops-mcp 1.5.3 or later) and report it as `scopeApplied`; for a leading `| join` or `| union` the site term goes into every subquery. **Keep sending `S1-Scope` anyway:** lookup tables are per scope (the same path at account and at site scope is two files), and `| dataset` / `| lookup` read the copy at the header's scope on every token. On a global token with `accountIds` and no header, the table was not found.
    - **`site.id` is stored as a string on some events and as a number on others**, so a `group ... by site.id` can show the same site twice, once as a rounded number. Filter with `site.id='<siteId>'`, which matches both forms.
    - **If another runner (the console's Event Search, or a different MCP server) returns rows for the same time window and query but LRQ returns `matchCount=0`, check the scope**: re-run with `accountIds` set to the account that carries the data. Discover account IDs via `GET /web/api/v2.1/accounts`.
 
@@ -183,7 +186,7 @@ Choose slicing strategy from projected work per slice, merge semantics, and obse
 
 For moderate-volume long windows with mergeable aggregates, splitting the time range into 7-15 parallel slices and merging client-side gives a 4x to 8x speedup. `powerquery_run` does this with `slices` and `merge`; for heavy multi-hundred-million-row scans use sequential narrow slices per the decision matrix above (see `query-cost.md` section 4).
 
-### Measured on S-26.3.4 (2026-10-05)
+### Measured timings
 
 Query: `| group n=count() by dataSource.name` (and `by dataSource.vendor` for the cache-free
 re-run), 30-day window, about 14.1 million events, one token, paced at 25 calls/s:
@@ -253,7 +256,8 @@ For workflows that need every parsed field on every matching row (identity inves
 ```json
 {
   "queryType": "LOG",
-  "tenant": true,
+  "tenant": false,
+  "accountIds": ["<accountId>"],
   "startTime": "2026-04-01T00:00:00Z",
   "endTime":   "2026-04-02T00:00:00Z",
   "queryPriority": "HIGH",
@@ -273,7 +277,7 @@ Two differences from PQ that bite first-time callers:
 
 PQ slicing concerns the LRQ deadline budget; LOG slicing concerns server-side row caps. Different failure modes:
 
-- LOG has a server-side `log.limit` cap (typically 5000). Any slice that hits the cap **silently truncates**, returning exactly N rows where N = `log.limit`. There is no "page 2" for LOG; the missing rows are simply dropped.
+- LOG has a server-side `log.limit` cap (typically 5000). A slice that reaches the cap returns exactly N rows, where N = `log.limit`, and the rest are not returned. LOG has no second page: when a slice returns exactly N rows, split it into narrower slices.
 - Detect cap-hit by comparing `len(matches)` to the requested `log.limit` (`powerquery_run` reports this as `truncatedByServerCap: true`). If they're equal, the slice is truncated; subdivide it (typically into 1-day chunks, or raise `slices`) and re-run each piece.
 - PQ aggregations don't have this problem because they aggregate before capping. LOG cannot aggregate; the cap is on raw rows.
 
@@ -336,9 +340,10 @@ audit   = [r for r in matches if not _row_fields(r).get("dataSource.name")]
 
 - [ ] Target the console host, not `xdr.<region>.sentinelone.net`
 - [ ] `Authorization: Bearer <jwt>` (same JWT as mgmt, different prefix)
-- [ ] PQ body: `queryType: "PQ"`, `tenant: true`, `pq: {query, resultType}`
-- [ ] LOG body: `queryType: "LOG"`, `tenant: true`, `log: {filter, limit}` (NOT `pq: {…, resultType: "LOG"}`)
-- [ ] One account on a multi-account token: `tenant: false, accountIds: ["<accountId>"]` instead of `tenant: true`; one site: also `site.id='<siteId>'` in the initial filter
+- [ ] Scope picked first: on a multi-account token the user named the account or site
+- [ ] PQ body: `queryType: "PQ"`, `tenant: false`, `accountIds: ["<accountId>"]`, `pq: {query, resultType}`
+- [ ] LOG body: `queryType: "LOG"`, `tenant: false`, `accountIds: ["<accountId>"]`, `log: {filter, limit}` (NOT `pq: {…, resultType: "LOG"}`)
+- [ ] One site: also `site.id='<siteId>'` in the initial filter. `tenant: true` only on a single-account token or when the user asked for every account
 - [ ] Query / filter starts with the EDR filter (for SentinelOne EDR data)
 - [ ] Grab `X-Dataset-Query-Forward-Tag` from POST response, echo on every GET and DELETE
 - [ ] Poll every 1-2s (query expires 30s after last poll)

@@ -73,10 +73,21 @@ class FakeLRQ:
 
 
 CLIENT = SimpleNamespace(base_url="https://console.invalid", api_token="t")
+import scope_guard  # noqa: E402
+
+
+def single_account_reach():
+    """A single-account token, so the scope guard lets these unscoped queries run without a lookup.
+
+    Set per test: other suites clear the reach cache, so a value cached at import time can be gone
+    by the time these tests run in the same process.
+    """
+    scope_guard.cache_reach(CLIENT.base_url, CLIENT.api_token, {"scope": "account", "accountCount": 1})
 
 
 class RunPqRelaunch(unittest.TestCase):
     def setUp(self):
+        single_account_reach()
         p = mock.patch.object(pq.time, "sleep", lambda s: None)
         p.start()
         self.addCleanup(p.stop)
@@ -147,6 +158,7 @@ class RunPqRelaunch(unittest.TestCase):
 
 class InspectSourceRelaunch(unittest.TestCase):
     def setUp(self):
+        single_account_reach()
         for target in (pq.time, inspect_source.time):
             p = mock.patch.object(target, "sleep", lambda s: None)
             p.start()

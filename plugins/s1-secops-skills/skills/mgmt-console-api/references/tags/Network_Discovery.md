@@ -14,6 +14,7 @@ Required permissions: `Ranger.applyDeviceReview`
 Parameters:
 
 - `body` [body, schemas_DeviceReviewSchema]:
+  Body fields: `data` required (deviceReview, reason, reasonDetails); `filter` required (accountIds, siteIds, osType, osTypes, period, osName, osVersion, localIp, externalIp, networkName, ids, deviceType, deviceTypes, macAddress, gatewayMacAddress, domains, siteNames, firstSeen__lt, firstSeen__lte, firstSeen__gt, firstSeen__gte, firstSeen__between, lastSeen__lt, lastSeen__lte, lastSeen__gt, +24 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -30,6 +31,7 @@ Parameters:
 
 - `inventory_id` [path, string] **required**: Inventory ID. Example: "225494730938493804".
 - `body` [body, schemas_DeviceReviewSchemaPut]:
+  Body fields: `data` required (deviceReview, reason, reasonDetails).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -101,7 +103,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Network Discovery Settings**
 `operationId`: `_web_api_ranger_settings_get`
 
-Network Discovery gives full visibility of all devices connected to your network. Network Discovery scans your corporate environment to identify and manage connected devices, even those not protected by or supported by SentinelOne. Network Discovery identifies devices as:<br>*Secured - End-user computer or laptop, or server, with a SentinelOne Agent.<br>* Unsecured - Endpoint of supported hardware and OS, without an Agent.<br>*Unsupported - Hardware or software that are not compatible with the SentinelOne Agent.<br>* Unknown - Network Discovery cannot determine if the device is Unsecured or Unsupported.<br>When you install Windows Agents with Network Discovery, the Agents can become scanners. Selected scanners from networks that you enable for scanning find connected devices with passive and active scan techniques. The scanners send the collected data to Network Discovery on the Management. Network Discovery then runs fingerprinting to identify and classify unique devices and to update the Device Inventory Table in the Management Console. With port scanning, it is important that you understand the legal and ethical considerations and that you document a Network Discovery plan and …
+Network Discovery gives full visibility of all devices connected to your network. Network Discovery scans your corporate environment to identify and manage connected devices, even those not protected by or supported by SentinelOne. Network Discovery identifies devices as:<br>\* Secured - End-user computer or laptop, or server, with a SentinelOne Agent.<br>\* Unsecured - Endpoint of supported hardware and OS, without an Agent.<br>\* Unsupported - Hardware or software that are not compatible with the SentinelOne Agent.<br>\* Unknown - Network Discovery cannot determine if the device is Unsecured or Unsupported.<br>When you install Windows Agents with Network Discovery, the Agents can become scanners. Selected scanners from networks that you enable for scanning find connected devices with passive and active scan techniques. The scanners send the collected data to Network Discovery on the Management. Network Discovery then runs fingerprinting to identify and classify unique devices and to update the Device Inventory Table in the Management Console. With port scanning, it is important that you understand the legal and ethical considerations and that you document a Network Discovery plan and implementation. See <https://support.sentinelone.com/hc/en-us/articles/360041484913> > Legal Considerations and Proper Implementation.<br>Requirements:  Network Discovery license, Cloud-based Management (not supported for On-Prem), Global user or Account user with scope access to the Account with a Network Discovery license.<br>Use this command to get the Network Discovery Settings for the Account of the given ID (run "accounts" to get an Account ID). The Response shows if Network Discovery is enabled on the Account, the protocols and ports of the scans, and more:<br>\* minAgentsInNetworkToScan - To help you determine which networks are corporate, Network Discovery looks at the number of secured endpoints (Agents) in a network. If there are not enough Agents in a network - set by this parameter value - Network Discovery considers the network to be non-corporate and will not scan it.<br>\* scanOnlyLocalSubnets - If false, Network Discovery scans remote subnets that do not have online Network Discovery scanners. This will create network traffic through the corporate firewall (and between different corporate locations), which can impact network performance.<br>\* usePeriodicSnapshots - A complete scan includes scanner port scanning and Network Discovery AI analysis of the scanner data to update the Device Inventory Snapshot. If this setting is true, Network Discovery runs a new scan on an interval. If snapshotPeriod is shorter, the data is more accurate. If longer, there is better performance.
 
 Required permissions: `Ranger.view`
 
@@ -124,6 +126,7 @@ Required permissions: `Ranger.manageNetworkDiscoverySettings`
 Parameters:
 
 - `body` [body, schemas_PutRangerSchema]:
+  Body fields: `data` required (usePeriodicSnapshots, snapshotPeriod, enabled, networkDecommissionValue, minAgentsInNetworkToScan, tcpPorts, udpPorts, tcpPortScan, udpPortScan, icmpScan, smbScan, mdnsScan, rdnsScan, snmpScan, newNetworkInHours, accountId, scopeId, scanOnlyLocalSubnets, autoEnableNetworks, combineDevices, restrictions, multiScanSsdp, useFullDnsScan, useSpecificPorts, specificPorts); `filter` required (accountIds, siteIds).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -209,6 +212,7 @@ Required permissions: `Ranger.manageDeviceTags`
 Parameters:
 
 - `body` [body, schemas_DeviceTagsSchema]:
+  Body fields: `data` required; `filter` required (accountIds, siteIds, osType, osTypes, period, osName, osVersion, localIp, externalIp, networkName, ids, deviceType, deviceTypes, macAddress, gatewayMacAddress, domains, siteNames, firstSeen__lt, firstSeen__lte, firstSeen__gt, firstSeen__gte, firstSeen__between, lastSeen__lt, lastSeen__lte, lastSeen__gt, +24 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

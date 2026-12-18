@@ -8,12 +8,14 @@
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_delete`
 
 Delete Firewall Control rules that match the filter.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_RuleDeleteSchema]:
+  Body fields: `filter` (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -23,6 +25,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_get`
 
 Get the Firewall Control rules for a scope specified by ID (run "accounts", "sites, "groups", or set "tenant" to "true") that match the filter. <br>The response will be quite long because it includes all the rule properties, thus at least one of these filters is required: action, status, osType, name, or scope ID.
+
 Optional permissions: `Firewall Control.view, Network Quarantine Control.view`
 
 Parameters:
@@ -40,11 +43,11 @@ Parameters:
 - `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `tenant` [query, boolean]: Indicates a tenant scope request
 - `query` [query, string]: Free text search on name, tag, application, protocol
-- `scopes` [query, array]: Return only firewall rules in this scope. Example: "site".
+- `scopes` [query, array]: Return only firewall rules in this scope. Example: "global".
 - `applications` [query, array]: Return firewall rules with the filtered firewall class.
 - `name` [query, string]: Return firewall rules with the filtered name.
 - `protocols` [query, array]: Return firewall rules with the filtered protocols.
-- `osTypes` [query, array]: Return firewall rules with the filtered os_type. Example: "macos".
+- `osTypes` [query, array]: Return firewall rules with the filtered os_type. Example: "linux".
 - `directions` [query, array]: Return firewall rules with the filtered directions. Example: "any".
 - `actions` [query, array]: Return firewall rules with the filtered action. Example: "Allow".
 - `statuses` [query, array]: Return firewall rules with the filtered status. Example: "Enabled".
@@ -70,13 +73,15 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Create Firewall Rule**
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_post`
 
-Create a Firewall Control rule for a scope specified by ID (run "accounts", "sites", "groups", or set "tenant" to "true") and specific OS, to allow or block network traffic to matching endpoints.<br>You can create one clean-up rule, with the Action of Allow or Block and with no other parameters defined explicitly. Make this the default rule at the end of your rule list. Traffic that does not match other rules first will match this rule. If you do not have a clean-up rule to match all traffic, the default Firewall Control behaviour is to allow traffic that is not explicitly blocked.<br>Firewall Control requires Control SKU.
+Create a Firewall Control rule for a scope specified by ID (run "accounts", "sites", "groups", or set "tenant" to "true") and specific OS, to allow or block network traffic to matching endpoints.<br>You can create one clean-up rule, with the Action of Allow or Block and with no other parameters defined explicitly. Make this the default rule at the end of your rule list. Traffic that does not match other rules first will match this rule. If you do not have a clean-up rule to match all traffic, the default Firewall Control behavior is to allow traffic that is not explicitly blocked.<br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_PostFirewallSchema]:
+  Body fields: `data` required (direction, osType, osTypes, tag, application, name, protocol, localHost, localPort, remoteHost, remoteHosts, remotePort, location, action, status, tagIds, description); `filter` required (accountIds, siteIds, groupIds, tenant).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -85,13 +90,15 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Add Rule Tags**
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_add-tags_post`
 
-Create a Firewall Rule tag. <br>Create tags to represent Firewall policies - a set of rules in a specific order. After you create the tag, add rules to it.<br>Notes:<br>*Tags apply to a scope and cannot be linked to rules from different scopes.<br>* Tags must be 2 to 256 characters.
+Create a Firewall Rule tag. <br>Create tags to represent Firewall policies - a set of rules in a specific order. After you create the tag, add rules to it.<br>Notes:<br>\* Tags apply to a scope and cannot be linked to rules from different scopes.<br>\* Tags must be 2 to 256 characters.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_ChangeRulesTagsSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more); `data` required (tagIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -100,7 +107,8 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Configuration**
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_configuration_get`
 
-Get the Firewall Control configuration for a given scope.<br>To filter the results for a scope:<br>*Global - Make sure "tenant" is "true" and no other scope ID is given.<br>* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>* Site - Make sure "tenant" is "false" and at least one Site ID is given.<br>The response shows if Firewall Control is enabled for the scope, if Location Awareness is enabled, the higher scope from which this scope inherited the configuration, and whether a lower scope inherits this configuration.<br>Firewall Control requires Control SKU.
+Get the Firewall Control configuration for a given scope.<br>To filter the results for a scope:<br>\* Global - Make sure "tenant" is "true" and no other scope ID is given.<br>\* Account - Make sure "tenant" is "false" and at least one Account ID is given.<br>\* Site - Make sure "tenant" is "false" and at least one Site ID is given.<br>The response shows if Firewall Control is enabled for the scope, if Location Awareness is enabled, the higher scope from which this scope inherited the configuration, and whether a lower scope inherits this configuration.<br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.view, Network Quarantine Control.view`
 
 Parameters:
@@ -119,12 +127,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_configuration_put`
 
 Change the Firewall Control configuration for a given scope.  <br>To get the ID of a scope, run "accounts", "sites", or "groups". To change the Global configuration, leave the filters empty and set "tenant" to "true". In the Body, you can set if Firewall Control is enabled for the scope, if Location Awareness is enabled, the higher scope from which this scope inherits the configuration ("Global" or a scope ID), whether the lower scopes inherit this configuration, and whether blocked actions are reported.<br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.modifySettings(preferencesTab), Network Quarantine Control.modifySettings(preferencesTab), Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_PostFirewallSettingsSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant); `data` required (enabled, locationAware, reportBlocked, inherits, inheritedFrom, selectedTags, inheritSettings, inheritAllFirewallRules).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -134,12 +144,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_copy-rules_post`
 
 Copy a set of rules to other scopes. <br>In the filter of the body, enter the properties to define the source. In the data field of the body, define the targets by ID. To get a scope ID, run 'accounts', 'sites', or 'groups'.
+
 Optional permissions: `Firewall Control.view, Network Quarantine Control.view, Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_CopyRuleSchema]:
+  Body fields: `filter` (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more); `data` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -149,12 +161,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_enable_put`
 
 Change the status of a set of Firewall Control rules that match the filter to "Enabled" or "Disabled". In one request, you can set one status or the other.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_EnableRuleSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more); `data` required (status).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -164,6 +178,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_export_get`
 
 Export Firewall Control rules that match the filter to a JSON file from a scope specified by ID (run "accounts", "sites", "groups", or leave the scope empty and set "tenant" to "true") and import them to another scope (with the "import" command. <br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.view, Network Quarantine Control.view`
 
 Parameters:
@@ -174,11 +189,11 @@ Parameters:
 - `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `tenant` [query, boolean]: Indicates a tenant scope request
 - `query` [query, string]: Free text search on name, tag, application, protocol
-- `scopes` [query, array]: Return only firewall rules in this scope. Example: "site".
+- `scopes` [query, array]: Return only firewall rules in this scope. Example: "global".
 - `applications` [query, array]: Return firewall rules with the filtered firewall class.
 - `name` [query, string]: Return firewall rules with the filtered name.
 - `protocols` [query, array]: Return firewall rules with the filtered protocols.
-- `osTypes` [query, array]: Return firewall rules with the filtered os_type. Example: "macos".
+- `osTypes` [query, array]: Return firewall rules with the filtered os_type. Example: "linux".
 - `directions` [query, array]: Return firewall rules with the filtered directions. Example: "any".
 - `actions` [query, array]: Return firewall rules with the filtered action. Example: "Allow".
 - `statuses` [query, array]: Return firewall rules with the filtered status. Example: "Enabled".
@@ -204,6 +219,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_import_post`
 
 Import Firewall Control rules from an exported JSON file to scopes specified by ID (run "accounts", "sites", "groups", or leave the scope empty and set "tenant" to "true").<br>Firewall Control requires Control SKU, in the target and in the source.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
@@ -223,12 +239,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_move-rules_post`
 
 Remove Firewall Rules, defined with the ID of the rules (run 'firewall-control'), from scopes specified by ID (run 'accounts', 'sites', or 'groups') and add the rules to the scope IDs in the data field.<br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.view, Network Quarantine Control.view, Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_CopyRuleSchema]:
+  Body fields: `filter` (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more); `data` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -238,6 +256,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_protocols_get`
 
 Get a list of protocols that can be used in Firewall Control rules.
+
 Optional permissions: `Firewall Control.view, Network Quarantine Control.view`
 
 Parameters:
@@ -261,12 +280,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_remove-tags_post`
 
 Remove firewall tags from rules matching the filter.<br>Tags represent Firewall policies - a set of rules in a specific order. When you remove a rule with a tag, all scopes that subscribe to the tag get the change.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_ChangeRulesTagsSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more); `data` required (tagIds).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -276,12 +297,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_reorder_put`
 
 Change the order of rules for a scope  specified by ID (run "accounts", "sites", or "groups"). <br>The Agent looks at the rules based on their order in the Firewall Control policy, from the top to the bottom. First it goes through the Group rules, then the Site rules, then the Account rules, then the Global rules. When the Agent finds a rule that matches the parameters of the traffic, that rule is applied. The Agent does not continue to the lower rules in the list. Thus, the scope and the order of the rules is important.<br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_ReorderSchema]:
+  Body fields: `data` required; `filter` required (accountIds, siteIds, groupIds, tenant, osTypes).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -291,11 +314,13 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_firewall-control_{firewall_rule_category}_set-location_post`
 
 Set location attributes for a Location Aware Firewall Control rule. These rules are applied by Agents only if the network parameters of the endpoint match the properties of the location definition. To get a Location ID, run "locations". <br>Firewall Control requires Control SKU.
+
 Optional permissions: `Firewall Control.manageRulesAndTags, Network Quarantine Control.manageRulesAndTags`
 
 Parameters:
 
 - `firewall_rule_category` [path, string] **required**: To affect Network Quarantine use network-quarantine
 - `body` [body, firewall_control.schemas_SetLocationSchema]:
+  Body fields: `filter` (accountIds, siteIds, groupIds, tenant, query, scopes, applications, name, protocols, osTypes, directions, actions, statuses, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, createdAt__between, ids, locationIds, tagIds, name__contains, tagName__contains, application__contains, protocol__contains, +1 more); `data` required (type, values).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

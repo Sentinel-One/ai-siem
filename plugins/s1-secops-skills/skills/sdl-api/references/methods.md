@@ -195,7 +195,7 @@ the API also accepts `/parsers/<name>` but the Log Parsers UI reads only `/logPa
 
 > **Warning: `listFiles`, `getFile` and `putFile` are legacy and incomplete.**
 > These three REST methods omit every udoId-addressed `/dashboards/` file.
-> Measured live on `<console>`: REST `listFiles` returned **1,914** paths
+> On one tenant, REST `listFiles` returned **1,914** paths
 > against GraphQL `configFiles`' **2,264**, and REST `getFile` on any file in
 > that 350-file gap returns `success/noSuchFile`. **A `noSuchFile` response is
 > not proof that a file is absent.** Use the GraphQL surface for all

@@ -11,9 +11,10 @@ import { lrqRun } from '../lib/s1.js';
 import { v1Query } from '../lib/sdl.js';
 import { slicedRun, MAX_SLICES } from '../lib/slicing.js';
 import { writeOutput, serialiseRows, resolveOutputPath } from '../lib/output.js';
+import { lintPowerQuery, lintRefusal } from '../lib/pq-lint.js';
 
 // Issue #111: shared by every LRQ-backed tool so the scope contract is stated once.
-const LRQ_SCOPE_DESC = 'Optional scope, "<accountId>" or "<accountId>:<siteId>", for one account or site under the token. A global or multi-account token reaches every account it is authorized for, and an UNSCOPED query runs across ALL of them; pass the account (and site) the user named to narrow it. The account is sent as tenant:false + accountIds, and a site adds a site.id=\'<siteId>\' term to the initial filter (the LRQ API has no site field), shown in effectiveQuery: for a leading | join or | union the term goes into every subquery, and | datasource vulnerabilities / misconfigurations get | filter siteId=\'<siteId>\'. scopeApplied in the response reports what was applied. Lookup tables (| dataset, | lookup) are per scope, and the S1-Scope header, also sent, picks the account or site copy. A site scope is refused only for | datasource alerts, which has no site column (use uam_list_alerts with scopeType SITE). Omit to use the configured S1_SCOPE, or no scope when that is unset.';
+const LRQ_SCOPE_DESC = 'Scope: "<accountId>", "<accountId>:<siteId>", a comma-separated list of account ids, or "all". On a token that reaches more than one account a query with no scope (and no S1_SCOPE default) is refused before it runs (scope_required, with the reachable accounts); ask the user which account or site, never pick one yourself. "all" runs across every account and is only for an explicit user request; above S1_MAX_TENANT_ACCOUNTS (default 100) it is refused unless the operator set S1_ALLOW_TENANT_WIDE=true. An account or list is sent as tenant:false + accountIds; a site adds a site.id=\'<siteId>\' term to the initial filter (the LRQ API has no site field), shown in effectiveQuery: for a leading | join or | union the term goes into every subquery, and | datasource vulnerabilities / misconfigurations get | filter siteId=\'<siteId>\'. scopeApplied in the response reports what was applied and how many accounts it covers. Lookup tables (| dataset, | lookup) are per scope, and the S1-Scope header, sent for one account or site, picks that copy. A site scope is refused only for | datasource alerts, which has no site column (use uam_list_alerts with scopeType SITE). Omit to use the configured S1_SCOPE.';
 
 const OUTPUT_FILE_DESC ='Optional absolute path on the machine running this MCP server. When set, the FULL result is written there (.csv, .jsonl/.ndjson, or JSON for any other extension) and the response carries a summary plus a configurable preview (5 rows by default), so bulk results do not pass through the context window. Must be inside S1_OUTPUT_DIRS (default: home and temp directories). Refuses to overwrite unless overwrite is true. Files are created mode 0600. Under the Docker launcher only the folder set with `install --output-dir` is shared with the host (Windows: pass paths under `/output`); if none is set, tell the user to run it rather than writing elsewhere.';
 
@@ -134,13 +135,13 @@ export const tools = [
   // ─── powerquery_run ────────────────────────────────────────────────────────
   {
     name: 'powerquery_run',
-    description: `Run a SentinelOne PowerQuery against the Singularity Data Lake using the LRQ API. The LRQ API is async; this tool handles the full launch-poll-cancel lifecycle and returns results. Use for threat hunting, telemetry analysis, dashboard panel validation, and STAR rule testing. Auth: Bearer <jwt> (same token as mgmt API). Time range defaults to last 24 hours if startTime/endTime are omitted. SDL INGEST-METERING ROWS ARE EXCLUDED BY DEFAULT: every ingest writes receive-time accounting rows (tag='logVolume', fields metric/value/path1) under the source's own dataSource.name, which inflate per-source counts and make a silent source look live. The tool ANDs \`tag != 'logVolume'\` into the initial filter (rows with no tag are kept) and returns effectiveQuery. It is not added when the query mentions logVolume, or opens with | datasource, | dataset, | join (any type: left, inner, outer, sql) or | union. Set includeMetering true to send the query unchanged, e.g. for ingest-volume or licence analysis. The console's XDR view already hides these rows; All Data does not. NUMBERS: integers beyond 2^53 (17-19 digit ids, nanosecond timestamps) are returned as exact strings, not rounded numbers; aggregates such as sum(), min() and max() come back from SDL as floats and stay numbers.`,
+    description: `Run a SentinelOne PowerQuery against the Singularity Data Lake using the LRQ API. The LRQ API is async; this tool handles the full launch-poll-cancel lifecycle and returns results. Use for threat hunting, telemetry analysis, dashboard panel validation, and STAR rule testing. Auth: Bearer <jwt> (same token as mgmt API). Time range defaults to last 24 hours if startTime/endTime are omitted. SDL INGEST-METERING ROWS ARE EXCLUDED BY DEFAULT: every ingest writes receive-time accounting rows (tag='logVolume', fields metric/value/path1) under the source's own dataSource.name, which inflate per-source counts and make a silent source look live. The tool ANDs \`tag != 'logVolume'\` into the initial filter (rows with no tag are kept) and returns effectiveQuery. It is not added when the query mentions logVolume, or opens with | datasource, | dataset, | join (any type: left, inner, outer, sql) or | union. Set includeMetering true to send the query unchanged, e.g. for ingest-volume or licence analysis. The console's XDR view already hides these rows; All Data does not. NUMBERS: integers beyond 2^53 (17-19 digit ids, nanosecond timestamps) are returned as exact strings, not rounded numbers; aggregates such as sum(), min() and max() come back from SDL as floats and stay numbers. PRE-FLIGHT LINT: a PQ query is checked before it is sent. A query with a known fault (one that SDL rejects, such as sort n desc or | head, or one that returns wrong rows without an error, such as a single backslash in a matches regex or x not in (...)) is refused with each rule, what it does and the fix, and nothing runs. Fix the query, or pass skipLint true to send it unchanged. Warnings (valid queries that are usually not what was meant) come back in lint.findings alongside the result. LOG queries are not linted.`,
     inputSchema: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
-          description: 'The PowerQuery string. Use pipe-separated commands: | filter | group | sort | limit | columns. Three distinct wildcard idioms; use the right one: (1) FIELD PRESENCE / ATTRIBUTE WILDCARD: field=* means "field is present/non-null", e.g. dataSource.name=* | group count=count() by dataSource.name; use this as a query-opener or whenever you need "all events that have this field". (2) ALL-COLUMN TEXT SEARCH: * contains \'value\' or * matches \'regex\' in the initial filter (before the first |) searches ALL indexed fields; use when the user asks to find text anywhere in the event, e.g. dataSource.name=\'MySource\' * contains \'evil.com\'. Dramatically faster than message contains. (3) EMPTY FILTER (all events): start with | and no initial predicate, e.g. | group ct=count() by event.type. Do NOT use bare * alone as the initial filter; that causes HTTP 500 ("Don\'t understand [*]"). Beyond filtering, | datasource <name> [from <dataset>] reads SentinelOne-managed inventory (assets, alerts, vulnerabilities, misconfigurations, metering; e.g. | datasource assets from \'surface/identity\') and | savelookup \'<name>\' persists the result as a reusable lookup table (see references/datasource-command.md in powerquery).',
+          description: 'The PowerQuery string. Use pipe-separated commands: | filter | group | sort | limit | columns. Three distinct wildcard idioms; use the right one: (1) FIELD PRESENCE / ATTRIBUTE WILDCARD: field=* means "field is present/non-null", e.g. dataSource.name=* | group count=count() by dataSource.name; use this as a query-opener or whenever you need "all events that have this field". (2) ALL-COLUMN TEXT SEARCH: * contains \'value\' or * matches \'regex\' in the initial filter (before the first |) searches ALL indexed fields; use when the user asks to find text anywhere in the event, e.g. dataSource.name=\'MySource\' * contains \'evil.com\'. Dramatically faster than message contains. (3) EMPTY FILTER (all events): start with | and no initial predicate, e.g. | group ct=count() by event.type. Do NOT use bare * alone as the initial filter; that returns HTTP 400 ("Don\'t understand [*]"). Beyond filtering, | datasource <name> [from <dataset>] reads SentinelOne-managed inventory (assets, alerts, vulnerabilities, misconfigurations, metering; e.g. | datasource assets from \'surface/identity\') and | savelookup \'<name>\' persists the result as a reusable lookup table (see references/datasource-command.md in powerquery).',
         },
         startTime: {
           type: 'string',
@@ -201,6 +202,10 @@ export const tools = [
           type: 'boolean',
           description: 'Send the query unchanged, including SDL ingest-metering rows (tag=\'logVolume\'). Omit, or false, to exclude them (the normal case). Set true only for ingest-volume, data-usage or licence questions.',
         },
+        skipLint: {
+          type: 'boolean',
+          description: 'Send a PQ query even when the pre-flight lint finds an error. Leave unset normally: a refusal names the rule and the fix, and every error rule is a measured rejection or wrong result. Use it only when the user wants the query run as written (for example to reproduce an error); the findings are still returned in lint.findings.',
+        },
         edrStrict: {
           type: 'boolean',
           description: 'For SentinelOne EDR queries: send scheme=edr so an unknown or wrongly cased field (e.g. Endpoint.name) fails with HTTP 400 "Unknown EDR field" instead of silently returning 0 rows. Correct fields return the same rows. A 400 here means fix the field name, not retry. Leave unset for non-EDR sources.',
@@ -208,7 +213,7 @@ export const tools = [
       },
       required: ['query'],
     },
-    async handler({ query, startTime, endTime, hours = 24, maxRows = 1000, scope, includeMetering, edrStrict, queryType = 'PQ', logLimit, slices, merge, outputFile, overwrite, previewRows, logRowFormat }) {
+    async handler({ query, startTime, endTime, hours = 24, maxRows = 1000, scope, includeMetering, edrStrict, queryType = 'PQ', logLimit, slices, merge, outputFile, overwrite, previewRows, logRowFormat, skipLint }) {
       const common = { startTime, endTime, hours, scope, includeMetering: includeMetering === true, edrStrict: edrStrict === true, queryType, logLimit };
       const n = slices === undefined || slices === null ? 1 : Number(slices);
       if (!Number.isInteger(n) || n < 1 || n > MAX_SLICES) throw new Error(`slices must be a whole number between 1 and ${MAX_SLICES}`);
@@ -221,6 +226,15 @@ export const tools = [
       }
       // Validate the output path BEFORE running the query, so a refused path costs nothing.
       if (outputFile) resolveOutputPath(outputFile, { overwrite: overwrite === true });
+
+      // Pre-flight lint (PQ only: every rule was measured on PowerQuery, none on LOG filters).
+      // Runs on the query as written, before the metering or scope rewrite.
+      const findings = queryType === 'PQ' ? lintPowerQuery(query) : [];
+      if (skipLint !== true) {
+        const refusal = lintRefusal(findings);
+        if (refusal) throw new Error(refusal);
+      }
+      const withLint = out => (findings.length ? { ...out, lint: { skipped: skipLint === true, findings } } : out);
 
       let result;
       let rows;
@@ -239,7 +253,7 @@ export const tools = [
           result = { ...result, [n > 1 ? 'rows' : 'matches']: rows, logRowFormat };
         }
         const preview = Math.max(0, Math.min(MAX_PREVIEW_ROWS, Math.floor(previewRows ?? 5)));
-        return JSON.stringify(persist(result, rows, outputFile, overwrite, preview), null, 2);
+        return JSON.stringify(withLint(persist(result, rows, outputFile, overwrite, preview)), null, 2);
       }
 
       // Inline response: apply the maxRows cap BEFORE event-shaping so sliced runs do not
@@ -259,7 +273,7 @@ export const tools = [
         rows = rows.map(toLogEvent);
         result = { ...result, [n > 1 ? 'rows' : 'matches']: rows, logRowFormat };
       }
-      return JSON.stringify(result, null, 2);
+      return JSON.stringify(withLint(result), null, 2);
     },
   },
 

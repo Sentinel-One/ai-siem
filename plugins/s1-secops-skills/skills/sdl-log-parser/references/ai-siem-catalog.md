@@ -17,7 +17,7 @@ Before writing a parser from scratch, check the **`Sentinel-One/ai-siem`** GitHu
 
 Only write from scratch when no catalog parser matches.
 
-## Repo layout (as of 2026-04)
+## Repo layout
 
 Two buckets:
 
@@ -50,7 +50,7 @@ When you need a template for a specific log shape, start from one of these:
 
 The repo predates the current mapper engine, and not every author hand-converges on the same style. When copying from the catalog:
 
-- **Two mapping syntaxes coexist.** Older parsers use `version: 0` with plural grouped arrays (`renames`, `copies`, `constants`). Newer tenant-validated parsers use `version: 1` with `transformations: [{<op>: {...}}]`. Both work. Pick one and stick to it within a parser; do not mix.
+- **Two mapping syntaxes coexist.** Older parsers use `version: 0` with plural grouped arrays (`renames`, `copies`, `constants`). Newer parsers use `version: 1` with `transformations: [{<op>: {...}}]`. Both work. Pick one and stick to it within a parser; do not mix.
 - **`class_uid` as string vs integer.** Both appear. String form (`"4001"`) is tolerated by the ingest pipeline, integer (`4001`) is the OCSF spec. Prefer integers in new work.
 - **Predicate equality `=` vs `==`.** Marketplace parsers use `=`. Tenant `computeFields` and the newer `version:1` mappings style use `==`. If one fails validation, try the other, the engine error message will tell you. (See `mappers.md` for the split.)
 - **Required default attributes often missing.** The catalog predates the current four-attribute requirement (`metadata.version`, `dataSource.category/name/vendor`). Add them to the top-level `attributes:` block on every parser you ship, even when copying verbatim from the catalog.
@@ -90,7 +90,7 @@ Common issues in catalog parsers that you should fix before shipping. Empirical 
 
 ## How the corpus splits
 
-Quantitative breakdown of the 171 parsers (community 152 + marketplace 19), audited April 2026:
+Quantitative breakdown of an audit of 171 parsers (community 152 + marketplace 19):
 
 - **Has `mappings` block:** ~10% of community parsers, 100% of marketplace parsers.
 - **Mapping version:** of parsers with mappings, marketplace splits ~60% v0 / 40% v1; community is overwhelmingly v0 or rewrites-only legacy.

@@ -4,7 +4,7 @@ Direct SDL ingestion (`uploadLogs`, `addEvents`) has been removed from this skil
 
 ## `addEvents` behaviour (for flows that still call it)
 
-Hyperautomation flows still post to `POST {console}/sdl/api/addEvents` with `Authorization: Bearer <console token>`. Measured live 2026-10-09:
+Hyperautomation flows still post to `POST {console}/sdl/api/addEvents` with `Authorization: Bearer <console token>`. Observed behaviour:
 
 | Input | Result |
 |---|---|

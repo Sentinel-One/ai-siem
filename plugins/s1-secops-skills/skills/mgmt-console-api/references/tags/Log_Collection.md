@@ -32,6 +32,7 @@ Required permissions: `Log Collection Rules.delete`
 Parameters:
 
 - `body` [body, log_collection.schemas.delete_schema_LogCollectionRulesDeleteSchema]:
+  Body fields: `filter` required (accountIds, siteIds, groupIds, tenant, ids, scope, scopes, name, names, name__contains, agentType, agentTypes, configurationType, configurationTypes, collectionType, collectionTypes, state, enabled, description__contains, collectionPath, collectionPaths, collectionPath__contains, collectionTags, collectionTags__contains, excludedTags, +18 more).
 
 Responses: 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -65,7 +66,7 @@ Parameters:
 - `agentTypes` [query, array]: List of agent types to filter by. Example: "windows".
 - `configurationType` [query, string] (enum: collectionPath, predicate): Configuration type. Example: "collectionPath".
 - `configurationTypes` [query, array]: List of configuration types to filter by. Example: "collectionPath".
-- `collectionType` [query, string] (enum: applicationLog, unifiedLogging, windowsEventLog, flatFileLog): Collection type. Example: "applicationLog".
+- `collectionType` [query, string] (enum: applicationLog, flatFileLog, unifiedLogging, windowsEventLog): Collection type. Example: "applicationLog".
 - `collectionTypes` [query, array]: List of collection types to filter by. Example: "applicationLog".
 - `state` [query, boolean]: State
 - `enabled` [query, array]: Include enabled, disabled or both. Example: "True,False".
@@ -109,6 +110,7 @@ Required permissions: `Log Collection Rules.create`
 Parameters:
 
 - `body` [body, log_collection.schemas.post_schema_LogCollectionRulesPostSchema]:
+  Body fields: `scopeId`; `scopeLevel` required; `name` required; `description`; `agentType` required; `linuxParams` (collectionPath, excludedLogs, parser, logPrefix); `macosParams` (collectionPath, configurationType, collectionType, excludedLogs, parser, infoLogs, debugLogs, logPrefix); `windowsParams` (collectionType, logPrefix, parser, excludedLogs, collectionPathOrChannel, collectXml, rawXml, eventIds, levelsAndProviders, allEvents); `k8sParams` (collectionTags, excludedTags, parser, logPrefix).
 
 Responses: 400 Invalid user input received. See error details for further i, 409 Conflict, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -122,6 +124,7 @@ Required permissions: `Log Collection Rules.activate`
 Parameters:
 
 - `body` [body, log_collection.schemas.post_schema_LogCollectionRulesActivationPostSchema]:
+  Body fields: `data` required (activate); `filter` (accountIds, siteIds, groupIds, tenant, ids, scope, scopes, name, names, name__contains, agentType, agentTypes, configurationType, configurationTypes, collectionType, collectionTypes, state, enabled, description__contains, collectionPath, collectionPaths, collectionPath__contains, collectionTags, collectionTags__contains, excludedTags, +18 more).
 
 Responses: 400 Invalid user input received. See error details for further i, 200 Success, 401 Unauthorized access - please sign in and retry.
 
@@ -150,7 +153,7 @@ Parameters:
 - `agentTypes` [query, array]: List of agent types to filter by. Example: "windows".
 - `configurationType` [query, string] (enum: collectionPath, predicate): Configuration type. Example: "collectionPath".
 - `configurationTypes` [query, array]: List of configuration types to filter by. Example: "collectionPath".
-- `collectionType` [query, string] (enum: applicationLog, unifiedLogging, windowsEventLog, flatFileLog): Collection type. Example: "applicationLog".
+- `collectionType` [query, string] (enum: applicationLog, flatFileLog, unifiedLogging, windowsEventLog): Collection type. Example: "applicationLog".
 - `collectionTypes` [query, array]: List of collection types to filter by. Example: "applicationLog".
 - `state` [query, boolean]: State
 - `enabled` [query, array]: Include enabled, disabled or both. Example: "True,False".
@@ -210,7 +213,7 @@ Parameters:
 - `agentTypes` [query, array]: List of agent types to filter by. Example: "windows".
 - `configurationType` [query, string] (enum: collectionPath, predicate): Configuration type. Example: "collectionPath".
 - `configurationTypes` [query, array]: List of configuration types to filter by. Example: "collectionPath".
-- `collectionType` [query, string] (enum: applicationLog, unifiedLogging, windowsEventLog, flatFileLog): Collection type. Example: "applicationLog".
+- `collectionType` [query, string] (enum: applicationLog, flatFileLog, unifiedLogging, windowsEventLog): Collection type. Example: "applicationLog".
 - `collectionTypes` [query, array]: List of collection types to filter by. Example: "applicationLog".
 - `state` [query, boolean]: State
 - `enabled` [query, array]: Include enabled, disabled or both. Example: "True,False".
@@ -275,7 +278,7 @@ Parameters:
 - `agentTypes` [query, array]: List of agent types to filter by. Example: "windows".
 - `configurationType` [query, string] (enum: collectionPath, predicate): Configuration type. Example: "collectionPath".
 - `configurationTypes` [query, array]: List of configuration types to filter by. Example: "collectionPath".
-- `collectionType` [query, string] (enum: applicationLog, unifiedLogging, windowsEventLog, flatFileLog): Collection type. Example: "applicationLog".
+- `collectionType` [query, string] (enum: applicationLog, flatFileLog, unifiedLogging, windowsEventLog): Collection type. Example: "applicationLog".
 - `collectionTypes` [query, array]: List of collection types to filter by. Example: "applicationLog".
 - `state` [query, boolean]: State
 - `enabled` [query, array]: Include enabled, disabled or both. Example: "True,False".
@@ -320,5 +323,6 @@ Parameters:
 
 - `rule_id` [path, string] **required**: Rule id
 - `body` [body, log_collection.schemas.post_schema_LogCollectionRulesPostSchema]:
+  Body fields: `scopeId`; `scopeLevel` required; `name` required; `description`; `agentType` required; `linuxParams` (collectionPath, excludedLogs, parser, logPrefix); `macosParams` (collectionPath, configurationType, collectionType, excludedLogs, parser, infoLogs, debugLogs, logPrefix); `windowsParams` (collectionType, logPrefix, parser, excludedLogs, collectionPathOrChannel, collectXml, rawXml, eventIds, levelsAndProviders, allEvents); `k8sParams` (collectionTags, excludedTags, parser, logPrefix).
 
 Responses: 400 Invalid user input received. See error details for further i, 409 Conflict, 200 Success, 401 Unauthorized access - please sign in and retry.

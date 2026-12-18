@@ -40,11 +40,13 @@
 #   "s1-secops-mcp": { "command": "/abs/path/s1-secops-mcp-launch.sh", "args": ["s1-secops-mcp"] }
 #
 # Environment
-#   S1_MCP_IMAGE   image (default sentinelone/secops-mcps:1.6.8)
+#   S1_MCP_IMAGE   image (default sentinelone/secops-mcps:1.7.3)
 #   S1_PROFILE     keychain profile (default "default")
 #   S1_OUTPUT_DIR  host directory mounted at the same path so outputFile works
 #   S1_CLAUDE_MD_PATH  host CLAUDE.md, mounted read-only into the container
 #   S1_READ_ONLY   passed to s1-secops-mcp when set (default inside: true)
+#   S1_MAX_TENANT_ACCOUNTS, S1_ALLOW_TENANT_WIDE  scope guard settings, passed
+#                  to s1-secops-mcp when set (docs/scope.md)
 #   S1_KEYCHAIN_TIMEOUT  keychain call timeout in SECONDS (default 15); the
 #                  Node and Python clients read S1_KEYCHAIN_TIMEOUT_MS instead
 #
@@ -54,7 +56,7 @@
 set -eu
 
 SERVICE=sentinelone-mcp
-IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.6.8}
+IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.7.3}
 PROFILE=${S1_PROFILE:-default}
 
 die() { trace "die: $*"; echo "s1-secops-mcp-launch: $*" >&2; exit 2; }
@@ -652,6 +654,13 @@ fi
 # client's setting only when it set one.
 if [ -n "${S1_READ_ONLY+x}" ]; then
   set -- -e "S1_READ_ONLY=$S1_READ_ONLY" "$@"
+fi
+# Scope guard settings (docs/scope.md), forwarded the same way.
+if [ -n "${S1_MAX_TENANT_ACCOUNTS+x}" ]; then
+  set -- -e "S1_MAX_TENANT_ACCOUNTS=$S1_MAX_TENANT_ACCOUNTS" "$@"
+fi
+if [ -n "${S1_ALLOW_TENANT_WIDE+x}" ]; then
+  set -- -e "S1_ALLOW_TENANT_WIDE=$S1_ALLOW_TENANT_WIDE" "$@"
 fi
 set -- run -i --rm --name "$CNAME" -e S1_SECRETS_STDIN=1 "$@"
 trace "docker run begin image=$IMAGE server=$CMD missing=${missing:-none}"

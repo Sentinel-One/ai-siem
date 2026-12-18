@@ -73,7 +73,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tupl
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.11"
+USER_AGENT = "s1-secops-skills/1.4.13"
 
 try:
     import requests
@@ -107,11 +107,11 @@ _keystore = _import_keystore()
 
 # ─── isLegacy=false safety net ────────────────────────────────────────────
 #
-# GET /cloud-detection/rules silently drops queryType="scheduled" PowerQuery
-# rules unless isLegacy=false is on the query string. There is no error and
-# no warning: the response just lies by omission. This is the #1 way
-# "list my scheduled detections" returns 0 when scheduled rules actually
-# exist. Auto-inject the parameter so callers cannot forget. Honors an
+# GET /cloud-detection/rules returns only events-type rules unless
+# isLegacy=false is on the query string; queryType="scheduled" PowerQuery
+# rules are listed only with it. Without the parameter, "list my scheduled
+# detections" returns 0 when scheduled rules exist. Auto-inject the parameter
+# so callers cannot forget. Honors an
 # explicit override if the caller already set isLegacy in params.
 #
 # Mirrors normalizeS1ApiGetParams in s1-secops-mcp/tools/mgmt-console.js;
@@ -154,6 +154,13 @@ def _maybe_inject_islegacy(
         return out
     out["isLegacy"] = "false"
     return out
+
+
+# API families that take "Authorization: Bearer <token>" instead of ApiToken
+# (same token): the SDL REST API, and the console's saved table filters, which
+# answer ApiToken with HTTP 401 "No token provided". Mirrors BEARER_PREFIXES in
+# s1-secops-mcp/lib/s1.js.
+BEARER_PREFIXES = ("/sdl/v2/api/", "/web/api/v2.1/saved-filters/")
 
 
 # Endpoints where caching is safe: they change rarely during a session.
@@ -279,6 +286,16 @@ class S1Client:
         self._cache_lock = threading.Lock()
 
     # ------------------------------------------------------------------ core
+    def auth_header_for(self, path: str) -> str:
+        """The Authorization value a path expects. The SDL REST family under
+        /sdl/v2/api/ (datatables, saved searches) and the saved table filters
+        under /web/api/v2.1/saved-filters/ take the same token as `Bearer`;
+        with `ApiToken` they answer HTTP 500 "Header must start with Bearer"
+        and HTTP 401 "No token provided". Everything else takes `ApiToken`.
+        Mirrors authHeaderFor in s1-secops-mcp/lib/s1.js."""
+        scheme = "Bearer" if path.startswith(BEARER_PREFIXES) else "ApiToken"
+        return f"{scheme} {self.api_token}"
+
     def _cache_key(self, path: str, params: Optional[Dict[str, Any]]):
         return (path, tuple(sorted((params or {}).items())))
 
@@ -330,6 +347,7 @@ class S1Client:
                     url,
                     params=params,
                     json=json_body,
+                    headers={"Authorization": self.auth_header_for(path)},
                     timeout=self.timeout,
                     verify=self.verify_tls,
                 )

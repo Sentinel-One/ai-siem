@@ -17,6 +17,7 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.inventory.notes.schemas_InventoryNotesPayloadSchema]:
+  Body fields: `id`; `note`; `resourceId`.
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -35,5 +36,6 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.inventory.notes.schemas_InventoryNotesPayloadSchema]:
+  Body fields: `id`; `note`; `resourceId`.
 
 Responses: 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

@@ -10,7 +10,7 @@ parallel through the LRQ API and merging the results client-side. Triggers: "thi
 runner `scripts/lrq_sliced.py` is the host-only equivalent (Claude Code, a terminal, or a deployer
 that vendors it as is).
 
-## Why (measured, S-26.3.4, 2026-10-05, one service-user token, one egress IP)
+## Why (one service-user token, one egress IP)
 
 | 30-day `\| group n=count() by dataSource.name`, 14.1M events | Wall clock |
 |---|---|
@@ -19,7 +19,7 @@ that vendors it as is).
 | 15 slices (2 days each) in parallel | 4.9 s to 5.2 s |
 | 30 slices (1 day each) in parallel | 10.2 s |
 
-Longer and broader windows, same day, `| group ct=count()` with no source filter (s1-event-search's
+Longer and broader windows, same setup, `| group ct=count()` with no source filter (s1-event-search's
 own count path, cache off):
 
 | Window | 15 slices | 1 query |
@@ -28,9 +28,7 @@ own count path, cache off):
 | 30 days, 13.4M events | 4.2 s | 12.4 s |
 | 90 days, 43.9M events | 12.0 s | 18.1 s |
 
-Every case completed, sliced or not. The older "15 to 30 days does not complete" figure was inferred
-from row counts on a high-volume tenant and is not reproduced here; treat long windows as a cost
-that grows with tenant volume. Parallel 7-15 slicing is the default for moderate-volume mergeable
+Every case completed, sliced or not. Treat long windows as a cost that grows with tenant volume. Parallel 7-15 slicing is the default for moderate-volume mergeable
 aggregates (tens of millions of events); on saturated ~10^9/day raw scans, narrow sequential slices
 outperform parallel fan-out. See the unified decision matrix in `powerquery` `references/lrq-api.md`
 (`Slicing decision matrix`).
@@ -129,7 +127,7 @@ command line):
 ```bash
 python3 sdl-solutions/scripts/lrq_sliced.py \
   --query "dataSource.name='FortiGate' | group n=count(), first=min(timestamp), last=max(timestamp) by src_ip" \
-  --days 30 --slices 15 --workers 15 \
+  --days 30 --slices 15 --workers 15 --scope "<accountId>" \
   --keys src_ip --sum n --min first --max last --limit 100
 ```
 
@@ -137,21 +135,22 @@ Output is JSON: `columns`, `values` (merged, sorted by the first `--sum` column)
 (summed), and `stats` (`slices`, `calls`, `launches`, `launch_429`, `splits`, `retries`,
 `wall_s`). Add
 `--edr-strict` on SentinelOne EDR queries so a mistyped field fails with HTTP 400 instead of
-returning nothing; `--account-ids` scopes the query explicitly (`tenant: true` spans every
-account the token can reach, all of them on a global or multi-account token).
+returning nothing. `--scope` takes `"<accountId>"`, `"<accountId>:<siteId>"`, a comma list or
+`"all"` (default: `S1_SCOPE`). On a token that reaches more than one account the runner refuses
+to start without one; ask the user which account or site to use.
 
 As a library:
 
 ```python
 from lrq_sliced import LRQClient, run_sliced, Merge
-c = LRQClient(console_url, token)                       # 25 calls/s, shared by all slices
+c = LRQClient(console_url, token, scope="<accountId>")  # 25 calls/s, shared by all slices
 res = run_sliced(c, query, start, end, slices=15, workers=15,
                  merge=Merge(keys=["src_ip"], sum=["n"], min=["first"], max=["last"]))
 ```
 
 ## Validate
 
-The runner itself, live on 2026-10-05: `| group n=count() by dataSource.vendor` over 30 days ran in
+A reference run of the runner: `| group n=count() by dataSource.vendor` over 30 days ran in
 19.7 s as one slice and 5.3 s as 15 slices, zero launch 429s, the same 19 rows, totals 14,131,733
 vs 14,131,685 (the window moved between runs).
 
@@ -162,14 +161,14 @@ vs 14,131,685 (the window moved between runs).
 3. `stats.retries` above zero means slices healed after a transient failure; the merged result is
    still complete. A run that fails reports the last error of the slice that could not heal.
 
-## Gotchas
+## Known constraints
 
 - **One client per token, shared by every slice.** Separate clients each get the full rate and
   together exceed it.
 - **A slice is bound to the forward tag of its own launch.** Poll and cancel with that tag only.
 - **Scope every slice explicitly.** `tenant: true` spans every account the token can reach, and
-  the `S1-Scope` header does not narrow a multi-account token. Pass `account_ids` (Python) or a
-  `scope` (MCP, 1.5.3+, which sends `tenant: false` + `accountIds` on every slice) for one
-  account.
-- **The SDL per-IP limit (60 burst / 30 req/s, published for 2026-09-10) covers this host too.**
-  It was not enforced when measured, which is one more reason to stay at 25 calls/s.
+  the `S1-Scope` header does not narrow a multi-account token. Pass `scope` (Python or MCP); both
+  send `tenant: false` + `accountIds` on every slice and refuse an unscoped run on a
+  multi-account token.
+- **The SDL per-IP limit (60 burst / 30 req/s) covers this host too.** Staying at 25 calls/s
+  keeps a run under it.

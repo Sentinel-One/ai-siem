@@ -1,6 +1,6 @@
 # Skills Reference
 
-Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All nine skills are bundled in the `s1-secops-skills` plugin.
+Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All ten skills are bundled in the `s1-secops-skills` plugin.
 
 Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They run on the user's machine and read credentials from environment variables or the OS keychain, so they work from Cowork, whose sandbox cannot reach `*.sentinelone.net`. The Python scripts listed below are host-only: they run from Claude Code or a terminal and read the same environment variables or keychain entries. No skill reads or writes a credentials file, and when a value is missing the skills ask the user to run `s1-secops-mcp setup` rather than ask for a token in chat.
 
@@ -12,14 +12,14 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 **What it provides:**
 
-- Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 781 Management Console operations across 113 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
+- Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 843 Management Console operations across 120 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
 - Unified Alert Management (UAM): GraphQL-based multi-source alert inbox with filter, triage, note, status, and verdict mutations
 - Purple AI: natural-language questions with `purple_ai_query` (a written answer, or a suggested PowerQuery that Claude reviews and runs with `powerquery_run`), and alert summaries with `purple_ai_alert_summary`
 - Hyperautomation: workflow list/get/import/export/delete
-- Case Management: the `case_*` tools list, read, open and triage cases, add notes, tasks, IOCs and collaboration messages, move alerts in and out, and manage creation rules and their inheritance (reference: `references/CASE_MANAGEMENT.md`). Case state and alert state are independent.
+- Case Management: the `case_*` tools list, read, open and triage cases (site or account level, with or without alerts), add notes, tasks, IOCs and collaboration messages, attach files, manage watchers and assets, move alerts in and out, and manage creation rules and their inheritance (reference: `references/CASE_MANAGEMENT.md`). Case state and alert state are independent.
 - Asset Inventory: GraphQL reads with `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (reference: `references/ASSET_INVENTORY_GRAPHQL.md`)
 - UAM Alert Interface: OCSF-format alert ingest via `POST /v1/alerts`, with indicators carried inline in `finding_info.related_events[]`. There is no separate indicator endpoint
-- Behavioural baselining + anomaly detection pipeline (`baseline_anomaly.py`): source-agnostic, auto-discovers principal/action fields, day-of-week stratification, three anomaly classes (spike, drop, silent pair, new behaviour)
+- Behavioural baselining + anomaly detection pipeline (`baseline_anomaly.py`): source-agnostic, auto-discovers principal/action fields, day-of-week stratification, three anomaly classes: z-score deviations (spike or drop), silent pairs and new behaviour
 
 **Key scripts (host-only):**
 
@@ -32,7 +32,7 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 | `scripts/purple_ai.py` | Purple AI GraphQL wrapper |
 | `scripts/baseline_anomaly.py` | Behavioural baselining + anomaly detection |
 
-**Test coverage:** 15 lifecycle test scripts covering IOCs, UAM alerts, exclusions, detection rules (scheduled + events / STAR), Hyperautomation import, XDR graph queries, and more. See [testing.md](./testing.md).
+**Test coverage:** 25 test scripts covering IOCs, UAM alerts, exclusions, detection rules (scheduled + events / STAR), Hyperautomation import, XDR graph queries, and more. See [testing.md](./testing.md).
 
 **API field requirements validated through live testing (examples):**
 
@@ -68,8 +68,9 @@ Full field reference: `mgmt-console-api/SKILL.md`
 
 **What it provides:**
 
-- SDL log ingest via the event collector (`hec_ingest`), posted to `S1_HEC_INGEST_URL` with an SDL Log Write Key (`S1_HEC_TOKEN`). The console API token is not a reliable substitute there (`400 Missing S1-Scope header` without a scope header, `403 "User token not allowed for this endpoint"` on some consoles either way; use the write key in both cases), and the key's own account or site scope fixes where the data lands
+- SDL log ingest via the event collector (`hec_ingest`), posted to `S1_HEC_INGEST_URL` with an SDL Log Write Key (`S1_HEC_TOKEN`, see [credentials.md](./credentials.md)), and the key's own account or site scope fixes where the data lands
 - SDL config file CRUD over `POST <console>/sdl/v2/graphql` (`sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`; host-only Python client `config_files`, `config_file`, `put_config_file`, `delete_config_file`). Dashboards are addressed by `udoId`, every other namespace by name
+- Datatables (lookup tables) over the SDL REST API `/sdl/v2/api/datatables` with the `sdl_datatable_*` tools (list, get, quota, get content, create, replace content, update, delete); PowerQuery reads one with `| dataset 'config://datatables/<id>'`
 - Queries through LRQ with `powerquery_run`, and schema discovery with `powerquery_schema_discover` (full-event JSON per source); the deprecated V1 query methods remain on the host-only Python client until 2027-02-15
 
 ---
@@ -98,7 +99,7 @@ Full field reference: `mgmt-console-api/SKILL.md`
 - SDL parser JSON schema (`formats`, `patterns`, `lineGroupers`, `rewrites`, `discardAttributes`)
 - OCSF field mapping guidance by log format (CEF, syslog, JSON key=value, multi-line, CSV)
 - Timestamp normalization patterns
-- Offline lint: `scripts/lint_parser.py` checks a parser file for 22 live-validated traps before deploy, with no tenant and no dependencies (`--new` when authoring, `--csv` / `--json` to audit a directory)
+- Offline lint: `scripts/lint_parser.py` checks a parser file for 22 live-validated error patterns before deploy, with no tenant and no dependencies (`--new` when authoring, `--csv` / `--json` to audit a directory)
 - End-to-end validation: `sdl_put_file` → `hec_ingest` (ingest test event) → `powerquery_run` (confirm fields appear)
 
 **Workflow:** Parse raw log sample → generate parser JSON → lint offline → deploy to SDL → ingest test event → confirm field extraction in query results.
@@ -127,23 +128,7 @@ Full field reference: `mgmt-console-api/SKILL.md`
 **What it provides:**
 
 - An orchestration layer that deploys whole solutions, rather than authoring a single query, parser, or workflow. It collects environment parameters, renders templates, previews, deploys through the primitive skills, and validates.
-- **Solution catalog:**
-  - **Data source onboarding**: take a raw log stream already reaching the tenant and operationalise it end to end: locate the source by its `parser` attribute, normalise it to OCSF, enrich with device/user asset context, then build a dashboard, MITRE-mapped STAR detections (with entity/asset mapping and severity-tuned cool-offs), and a SOC threat-response Hyperautomation playbook (alert to VirusTotal-gated containment).
-  - **Asset enrichment of raw logs**: enrich ingested events with device and user context (OS, IP, agent UUID, AD groups, SID, criticality, risk factors) from the Asset Inventory via `savelookup` tables, in parser (ingest-time), query-time, and automatic-lookup modes, plus a Hyperautomation refresh flow.
-  - **UEBA behavioural anomaly detection**: baseline ANY signal (security or not) per (action, principal), score the live 24h window with a z-score, and surface SPIKE/DROP/SILENT/NEW deviations; deploy as a persisted baseline lookup, a scheduled PowerQuery detection rule, a nightly refresh, and a dashboard.
-  - **Ingest health monitoring (per device)**: per-firewall/endpoint/server anomaly detection on a 7-day hour-of-day seasonal baseline rebuilt daily: volume spike/drop (z-score), ingest lag (p95 over SLA), ingest loss (a device went silent), and parser drift; deploys per-device baseline lookups, scheduled PowerQuery detections, an ingest-loss watchdog flow, a dashboard, and an email-notification flow for every failure.
-  - **Custom detection exclusions**: suppress known-good noise in a STAR Custom Detection rule for all three rule types. Single-event (`events`) and correlation (`correlation`) rules carry the exclusion as an inline `AND NOT (<field> in:anycase (...))` negative list in the boolean S1QL body (correlation appends it to each sub-query in `correlationParams`). Scheduled (`scheduled`) rules key against a CSV exclusion list (assets by IP/CIDR/host, or custom domains/users/values) loaded as an SDL lookup and applied with a lookup anti-join (`| lookup ... | filter excl = null`); the scheduled path deploys the lookup table, the rule, an exclusion-effectiveness dashboard, and (for `=:cidr`/`=:wildcard`, which the STAR validator rejects) a Hyperautomation detection flow that posts a UAM alert, plus an optional source-of-truth refresh.
-  - **Risk-Based Alerting (RBA)**: publish noisy-but-interesting observations as low-noise risk events into a `risk` index, accumulate risk per user/host object (amplified by asset risk factors), and fire one high-fidelity alert only when a 24h cumulative-score or 7d multi-MITRE-tactic threshold is crossed; deploys contributors, a risk-factor table, a scheduled collector flow, four incident rules, and a dashboard.
-  - **Detection as Code (DaC)**: Manage Custom Detection rules from Git with the console's native Detection as Code engine: YAML rules plus a manifest per console, adopt existing rules with `dac_export`, review with `dac_diff` on pull request, apply on merge through the official SentinelOne `detection-as-code` reference workflow (GitHub Actions; CLI mode for GitLab and Azure).
-  - **Alert noise reduction**: find the (source, signature) pairs dominating the alert queue and classify each as ingested-vs-S1-native, already-actioned (block/drop/sinkhole/reset), by severity, and signal-worth-keeping; then recommend an ingestion-severity filter (a console setting on the connector), deploy an auto-resolve Hyperautomation flow that closes already-mitigated alerts with a note, optionally preserve signal-worthy categories (e.g. C2/DGA) as one correlation rule, and ship a noise-vs-signal dashboard. Every product/source/signature/action value is discovered live; nothing is hardcoded.
-  - **Custom detections with MITRE mapping**: a STAR rule has no MITRE field and its UAM alerts arrive without ATT&CK. A small JSON rule spec (name, severity, PowerQuery, lookback, interval, tactic/technique list) renders into a scheduled Hyperautomation watchdog that runs the query and posts the UAM alert with `attacks[]` on each `finding_info.related_events[]` entry, so the alert carries `mitreTactics` / `mitreTechniques`. Converts an existing scheduled STAR rule with `--from-rule`.
-  - **Query slicing**: run a long-window PowerQuery as parallel time slices through the LRQ API and merge the results client-side with explicit sum / min / max rules that refuse non-additive columns. Primary path: `powerquery_run` with `slices` and `merge`; `scripts/lrq_sliced.py` is the host-only runner.
-  - **Unprotected endpoints report**: read-only report of Active Network Discovery devices missing EPP, from the asset_inventory_* GraphQL tools. Each device is checked against every agent (by MAC, IP with the same gateway, and hostname) to separate false positives from real gaps. AD, Entra and cloud gap lists are added, with an optional PowerQuery telemetry check and an optional dashboard template.
-  - **Case Management onboarding**: checks whether the account or site inherits its case creation rules (unlinking only on the user's yes), deploys six starter rules mapped to MITRE ATT&CK tactics with grouping and default tasks (`assets/case_creation_rules.json`), and proves them with a test alert that must open a case.
-  - **Detection testing**: proves a detection before it goes live (platform coverage, real-data validation with field coverage, synthetic query proof, alert proof, real-telemetry proof with harmless lookalikes, native versus custom, A/B), with every result labelled simulated, real telemetry or real data.
-  - **PQC readiness**: shows where quantum-vulnerable cryptography sits and how far post-quantum migration has gone, from native EDR runtime signals (no collector) and a read-only RemoteOps crypto inventory delivered to the Data Lake, with a three-tab dashboard, coverage checks and optional detection drafts.
-  - **RemoteOps results to SDL**: runs a Data Collection script on explicit endpoints and lands its results as structured, queryable events with no parser, judging delivery by the records rather than the task status.
-  - **Incident post-mortem report**: turns an incident on one or more hosts into a customer-owned, self-contained HTML report that prints to PDF, plus guarded Markdown, built read-only from the console and the Data Lake with the Python standard library (`scripts/postmortem/`). Collection is planned for the community `s1-secops-mcp` and recorded in a coverage manifest, each host is analysed in isolation, and every executed query is printed verbatim in Annex Q. Guards refuse vendor branding and unfinished placeholders. Nothing is deployed to the tenant.
+- **Solution catalog:** 16 solutions, listed with a guide each in [solutions/README.md](./solutions/README.md).
 - Parameterized templates under `assets/` (savelookup queries, enrichment parser, dashboard skeleton, STAR detection envelope, threat-response and refresh workflows, native Detection as Code repository templates in `assets/dac-native/`) driven by tokens such as `{{PREFIX}}`, `{{DATASOURCE_NAME}}`, `{{PARSER_NAME}}`, `{{SITE_ID}}`, `{{ACCOUNT_ID}}`.
 
 **Depends on:** `sdl-log-parser` (parser/OCSF), `powerquery` (datasource + savelookup), `sdl-dashboard` (dashboard), `mgmt-console-api` (STAR rules, site/scope), `sdl-api` (deploy config, ingest), `hyperautomation` (response/refresh flows).
@@ -179,15 +164,38 @@ How a principal SOC analyst and incident-response hunter works, passed on as a s
 
 **What it provides:**
 
-- A library of 402 role-based hunts across 14 ATT&CK tactics, 272 of them for agentic attack frameworks (ARTEX and 81 others) and the behaviour of attacking AI agents, with a sweep of those frameworks' published indicators. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
-- Three tiers: a Tier 0 baseline over every source, Tier 1 targeted hunts where Tier 0 found signal, and Tier 2 DFIR packs (83 queries) for the hosts, users and IPs a hit names.
+- A library of role-based hunts across every ATT&CK tactic, including hunts for agentic attack frameworks and the behaviour of attacking AI agents, with a sweep of those frameworks' published indicators. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
+- Three tiers: a Tier 0 baseline over every source, Tier 1 targeted hunts where Tier 0 found signal, and Tier 2 DFIR packs for the hosts, users and IPs a hit names.
 - Threat-led hunting from the tenant's own vulnerability findings (KEV-listed, exploited in the wild, EPSS, exploit maturity, risk score), read through the XSPM findings GraphQL and ranked, then matched to CVE playbooks that select the hunts and DFIR queries for that kind of exposure.
 - Continuous operation: run state with EWMA baselines, first-seen tracking and suppressions, per-tenant threshold overrides, and private hunt packs that add or replace hunts without changing the public library.
 - A report through the sdl-solutions incident post-mortem engine as report type `hunt`, with coverage, findings, CVE and query annexes. Hunt hits are hypotheses: confirmed findings go to soc-investigator for verdicts.
 
+Library sizes and how far it reaches: [threat-hunter.md](./threat-hunter.md).
+
 **Depends on:** `powerquery`, `mgmt-console-api` (XSPM findings), `sdl-solutions` (post-mortem report engine), `soc-investigator` (hand-off), and threat intelligence for every IOC.
 
 How it works, how comprehensive it is, and why it holds up for new CVEs and threats: [threat-hunter.md](threat-hunter.md). Full reference: `threat-hunter/SKILL.md`
+
+---
+
+## detection-lab
+
+Detection engineering for one rule at a time: design it from the tenant's real fields, prove it fires, and tune it on evidence. Built by Maxie Chubb, Kolin Giuliano and Prithvi Moses.
+
+**Triggers on:** "write a detection for", "turn this hunt into an alert", "convert this Sigma rule and prove it fires", "convert this Splunk security-content rule", "pull detections for <technique> from detections.ai", "which rule type", "build a correlation rule", "create a First Seen rule", "prove this rule fires", "tune this rule", "is this exclusion safe", "too noisy to alert", "migrate this monitor", "push these indicators to the IOC store".
+
+**What it provides:**
+
+- Intake from a behaviour, a PowerQuery or a bulk set of them, a detections.ai, Sigma or Splunk security-content rule, or an SDL monitor, with every field checked against the tenant before a rule is written.
+- A rule type chosen with a reason (events, correlation, scheduled, First Seen), ATT&CK mapping, benign twins for every positive, lint (the shared PowerQuery linter plus the skill's own checks) and a payload valid for its type.
+- Proof on a test scope: a temporary `DLTEST-` rule, tagged synthetic events, a real UAM alert for every positive and none for the negatives, then cleanup and a scored verdict.
+- Backtest and placement: how noisy the rule would be on real data and whether it belongs as an alert, a tuned alert, a correlation signal or an investigation aid.
+- Tuning gated on evidence: analyst verdicts, kept positives and measured latency.
+- detections.ai indicators to the IOC store: extract, reputation check, payload, push after a yes, and read back.
+
+**Depends on:** `powerquery` (linter and query facts), `mgmt-console-api` (rule and IOC APIs), `sdl-solutions` (library-wide testing, exclusions and MITRE mapping on existing rules), `threat-hunter` (indicator sweeps over history).
+
+Principles, architecture, sample prompts and use cases: [detection-lab.md](./detection-lab.md). detections.ai walkthroughs: [detections-ai.md](./detections-ai.md). Full reference: `detection-lab/SKILL.md`
 
 ---
 
@@ -204,5 +212,6 @@ It defines:
 - **Optional exposure intel:** when `SHODAN_API_KEY` is stored, external IPs can also be checked with `ti_shodan_host` for open ports, services, CVEs, owner and tags; this complements the VirusTotal verdict and never replaces it ([mcp-tools.md](./mcp-tools.md))
 - **Confidence language:** "confirmed" / "consistent with" / "suggests" / "possible", calibrated to evidence weight
 - **Investigation workflow:** triage → enrichment → infrastructure pivot → cross-source correlation → MITRE mapping → composite risk score → report
+- **SOC report:** on request, a `.docx` with an executive summary, incident timeline, affected assets, IOC table with threat-intel verdicts, threat actor profile, MITRE ATT&CK mapping, root cause, threat-intel summary, actions taken and recommendations
 
 `s1-secops-mcp` exposes it as an MCP resource (`sentinelone://soc-context`) and prompt (`soc_analyst`). Edit `s1-secops-skills/CLAUDE.md` and restart the MCP server to change Claude's operating behaviour.

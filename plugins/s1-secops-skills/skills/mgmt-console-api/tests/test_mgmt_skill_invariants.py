@@ -76,9 +76,9 @@ class IsLegacyRule(unittest.TestCase):
         text = (SKILL_DIR / "references" / "detection-rules.md").read_text(
             encoding="utf-8")
         self.assertIn(
-            "Reached the limit of 300 enabled scheduled rules for this account. "
+            "Reached the limit of <N> enabled scheduled rules for this account. "
             "To raise it, contact support to request a higher limit.", text,
-            "the 300 enabled scheduled rules limit (code 4000010) detail text is gone")
+            "the enabled scheduled rules limit (code 4000010) detail text is gone")
         self.assertIn("4000010", text)
         self.assertRegex(text, r"(?i)count headroom before a bulk deploy")
         self.assertRegex(text, r"(?i)batches")
@@ -157,9 +157,8 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
             self.assertIn(field, self.notes, f"settings read no longer lists {field}")
 
     def test_paging_limits_are_stated(self):
-        for frag in ("less than or equal to 1000", "4000080", "4000010",
-                     "Invalid cursor value received", "nextCursor",
-                     '400 "Unknown field"'):
+        for frag in ("`limit` max 1000", "`limit=1001` returns 400", "code 4000080",
+                     "code 4000010", "cursor paging does not work", '400 "Unknown field"'):
             self.assertIn(frag, self.notes, f"paging note lost {frag!r}")
 
     def test_full_catalog_recipe_pages_by_severity(self):
@@ -167,12 +166,12 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
             self.assertIn(sev, self.notes)
         self.assertIn("skip=1000", self.notes)
         self.assertIn("pagination.totalItems", self.notes)
-        self.assertRegex(self.notes, r"`sources`.*valid alternative")
+        self.assertRegex(self.notes, r"Filtering by `sources` also works: a comma list")
         self.assertNotIn("To reach the full catalog, filter by `sources`", self.notes,
-                         "the superseded sources-only full-catalog advice is back")
+                         "the refuted sources-only catalog recipe is back")
 
     def test_core_label_is_sentinelone_only(self):
-        self.assertRegex(self.notes, r"(?i)no third-party rule carries `core`")
+        self.assertRegex(self.notes, r"only SentinelOne-source rules carry `core`")
         self.assertRegex(self.notes, r"label `core` hides every third-party rule")
         self.assertIn("coreCount", self.notes)
 
@@ -180,13 +179,28 @@ class PlatformRulesWorkingNotes(unittest.TestCase):
         self.assertIn("5000010", self.notes)
         self.assertIn('{"data":{"affected":1}}', self.notes)
         self.assertRegex(self.notes, r"own copy of every rule it inherited")
-        self.assertRegex(self.notes, r"stayed `Disabled` at the account")
+        self.assertRegex(self.notes, r"stays `Disabled` at the account")
 
     def test_activation_and_ingest_timing(self):
-        self.assertRegex(self.notes, r"`Activating`.*`Active` in 35 s")
+        self.assertRegex(self.notes, r"`Activating` and reaches `Active`")
         self.assertRegex(self.notes, r"only data ingested after the rule is `Active`")
-        self.assertRegex(self.notes, r"back-dated 2 h")
-        self.assertRegex(self.notes, r"ingest time, not the back-dated event time")
+        self.assertRegex(self.notes, r"back-dated")
+        self.assertRegex(self.notes, r"ingest time, not the event time")
+
+    def test_ids_are_sent_as_strings(self):
+        # Measured 2026-12-17: a 19-digit id rounded by a double-based client
+        # returns 400 "pg: no rows"; strings and exact integers both work.
+        self.assertIn("send strings", self.notes)
+        self.assertIn("error getting GDL rule by ID: pg: no rows", self.notes)
+
+    def test_settings_put_takes_one_of_core_and_autodefault(self):
+        self.assertIn("either core or autoDefault should be provided", self.notes)
+        self.assertRegex(self.notes, r"`On` and `Off`, case-sensitive")
+        self.assertRegex(self.notes, r"re-apply its managed rules")
+
+    def test_listing_requires_scope_level(self):
+        self.assertRegex(self.notes, r"`scopeLevel` is required")
+        self.assertRegex(self.notes, r"union of those sources")
 
     def test_audit_activity_and_asset_binding(self):
         self.assertIn("activityTypes=3776", self.notes)
@@ -356,6 +370,32 @@ class AssetInventoryGraphqlReference(unittest.TestCase):
                       "CNS Remediate", "CNS Secret Scanning (Daily)", "CNS Secret Scanning (Real-Time)",
                       "Admission Control", "CNS Detect"):
             self.assertIn(label, self.g)
+
+
+class MdrCasesInCaseManagement(unittest.TestCase):
+    """SentinelOne MDR cases: how to recognise them and the write guard (KB 000013174)."""
+
+    def setUp(self):
+        self.ref = (SKILL_DIR / "references" / "CASE_MANAGEMENT.md").read_text(encoding="utf-8")
+
+    def test_section_and_marker(self):
+        self.assertIn("## SentinelOne MDR cases", self.ref)
+        self.assertIn("`SentinelOne MDR` user", self.ref)
+        self.assertIn("GLOBAL", self.ref)
+        self.assertIn("`mdr: true`", self.ref)
+
+    def test_guard_and_escalation_facts(self):
+        self.assertIn("`allowMdrCase: true`", self.ref)
+        self.assertIn("`mdr_case`", self.ref)
+        self.assertRegex(self.ref, r"does not open an MDR escalation")
+        self.assertRegex(self.ref, r"MDR keeps triaging")
+
+    def test_visibility_and_contact_route(self):
+        self.assertRegex(self.ref, r"token scoped to one account or site does not see GLOBAL cases")
+        self.assertRegex(self.ref, r"`null` does not prove the alert is in no case")
+        self.assertRegex(self.ref, r"reply on the MDR\s+Support case")
+        self.assertRegex(self.ref, r"P3 Request For Information")
+        self.assertNotRegex(self.ref, r"Ask MDR questions through the collaboration space")
 
 
 if __name__ == "__main__":

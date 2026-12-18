@@ -174,7 +174,7 @@ class LiveFindings20261009(unittest.TestCase):
 
     def test_scheduled_rule_limit_is_documented(self):
         self.assertIn(
-            "Reached the limit of 300 enabled scheduled rules for this account. "
+            "Reached the limit of <N> enabled scheduled rules for this account. "
             "To raise it, contact support to request a higher limit.", self.rules)
         self.assertRegex(self.rules, r"(?i)count headroom before a bulk deploy")
 

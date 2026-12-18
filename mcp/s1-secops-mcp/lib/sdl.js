@@ -9,7 +9,7 @@
 
 import { getCreds, setupHint } from './credentials.js';
 import { parseJsonExact } from './json.js';
-import { fetch } from './http.js';
+import { fetch, isPreSendError } from './http.js';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -117,8 +117,8 @@ async function sdlFetch(method, path, { body, extraHeaders = {}, rawBody = null,
   // A 5xx received *after* the server committed a write would otherwise be
   // re-sent, and a re-sent addConfigFile(name:) against /dashboards/ creates a
   // duplicate. Callers opt in with allowRetry:true for read-only POSTs
-  // (GraphQL queries). Network-layer rejections are still always retried:
-  // those mean the request may never have reached the server at all.
+  // (GraphQL queries). A network error is retried for a write only when it
+  // happened before the request reached the server (isPreSendError).
   const methodRetryable = allowRetry !== null ? allowRetry : (method === 'GET' || method === 'HEAD');
 
   let delay = 500;
@@ -131,7 +131,7 @@ async function sdlFetch(method, path, { body, extraHeaders = {}, rawBody = null,
         body: rawBody !== null ? rawBody : (body !== undefined ? JSON.stringify(body) : undefined),
       });
     } catch (err) {
-      if (attempt === retries) throw err;
+      if (attempt === retries || !(methodRetryable || isPreSendError(err))) throw err;
       await sleep(delay);
       delay = Math.min(delay * 2, 8000);
       continue;
@@ -743,6 +743,143 @@ export async function deleteDashboard({ id, name, scope }) {
     );
   }
   return { status: 'success', deleted: id ? { id: String(id) } : { name }, raw: reported ?? null };
+}
+
+// ─── Datatables REST API (/sdl/v2/api/datatables) ────────────────────────────
+//
+// Bearer auth and S1-Scope, like every SDL call. Measured on the lab console:
+//   * Content is a JSON document {"columnNames": [...], "rows": [[...], ...]}, sent with
+//     Content-Type application/octet-stream. CSV text is refused with 400 "request is not valid
+//     JSON"; a JSON object without columnNames is 400 "no \"columnNames\" provided"; a JSON
+//     Content-Type is 415.
+//   * Create is 201 with the metadata {id, description, sizeBytes, createdAt, updatedAt}; an
+//     existing id is 409; an id with spaces or punctuation is 400.
+//   * Delete is 204 with an empty body; a missing id is 404 {"code":"not_found"}.
+//   * Download returns the same JSON document (description included when set).
+
+const DATATABLE_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$/;
+
+/** Validate a datatable id and return its path segment. */
+export function datatableIdSegment(id) {
+  if (typeof id !== 'string' || !DATATABLE_ID_RE.test(id) || id.includes('..')) {
+    throw new Error(
+      `Invalid datatable id ${JSON.stringify(id)}: use 1 to 255 letters, digits, "_", "-" or ".", ` +
+      'starting with a letter, digit or "_" (lowercase snake_case is safest).'
+    );
+  }
+  return encodeURIComponent(id);
+}
+
+/**
+ * Validate and serialise datatable content. Every row must have one value per column; values are
+ * strings, numbers or booleans (null is sent as an empty string). Returns the JSON bytes.
+ */
+export function datatableContent(columnNames, rows) {
+  if (!Array.isArray(columnNames) || columnNames.length === 0 ||
+      !columnNames.every(c => typeof c === 'string' && c.length > 0)) {
+    throw new Error('columnNames must be a non-empty array of non-empty strings');
+  }
+  if (new Set(columnNames).size !== columnNames.length) throw new Error('columnNames must be unique');
+  if (!Array.isArray(rows)) throw new Error('rows must be an array of arrays');
+  const clean = rows.map((r, i) => {
+    if (!Array.isArray(r) || r.length !== columnNames.length) {
+      throw new Error(`row ${i} must be an array of ${columnNames.length} values (one per column)`);
+    }
+    return r.map((v, j) => {
+      if (v === null || v === undefined) return '';
+      if (['string', 'number', 'boolean'].includes(typeof v)) return v;
+      throw new Error(`row ${i} column ${columnNames[j]}: values must be strings, numbers or booleans`);
+    });
+  });
+  return Buffer.from(JSON.stringify({ columnNames, rows: clean }), 'utf-8');
+}
+
+/**
+ * Parse CSV text (RFC 4180 quoting) into {columnNames, rows}; the first record is the header.
+ * Rows end at CRLF, LF or a lone CR (old Mac line endings); line breaks inside quotes are kept,
+ * and one line break at the very end does not start a row. Blank lines before the header are
+ * skipped. After the header, a blank line is a row with one empty value when the table has one
+ * column (that is how such a row is written), and is skipped when it has more than one.
+ * Text with no header is refused, unless allowEmpty is set: then it is a table with no columns
+ * and no rows (an empty CSV table reads back that way).
+ */
+export function parseCsv(text, { allowEmpty = false } = {}) {
+  const records = [];
+  let row = [], field = '', i = 0, quoted = false;
+  const s = String(text ?? '').replace(/^\uFEFF/, '');
+  while (i < s.length) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"') {
+        if (s[i + 1] === '"') { field += '"'; i += 2; continue; }
+        quoted = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"' && field === '') { quoted = true; i++; continue; }
+    if (c === ',') { row.push(field); field = ''; i++; continue; }
+    if (c === '\r' && s[i + 1] === '\n') { i++; continue; }
+    if (c === '\n' || c === '\r') { row.push(field); records.push(row); row = []; field = ''; i++; continue; }
+    field += c; i++;
+  }
+  if (quoted) throw new Error('CSV has an unterminated quoted field');
+  if (field !== '' || row.length) { row.push(field); records.push(row); }
+  const blank = r => r.length === 1 && r[0] === '';
+  const start = records.findIndex(r => !blank(r));
+  if (start === -1) {
+    if (allowEmpty) return { columnNames: [], rows: [] };
+    throw new Error('CSV is empty: the first line must be the header row');
+  }
+  const columnNames = records[start];
+  const rest = records.slice(start + 1);
+  const rows = columnNames.length === 1 ? rest : rest.filter(r => !blank(r));
+  return { columnNames, rows };
+}
+
+const DT = '/v2/api/datatables';
+
+export async function datatableList({ scope } = {}) {
+  return sdlFetch('GET', DT, { extraHeaders: scopeHeaders(scope) });
+}
+
+export async function datatableGet({ id, scope }) {
+  return sdlFetch('GET', `${DT}/${datatableIdSegment(id)}`, { extraHeaders: scopeHeaders(scope) });
+}
+
+export async function datatableQuota({ scope } = {}) {
+  return sdlFetch('GET', `${DT}:account-quota`, { extraHeaders: scopeHeaders(scope) });
+}
+
+export async function datatableGetContent({ id, scope }) {
+  return sdlFetch('GET', `${DT}/${datatableIdSegment(id)}/content`, { extraHeaders: scopeHeaders(scope) });
+}
+
+export async function datatableCreate({ id, description, content, scope }) {
+  datatableIdSegment(id);
+  const qs = new URLSearchParams({ id });
+  if (description !== undefined && description !== null && description !== '') qs.set('description', String(description));
+  return sdlFetch('POST', `${DT}?${qs.toString()}`, {
+    rawBody: content, contentType: 'application/octet-stream', extraHeaders: scopeHeaders(scope),
+  }, 0);
+}
+
+export async function datatablePutContent({ id, content, scope }) {
+  return sdlFetch('PUT', `${DT}/${datatableIdSegment(id)}/content`, {
+    rawBody: content, contentType: 'application/octet-stream', extraHeaders: scopeHeaders(scope),
+  }, 0);
+}
+
+export async function datatableUpdate({ id, description, scope }) {
+  return sdlFetch('PATCH', `${DT}/${datatableIdSegment(id)}`, {
+    body: { description: String(description ?? '') }, extraHeaders: scopeHeaders(scope),
+  }, 0);
+}
+
+// Writes are sent once (retries = 0): a write whose response was lost may have been committed, and a
+// resend would turn that success into a 409 or 404. The tools verify the result by reading back.
+export async function datatableDelete({ id, scope }) {
+  await sdlFetch('DELETE', `${DT}/${datatableIdSegment(id)}`, { extraHeaders: scopeHeaders(scope) }, 0);
+  return { deleted: id };
 }
 
 // ─── V1 Query (schema discovery) ─────────────────────────────────────────────

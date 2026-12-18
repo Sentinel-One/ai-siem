@@ -31,3 +31,14 @@ export function withUserAgent(headers) {
 export function fetch(input, init = {}) {
   return globalThis.fetch(input, { ...init, headers: withUserAgent(init.headers) });
 }
+
+/**
+ * True for a network error raised before the request reached the server (connection refused,
+ * DNS failure, connect timeout). Such a request can be retried for any method. Any other
+ * network error (reset, socket closed, response timeout) may come after the server committed a
+ * write, so a write is not re-sent on it.
+ */
+const PRE_SEND_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+export function isPreSendError(err) {
+  return PRE_SEND_CODES.has(err?.cause?.code || err?.code);
+}

@@ -162,13 +162,30 @@ Reference incoming data: `{{http-trigger.body.someField}}`
 `"vulnerability"` (10), `"activity"` (3).
 `event_subtypes` options: `"CREATE"` (434), `"UPDATE"` (26).
 
+**Case events.** `"event_type": "incident"` triggers on Case Management cases (the console shows
+it as Case). Use `"event_subtypes": ["CREATE"]` to run when a case is created. Each filter group
+needs at least one condition; a group with an empty condition imports, then activation returns
+400 `requires_configuration`. The condition's `input_value` is a case field, for example
+`{"input_value": "name", "comparison_operator": "contains", "compared_value": "<text>"}`.
+The trigger data for a case:
+
+- `{{singularity-response-trigger.data.id}}`: case id
+- `{{singularity-response-trigger.data.publicId}}`, `.name`, `.status`, `.severity`, `.analystVerdict`
+- `{{singularity-response-trigger.data.assignee}}`, `.caseScopeLevel`, `.scope`
+- `{{singularity-response-trigger.data.alertsAdded}}`, `.alertsRemoved`, `.assetsAdded`, `.assetsRemoved`
+- `{{singularity-response-trigger.data.createdAt}}`, `.lastModifiedAt`
+
+A run appears on the case timeline as activity 22006 "Hyperautomation action executed on case",
+once when it starts and once with the result. Case writes from the workflow go through the cases
+GraphQL API (see `api-integration.md`, "Case write-backs").
+
 **Activity triggers are automatic only.** An on-demand run (`run_automatically: false`) is
 started from the record's page, which exists for alerts and vulnerabilities but not for
 activities. The console UI only offers an automatic activity trigger. The import API still
 accepts `"event_type": "activity"` with `run_automatically: false`, and the flow then never runs.
 Always emit `run_automatically: true` for an `activity` group.
 
-> **`compared_value` format trap**: when `comparison_operator` is `"in"`, `compared_value` must
+> **`compared_value` format**: when `comparison_operator` is `"in"`, `compared_value` must
 > be a **JSON-encoded string of an array** (e.g. `"[\"HIGH\",\"CRITICAL\"]"`), not a raw JSON
 > array. Every active production flow uses this string-encoded format.
 Common trigger data references:
@@ -249,12 +266,12 @@ should TTL out; leave null for local.
 >
 > All entries in a single Variable action's `variables` array are evaluated simultaneously, not
 > sequentially. If variable B's value references `{{local_var.A}}` and A is defined in the same
-> action, A will be unresolved at evaluation time and B will silently receive an empty/null value.
+> action, A will be unresolved at evaluation time and B receives an empty/null value with no error.
 >
 > **Rule**: if any variable's value references a local variable defined elsewhere in the same
 > workflow, give each such variable its own dedicated Variable action.
 >
-> ❌ **Wrong**: `fullPath` silently resolves to empty because `baseUrl` is not yet available:
+> ❌ **Wrong**: `fullPath` resolves to empty because `baseUrl` is not yet available:
 >
 > ```json
 > {
@@ -382,7 +399,7 @@ See workflow-schema.md for simple vs. multi style details.
 Operators (with usage counts in active corpus):
 `"equals"` (1,105), `"not_equals"` (271), `"greater_than_or_equals"` (194), `"greater_than"`
 (168), `"contains"` (34), `"in"` (1), `"less_than_or_equals"` (1), `"less_than"` (1).
-`"not_contains"` imports and runs (verified live). Import also accepts `"exists"`, `"not_exists"`, `"updated"` and `"contains_one_of"`, but the console UI rejects `exists` (see `validation-rules.md` → Condition rules). NOT accepted: `"is_empty"` and `"is_not_empty"` (import fails with HTTP 422, verified live 2026-10-08). The console UI also requires a non-empty compared value, so `"not_equals"` against `""` shows as invalid. Test for non-empty against a sentinel instead (see `validation-rules.md`).
+`"not_contains"` imports and runs. Import also accepts `"exists"`, `"not_exists"`, `"updated"` and `"contains_one_of"`, but the console UI rejects `exists` (see `validation-rules.md` → Condition rules). NOT accepted: `"is_empty"` and `"is_not_empty"` (import fails with HTTP 422). The console UI also requires a non-empty compared value, so `"not_equals"` against `""` shows as invalid. Test for non-empty against a sentinel instead (see `validation-rules.md`).
 
 > **`condition_type` is universally `"multi"`** in active flows (1,697 of 1,697). Always emit
 > multi, even for a single comparison.
@@ -395,7 +412,7 @@ Operators (with usage counts in active corpus):
 Routes a workflow into several branches from one step, instead of chaining Condition actions.
 Use it for "handle alerts differently by severity or source" and any other multi-way choice.
 
-What the product guarantees (release 26.3.6 notes and the HA team announcement, 2026-11-05):
+What the product guarantees (release 26.3.6 notes):
 
 - **Cases:** 1 to 20. Each case has a name and its own condition, built with the same condition
   builder as Condition, including several condition groups. Case names are at most 20
@@ -496,10 +513,10 @@ Must have `"parent_action": <loop_export_id>`. `"connected_to": []`.
 }
 ```
 
-Mail delivery is per console. Measured 2026-10-09: on one console the action sent the mail
-(run `Completed`); on a mail-sandboxed console it failed with SES `MessageRejected`
+Mail delivery is per console. Where mail is enabled the action sends the mail
+(run `Completed`); on a mail-sandboxed console it fails with SES `MessageRejected`
 (`Email address is not verified ... no-reply@sentinelone.net, <recipient>`), which errors the whole run. With
-`continue_on_fail: true` the same run finished `CompletedWithErrors` and continued past the step.
+`continue_on_fail: true` the same run finishes `CompletedWithErrors` and continues past the step.
 
 `mime_type`: `"text/plain"` or `"text/html"`. HTML is more common in active flows (analyst-
 friendly tables, embedded SentinelOne logo banner).
@@ -508,16 +525,16 @@ For attachments, use the keys **`file_name`** and **`file_content`** (NOT `name`
 `file_content` is base64-encoded, `{{Function.BASE64_ENCODE(local_var.csv)}}` for plain text, or
 `{{Function.COMPRESS(...)}}` for a zip.
 
-> **Confirmed 2026-06-11 (live import):** using `name`/`content` fails import with
+> Using `name`/`content` fails import with
 > `422 "Field required"` on `attachments.0.file_name` and `attachments.0.file_content`.
 > The send_email attachment object keys are `file_name` and `file_content`.
 
 99% of active flows send to a single recipient. `to` and friends are arrays of strings; each
 element can be a literal or a `{{...}}` expression.
 
-### Data Formation: not GA, never emit
+### Data Formation: not released, never emit
 
-`data_formation` never reached GA (Hyperautomation team, #ask-hyperautomation-team, 2026-11-05). Old workflows on some consoles still carry it, and an import may accept it, but it is
+`data_formation` is not a released action type. Some existing workflows still carry it, and an import may accept it, but it is
 not in the product: do not generate it and do not copy it from an exported flow. Rewrite any
 `data_formation` step you meet as a **Variable** action.
 
@@ -626,7 +643,7 @@ and `integration_id` to null/""; these are resolved from the user's configured c
 
 ### Snippet (call a reusable sub-workflow)
 
-The calling node type is **`snippet_20`**, not `snippet` (see `building-blocks-catalog.md` A15 and `snippets.md`). A bare `"type": "snippet"` appears in older exported flows; do not generate it for new workflows.
+The calling node type is **`snippet_20`**, not `snippet` (see `building-blocks-catalog.md` A15 and `snippets.md`). A bare `"type": "snippet"` appears in some exported flows; do not generate it for new workflows.
 
 ```json
 {
@@ -650,7 +667,7 @@ Snippets are reusable groups of actions. `data.inputs` is a JSON string mapping 
 ### Create Interaction
 
 Two flavours: `choice` (button/option links) and `form` (structured multi-field input, from
-S-26.2.6). **Full behaviour, limits, response schema and traps live in `interaction-forms.md`.**
+S-26.2.6). **Full behaviour, limits, response schema and common errors live in `interaction-forms.md`.**
 
 **Choice:**
 
@@ -724,8 +741,8 @@ FORM it is the single `{{create-slug.interaction_url}}`.
 }
 ```
 
-**Field name trap**: this action uses `identifier` (not `interaction_id`) and `time_value`
-(not `value`). Earlier docs got this wrong; the corpus is unambiguous.
+**Field names**: this action uses `identifier` (not `interaction_id`) and `time_value`
+(not `value`).
 `expected_respondents: N` blocks until N analysts have responded; default to 1.
 Timeout maximum is 7 days. The execution shows state `Waiting` while parked.
 
@@ -866,7 +883,7 @@ received and the tier. Short Quick requests usually cost the 1-credit minimum. W
 runs out, the step shows **Failed - Insufficient Credits**, the rest of the workflow still runs,
 and the workflow stays active; later runs succeed once credits are restored. A failed step has no
 usable answer, so check `{{<slug>.status}}` is `success` before any step uses `.data`, and wire an
-error branch for the failure so a triggering workflow does not silently produce nothing.
+error branch for the failure so a triggering workflow does not end with no output and no alert.
 
 **Limits.** One request per run, no conversation context between runs, a 32 MB maximum response
 and a 15-minute request timeout. Responses are not deterministic: confirm critical decisions with
@@ -909,10 +926,11 @@ Full descriptions are in `marketplace-templates.md`.
 
 ### Success/Fail branch pattern (used throughout M365 workflows)
 
-```text
-Action → Condition (Is Success, checks status_code) → 
-  TRUE: Variable (success note) → HTTP (add note)
-  FALSE: Variable (fail note) → HTTP (add note)
+```mermaid
+flowchart LR
+    A["Action"] --> C{"Condition (Is Success, checks status_code)"}
+    C -->|TRUE| S["Variable (success note)"] --> SN["HTTP (add note)"]
+    C -->|FALSE| F["Variable (fail note)"] --> FN["HTTP (add note)"]
 ```
 
 ### Add Note to Unified Alert (GraphQL mutation: most common pattern)

@@ -6,27 +6,30 @@ hand, from an alert (the UAM `S1/incident/create` action), or automatically by c
 
 Use the `case_*` tools in s1-secops-mcp. They cover every operation below, send the request
 shapes verified on a live console, and re-read what they change. Reach for raw `s1_api_post` to
-`/web/api/v2.1/cases/graphql` only for something the tools do not cover (watchers, message
-search, assets), using the shapes in this file.
+`/web/api/v2.1/cases/graphql` only for something the tools do not cover (see the last section),
+using the shapes in this file.
 
 ## Tools
 
 | Need | Tool | Notes |
 |---|---|---|
 | Find cases | `case_list` | Filters: status, severity, verdict, assignee or unassigned, case types, creation rule, name words, created range, raw `filters`. Cursor paging. Without a status filter CLOSED cases are left out: pass `includeClosed: true`. |
-| Read a case | `case_get` | Detail fields plus notes, tasks, IOCs and latest messages. `includeAlerts: true` reads the member alerts from UAM. |
-| Which case holds this alert | `case_for_alert` | `null` when the alert is in no case. |
+| Read a case | `case_get` | Detail fields (case level, severity type, grouping, watchers, assets, SLO fields) plus notes, tasks, IOCs, files, latest messages and pinned messages. `includeAlerts: true` reads the member alerts from UAM. |
+| Which case holds an alert | `case_for_alert` | `alertId` for one, `alertIds` for up to 100 in one call. `null` when no case visible to the token holds it (an account- or site-scoped token does not see GLOBAL cases). |
 | Field ids, enum values, case type options, upload limits | `case_metadata` | |
 | Creation rules and inheritance | `case_rules` | List, one rule (`ruleId`), `linked`, and with `includeMetadata` the matchable properties and grouping limits. |
-| Open a case from alerts | `case_create` | Waits until the case is ready; lists alerts that stayed in another case. |
-| Rename, retype, reassign, change status / severity / verdict of one case | `case_update` | Read-then-write; omitted fields keep their value. Cannot close (use `case_triage`). |
-| Status, severity, verdict or assignee of many cases; close | `case_triage` | CLOSED needs `closingReason`. `alsoAlerts: true` applies status / verdict / assignee to the member alerts. |
-| Notes | `case_add_note` | Plain text in, escaped HTML sent. |
-| Tasks | `case_task` | create / update (read-then-write) / delete. |
+| Open a case | `case_create` | From alerts (`alertIds`), or empty with `scopeIds` and `scopeType` SITE or ACCOUNT. Optional `severityType`, `grouping`, `caseTypes`, assignee. Waits until the case is ready; lists alerts that stayed in another case. |
+| Rename, retype, reassign, change status / severity / verdict / grouping of one case | `case_update` | Read-then-write; omitted fields keep their value. Cannot close (use `case_triage`). Refuses an MDR case unless `allowMdrCase: true`. |
+| Status, severity, verdict or assignee of many cases; close | `case_triage` | CLOSED needs `closingReason`. `alsoAlerts: true` applies status / verdict / assignee to the member alerts. Refuses when any case is an MDR case, unless `allowMdrCase: true`. |
+| Notes | `case_add_note` | add / update / delete. Plain text in, escaped HTML sent. `mentionUserIds` @mentions users. |
+| Tasks | `case_task` | create / update (read-then-write) / delete. Status TO_DO, IN_PROGRESS or DONE. |
 | IOCs | `case_iocs` | link (optionally creating the Threat Intelligence IOC first) / unlink. |
-| Collaboration space | `case_post_message` | Message or reply (`parentId`). |
+| Collaboration space | `case_post_message` | post (or reply with `parentId`), edit, delete, pin, unpin, react, unreact; reads thread, pinned and search. `mentionUserIds`, `html` and `fileIds` make a rich message. |
+| Files | `case_files` | list / upload / download / update / delete. Upload is checked against the console limits first. A local `path` must be inside the allowed output folders and is refused when it is a dot path or sits in an application data folder (`Library`, `AppData`, `Keychains`). |
+| Watchers | `case_watchers` | list / add / remove (user ids or emails) / watch / unwatch (the token's own user). |
+| Assets | `case_assets` | add / remove by asset inventory id. |
 | Alerts in a case | `case_alerts` | add / remove. |
-| Rules | `case_rule_apply` | create / update / enable / disable / rank / delete. |
+| Rules | `case_rule_apply` | create / update / enable / disable / rank / delete. Case level, default assignee, case types, severity type, grouping and default tasks. |
 | Rule inheritance | `case_rules_scope` | link / unlink; needs `confirm: true`. |
 
 Reads are allowed in read-only mode; every write tool needs write enabled (`S1_READ_ONLY=false`).
@@ -41,6 +44,11 @@ Reads are allowed in read-only mode; every write tool needs write enabled (`S1_R
   it where it is, and the API still reports `success: true`. `case_create` and `case_alerts` re-read
   the case and list such alerts under `notAdded` with the case that holds them. Use `case_for_alert`
   before assuming an alert is free.
+- **A case belongs to one site or one account,** or to GLOBAL scope for a SentinelOne MDR case.
+  `caseScopeLevel` SITE holds alerts from one site; ACCOUNT can hold alerts from any site of the
+  account. Follow-up queries on an ACCOUNT or GLOBAL case need each member alert's own site scope.
+- **The assignee is a watcher.** Assigning a case, by hand or through a rule, adds the assignee as
+  a watcher. Removing a watcher does not change the assignee.
 - **Cases are not deleted.** Close them with a reason. Test runs should tag case names and close
   the cases at the end.
 - **`updateCase` replaces the whole case.** Every field is sent; an omitted `assignTo` unassigns
@@ -61,6 +69,39 @@ Reads are allowed in read-only mode; every write tool needs write enabled (`S1_R
 - **New cases are processed asynchronously.** `processingState` goes from `CREATING_FROM_ALERTS` to
   `READY` within seconds; `case_create` waits for `READY`.
 
+## SentinelOne MDR cases
+
+For MDR customers with Case Management, SentinelOne MDR opens a case for each P1 (Critical) and P2
+(High) incident it escalates and for each P3 Request For Information (RFI). These cases sit next to the customer's own cases:
+
+- **How to recognise one.** The assignee is the `SentinelOne MDR` user and `caseScopeLevel` is
+  GLOBAL. The Support case number is the 8-digit MDR number, and automated grouping uses the
+  External ticket ID. `case_list`, `case_get` and `case_for_alert` return `mdr: true` when
+  either marker is present: the `SentinelOne MDR` assignee, or the GLOBAL case level. Cases
+  opened from the console, the API or a creation rule are SITE or ACCOUNT, and the GLOBAL level
+  stays when someone reassigns the case, so a reassigned MDR case is still marked.
+- **MDR owns them.** MDR sets the status (In Progress, Resolved, Closed), the verdict and the
+  assignee, and moves related alerts out of customer cases into its case. Do not edit, close or
+  delete an MDR case, and do not reduce the permissions of the MDR user. `case_update`,
+  `case_triage`, `case_alerts` and `case_assets remove` refuse an MDR case with `mdr_case` unless
+  the call passes `allowMdrCase: true`; pass it only when the user has confirmed the change.
+  `uam_set_status`, `uam_set_verdict` and `uam_assign_alert` look up the alert's case first and
+  refuse the same way when it is an MDR case, because MDR keeps triaging those alerts. Notes stay
+  open. If the case lookup itself fails (for example on a tenant without Case Management), the
+  change goes ahead and the result's `mdrCheck` says the check did not run.
+- **What stays open to the customer.** Reading the case, notes, tasks, watching, files and the
+  collaboration space.
+- **Reaching MDR.** To ask for a case to be closed or a verdict to be changed, reply on the MDR
+  Support case in the Community Portal or to the MDR notification.
+- **Escalation.** MDR does not pick up customer-created cases. Creating a case, or assigning one to
+  SentinelOne MDR, does not open an MDR escalation.
+- **Alerts.** MDR keeps triaging and updating the alerts themselves in UAM, so an alert's own
+  status and verdict still reflect MDR's work.
+- **Visibility.** A token scoped to one account or site does not see GLOBAL cases. With such a
+  token, MDR cases are missing from `case_list`, and `case_for_alert` returns `null` for an alert
+  that sits in an MDR case, so `null` does not prove the alert is in no case. Read MDR cases with a
+  global-scope token.
+
 ## Endpoint and request shape
 
 `POST /web/api/v2.1/cases/graphql`, header `Authorization: ApiToken <token>` (`Bearer <token>`
@@ -73,7 +114,7 @@ untrusted values as variables, for example
 `query q($acct: ID!) { cases(scope: { scopeIds: [$acct], scopeType: ACCOUNT }) { totalCount } }`.
 The `case_*` tools build literals with a strict escaper instead.
 
-Scope literal: `scope: { scopeIds: ["<accountId>"], scopeType: ACCOUNT }` (or `SITE`).
+Scope literal: `scope: { scopeIds: ["<accountId>"], scopeType: ACCOUNT }` (or `SITE` with a site id).
 
 Three filter shapes:
 
@@ -118,17 +159,18 @@ query { caseColumnMetadata { fieldId enumValues filterTypes sortable } caseTypeO
 
 | Mutation | Arguments | Returns |
 |---|---|---|
-| `createCase` | `scope, name, severity, assignTo, caseTypes, alertFilterSelection: { alertFilters }` | `{ id publicId processingState }` |
+| `createCase` | `scope, name, severity, severityType, assignTo, caseTypes, groupingConfig, alertFilterSelection: { alertFilters }` (leave out `alertFilterSelection` for an empty case) | `{ id publicId processingState }` |
 | `updateCase` | `caseId, name, status, severity, analystVerdict, assignTo, caseTypes` (all of them) | Boolean |
 | `updateCaseStatus` | `filter, scope, status, closingInfo: { reason, note }` (closingInfo required for CLOSED) | `{ updatedCaseIds }` |
 | `updateCaseSeverity` / `updateCaseAnalystVerdict` / `caseAssignment` | `filter, scope, severity` / `analystVerdict` / `userId` | `{ updatedCaseIds }` |
+| `addAssetsToCase` / `removeAssetFromCase` | `caseId`, asset inventory `id` | |
 | `addAlertsToCase` | `caseId, alertIds` | `{ success errors { field errorType message } }` |
 | `addAlertsToCaseFromFilters` | `caseId, alertFilterSelection` | same |
 | `removeAlertsFromCases` | `alertFilters, scope` | same |
 | `createNote` / `updateNote` | `caseId` or `noteId`, `contentPlainText, contentHtml` | Boolean |
 | `deleteNote` | `noteId` | Boolean |
 | `createTask` | `caseId, name, assigneeUserId, dueDate` | `{ task { id status taskIndex } errors { … } }` |
-| `updateTask` | `taskId, name, assigneeUserId, dueDate, taskIndex, status` (all of them; status `TO_DO` / `DONE`) | same |
+| `updateTask` | `taskId, name, assigneeUserId, dueDate, taskIndex, status` (all of them; status `TO_DO` / `IN_PROGRESS` / `DONE`) | same |
 | `deleteTask` | `taskId` | Boolean |
 | `linkIoCsToCase` | `caseId, ioCs: [{ ioCId, value, type }]` (idempotent) | `{ linkedIoCIds }` |
 | `unlinkIoCsFromCase` | `caseId, ioCIds` | `{ unlinkedIoCIds }` |
@@ -198,8 +240,23 @@ the tasks. `changeRulesStateV2(filter, scope, enabled)`, `changeRuleRankV2(ruleI
 - UAM actions that open or extend a case use the action ids `S1/incident/create` and
   `S1/incident/addToExisting` (see `UNIFIED_ALERTS.md`). They need SITE scope.
 
+## Files and mentions
+
+- **Upload** is two calls: `initiateFileUpload(caseId, fileName, fileSizeBytes, mimeType, description, markedAsDangerous)`
+  returns a console-relative `uploadUrl`, then PUT the bytes there with the same API token. The
+  file moves from INITIATED to AVAILABLE with no completion call. `caseFileUploadConfig` (in
+  `case_metadata`) gives the accepted MIME types, the size limit and the files-per-case limit.
+- **Download** with `getFileLink(fileId, format)`. ORIGINAL is the file as uploaded. PASSWORD_ZIP
+  is an AES-encrypted ZIP with the password `sentinel`; 7-Zip and `bsdtar --passphrase` open it,
+  Python `zipfile` does not. Use PASSWORD_ZIP for anything that may be malware.
+- **Mentions** are `<span data-type="mention" data-user-id="<userId>">@Name</span>` in
+  `contentHtml` of a note or a rich message.
+- **Timeline.** There is no cases query for it. Case events go to the activity log (activity types
+  22000 to 22111, for example 22007 case created manually, 22053 asset added, 22091 file added);
+  read them with `s1_api_get` on `/web/api/v2.1/activities`.
+
 ## Not covered by the tools
 
-File attachments (`initiateFileUpload`, `listFilesForCase`, `getFileLink`) and message pinning are
-not wrapped. `caseFileUploadConfig` (returned by `case_metadata`) lists the accepted MIME types and
-the size limit.
+Raw `s1_api_post` covers these: image thumbnails (`getFileThumbnailLink`), collaboration space
+participants (`collaborationSpaceParticipants`), the case summary used in messages
+(`caseMessageData`) and rule name checks (`validateNewRuleDetail`).

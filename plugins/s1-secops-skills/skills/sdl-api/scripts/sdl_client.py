@@ -61,7 +61,7 @@ from urllib.parse import quote
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.11"
+USER_AGENT = "s1-secops-skills/1.4.13"
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Union
 
@@ -71,23 +71,30 @@ import requests
 SKILL_DIR = Path(__file__).resolve().parent.parent
 
 
-def _import_keystore():
-    """Import the sibling s1_keystore.py whether or not scripts/ is on sys.path."""
+def _import_sibling(name: str):
+    """Import a sibling module from scripts/ whether or not scripts/ is on sys.path."""
+    import importlib
     try:
-        import s1_keystore as ks  # type: ignore
-        return ks
+        return importlib.import_module(name)
     except ImportError:
         import importlib.util
         import sys as _sys
-        path = Path(__file__).resolve().parent / "s1_keystore.py"
-        spec = importlib.util.spec_from_file_location("s1_keystore", path)
-        ks = importlib.util.module_from_spec(spec)
-        _sys.modules["s1_keystore"] = ks
-        spec.loader.exec_module(ks)  # type: ignore[union-attr]
-        return ks
+        path = Path(__file__).resolve().parent / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        _sys.modules[name] = mod
+        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        return mod
+
+
+def _import_keystore():
+    """Import the sibling s1_keystore.py whether or not scripts/ is on sys.path."""
+    return _import_sibling("s1_keystore")
 
 
 _keystore = _import_keystore()
+_scope_guard = _import_sibling("scope_guard")
+ScopeError = _scope_guard.ScopeError
 
 
 class _Unset:
@@ -241,6 +248,27 @@ class SDLClient:
             )
         return {"S1-Scope": trimmed}
 
+    def _log_scope_headers(self, scope: Any = _UNSET) -> Dict[str, str]:
+        """S1-Scope for a log read, after the scope guard (scope_guard.py).
+
+        On a token that reaches more than one account, a log read with no
+        scope (no argument and no S1_SCOPE) raises ScopeError. An explicit
+        `scope=None` (no header) counts as "all": allowed only up to
+        S1_MAX_TENANT_ACCOUNTS accounts, or with S1_ALLOW_TENANT_WIDE=true.
+        A single-account token is not affected.
+        """
+        headers = self._scope_headers(scope)
+        effective = self.s1_scope if scope is _UNSET else scope
+        if effective is None:
+            text: Optional[str] = _scope_guard.ALL
+        else:
+            text = str(effective).strip() or None
+        console = re.sub(r"/sdl/?$", "", self.base_url)
+        # S1_SCOPE is already resolved into self.s1_scope (environment or keychain).
+        env = {k: v for k, v in os.environ.items() if k != _scope_guard.ENV_SCOPE}
+        _scope_guard.resolve_scope(console, self.token, text, env=env)
+        return headers
+
     # --------------------------------------------------------------- request
     def _request(
         self,
@@ -374,7 +402,7 @@ class SDLClient:
             body["teamEmails"] = team_emails
         return self._request("POST", "/api/query", json_body=body,
                              allow_retry=True,  # read-only: no write to re-send
-                             extra_headers=self._scope_headers(scope))
+                             extra_headers=self._log_scope_headers(scope))
 
     def numeric_query(
         self,
@@ -407,7 +435,7 @@ class SDLClient:
             body["priority"] = priority
         return self._request("POST", "/api/numericQuery", json_body=body,
                              allow_retry=True,  # read-only: no write to re-send
-                             extra_headers=self._scope_headers(scope))
+                             extra_headers=self._log_scope_headers(scope))
 
     def facet_query(
         self,
@@ -439,7 +467,7 @@ class SDLClient:
             body["priority"] = priority
         return self._request("POST", "/api/facetQuery", json_body=body,
                              allow_retry=True,  # read-only: no write to re-send
-                             extra_headers=self._scope_headers(scope))
+                             extra_headers=self._log_scope_headers(scope))
 
     def timeseries_query(
         self,
@@ -459,7 +487,7 @@ class SDLClient:
         return self._request(
             "POST", "/api/timeseriesQuery", json_body={"queries": queries},
             allow_retry=True,  # read-only: no write to re-send
-            extra_headers=self._scope_headers(scope),
+            extra_headers=self._log_scope_headers(scope),
         )
 
     def power_query(
@@ -497,7 +525,7 @@ class SDLClient:
             body["teamEmails"] = team_emails
         return self._request("POST", "/api/powerQuery", json_body=body,
                              allow_retry=True,  # read-only: no write to re-send
-                             extra_headers=self._scope_headers(scope))
+                             extra_headers=self._log_scope_headers(scope))
 
     # =========================================================================
     # Configuration files (GraphQL, canonical)

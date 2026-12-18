@@ -1,7 +1,7 @@
 // Juniper SRX RT_FLOW_SESSION_CREATE in structured-data syslog (RFC 5424-ish).
 //
 // Sample line:
-//   2025-05-08T18:53:47.998+11:00 AUGS-SRX-MGT-VC RT_FLOW - RT_FLOW_SESSION_CREATE [junos@2636.1.1.1.2.39 source-address="172.16.32.136" source-port="55434" destination-address="10.40.1.99" ...]
+//   2025-05-08T18:53:47.998+11:00 CORP-SRX-01 RT_FLOW - RT_FLOW_SESSION_CREATE [junos@2636.1.1.1.2.39 source-address="172.16.32.136" source-port="55434" destination-address="10.40.1.99" ...]
 //
 // Output schema: OCSF Network Activity (class_uid=4001), activity_id=1 (open) for SESSION_CREATE.
 //

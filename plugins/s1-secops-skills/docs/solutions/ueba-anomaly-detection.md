@@ -131,6 +131,12 @@ baseline stores both sets of statistics in the same pass, so switching method ne
 of-week stratification is a separate, orthogonal option that buckets each pair per weekday to remove
 the weekend false positive; it applies under either method.
 
+## Run it with one prompt
+
+- *"Run a behavioural baseline on Okta and tell me what's anomalous"*
+- *"Deploy UEBA anomaly detection for FortiGate on the Acme site"*
+- *"Monitor our medical records app for unusual user behaviour"*
+
 ## How you run it
 
 Two entry points share one deploy engine, and neither uses AI:
@@ -348,7 +354,7 @@ The interactive mode is a source-agnostic pipeline at
 `mgmt-console-api/scripts/baseline_anomaly.py`. For any `dataSource.name` it:
 
 1. **Auto-discovers the schema** via `inspect_source.discover_schema()` and picks `principal_field` (user / host / IP / role) and `action_field` (event.type / activity_name / action) from what the source actually carries, with no per-source hardcoding.
-2. **Slices the baseline window into N daily LRQ queries** (default 30 days), running 3 in parallel by default (`--max-workers`). Daily slicing avoids the LRQ per-call deadline that single 7d/30d aggregates routinely exceed.
+2. **Slices the baseline window into N daily LRQ queries** (default 30 days), running 3 in parallel by default (`--max-workers`). Daily slicing keeps each call short, so a long baseline window returns faster than one 7d or 30d aggregate.
 3. **Runs one 24h live slice** in the same shape.
 4. **Merges client-side** with one of two strategies: `pooled` (all daily samples in one bucket per pair) or `dow` (a separate bucket per pair per day-of-week, which removes the weekday/weekend false positive and is the production tier).
 5. **Surfaces the anomaly classes** every run: matched deviations (SPIKE/DROP), silent pairs, and new-behaviour pairs.

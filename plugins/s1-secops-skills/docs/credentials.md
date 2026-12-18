@@ -2,7 +2,7 @@
 
 This is the canonical credentials reference for every install path (Docker, individual MCP install, Claude Code, host-only Python scripts). It covers every value, where to get it, how it is stored, how each install path reads it, and the limits of that protection.
 
-As of s1-secops-mcp 1.5.0 (plugin 1.3.12) there is **no credentials file**. Values come from environment variables or the OS keychain, nothing else. If you are upgrading from a release that used `credentials.json`, see [Migrating from a credentials file](#migrating-from-a-credentials-file).
+There is **no credentials file**. Values come from environment variables or the OS keychain, nothing else. If you are upgrading from a release that used `credentials.json`, see [Migrating from a credentials file](#migrating-from-a-credentials-file).
 
 ---
 
@@ -14,7 +14,8 @@ As of s1-secops-mcp 1.5.0 (plugin 1.3.12) there is **no credentials file**. Valu
 | `S1_CONSOLE_API_TOKEN` | Mgmt Console REST, PowerQuery LRQ, UAM GraphQL, Purple AI GraphQL (including `purple_ai_query`), SDL config operations, UAM alert ingest, IOCs | Settings → Users → Service Users → Create Service User → copy the API token. |
 | `S1_HEC_INGEST_URL` | UAM alert ingest, raw log ingest | Region-specific ingest host, e.g. `https://ingest.us1.sentinelone.net`. Look up yours at [SentinelOne Endpoint URLs by Region](https://community.sentinelone.com/s/article/000004961). |
 | `S1_HEC_TOKEN` | Optional. Raw log ingest over the event collector (`hec_ingest`) | The SDL Log Write Key: Console → Singularity Data Lake → API Keys → Log Write Key. No API mints one. |
-| `S1_SCOPE` | Optional. Default `S1-Scope` for SDL calls when the token spans several sites or accounts | `<accountId>` or `<accountId>:<siteId>`. Most tools also take a per-call `scope`. |
+| `S1_SCOPE` | Optional. Default scope for the PowerQuery, SDL, UAM list, case list, asset inventory, Hyperautomation and Detection as Code tools when the token reaches more than one account | `<accountId>` or `<accountId>:<siteId>`. Most tools also take a per-call `scope`. `s1-secops-mcp setup` offers to set it. See [scope.md](scope.md). |
+| `S1_MAX_TENANT_ACCOUNTS`, `S1_ALLOW_TENANT_WIDE` | Optional. Scope guard limits | See [scope.md](scope.md). |
 | `VIRUSTOTAL_API_KEY` | Optional. The built-in `ti_vt_lookup` and `ti_vt_relationship` tools, which are listed only when it is stored | A VirusTotal API key from [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey). A free key allows 4 lookups a minute and 500 a day; some relationships (`related_threat_actors`, `similar_files`) need a premium key, and a 403 says so. Stored by `setup` (press Enter to skip). |
 | `SHODAN_API_KEY` | Optional. The built-in `ti_shodan_host` and `ti_shodan_dns` tools, which are listed only when it is stored | A Shodan API key from [account.shodan.io](https://account.shodan.io) (Account page, API key). Neither tool spends query credits. A free key may get "Requires membership or higher" for some hosts; a membership or higher key gives dependable results. Stored by `setup` (press Enter to skip). |
 
@@ -22,9 +23,9 @@ As of s1-secops-mcp 1.5.0 (plugin 1.3.12) there is **no credentials file**. Valu
 
 When the server starts it logs which built-in threat-intel tools are on, for example `Threat intel: Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`.
 
-Raw log ingest is the one path the console API token does not reliably cover. `/services/collector/raw` and `/event` take the SDL Log Write Key in `S1_HEC_TOKEN` (`Splunk` or `Bearer` prefix), which returns `HTTP 200 {"text":"Success","code":0}`. The console token's behaviour there differs per console: on some it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. A key is minted for exactly one account or site and writes only there, so the key fixes the ingest destination; no `S1-Scope` header is sent, and sending one does not change where the key's events land. UAM alert ingest and IOCs still use `S1_CONSOLE_API_TOKEN`.
+Raw log ingest is the one path that needs its own key. `/services/collector/raw` and `/event` take the SDL Log Write Key in `S1_HEC_TOKEN` (`Splunk` or `Bearer` prefix), which returns `HTTP 200 {"text":"Success","code":0}`. The console token's behaviour there differs per console: on some it returns `HTTP 400 {"text":"Missing S1-Scope header","code":5}` without an `S1-Scope` header and is accepted with one, on others it returns `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write key in both cases. A key is minted for exactly one account or site and writes only there, so the key fixes the ingest destination; no `S1-Scope` header is sent, and sending one does not change where the key's events land. A key minted for a different scope still returns `200 Success` and discards every event, so read an event back before you trust an ingest. UAM alert ingest and IOCs still use `S1_CONSOLE_API_TOKEN`.
 
-The scoped SDL keys (`SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_READ_KEY`, `SDL_LOG_WRITE_KEY`, `SDL_XDR_URL`) are retired and are no longer read.
+The scoped SDL keys (`SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_READ_KEY`, `SDL_LOG_WRITE_KEY`, `SDL_XDR_URL`) are not read.
 
 ---
 
@@ -45,7 +46,7 @@ Each value resolves independently, highest wins:
    `setup` also maps `PURPLEMCP_CONSOLE_BASE_URL` and `PURPLEMCP_CONSOLE_TOKEN` from an imported purple-mcp config.
 2. **OS keychain**, service `sentinelone-mcp`, account `<profile>:<NAME>`. The profile comes from `S1_PROFILE` and defaults to `default`, so the console token lives at account `default:S1_CONSOLE_API_TOKEN`.
 
-There is no third step. The old file discovery (`S1_CREDS_FILE`, `COWORK_WORKSPACE`, the working-directory walk-up, `~/mnt/*`, `CLAUDE_CONFIG_DIR`, `~/.config/sentinelone`, `~/.claude/sentinelone`) and the SessionStart hook that copied a file into the session are gone. `S1_KEYCHAIN=off` disables the keychain step entirely, which is what CI, containers and tests use.
+There is no third step. No file location is searched (`S1_CREDS_FILE`, `COWORK_WORKSPACE`, the working-directory walk-up, `~/mnt/*`, `CLAUDE_CONFIG_DIR`, `~/.config/sentinelone` and `~/.claude/sentinelone` are not read), and no hook copies a file into the session. `S1_KEYCHAIN=off` disables the keychain step entirely, which is what CI, containers and tests use.
 
 ### Keychain backends
 
@@ -85,7 +86,7 @@ The values are visible in that child's environment to the same OS user.
 
 To run the server against a non-default profile, set `S1_PROFILE=<name>` in the environment the server starts with (the launcher and MCP configs below accept it, and it is not a secret).
 
-Docker-only hosts without Node can store values with the launcher: `mcp/docker/s1-secops-mcp-launch.sh setup` writes them with `security` (macOS) or `secret-tool` (Linux), and `mcp/docker/s1-secops-mcp-launch.ps1 setup` writes Windows Credential Manager entries named the way `@napi-rs/keyring` names them. Without Node, the Python helper in a skills checkout does the same job on macOS and Linux: `python3 mgmt-console-api/scripts/s1_keystore.py setup` prompts and stores, and `... s1_keystore.py status` shows sources. On Windows the Python helper goes through the `keyring` package (`pip install keyring`), whose Credential Manager target names (`sentinelone-mcp` or `<account>@sentinelone-mcp`) differ, per its source, from the `<account>.sentinelone-mcp` targets that `@napi-rs/keyring` and the PowerShell launcher use. This has not been verified on a Windows host yet, so prefer the PowerShell launcher's `setup` there.
+Docker-only hosts without Node can store values with the launcher: `mcp/docker/s1-secops-mcp-launch.sh setup` writes them with `security` (macOS) or `secret-tool` (Linux), and `mcp/docker/s1-secops-mcp-launch.ps1 setup` writes Windows Credential Manager entries named the way `@napi-rs/keyring` names them. Without Node, the Python helper in a skills checkout does the same job on macOS and Linux: `python3 mgmt-console-api/scripts/s1_keystore.py setup` prompts and stores, and `... s1_keystore.py status` shows sources. On Windows the Python helper goes through the `keyring` package (`pip install keyring`), whose Credential Manager target names (`sentinelone-mcp` or `<account>@sentinelone-mcp`) differ, per its source, from the `<account>.sentinelone-mcp` targets that `@napi-rs/keyring` and the PowerShell launcher use. This is not verified on a Windows host, so prefer the PowerShell launcher's `setup` there.
 
 Never paste a token into a chat with Claude, and never ask Claude to write one to a file. The skills are written to stop and ask you to run `s1-secops-mcp setup` when a value is missing.
 
@@ -101,7 +102,7 @@ Run `setup` again. It prompts for each value in turn, shows whether it is set (s
 
 ```bash
 ~/.local/bin/s1-secops-mcp-launch.sh setup                  # Docker hosts (macOS, Linux)
-~/.local/bin/s1-secops-mcp-launch.sh setup --profile kbl    # the same, for another profile
+~/.local/bin/s1-secops-mcp-launch.sh setup --profile prod   # the same, for another profile
 s1-secops-mcp setup [--profile P]                           # Node install or source checkout
 ```
 
@@ -132,21 +133,21 @@ s1-secops-mcp status [--profile P]      # also shows whether each value comes fr
 
 ```bash
 s1-secops-mcp forget --name S1_HEC_TOKEN              # one value from the default profile
-s1-secops-mcp forget --profile kbl --name S1_SCOPE    # one value from another profile
-s1-secops-mcp forget --profile kbl                    # every value in that profile
+s1-secops-mcp forget --profile prod --name S1_SCOPE   # one value from another profile
+s1-secops-mcp forget --profile prod                   # every value in that profile
 ```
 
 `forget` is in the Node CLI. On a Docker-only host, remove items with the OS tools below.
 
 ### Switch consoles with profiles
 
-Each console or tenant gets its own profile: `setup --profile kbl` stores a full set under `kbl:<NAME>` without touching `default`. Point a server at it with `S1_PROFILE`, which is not a secret and is safe in an MCP client config:
+Each console or tenant gets its own profile: `setup --profile prod` stores a full set under `prod:<NAME>` without touching `default`. Point a server at it with `S1_PROFILE`, which is not a secret and is safe in an MCP client config:
 
 ```json
-"s1-secops-mcp": { "command": "s1-secops-mcp", "env": { "S1_PROFILE": "kbl" } }
+"s1-secops-mcp": { "command": "s1-secops-mcp", "env": { "S1_PROFILE": "prod" } }
 ```
 
-For the Docker launcher, pass the profile before the server name instead: `"args": ["--profile", "kbl", "s1-secops-mcp"]` (Windows: `-Profile kbl`). Restart the client after changing the profile.
+For the Docker launcher, pass the profile before the server name instead: `"args": ["--profile", "prod", "s1-secops-mcp"]` (Windows: `-Profile prod`). Restart the client after changing the profile.
 
 ### Using the operating system's own tools
 
@@ -183,7 +184,7 @@ s1-secops-mcp status                                           # confirm each va
 rm /path/to/credentials.json                                   # then delete the file
 ```
 
-Also delete any copies the old SessionStart hook made (for example under `~/.claude/sentinelone/` or `~/.config/sentinelone/`), and remove the file from any Cowork project's **Add files** list. Nothing in 1.5.0 reads them.
+Also delete any copies the old SessionStart hook made (for example under `~/.claude/sentinelone/` or `~/.config/sentinelone/`), and remove the file from any Cowork project's **Add files** list. Nothing reads them.
 
 ---
 
@@ -195,8 +196,8 @@ Use the host launcher instead. It reads the keychain on the host and hands the v
 
 | Host | Launcher |
 |---|---|
-| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.6.8] [--profile P] s1-secops-mcp` |
-| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.6.8] [-Profile P] s1-secops-mcp` |
+| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.3] [--profile P] s1-secops-mcp` |
+| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.3] [-Profile P] s1-secops-mcp` |
 
 Launcher options go before the server name; anything after it is passed to the server inside the container.
 
@@ -213,7 +214,7 @@ The resulting Claude Desktop config (`~/.local/bin/s1-secops-mcp-launch.sh confi
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.6.8", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.3", "s1-secops-mcp"] }
   }
 }
 ```
@@ -222,7 +223,7 @@ The VirusTotal and Shodan keys need no entry of their own: store them with the l
 
 The config holds no secrets. `S1_READ_ONLY` is a setting, not a secret, and lives in the client config rather than the keychain: s1-secops-mcp is read-only unless the entry sets `"S1_READ_ONLY": "false"`, which `install --read-write` (Windows: `-ReadWrite`) writes. See [read-only.md](./read-only.md). Run `install --output-dir DIR` (Windows: `-OutputDir`) if you want `outputFile` results written somewhere you can open; it sets `S1_OUTPUT_DIR` on the `s1-secops-mcp` entry, and the macOS/Linux launcher mounts it into the container at the same path, and the Windows launcher mounts it at `/output`. Full Docker details are in [docker.md](./docker.md).
 
-The launcher sends the console, ingest and scope values plus `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY`, each from service `sentinelone-mcp`, account `<profile>:<NAME>`, over the stdin secrets channel. The server accepts only those names and ignores any other, with a warning that does not echo it.
+The launcher sends the console, ingest and scope values plus `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY`, each from service `sentinelone-mcp`, account `<profile>:<NAME>`, over the stdin secrets channel. The server accepts only those names; it drops any other with a warning that does not echo it.
 
 ---
 

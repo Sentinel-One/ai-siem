@@ -41,16 +41,16 @@ dataSource.name = 'ActivityFeed' activity_type in ('3608', '3757')
 ```
 
 Activities land in SDL as `dataSource.name = 'ActivityFeed'` with `activity_type` as a **string**.
-On S-26.3.4 the older `index = "activities"` form returned no rows. 3608 is a custom-rule alert on
+Query them there: `index = "activities"` returns no rows. 3608 is a custom-rule alert on
 EDR data, 3757 on XDR (third-party) data.
 
 **Custom-rule alerts linked to threats (table)**
 
-From S-26.2.3 the custom/platform rule alert activities (3608, 3757, 3784, 3785) and the
-mark-as-threat / mark-as-suspicious activities (4104 to 4109) **no longer carry the threat id**. The
+The custom/platform rule alert activities (3608, 3757, 3784, 3785) and the
+mark-as-threat / mark-as-suspicious activities (4104 to 4109) **do not carry the threat id**. The
 link is a separate activity, **4114 "Alert linked to threat"**, written a few seconds after the alert
 activity. Its `data` keys are snake_case (`rule_name`, `alert_id`, `threat_id`), unlike the camelCase
-`data.ruleName` / `data.alertId` on 3608 / 3757. Verified 2026-10-05: a treat-as-threat rule fired
+`data.ruleName` / `data.alertId` on 3608 / 3757. Example: a treat-as-threat rule fired
 3608 with no threat id, then 4114 six seconds later with `threat_id` set. A treat-as-threat rule on
 non-EDR (XDR) data raised the alert (3757) but no threat and no 4114.
 

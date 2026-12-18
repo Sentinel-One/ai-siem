@@ -22,7 +22,7 @@ Scripts: `sdl-solutions/scripts/postmortem/` (standard library only). Nothing is
 
 The solution asks for the customer organization and team, the account or site, the hosts and the incident window, and defaults the rest.
 
-## Three report shapes
+## Four report shapes
 
 Pick the shape with `--report-type` when the case is created. Each seeds the report body with its own sections, and you can delete or rename any that do not fit.
 

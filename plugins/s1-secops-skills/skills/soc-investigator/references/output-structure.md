@@ -28,6 +28,13 @@ investigation_<timestamp>/
 └── third_party_report.md           # Third-party synthesis
 ```
 
+## Case section in the report
+
+When the alerts belong to a case, `summary.md`, `report.md` and `full_report.md` open with a short
+Case block: case id and public id, level (SITE or ACCOUNT), case types, assignee, watchers, the
+alerts in scope, and what was written back (notes, IOCs, tasks, messages, files, verdict and
+status), or "nothing written back".
+
 ## HTML export
 
 MEDIUM, LONG and SWEEP reports can be published as a neutral, customer-owned, self-contained HTML file with the `sdl-solutions` skill's incident post-mortem report: run its `sdl-solutions/scripts/postmortem/build_report.py --standalone-md <report.md> --org <organization> --team <team>` on a Markdown report that ends with its query appendix. Open the HTML locally, and use the browser's Print, Save as PDF for a PDF.

@@ -23,9 +23,10 @@ Use: s1-secops-mcp uam_list_alerts for the requested account/site and UTC window
 Output: alerts.jsonl
 ```
 
-For each alert, `case_for_alert`. When alerts share a case, fetch it once with `case_get`
-(`includeAlerts: true`), add its other alerts to the set, and record the case id, status, verdict,
-notes and tasks in `case.json`. Investigate the case as one incident.
+Call `case_for_alert` once with all the alert ids (`alertIds`, up to 100). When alerts share a
+case, fetch it once with `case_get` (`includeAlerts: true`), add its other alerts to the set, and
+record the case id, level, status, verdict, notes, tasks, pinned messages and file list in
+`case.json`. Investigate the case as one incident.
 
 #### 1.2 Single-pass entity extraction
 

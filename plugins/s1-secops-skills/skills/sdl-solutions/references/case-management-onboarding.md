@@ -22,7 +22,8 @@ Tools: the `case_*` tools in s1-secops-mcp. Request shapes, inheritance and expr
 | Own rules or inherited | keep what the scope has now | only when the scope is inheriting (`linked: true`) and the user wants rules of its own |
 | Rules | all six in `assets/case_creation_rules.json` | show the list and let the user drop any |
 | Prefix | `CM` | no |
-| Case scope level | `SITE` | no |
+| Case scope level | `SITE` | offer `ACCOUNT` when the account has several sites and one incident can span them |
+| Default assignee | none | offer one per rule (`defaultAssigneeEmail`); the assignee is added to each case as a watcher |
 | Enable on deploy | yes, ranked after any existing enabled rules | yes, one word |
 | End-to-end test | yes | no |
 
@@ -60,7 +61,7 @@ Tools: the `case_*` tools in s1-secops-mcp. Request shapes, inheritance and expr
 - The test case was opened by the temporary rule (`creationRule.id` on the `case_list` row), holds
   the test alert, and has the rule's default task.
 
-## Gotchas
+## Known constraints
 
 - Rule writes are refused while the scope is linked; `case_rule_apply` says so and names
   `case_rules_scope`. Unlinking changes how the scope gets its rules from then on: ask first.

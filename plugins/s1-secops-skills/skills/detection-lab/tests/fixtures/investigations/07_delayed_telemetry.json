@@ -1,0 +1,55 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "07_delayed_telemetry",
+ "description": "Delayed Workspace telemetry: planned with a warning, never treated as complete",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-SUSPICIOUS_D",
+   "type": "suspicious_data_download",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "suspicious_data_download"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-12-01",
+   "end": "2026-12-15"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {
+   "gws": {
+    "status": "LIVE",
+    "lagSeconds": 20000
+   }
+  }
+ },
+ "rounds": []
+}

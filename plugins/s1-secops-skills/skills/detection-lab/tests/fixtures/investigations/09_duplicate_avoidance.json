@@ -1,0 +1,66 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "09_duplicate_avoidance",
+ "description": "Collected evidence is not collected again and an equivalent query is not planned",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-EXTERNAL_SHA",
+   "type": "external_sharing",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "external_sharing"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {}
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "drive_external_share",
+     "rows": 6,
+     "finding": "synthetic: drive external share",
+     "labels": {
+      "confidential": 6
+     }
+    }
+   ]
+  },
+  {
+   "evidence": []
+  }
+ ]
+}

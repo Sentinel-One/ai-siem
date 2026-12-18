@@ -1,7 +1,7 @@
 # Snyk baseline: s1-secops-skills
 
-Local Snyk run, 2026-11-05, org `github-forge`, Snyk CLI. This is the starting point the
-warn-only `Snyk` workflow reports against; it is not a statement that these are all exploitable.
+This is the baseline the warn-only `Snyk` workflow reports against, from a local Snyk CLI run.
+It is not a statement that these findings are all exploitable.
 Triage each finding (fix, or suppress with a reason), then set `SNYK_ENFORCE: "true"` in
 `.github/workflows/snyk.yml`.
 

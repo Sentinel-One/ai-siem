@@ -1,6 +1,6 @@
 # Threats
 
-22 endpoints.
+23 endpoints.
 
 ## `GET /web/api/v2.1/export/threats/{threat_id}/explore/events`
 
@@ -18,6 +18,12 @@ Parameters:
 - `eventSubTypes` [query, array]: Filter events by sub-type. Example: "PROCESSCREATION".
 - `eventId` [query, string]: Filter by a specific process key and its children
 - `processName__like` [query, string]: Filter by process name (substring)
+- `aiSessionId` [query, string]: Filter AI agent events by session ID
+- `aiPromptId` [query, string]: Filter AI agent events by prompt ID (also includes its session and its loaded skills)
+- `aiToolCallId` [query, string]: Filter AI agent events by tool call ID (also includes its prompt)
+- `aiToolName` [query, string]: Filter AI agent events by tool name
+- `aiVerdict` [query, string]: Filter AI agent events by verdict
+- `aiSkillIds` [query, array]: Filter AI agent events by skill ID, comma-separated (also includes their session)
 - `format` [query, string] **required** (enum: json, csv): Exported file format. Example: "json".
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
@@ -47,7 +53,7 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Get Threats**
 `operationId`: `_web_api_threats_get`
 
-Get data of threats that match the filter. <BR>Best Practice: Use the filters. Each threat gives a number of data lines that will quickly fill the page limit.
+Get data of threats that match the filter. <BR>Best Practice: Use the filters. Each threat gives a number of data lines that will quickly fill the page limit. When response caching is enabled, a nonempty X-Use-Cache header permits cached pagination totals: fresh for 30 seconds, up to 300 seconds old during refresh. Rows remain live; countOnly requests remain exact.
 
 Required permissions: `Threats.view`
 
@@ -92,8 +98,8 @@ Parameters:
 - `agentVersionsNin` [query, array]: Excluded Agent versions. Example: "2.5.1.1320".
 - `agentMachineTypes` [query, array]: Include Agent machine types. Example: "unknown".
 - `agentMachineTypesNin` [query, array]: Excluded Agent machine types. Example: "unknown".
-- `osTypes` [query, array]: Included OS types. Example: "macos".
-- `osTypesNin` [query, array]: Excluded OS types. Example: "macos".
+- `osTypes` [query, array]: Included OS types. Example: "linux".
+- `osTypesNin` [query, array]: Excluded OS types. Example: "linux".
 - `osArchs` [query, array]: Included OS Architectures. Example: "32 bit".
 - `osNames` [query, array]:
 - `osNamesNin` [query, array]:
@@ -173,6 +179,7 @@ Required permissions: `Endpoints.reconnectToNetwork`
 Parameters:
 
 - `body` [body, threats.schemas_ContainerNetworkQuarantineSchema]:
+  Body fields: `data` required (containerId); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Reconnect command was created, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -188,6 +195,7 @@ Required permissions: `Endpoints.disconnectFromNetwork`
 Parameters:
 
 - `body` [body, threats.schemas_ContainerNetworkQuarantineSchema]:
+  Body fields: `data` required (containerId); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Disconnect command was created, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -204,6 +212,7 @@ Optional permissions: `Threats.updateAnalystVerdict`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatsAddToRestrictionsWithTargetSchema]:
+  Body fields: `data` required (targetScope, description, note, externalTicketId); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Hash threat added to black list, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -220,6 +229,7 @@ Optional permissions: `Threats.updateAnalystVerdict`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatsAddToExclusionsWithTargetSchema]:
+  Body fields: `data` required (note, externalTicketId, targetScope, type, value, description, mode, pathExclusionType, actions, macroModules); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Added to exclusions, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -235,6 +245,7 @@ Required permissions: `Threats.updateAnalystVerdict`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatsAnalystVerdictSchema]:
+  Body fields: `data` required (analystVerdict); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Threats analyst verdict successfully updated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -250,6 +261,7 @@ Required permissions: `Blacklist.create`
 Parameters:
 
 - `body` [body, threats.schemas_DvAddToBlackListSchema]:
+  Body fields: `data` required (hashes, targetScope).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -265,6 +277,7 @@ Required permissions: `Threats.markThreat`
 Parameters:
 
 - `body` [body, threats.schemas_DvMarkAsThreatSchema]:
+  Body fields: `data` required (events, status, initiatedBy).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -280,6 +293,7 @@ Required permissions: `Policy.edit`
 Parameters:
 
 - `body` [body, threats.schemas_EngineListSchema]:
+  Body fields: `data` (engines).
 
 Responses: 200 Engines disabled, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -326,8 +340,8 @@ Parameters:
 - `agentVersionsNin` [query, array]: Excluded Agent versions. Example: "2.5.1.1320".
 - `agentMachineTypes` [query, array]: Include Agent machine types. Example: "unknown".
 - `agentMachineTypesNin` [query, array]: Excluded Agent machine types. Example: "unknown".
-- `osTypes` [query, array]: Included OS types. Example: "macos".
-- `osTypesNin` [query, array]: Excluded OS types. Example: "macos".
+- `osTypes` [query, array]: Included OS types. Example: "linux".
+- `osTypesNin` [query, array]: Excluded OS types. Example: "linux".
 - `osArchs` [query, array]: Included OS Architectures. Example: "32 bit".
 - `osNames` [query, array]:
 - `osNamesNin` [query, array]:
@@ -407,6 +421,7 @@ Required permissions: `Threats.updateExternalTicketId`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatExternalTicketSchema]:
+  Body fields: `data` required (externalTicketId); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Threats external ticket id successfully updated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -422,6 +437,7 @@ Required permissions: `Threats.fetchThreatFile`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatsFetchFileRequestSchema]:
+  Body fields: `data` required (password); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +73 more).
 
 Responses: 200 Number of affected agents, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -438,6 +454,7 @@ Optional permissions: `Threats.updateAnalystVerdict`
 Parameters:
 
 - `body` [body, threats.schemas_ThreatsIncidentSchema]:
+  Body fields: `data` required (incidentStatus, analystVerdict); `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Threats incident successfully updated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -453,6 +470,7 @@ Required permissions: `Threats.markThreat`
 Parameters:
 
 - `body` [body, threats.schemas_MitigateAlertsSchema]:
+  Body fields: `data` required (alerts, action).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -462,12 +480,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 `operationId`: `_web_api_threats_mitigate_{action}_post`
 
 Apply a mitigation action to a group of threats that match the filter. Valid values for mitigation: "kill", "quarantine", "remediate", "rollback-remediation", "un-quarantine","network-quarantine".<BR>Your user role must have permissions to mitigate threats - Admin, IR Team, SOC. Only threats which you have permission to mitigate are countedas "affected" in response field. <BR>Rollback is applied only on Windows. Remediate is applied only on macOS and Windows.
+
 Optional permissions: `Threats.kill, Threats.quarantine, Threats.unquarantine, Threats.remediate, Threats.rollback, Threats.removeMacro, Threats.restoreMacro`
 
 Parameters:
 
 - `action` [path, string] **required** (enum: kill, remediate, rollback-remediation, quarantine, un-quarantine, None, remove_macros, restore_macros): Mitigation action. Example: "kill".
 - `body` [body, threats.schemas_ThreatsMitigateRequestSchema]:
+  Body fields: `data`; `filter` required (accountIds, siteIds, groupIds, tenant, createdAt__lt, createdAt__gt, createdAt__lte, createdAt__gte, updatedAt__lt, updatedAt__gt, updatedAt__lte, updatedAt__gte, contentHashes, displayName, mitigationStatuses, mitigationStatusesNin, agentIds, storylines, ids, collectionIds, engines, enginesNin, detectionEngines, detectionEnginesNin, classifications, +74 more).
 
 Responses: 200 Threat successfully mitigated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -524,8 +544,37 @@ Parameters:
 - `eventSubTypes` [query, array]: Filter events by sub-type. Example: "PROCESSCREATION".
 - `eventId` [query, string]: Filter by a specific process key and its children
 - `processName__like` [query, string]: Filter by process name (substring)
+- `aiSessionId` [query, string]: Filter AI agent events by session ID
+- `aiPromptId` [query, string]: Filter AI agent events by prompt ID (also includes its session and its loaded skills)
+- `aiToolCallId` [query, string]: Filter AI agent events by tool call ID (also includes its prompt)
+- `aiToolName` [query, string]: Filter AI agent events by tool name
+- `aiVerdict` [query, string]: Filter AI agent events by verdict
+- `aiSkillIds` [query, array]: Filter AI agent events by skill ID, comma-separated (also includes their session)
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
+
+## `GET /web/api/v2.1/threats/{threat_id}/quarantined-files`
+
+**Get Quarantined Files**
+`operationId`: `_web_api_threats_{threat_id}_quarantined-files_get`
+
+Get quarantined files for a single threat by alert ID with pagination.
+
+Required permissions: `Threats.deleteQuarantinedFile`
+
+Parameters:
+
+- `threat_id` [path, string] **required**: Threat ID. Example: "225494730938493804".
+- `siteIds` [query, array]: List of Site IDs to filter by. Example: "225494730938493804,225494730938493915".
+- `accountIds` [query, array]: List of Account IDs to filter by. Example: "225494730938493804,225494730938493915".
+- `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
+- `skip` [query, integer]: Skip first number of items (0-1000). To iterate over more than 1000 items,  use "cursor". Example: "150".
+- `limit` [query, integer]: Limit number of returned items (1-1000). Example: "10".
+- `cursor` [query, string]: Cursor position returned by the last request. Use to iterate over more than 1000 items. Example: "YWdlbnRfaWQ6NTgwMjkzODE=".
+- `countOnly` [query, boolean]: If true, only total number of items will be returned, without any of the actual objects.
+- `skipCount` [query, boolean]: If true, total number of items will not be calculated, which speeds up execution time.
+
+Responses: 200 List of quarantined files for the threat, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
 ## `GET /web/api/v2.1/threats/{threat_id}/timeline`
 

@@ -121,7 +121,7 @@ built on this field under-reports endpoint tactics. Report the ratio as a detect
 **Watch for truncated result sets.** A large group-by may be written to a side file and cut off with
 a trailing "... and N more rows". Always reconcile the sum of the returned hit counts against the
 query's match count and state the coverage percentage and the number of groups lost. A matrix built
-on a silently truncated result is wrong, not merely short.
+on a truncated result is wrong, not merely short.
 
 ## Phase 4: Raw-log corroboration per technique (10 min)
 

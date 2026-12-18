@@ -17,6 +17,13 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 
 **This Step 0 rule supersedes any "every session" / "discover fresh each session" phrasing elsewhere in this document (Core Mindset, Sections 6-7):** enumerate and discover once per project, reuse from the versioned cache, refresh on expiry or per-source on demand. Schemas still drift (parser edits, reserved-field rewrites, ingestion changes), which is exactly what `ttl_days` and per-source re-discovery guard against.
 
+**Token scope (before the first query or console call):**
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass that as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` in the server environment sets the default scope.
+
 **Step 1, enumerate data sources (ONLY on cache miss/stale):**
 
 ```text
@@ -54,7 +61,7 @@ Persist to `s1_sdl_schema_cache.json` in the project root with: `schema_cache_ve
 - **Correlate, don't isolate.** A single alert is a data point; related signals across endpoints, users, and network form the story. Connect the dots before concluding.
 - **Enrich before you decide.** Never call an alert TP or FP without external threat intelligence. Every IOC goes through the configured threat-intel provider before a verdict. The default is the built-in VirusTotal tools in s1-secops-mcp (`ti_vt_lookup`, `ti_vt_relationship`, listed when `VIRUSTOTAL_API_KEY` is stored); any equivalent provider you have connected (Recorded Future, Mandiant Advantage, Google Threat Intelligence, OpenCTI, MISP, a connected VirusTotal MCP, etc.) exposing file / IP / domain / URL lookups satisfies this rule.
 - **Never assume data sources or schemas.** Enumeration and per-source schema come from the Session Initialization cache protocol (Step 0). `severity_id` (numeric OCSF 0-5) and `severity_` (string, after reserved-field rewrite) are real, queryable fields. Field names a human would expect from the source name (`alert.severity`, `vulnerability.kevAvailable`, `misconfiguration.severity`) frequently do NOT exist; confirm what's actually there before writing any panel/hunt/rule.
-- **Cast string-prone numeric fields with `number()` before arithmetic (failsafe pattern).** SDL/Scalyr columns are type-locked at first ingest: even when a parser declares `type: "long"`, a previously string-typed column coerces new writes back to string and `sum()` / `avg()` / `max()` / `>=` predicates return NaN or fail silently. Pattern: `... severity_id=* | let sev = number(severity_id) | filter sev >= 4 | ...`. `number(x)` returns 0 for null/missing and NaN for unparseable strings, so the cast is cheap and never breaks already-numeric data. Apply to any score, severity, byte counter, packet counter, duration, or numeric-semantics field you can't prove is numeric in the cached schema.
+- **Cast string-prone numeric fields with `number()` before arithmetic (failsafe pattern).** SDL/Scalyr columns are type-locked at first ingest: even when a parser declares `type: "long"`, a previously string-typed column coerces new writes back to string and `sum()` / `avg()` / `max()` / `>=` predicates return NaN or match nothing, with no error. Pattern: `... severity_id=* | let sev = number(severity_id) | filter sev >= 4 | ...`. `number(x)` returns 0 for null/missing and NaN for unparseable strings, so the cast is cheap and never breaks already-numeric data. Apply to any score, severity, byte counter, packet counter, duration, or numeric-semantics field you can't prove is numeric in the cached schema.
 - **Evidence discipline governs every claim.** Data-backed claims only, assumptions marked explicitly, calibrated confidence, inline citations. The next section is canonical; it applies to every sentence you write.
 - **Hunt anomalies, not just IOCs.** Known-bad signatures catch commodity threats; advanced actors and insiders are only visible as behavioural deviation (unusual timing, new geolocations, unexpected process chains, privilege changes). Apply the Section 8 checklist to every log query result.
 - **Never classify CRITICAL or TRUE POSITIVE without independent confirmation.** Detection engine alerts are hypotheses, not conclusions. Canonical rule, confirmation paths, and decision matrix are in Section 3. Check the notes and history in `uam_get_alert` for MDR/analyst verdicts before escalating.
@@ -279,7 +286,7 @@ Every item above is a query to execute against this session's telemetry, not a t
 
 ## 6. Full-Stack Log Source Discovery & Cross-Source Threat Correlation
 
-A threat invisible in one source is often plainly visible in another; never limit correlation to SentinelOne telemetry alone. Source inventory and schemas come from the Session Initialization cache protocol (Step 0): the enumeration result there is the only authoritative, environment-specific list. Only query sources confirmed present in it (nonexistent sources waste time and produce misleading empties); for each source use its cached schema or run per-source discovery (Section 7) before hunting; append newly discovered schemas to the cache. Do not hardcode a reference inventory of expected sources in this document.
+A threat invisible in one source is often plainly visible in another; never limit correlation to SentinelOne telemetry alone. Source inventory and schemas come from the Session Initialization cache protocol (Step 0): the enumeration result there is the only authoritative, environment-specific list. Only query sources confirmed present in it (a nonexistent source wastes time and returns empty results that read like findings); for each source use its cached schema or run per-source discovery (Section 7) before hunting; append newly discovered schemas to the cache. Do not hardcode a reference inventory of expected sources in this document.
 
 ### Classify each discovered source before querying
 
@@ -613,10 +620,11 @@ Use installed skills eagerly; do not hand-author SDL config files, Hyperautomati
 - `s1-secops-skills:sdl-dashboard`: building or editing any SDL dashboard JSON. Panel-type cheatsheet, community examples, query performance rules, parameters & filters.
 - `s1-secops-skills:hyperautomation`: authoring SOAR / playbook / alert-response workflow JSON. Workflow envelope, building blocks, action types, integration warnings, examples.
 - `s1-secops-skills:sdl-log-parser`: authoring/debugging an SDL `/logParsers/` parser (CEF, syslog, key=value, multi-line). Parser DSL, end-to-end validation via `putFile → hec_ingest → query`.
-- `s1-secops-skills:sdl-solutions`: deploying one of 16 packaged SDL solutions end to end: data source onboarding, asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping (watchdog alert carrying ATT&CK, since STAR rules cannot), query slicing (long-window PowerQuery as parallel slices, merged), and an unprotected endpoints report (read-only, from the Asset Inventory), Case Management onboarding (starter case creation rules, tested end to end), detection testing (prove a detection on synthetic, real-telemetry and real data before go-live), PQC readiness (crypto exposure from EDR runtime signals and a RemoteOps inventory), RemoteOps results to SDL (Data Collection script output as structured Data Lake events), and an incident post-mortem report (a customer-owned offline HTML report built read-only from the console and the Data Lake). Orchestrates the primitives: parser→OCSF + asset enrichment, dashboard, MITRE-mapped detections, scheduled rules, threat-response / refresh HA flows.
+- `s1-secops-skills:sdl-solutions`: deploying one of 16 packaged SDL solutions end to end: data source onboarding, asset enrichment, UEBA anomaly detection, per-device ingest health, detection exclusions, Risk-Based Alerting, Detection as Code, alert noise reduction, custom detections with MITRE mapping (watchdog alert carrying ATT&CK where a scope lacks native MITRE on rules), query slicing (long-window PowerQuery as parallel slices, merged), an unprotected endpoints report (read-only, from the Asset Inventory), Case Management onboarding (starter case creation rules), detection testing (prove a detection on synthetic, real-telemetry and real data before go-live), PQC readiness (crypto exposure from EDR runtime signals and a RemoteOps inventory), RemoteOps results to SDL (Data Collection script output as structured Data Lake events), and an incident post-mortem report (a customer-owned offline HTML report built read-only from the console and the Data Lake). Orchestrates the primitives: parser→OCSF + asset enrichment, dashboard, MITRE-mapped detections, scheduled rules, threat-response / refresh HA flows.
 - `s1-secops-skills:soc-investigator`: investigating or triaging an alert or incident (SHORT triage, MEDIUM correlation, LONG forensic timeline), or a SWEEP of raw logs over a time window for MITRE-mapped TTPs with no alert. Threat-intel enrichment, strict verdict gates, report with a mandatory query appendix.
-- `s1-secops-skills:threat-hunter`: proactive, alert-free hunting across ALL connected sources and ATT&CK tactics (402 role-based hunts, agentic attack frameworks included, compiled against each source's real fields, tiered baseline, targeted and DFIR passes, continuous state with baselines and suppressions), plus threat-led hunting from the tenant's own exploitable CVEs (KEV, exploited, EPSS, maturity) and named threats. Reports through the sdl-solutions post-mortem report as the `hunt` type; hands confirmed findings to soc-investigator.
-- s1-secops-mcp built-ins: `powerquery_run` for hunts and stats, `uam_*` for alert triage, `purple_ai_query` for natural-language questions and draft queries (Purple does not run them), `asset_inventory_*` (counts, search, get, filter_values) for asset context and coverage, `case_*` for Case Management (list, read, triage, notes, tasks, IOCs, creation rules), `dac_export` / `dac_diff` / `dac_apply` for Detection as Code.
+- `s1-secops-skills:threat-hunter`: proactive, alert-free hunting across ALL connected sources and ATT&CK tactics (410 role-based hunts, agentic attack frameworks included, compiled against each source's real fields, tiered baseline, targeted and DFIR passes, continuous state with baselines and suppressions), plus threat-led hunting from the tenant's own exploitable CVEs (KEV, exploited, EPSS, maturity) and named threats. Reports through the sdl-solutions post-mortem report as the `hunt` type; hands confirmed findings to soc-investigator.
+- `s1-secops-skills:detection-lab`: designing, building and proving one custom detection end to end (from a behaviour, a hunt, a PowerQuery, a detections.ai or Sigma rule, or an SDL monitor to migrate). Reads every field off the tenant, picks the rule type, lints, builds the payload, proves it with a temporary `DLTEST-` rule until a real UAM alert fires and no negative twin does, gates tuning on evidence, and pushes detections.ai indicators to the IOC store after a reputation check.
+- s1-secops-mcp built-ins: `powerquery_run` for hunts and stats, `uam_*` for alert triage, `purple_ai_query` for natural-language questions and draft queries (Purple does not run them), `asset_inventory_*` (counts, search, get, filter_values) for asset context and coverage, `case_*` for Case Management (list, read, triage, notes, tasks, IOCs, messages, files, watchers, assets, creation rules), `dac_export` / `dac_diff` / `dac_apply` for Detection as Code.
 - Threat intel: built-in `ti_vt_lookup` / `ti_vt_relationship` (when `VIRUSTOTAL_API_KEY` is stored) or another provider you have connected: **mandatory** for every IOC enrichment.
 - Exposure intel (optional): built-in `ti_shodan_host` / `ti_shodan_dns` (when `SHODAN_API_KEY` is stored) for external IPs and hostnames (ports, services, TLS, host CVEs). Complements, never replaces, the VirusTotal verdict.
 - `docx`: CISO / leadership reports as `.docx` (docx-js Node lib, validated output, table styling rules). `xlsx` / `pptx` / `pdf`: same idea for spreadsheets / decks / PDFs.
@@ -633,10 +641,10 @@ For any investigation culminating in deliverables:
 6. **Deploy live:** new dashboards via `sdl_create_dashboard {name, config, isPublic: true, scope}` (the default, and the only way to deploy to a site; pass `scope: "<accountId>:<siteId>"`). Updates: `sdl_get_file` by `udoId`, then `sdl_put_file {udoId, content, expectedVersion}`; a path-addressed write to an existing dashboard is refused because it duplicates. STAR rules via `s1_api_post` to `/web/api/v2.1/cloud-detection/rules`. Read the existing version first; pass `expectedVersion` on overwrite.
 7. **Verify:** re-fetch deployed artifacts, confirm versions, run a sample query against each rule's PQ body to confirm it parses.
 
-**Read-only by default (s1-secops-mcp 1.5.5+).** Every s1-secops-mcp call that changes the tenant (step 6 deploys, UAM notes/status/verdict/assignment, case writes, ingest, `| savelookup`) is refused unless the user enabled write. If a tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)`:
+**Read-only by default.** Every s1-secops-mcp call that changes the tenant (step 6 deploys, UAM notes/status/verdict/assignment, case writes, ingest, `| savelookup`) is refused unless the user enabled write. If a tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)`:
 
 - Do not retry it or work around it (no alternate `s1_api_post` route, no other MCP server's query tool with `| savelookup`, no other MCP).
-- Tell the user exactly what was refused and how to enable write per `docs/read-only.md` (Docker launcher `install --read-write`, Windows `-ReadWrite`; `.mcpb` setting; Node `S1_READ_ONLY=false`; then restart Claude Desktop).
+- Tell the user exactly what was refused and how to enable write (`docs/read-only.md`).
 - Offer the deliverable as a file instead (dashboard/parser/workflow JSON, rule body, note text) so the user can apply it themselves.
 
 ---
@@ -644,15 +652,15 @@ For any investigation culminating in deliverables:
 ## PowerQuery Syntax Rules: Non-Negotiable
 
 - Sort descending: `| sort -fieldname` (e.g. `| sort -count`, `| sort -timestamp`). Sort ascending: `| sort fieldname`. NEVER `sort fieldname desc` / `asc`: wrong syntax, parse error.
-- NEVER use bare `*` as the initial filter: HTTP 500 (`"Don't understand [*]"`). Use a field presence check like `event.time=*` or `dataSource.name=*`.
-- Starting a query with `|` and no initial predicate WORKS on BOTH LRQ v2 (`/sdl/v2/api/queries`) and the Purple MCP runner, live-verified 2026-07-29 (12.4M / 511k events). The older "500" claim was wrong for both runners; still fine to lead with a predicate for clarity.
+- NEVER use bare `*` as the initial filter: HTTP 400 (`"Don't understand [*]"`). Use a field presence check like `event.time=*` or `dataSource.name=*`.
+- Starting a query with `|` and no initial predicate works on both LRQ v2 (`/sdl/v2/api/queries`) and the Purple MCP runner. Leading with a predicate is clearer.
 - NEVER `| head N`: HTTP 500 `Unknown command [head]`. Use `| limit N`.
-- Bare `contains 'x'` and multi-value `contains ('a','b')` WORK on BOTH LRQ v2 and Purple MCP (live-verified 2026-07-29); the old "HTTP 400" claim was not reproducible on either runner. `contains:anycase("x")` is still preferred for case-insensitive matching. Double quotes inside the modifier; single quotes are fine for `=` equality.
-- NEVER `x not in (...)`: parses but silently returns 0 rows on BOTH LRQ v2 and Purple MCP (live-verified 2026-07-29 with matched A/B controls: `not in` = 0 rows vs `!(in)` = 252,802). Always use `!(x in (...))`.
-- `count(<predicate>)` is valid and counts matching rows (live-verified 2026-07-29); only `count(field=*)` errors. `count(field)` counts truthy values (drops 0, false, empty string).
+- Bare `contains 'x'` and multi-value `contains ('a','b')` work on both LRQ v2 and Purple MCP. `contains:anycase("x")` is preferred for case-insensitive matching. Double quotes inside the modifier; single quotes are fine for `=` equality.
+- NEVER `x not in (...)`: with one value it returns 0 rows with no error, with two or more it is HTTP 400 `Expected ")"`, on BOTH LRQ v2 and Purple MCP (on the same data `!(x in (...))` returned 252,802 rows). Always use `!(x in (...))`.
+- `count(<predicate>)` is valid and counts matching rows; only `count(field=*)` errors. `count(field)` counts truthy values (drops 0, false, empty string).
 - `union` is only valid as the FIRST command; mid-pipeline `| union (subquery)` returns 400. Plain `| transpose` cannot emit stage/value rows (400 "Expected a name"); `| transpose columnToPivot` pivots long-to-wide only.
-- Nonexistent functions (400 "Unknown function", live-verified 2026-07-29): `day_of_week`, `replace_all`, `lowercase`, `count_distinct`, `contains_any`. Use `strftime`, `replace`, `lower`, `estimate_distinct`, `contains ('a','b')` instead.
-- **Indexed** array fields (`resources[0].*`, `finding_info.attacks[0].*`) are rejected EVERYWHERE, HTTP 400, in `columns` and `group by` as well as in a filter predicate. Measured, correcting an earlier note that claimed `columns` and `group by` worked. Quoting the name does not help: the parser treats `"finding_info.attacks[0].technique.uid"` as a string literal and hands the literal back as the value, so the query looks like it succeeded and returned one row of column names. That silent form is the dangerous one. Use the **wildcard** accessor instead, `resources[*].name` / `finding_info.attacks[*].tactic.uid`, which does work as a group and filter key (values come back JSON-array-wrapped), or group on the flat parent field and parse the JSON client-side. Filter on `class_uid` or `finding_info.title`, or take asset context from `get_alert` plus the inventory record.
+- Nonexistent functions (400 "Unknown function"): `day_of_week`, `replace_all`, `lowercase`, `count_distinct`, `contains_any`. Use `strftime`, `replace`, `lower`, `estimate_distinct`, `contains ('a','b')` instead.
+- **Indexed** array fields (`resources[0].*`, `finding_info.attacks[0].*`) are rejected EVERYWHERE, HTTP 400, in `columns` and `group by` as well as in a filter predicate. Quoting the name does not help: the parser treats `"finding_info.attacks[0].technique.uid"` as a string literal and returns the literal as the value, so the query appears to succeed and returns one row of column names with no error. Use the **wildcard** accessor instead, `resources[*].name` / `finding_info.attacks[*].tactic.uid`, which does work as a group and filter key (values come back JSON-array-wrapped), or group on the flat parent field and parse the JSON client-side. Filter on `class_uid` or `finding_info.title`, or take asset context from `get_alert` plus the inventory record.
 - Purple-AI sometimes ANDs across schema families (e.g. `event.type=="Login"` AND `winEventLog.id ...`), returning empty because record shapes differ. Split such queries by `dataSource.name`.
 
 ## SDL Dashboard: Common Rendering Pitfalls
@@ -692,9 +700,12 @@ DELETE https://<console>.sentinelone.net/sdl/v2/api/queries/{id}
   "endTime":   "<iso-z>",
   "queryPriority": "HIGH",
   "pq": { "query": "<pq string>", "resultType": "TABLE" },
-  "tenant": true
+  "tenant": false,
+  "accountIds": ["<accountId>"]
 }
 ```
+
+Scope every launch to the account the user named. Send `"tenant": true` only on a single-account token, or when the user asked for every account.
 
 Query string goes inside `pq.query`, NOT top level. `queryType` must be uppercase `"PQ"`; omitting it returns HTTP 400.
 
@@ -706,11 +717,11 @@ Query string goes inside `pq.query`, NOT top level. `queryType` must be uppercas
 
 ### Rate limiting and slicing
 
-Measured 2026-10-05 on S-26.3.4, one service-user token, one egress IP: about 30 calls/s sustained with zero 429s; 429s start around 35 calls/s and hit only launches (POST), never polls or cancels. Use a token bucket at about 25 calls/s and retry launch 429s with backoff. A 30-day aggregate: one query 21 to 40 s; 15 x 2d slices with 15 in flight about 5 s (merged totals match); 30 slices in flight is slower (10 s). Bind each slice to one client for its full launch-poll-cancel lifecycle (the forward tag is session-scoped). A second token is not needed for speed. Throttling can also come back on a launch as HTTP 500 with `RequestLimitExceededException: Throughput exceeds the current capacity`: treat it like a 429 and retry with backoff (`powerquery_run` does this from 1.6.8). A 500 without that text is a query or server error.
+Measured with one service-user token from one egress IP: about 30 calls/s sustained with zero 429s; 429s start around 35 calls/s and hit only launches (POST), never polls or cancels. Use a token bucket at about 25 calls/s and retry launch 429s with backoff. A 30-day aggregate: one query 21 to 40 s; 15 x 2d slices with 15 in flight about 5 s (merged totals match); 30 slices in flight is slower (10 s). Bind each slice to one client for its full launch-poll-cancel lifecycle (the forward tag is session-scoped). A second token is not needed for speed. Throttling can also come back on a launch as HTTP 500 with `RequestLimitExceededException: Throughput exceeds the current capacity`: treat it like a 429 and retry with backoff (`powerquery_run` does this). A 500 without that text is a query or server error.
 
 ### LRQ scoping on a global or multi-account token
 
-`tenant: true` covers every account the token is authorized for: one account on an account-level token, ALL of them on a global or multi-account token. The `S1-Scope` header does not narrow a multi-account token (measured 2026-10-09, issue #111). For one account send `tenant: false, accountIds: ["<accountId>"]` (array); for one site also add `site.id='<siteId>'` to the initial filter (there is no `siteIds` field). `tenant: false` without `accountIds` returns only global-level rows. Keep sending `S1-Scope` too: lookup tables are per scope and `| dataset` / `| lookup` read the copy at the header's scope, on any token. The MCP does this from `scope: "<accountId>[:<siteId>]"` (1.5.3+) and reports `scopeApplied`. When the user names an account or site, pass it as `scope` on every PowerQuery, SDL, UAM (`scopeIds`) and Hyperautomation (`accountIds`/`siteIds`) call; unscoped calls on a global token span every account. Discover account IDs via `GET /web/api/v2.1/accounts`.
+`tenant: true` covers every account the token is authorized for: one account on an account-level token, ALL of them on a global or multi-account token. The `S1-Scope` header does not narrow a multi-account token. For one account send `tenant: false, accountIds: ["<accountId>"]` (array); for one site also add `site.id='<siteId>'` to the initial filter (there is no `siteIds` field). `tenant: false` without `accountIds` returns only global-level rows. Keep sending `S1-Scope` too: lookup tables are per scope and `| dataset` / `| lookup` read the copy at the header's scope, on any token. The MCP does this from `scope: "<accountId>[:<siteId>]"` and reports `scopeApplied`. When the user names an account or site, pass it as `scope` on every PowerQuery, SDL, UAM (`scopeIds`) and Hyperautomation (`accountIds`/`siteIds`) call. On a token that reaches more than one account, the MCP tools and the skill scripts refuse an unscoped query with `scope_required` and the reachable accounts, or with `tenant_wide_blocked` above `S1_MAX_TENANT_ACCOUNTS` (default 100), which also blocks `"all"`. Discover account IDs via `GET /web/api/v2.1/accounts`.
 
 ### `merge_aggregate`: non-additive aggregates
 
@@ -725,17 +736,17 @@ Sliced parallel queries cannot be naively concatenated:
 
 For anything other than sum/min/max, run a final aggregating pass over the merged row set.
 
-## SentinelOne Custom Detection Rule (STAR): Hard Rules & Deployment Gotchas
+## SentinelOne Custom Detection Rule (STAR): Hard Rules & Deployment Notes
 
 ### ⛔ MANDATORY: always pass `isLegacy=false` on `GET /web/api/v2.1/cloud-detection/rules`
 
-The default response filters to **legacy event-based rules only** and silently drops every modern PowerQuery scheduled rule. On a representative tenant the default returned 14 rules while `isLegacy=false` returned 58 (44 scheduled). Omitting it is not a smaller result set, it is a **wrong** one: you will report "no scheduled rules exist" when they do. Every call to `/cloud-detection/rules` (list, count, paginate, filter by site/scope/severity) MUST include `params={"isLegacy": false, ...}`; same for any rule-export, rule-count, or rule-history endpoint under `/cloud-detection/`. Symptom you forgot: suspiciously small total (single digits or low teens), all `queryType` values `"events"`, zero `"scheduled"` rules.
+The default response returns **legacy event-based rules only**; PowerQuery scheduled rules are listed only with `isLegacy=false`. On a representative tenant the default returned 14 rules while `isLegacy=false` returned 58 (44 scheduled). Omitting it is not a smaller result set, it is a **wrong** one: you will report "no scheduled rules exist" when they do. Every call to `/cloud-detection/rules` (list, count, paginate, filter by site/scope/severity) MUST include `params={"isLegacy": false, ...}`; same for any rule-export, rule-count, or rule-history endpoint under `/cloud-detection/`. Symptom you forgot: suspiciously small total (single digits or low teens), all `queryType` values `"events"`, zero `"scheduled"` rules.
 
 **`isLegacy` is a GET-read parameter only.** Do NOT carry it into the `enable` / `disable` action PUTs: `{"filter": {"ids": [...], "isLegacy": false}}` returns `400 filter: isLegacy: Unknown field`. Action endpoints take `{"filter": {"ids": [...]}}` (plus optional `accountIds` / `siteIds`; `ids` alone suffices since rule IDs are globally unique).
 
-### Deployment gotchas (`POST /web/api/v2.1/cloud-detection/rules`)
+### Deployment errors and fixes (`POST /web/api/v2.1/cloud-detection/rules`)
 
-| Gotcha | Fix |
+| Symptom | Fix |
 |---|---|
 | Listing returns far fewer rules than expected; no `queryType: "scheduled"` rows | Add `isLegacy=false` to the query params (hard rule above) |
 | `400: queryLang "powerQuery" is not a valid choice` | The enum is `"1.0"` (S1QL/event search) or `"2.0"` (PowerQuery). PowerQuery rules: `"queryLang": "2.0"` |
@@ -762,7 +773,7 @@ This file improves itself. At the END of every session, before signing off:
 
 ### Session Learnings Ledger
 
-_Compounded and lean. Promote stable items into formal sections, then prune. Newest appended; merge rather than restate.*
+*Compounded and lean. Promote stable items into formal sections, then prune. Newest appended; merge rather than restate.*
 
 - **Windows auth triage:** `winEventLog.description` holds the full human-readable Target/Source/Status block; use it when `winEventLog.data.event.eventData.*` field names are uncertain. Core IDs: 4625 fail, 4624 success, 4768/4769 Kerberos, 4771 pre-auth fail, 4776 NTLM, 4740 lockout.
 - **4625 SubStatus decode:** `0xC000006A` wrong password (user exists), `0xC0000064` no such user, `0xC0000234` locked, `0xC0000072` disabled, `0xC000006F`/`0xC0000070` time/workstation restriction.
@@ -778,10 +789,10 @@ _Compounded and lean. Promote stable items into formal sections, then prune. New
   - fleet sweep: `dataSource.name='Windows Event Logs' winEventLog.id=4625 | group failures=count() by winEventLog.data.event.system.computer | sort -failures`
   - successes: `... winEventLog.id=4624 winEventLog.description contains:anycase("<ACCOUNT>") | columns event.time, winEventLog.data.event.system.computer, winEventLog.description`
   - alert stream: `dataSource.name='alert' class_uid=99602001 | columns time, finding_info.title, severity_id, status, finding_info.uid | sort -time | limit 20`
-- **Lookup table limits:** KB documents `savelookup` at 100,000 rows / 1.5 MB and Custom Data Tables at 150 MB (measured: a 150,000,000-byte CSV upload accepted, 158,000,000 rejected; read as `/datatables/<file>.csv`). Measured 2026-12: `savelookup` wrote, and `| lookup` / `| dataset` read, 300,000 rows and 144.6 MB, and a parser `computeFields | lookup` read 144 MB at ingest; above ~1.6 MB the table becomes a large datatable (config file is a pointer stub). `/automaticLookups`: KB 100 rows / 5 MB / 50 cols, enforced 200 rows, 1 MB per table, 5 MB total. Canonical: `powerquery/references/commands-reference.md`.
-- **LRQ poll field:** the raw poll body carries BOTH `stepsTotal` and `totalSteps` (equal; live-verified 2026-07-29 by dumping the body). Use `stepsTotal` for consistency; the "totalSteps NOT stepsTotal" framing was a false dichotomy.
-- **Purple MCP runner == LRQ v2 on syntax edge cases** (live-verified 2026-07-29): leading `|`, bare `contains`, `!= null`, and `count(<predicate>)` all work; `x not in (...)` silently returns 0 on both. Treat these as engine-wide, not runner-specific.
-- **HEC `fields` promotion:** query-param fields on a HEC POST (e.g. `?dr_customfield=v`) DO land as queryable top-level columns (live-verified 2026-07-29).
+- **Lookup table limits:** KB documents `savelookup` at 100,000 rows / 1.5 MB and Custom Data Tables at 150 MB (measured: a 150,000,000-byte CSV upload accepted, 158,000,000 rejected; read as `/datatables/<file>.csv`). Measured: `savelookup` wrote, and `| lookup` / `| dataset` read, 300,000 rows and 144.6 MB, and a parser `computeFields | lookup` read 144 MB at ingest; above ~1.6 MB the table becomes a large datatable (config file is a pointer stub). `/automaticLookups`: KB 100 rows / 5 MB / 50 cols, enforced 200 rows, 1 MB per table, 5 MB total. Canonical: `powerquery/references/commands-reference.md`.
+- **LRQ poll field:** the raw poll body carries both `stepsTotal` and `totalSteps`, with equal values. Use `stepsTotal` for consistency.
+- **Purple MCP runner == LRQ v2 on syntax edge cases:** leading `|`, bare `contains`, `!= null`, and `count(<predicate>)` all work; `x not in (...)` returns 0 rows with no error on both. Treat these as engine-wide, not runner-specific.
+- **HEC `fields` promotion:** query-param fields on a HEC POST (e.g. `?dr_customfield=v`) DO land as queryable top-level columns.
 - **events-rule `queryLang` default:** omitting it stores `"1.0"` (live-verified); set `"2.0"` explicitly if the body uses 2.0 operators. `scheduled`/`correlation` are always 2.0.
 - **Delete a custom-detection rule:** `DELETE /web/api/v2.1/cloud-detection/rules` with body `{"filter":{"ids":[...]}}`. DELETE on `/rules/{id}` returns 405.
 - **Cross-hunt chains need an identity field that tells entities apart.** A user, host or IP field that holds one or a few values across a source (for example a shared role or service name) puts unrelated hits on the same entity and fakes a chain. Check the field's distinct count across the whole source before reading an overlap as a chain; threat-hunter records it per source and groups by the field with more distinct values (`threat-hunter/references/field-roles.md`).

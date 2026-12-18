@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ALL_TOOLS, TOOL_DEFS, SERVER_INFO } from '../lib/server-core.js';
 
 // Single source of truth for the expected version: package.json. This keeps
@@ -48,6 +48,15 @@ const EXPECTED_TOOLS = [
   'sdl_share_dashboard',
   'sdl_save_dashboard_layout',
   'sdl_delete_dashboard',
+  // SDL API: datatables REST (8)
+  'sdl_datatable_list',
+  'sdl_datatable_get',
+  'sdl_datatable_quota',
+  'sdl_datatable_get_content',
+  'sdl_datatable_create',
+  'sdl_datatable_put_content',
+  'sdl_datatable_update',
+  'sdl_datatable_delete',
   // SDL API: ingest (1)
   'hec_ingest',
   // Hyperautomation (5)
@@ -73,7 +82,7 @@ const EXPECTED_TOOLS = [
   'asset_inventory_search',
   'asset_inventory_get',
   'asset_inventory_filter_values',
-  // Case Management GraphQL (15)
+  // Case Management GraphQL (18)
   'case_list',
   'case_get',
   'case_for_alert',
@@ -87,6 +96,9 @@ const EXPECTED_TOOLS = [
   'case_iocs',
   'case_post_message',
   'case_alerts',
+  'case_files',
+  'case_watchers',
+  'case_assets',
   'case_rule_apply',
   'case_rules_scope',
 ];
@@ -96,8 +108,8 @@ test('server version matches package.json', () => {
   assert.equal(SERVER_INFO.version, PKG_VERSION);
 });
 
-test('ALL_TOOLS registers exactly 62 tools', () => {
-  assert.equal(ALL_TOOLS.length, 62, `expected 62, got ${ALL_TOOLS.length}`);
+test('ALL_TOOLS registers exactly 73 tools', () => {
+  assert.equal(ALL_TOOLS.length, 73, `expected 73, got ${ALL_TOOLS.length}`);
 });
 
 test('every expected tool is registered, no extras', () => {
@@ -149,10 +161,9 @@ test('s1_api_get description warns about isLegacy=false on /cloud-detection/rule
 });
 
 test('normalizeS1ApiGetParams auto-injects isLegacy=false on /cloud-detection/rules', async () => {
-  // Regression guard: without isLegacy=false the S1 API silently omits
-  // queryType="scheduled" PowerQuery rules and the caller gets a
-  // misleadingly-empty response. This was a repeated production failure
-  // before the auto-injection was added: do NOT remove this guard.
+  // Guard: without isLegacy=false the S1 API lists only events-type rules,
+  // so a caller asking for scheduled PowerQuery rules gets an empty list.
+  // Keep the auto-injection.
   const { normalizeS1ApiGetParams } = await import('../tools/mgmt-console.js');
 
   // 1. Missing isLegacy → injected as false
@@ -185,4 +196,23 @@ test('normalizeS1ApiGetParams auto-injects isLegacy=false on /cloud-detection/ru
   // 7. Defensive: undefined / null params still produce a valid object
   const h = normalizeS1ApiGetParams('/web/api/v2.1/cloud-detection/rules', undefined);
   assert.equal(h.isLegacy, false);
+});
+
+// node --test skips a missing file without failing, so a renamed or rewritten entry in the test
+// script would drop its tests unnoticed. This check lives here, in a file whose name carries no
+// version, so a release bump cannot drop the check along with the file it guards.
+test('the package.json test script runs every test file, and names no file that is missing', () => {
+  const root = new URL('../', import.meta.url);
+  const script = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).scripts.test;
+  const words = script.split(/\s+/).filter(w => w.startsWith('tests/'));
+  const named = words.filter(w => !w.includes('*') && w.endsWith('.test.mjs'));
+  const globs = words.filter(w => w.includes('*')).map(g => new RegExp('^' + g.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$'));
+  assert.ok(named.length > 20, `expected the explicit test list, found ${named.length}`);
+  const missing = named.filter(f => !existsSync(new URL(f, root)));
+  assert.deepEqual(missing, [], `package.json names test files that do not exist: ${missing.join(', ')}`);
+  const onDisk = readdirSync(new URL('tests/', root)).filter(f => f.endsWith('.test.mjs')).map(f => `tests/${f}`);
+  const unlisted = onDisk.filter(f => !named.includes(f) && !globs.some(g => g.test(f)));
+  assert.deepEqual(unlisted, [], `test files the test script does not run: ${unlisted.join(', ')}`);
+  const dupes = named.filter((f, i) => named.indexOf(f) !== i);
+  assert.deepEqual(dupes, [], `test files named twice: ${dupes.join(', ')}`);
 });

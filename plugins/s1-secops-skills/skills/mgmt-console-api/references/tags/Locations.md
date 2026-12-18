@@ -14,6 +14,7 @@ Required permissions: `Locations.delete`
 Parameters:
 
 - `body` [body, locations.schemas_DeleteLocationsSchema]:
+  Body fields: `data` required (ids).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -39,7 +40,7 @@ Parameters:
 - `accountIds` [query, array]: List of Account IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `groupIds` [query, array]: List of Group IDs to filter by. Example: "225494730938493804,225494730938493915".
 - `ids` [query, array]: Filter results by location IDs. Example: "225494730938493804,225494730938493915".
-- `scopes` [query, array]: Filter results by scope. Example: "site".
+- `scopes` [query, array]: Filter results by scope. Example: "global".
 - `hasFirewallRules` [query, boolean]: Filter by locations with/without firewall rules associated to them
 - `name__contains` [query, array]: Free-text filter by location name (supports multiple values). Example: "office".
 - `description__contains` [query, array]: Free-text filter by description (supports multiple values). Example: "out of office".
@@ -56,13 +57,14 @@ Responses: 200 Success, 400 Invalid user input received. See error details for f
 **Create Location**
 `operationId`: `_web_api_locations_post`
 
-Create a location that defines parameters of Agents in a scope filter. Parameters include: <br>*ipAddresses - The Agent compares the endpoint active IPv4 or IPv6 addresses to the IP addresses, ranges, and CIDRs defined for the location. <br>* dnsServers - The Agent compares the configured DNS servers of the endpoint to the DNS servers defined for the location.<br>*dnsLookup - The Agent resolves the FQDN of the endpoint to IPv4 or IPv6 addresses and compares them to the addresses configured in the location setting.<br>* networkInterfaces - The Agent determines if the endpoint is connected to the network over a wireless connection. If one connected interface is wireless, the endpoint is considered wireless.<br>*serverConnectivity - The Agent reports if it is connected to its Management.<br>* registryKeys - The Agent compares the endpoint registry keys in HKEY_LOCAL_MACHINE\SOFTWARE with the registry key of the location definition. <br>When you set a location parameter, also set the operator to ALL, NONE, or at least 1. <br>The serverConnectivity parameter takes "enabled" (true or false) and "value" (connected or disconnected). <br>The networkInterfaces parameter takes "enabled" (t …
+Create a location that defines parameters of Agents in a scope filter. Parameters include: <br>\* ipAddresses - The Agent compares the endpoint active IPv4 or IPv6 addresses to the IP addresses, ranges, and CIDRs defined for the location. <br>\* dnsServers - The Agent compares the configured DNS servers of the endpoint to the DNS servers defined for the location.<br>\* dnsLookup - The Agent resolves the FQDN of the endpoint to IPv4 or IPv6 addresses and compares them to the addresses configured in the location setting.<br>\* networkInterfaces - The Agent determines if the endpoint is connected to the network over a wireless connection. If one connected interface is wireless, the endpoint is considered wireless.<br>\* serverConnectivity - The Agent reports if it is connected to its Management.<br>\* registryKeys - The Agent compares the endpoint registry keys in HKEY_LOCAL_MACHINE\SOFTWARE with the registry key of the location definition. <br>When you set a location parameter, also set the operator to ALL, NONE, or at least 1. <br>The serverConnectivity parameter takes "enabled" (true or false) and "value" (connected or disconnected). <br>The networkInterfaces parameter takes "enabled" (true or false) and "value" (wired or wireless).
 
 Required permissions: `Locations.create`
 
 Parameters:
 
 - `body` [body, locations.schemas_NewLocationSchema]:
+  Body fields: `filter` required (siteIds, accountIds); `data` required (name, description, dnsLookup, dnsServers, registryKeys, serverConnectivity, networkInterfaces, ipAddresses, operator).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -79,5 +81,6 @@ Parameters:
 
 - `location_id` [path, string] **required**: Location ID. Example: "225494730938493804".
 - `body` [body, locations.schemas_UpdateLocationSchema]:
+  Body fields: `data` required (name, description, dnsLookup, dnsServers, registryKeys, serverConnectivity, networkInterfaces, ipAddresses, operator).
 
 Responses: 404 Location not found, 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

@@ -20,6 +20,7 @@ Parameters:
 - `continuationToken` [query, string]: Continuation token
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `body` [body, v2_1.graph.query.schemas_QueryGraphInputSchema]:
+  Body fields: `search` required (entityType, value, id, parentId, children, op).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -41,6 +42,7 @@ Parameters:
 - `continuationToken` [query, string]: Continuation token
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `body` [body, v2_1.graph.query.schemas_QueryGraphInputSchemaV2]:
+  Body fields: `search` required (entityType, value, id, parentId, children, op); `name` required.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -59,5 +61,6 @@ Parameters:
 - `siteIds` [query, array]: List of Site IDs to filter by
 - `groupIds` [query, array]: List of Group IDs to filter by
 - `body` [body, v2_1.graph.query.schemas_QuerySubGrapInputSchema]:
+  Body fields: `accountIds`; `siteIds`; `ids`; `groupIds`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

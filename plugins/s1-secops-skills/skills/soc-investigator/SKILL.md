@@ -24,6 +24,15 @@ Customer-owned HTML reports: for a multi-host incident post-mortem, or to publis
 
 ---
 
+## First step: token scope
+
+Before the first query or console call:
+
+- Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
+- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
+- `S1_SCOPE` sets the default scope.
+
 ## Evidence discipline and verdict gates (non-negotiable)
 
 Inherited from the Purple SOC Analyst operating standard and the SDL threat-hunt-and-correlation method, these apply to every mode and phase below. Full detail in `references/evidence-and-verdict-discipline.md` and `references/correlation-and-hunt-methodology.md`; the essentials:
@@ -40,7 +49,7 @@ Inherited from the Purple SOC Analyst operating standard and the SDL threat-hunt
   bucket before reporting a technique count; never silently drop them, and never report their output
   as adversary activity.
 - Apply the anomaly checklist to every log result: frequency, timing, geolocation, baseline deviation, volume, new entity, privilege, chain.
-- See Informational alerts on purpose. UAM `confidenceLevel` can be `INFORMATIONAL` (S-26.2.6): detections from pre-production or suppressed logic that never auto-mitigate. They are hidden from unfiltered alert lists and `| datasource alerts`, so when correlating alerts around a host, user or storyline, run one extra query filtered to `confidenceLevel = INFORMATIONAL` and report what it returned (including zero). Treat them as leads, like any other alert.
+- See Informational alerts on purpose. UAM `confidenceLevel` can be `INFORMATIONAL`: detections from pre-production or suppressed logic that never auto-mitigate. They are hidden from unfiltered alert lists and `| datasource alerts`, so when correlating alerts around a host, user or storyline, run one extra query filtered to `confidenceLevel = INFORMATIONAL` and report what it returned (including zero). Treat them as leads, like any other alert.
 - Hold findings until the end and do not over-correlate: a shared time window is not causation; assert a link only when an entity or artifact bridges the clusters. Map every finding to MITRE ATT&CK and lead each conclusion with verdict, confidence, and evidence count.
 - Query appendix, mandatory in every report. Always append an appendix listing every PowerQuery run during the investigation, each with its evidence (see the "Query appendix" section below). Never present a query result without also showing the query and a raw-telemetry excerpt.
 
@@ -54,16 +63,34 @@ A case groups related alerts into one incident (`case_*` tools; reference:
 - **Check for a case first.** After `uam_get_alert`, call `case_for_alert`. When the alert is in a
   case, `case_get` (with `includeAlerts: true`) and treat every alert in `alertIds` as one
   incident: extract entities, build the timeline and reach the verdict across all of them.
-- **Read the case before the verdict.** Its notes, tasks, linked IOCs and collaboration messages
-  come back from `case_get`. An analyst verdict or closing note there takes precedence like an MDR
-  verdict on the alert; treat earlier AI-written notes as claims to verify, not as evidence.
+- **Read the case before the verdict.** Its notes, tasks, linked IOCs, attached files, latest
+  collaboration messages and pinned messages come back from `case_get`. Pinned messages are where
+  analysts keep the key facts; read attached evidence with `case_files` (download as
+  PASSWORD_ZIP when it may be malware). An analyst verdict or closing note there takes precedence
+  like an MDR verdict on the alert; treat earlier AI-written notes as claims to verify, not as
+  evidence.
+- **Account-level cases span sites.** When `caseScopeLevel` is ACCOUNT, member alerts can come
+  from several sites: scope each follow-up query and action to that alert's own site.
+- **MDR cases.** `mdr: true` (assignee `SentinelOne MDR`, or the GLOBAL case level MDR uses) marks a case SentinelOne MDR opened for a
+  P1 or P2 incident or a P3 RFI. Read its verdict, notes and messages as MDR's assessment: it counts as MDR
+  confirmation under the verdict gate, and each alert's own UAM verdict still applies because MDR
+  keeps triaging alerts. Do not change its status, severity, verdict, assignee or alerts, or the
+  status, verdict or assignee of its alerts (the case and `uam_*` tools refuse it). To ask MDR for a change, point the user to the MDR Support case or the MDR
+  notification. Never suggest assigning a case
+  to SentinelOne MDR to escalate: it does not open an MDR escalation.
+- **A token scoped to one account or site does not see GLOBAL cases.** With such a token,
+  `case_for_alert` returns `null` for an alert held by an MDR case. Treat `null` as "no case
+  visible", not "no case": check the alert's notes and history for MDR activity before saying MDR
+  has not looked at it.
+- **Several alerts at once.** Pass up to 100 ids to `case_for_alert` as `alertIds` instead of one
+  call per alert.
 - **No case yet.** When the investigation links several alerts (same host, user, storyline or
   IOC), offer to open one with `case_create` instead of writing a note on each alert. An alert can
   be in only one case: the result lists any that stayed in another case.
 - **Write back only on the user's yes.** Offer, then do what they accept: the summary as a note
   (`case_add_note`, cite the evidence, no secrets), the enriched IOCs (`case_iocs`), follow-up
   actions as tasks (`case_task`), a one-line status in the collaboration space
-  (`case_post_message`), and the verdict and status (`case_triage`; CLOSED needs a closing
+  (`case_post_message`), the report as a file (`case_files` upload), and the verdict and status (`case_triage`; CLOSED needs a closing
   reason). The case is shared with other analysts and cannot be deleted.
 - **Case and alert state are independent.** Setting the case verdict or closing the case does not
   touch its alerts. Ask whether the alerts should follow; if yes, pass `alsoAlerts: true` to
@@ -320,7 +347,8 @@ All phases write their artifacts into a single `investigation_<timestamp>/` dire
 9. **Output**: All files saved to `investigation_<timestamp>/`
 10. **Review**: User reviews outputs for containment/hunting/reporting
 
-**Read-only mode.** From 1.5.5, s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). The investigation itself is read-only and unaffected: PowerQuery, schema discovery, `uam_list_alerts`, `uam_get_alert`, `s1_api_get` and local output files all run. Only optional write-back steps need write: `uam_add_note`, `uam_set_verdict`, `uam_set_status`, `uam_assign_alert` and the case writes (`case_create`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_triage`). Before offering a write-back, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). The investigation itself is read-only and unaffected: PowerQuery, schema discovery, `uam_list_alerts`, `uam_get_alert`, `s1_api_get` and local output files all run. Only optional write-back steps need write: `uam_add_note`, `uam_set_verdict`, `uam_set_status`, `uam_assign_alert` and the case writes (`case_create`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_files` upload, `case_triage`). Before offering a write-back, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
+
 - If a write-back returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation, another MCP server).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Save the note text, proposed verdict and status into `investigation_<timestamp>/` so the analyst can apply them in the console.

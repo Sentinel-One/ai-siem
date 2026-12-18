@@ -25,10 +25,12 @@ Responses: 403 Insufficient permissions, 400 Invalid user input received. See er
 `operationId`: `_web_api_application-management_settings_post`
 
 Update Application Management Settings
+
 Optional permissions: `Applications Page.scanVulnerabilities, Applications Page.changeVulnerabilitiesScanPolicy`
 
 Parameters:
 
 - `body` [body, v2_1.application_management.settings_filters_ApplicationManagementSettingsSchema]:
+  Body fields: `filter` required (tenant, siteIds, groupIds, accountIds); `data` required (extensiveScanEnabled, isDefaultPolicy, scanSchedule, extensiveLinuxScanEnabled, vulnerabilitiesScanEnabled).
 
 Responses: 403 Insufficient permissions, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.

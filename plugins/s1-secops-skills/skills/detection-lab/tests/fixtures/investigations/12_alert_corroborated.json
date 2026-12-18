@@ -1,0 +1,67 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "12_alert_corroborated",
+ "description": "A sensitive-retrieval alert plus executed rows that carry no label: the alert corroborates the evidence and the rule opens",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-DLP_ALERT_IN",
+   "type": "dlp_alert_investigation",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "dlp_alert_investigation"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [
+   {
+    "name": "example_gw_mobile_sensitive_retrieval",
+    "intent": "file_download",
+    "source": "google_workspace",
+    "kind": "monitor"
+   }
+  ],
+  "telemetry": {}
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "drive_sensitive_download",
+     "rows": 7,
+     "finding": "synthetic: rows behind the alert, no label field returned"
+    }
+   ]
+  }
+ ]
+}

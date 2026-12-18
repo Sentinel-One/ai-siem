@@ -102,21 +102,22 @@ must live in a variable that runs after Alert Context, because it embeds that va
 Fully autonomous is one end of the spectrum. The far more common ask is **the AI investigates, the
 human adjudicates**. The order matters and is easy to get backwards:
 
-```text
-Alert Trigger (auto)
-  → Alert Context (variable)
-  → Trigger Agentic Investigation      investigation starts from workflow logic
-  → Pause For Investigation (snippet)  poll until COMPLETED
-  → Get Agentic Investigation Summary  verdict + evidence + recommendation
-  → Capture Investigation Report       DEFAULT-guarded variables
-  → Brief For Approval (llm)           markdown report to email-safe HTML
-  → Recommend Action (llm)             one remediation string
-  → Remediation Approval Form          create_interaction, type form
-  → Email Findings And Approval Link   branded HTML, brief + recommendation + button
-  → Wait For Approval                  wait_for_interaction
-  → Capture Decision
-  → Check Approval (fail closed) ──true──→ response snippet
-                                 ──false─→ no action
+```mermaid
+flowchart TD
+    A1["Alert Trigger (auto)"] --> A2["Alert Context (variable)"]
+    A2 --> A3["Trigger Agentic Investigation<br/>investigation starts from workflow logic"]
+    A3 --> A4["Pause For Investigation (snippet)<br/>poll until COMPLETED"]
+    A4 --> A5["Get Agentic Investigation Summary<br/>verdict + evidence + recommendation"]
+    A5 --> A6["Capture Investigation Report<br/>DEFAULT-guarded variables"]
+    A6 --> A7["Brief For Approval (llm)<br/>markdown report to email-safe HTML"]
+    A7 --> A8["Recommend Action (llm)<br/>one remediation string"]
+    A8 --> A9["Remediation Approval Form<br/>create_interaction, type form"]
+    A9 --> A10["Email Findings And Approval Link<br/>branded HTML, brief + recommendation + button"]
+    A10 --> A11["Wait For Approval<br/>wait_for_interaction"]
+    A11 --> A12["Capture Decision"]
+    A12 --> A13{"Check Approval (fail closed)"}
+    A13 -->|true| A14["response snippet"]
+    A13 -->|false| A15["no action"]
 ```
 
 **The form gates the REMEDIATION, not the investigation.** The analyst reviews findings the AI has
@@ -248,7 +249,7 @@ workflow.
 A while-loop that polls a status and breaks when done:
 
 - **loop node:** `data { action_type:"loop", loop_type:"while", number_of_iterations:"1",
-  object_to_iterate:null, is_parallel:false }`. For a while-loop `number_of_iterations` is ignored;
+  object_to_iterate:null, is_parallel:false }`. A while-loop does not stop at `number_of_iterations`;
   it loops until a `break_loop` fires.
 - The loop node's `connected_to` carries BOTH `{target:<first inner node>, custom_handle:"inner"}`
   AND `{target:<node after the loop>, custom_handle:null}` (the post-loop continuation). Omit the

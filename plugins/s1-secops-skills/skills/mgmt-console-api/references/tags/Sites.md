@@ -1,6 +1,6 @@
 # Sites
 
-17 endpoints.
+16 endpoints.
 
 ## `GET /web/api/v2.1/export/sites`
 
@@ -41,21 +41,6 @@ Parameters:
 - `accountName__contains` [query, array]: Free-text filter by account name (supports multiple values)
 - `name__contains` [query, array]: Free-text filter by site name (supports multiple values)
 - `description__contains` [query, array]: Free-text filter by site description (supports multiple values)
-
-Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
-
-## `POST /web/api/v2.1/site-with-admin`
-
-**Create Site and User**
-`operationId`: `_web_api_site-with-admin_post`
-
-Create a Site and an Admin role user. This requires an Admin role with a Global scope or Account scope that has permissions over the Account to which the Site will belong. <br>You must have a license for a new Site. <br>In the body of this request, include the policy and user properties.
-
-Required permissions: `Sites.create`
-
-Parameters:
-
-- `body` [body, sites_SiteDataWithUserSchema]:
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -121,6 +106,7 @@ Required permissions: `Sites.create`
 Parameters:
 
 - `body` [body, sites_PostSiteSchema]:
+  Body fields: `data` required (name, siteType, totalLicenses, expiration, externalId, description, inherits, policy, suite, sku, licenses, unlimitedExpiration, inheritAccountExpiration, unlimitedLicenses, accountId, usageType, irFields, promptFields).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -136,6 +122,7 @@ Required permissions: `Sites.create`
 Parameters:
 
 - `body` [body, sites_DuplicateSiteSchema]:
+  Body fields: `data` required (sourceSiteId, name, totalLicenses, unlimitedLicenses, policySource, policy, copyUsers).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -151,6 +138,7 @@ Required permissions: `Sites.edit`
 Parameters:
 
 - `body` [body, sites_SiteBulkPutSchema]:
+  Body fields: `data` required (description, siteType, expiration, unlimitedExpiration, inheritAccountExpiration, inherits, licenses); `filter` required (siteIds, accountIds, query, name, isDefault, healthStatus, siteType, expiration, totalLicenses, activeLicenses, externalId, description, createdAt, updatedAt, state, states, statesNin, suite, features, sku, module, accountId, adminOnly, availableMoveSites, registrationToken, +3 more).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -197,6 +185,7 @@ Parameters:
 
 - `site_id` [path, string] **required**: Site ID. Example: "225494730938493804".
 - `body` [body, sites_SitePutSchema]:
+  Body fields: `data` required (id, name, siteType, totalLicenses, expiration, externalId, description, inherits, policy, unlimitedExpiration, inheritAccountExpiration, unlimitedLicenses, suite, licenses, usageType, irFields, promptFields).
 
 Responses: 404 Site not found, 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -243,6 +232,7 @@ Parameters:
 
 - `site_id` [path, string] **required**: Site ID. Example: "225494730938493804".
 - `body` [body, sites_PutSiteApprovalJsonSchema]:
+  Body fields: `siteAuthorization`.
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -274,6 +264,7 @@ Parameters:
 
 - `site_id` [path, string] **required**: Site ID. Example: "225494730938493804".
 - `body` [body, sites_ReactivateSiteSchema]:
+  Body fields: `data` required (unlimited, expiration).
 
 Responses: 404 Site not found, 200 Site reactivated, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 
@@ -305,6 +296,7 @@ Parameters:
 
 - `site_id` [path, string] **required**: Site ID. Example: "225494730938493804".
 - `body` [body, policies_schemas_RevertPolicySchema]:
+  Body fields: `data` (id).
 
 Responses: 200 Success, 400 Invalid user input received. See error details for further i, 401 Unauthorized access - please sign in and retry.
 

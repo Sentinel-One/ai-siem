@@ -8,7 +8,7 @@ Prove that a detection works before it goes live, and record which results came 
 
 It applies to new custom rules, migrated or converted rules (for example Sigma rules or KQL hunts converted to PowerQuery), and tuning changes to existing rules.
 
-Use it when the user asks to test, validate, prove or A/B a detection, to migrate a detection library, or before enabling a batch of custom rules.
+Use it when the user asks to test, validate, prove or A/B a detection, to migrate a detection library, or before enabling a batch of custom rules. For one rule taken end to end (intake, field gate, proof that it fires, tuning gate), use the `detection-lab` skill.
 
 ## Contents
 
@@ -536,7 +536,7 @@ Field placement varies by parser and connector version. Before a rule reads one 
 
 ## 16. Cleanup
 
-- **Temporary rules:** deleted and read back by name, deleted again while any remain (step 4). Fail the run if any remain, and sweep rules a killed run left at the start of the next one.
+- **Temporary rules:** deleted and read back by name, deleted again while any remain (step 4). Fail the run if any remain, and sweep rules a killed run left at the start of the next one. The sweep covers both prefixes: `DTEST-` from this playbook and `DLTEST-` from detection-lab.
 - **RemoteOps scripts:** deleted.
 - **Endpoint artifacts:** stand-ins, marker files and lab folders removed by the runner.
 - **Test agents:** decommission with `POST /web/api/v2.1/agents/actions/decommission` (`{"filter": {"ids": ["<agent id>"]}}`) once the console shows the agent offline; an online agent returns `affected: 0`. Remove lab containers and images. Keep a lab VM for later tests, or delete it (`limactl delete`).

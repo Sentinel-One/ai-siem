@@ -153,6 +153,8 @@ Three common mistakes the phrasebook prevents:
 
 They return the same rows as the explicit OR / AND (regression cases `any-fieldset-predicate`, `all-fieldset-predicate`). Use them in the initial filter or a `filter` before the first `group`. They are not expressions: inside `let` they are read as the `any()` aggregate and fail with HTTP 400 `'any' is a grouping function` (regression case `any-not-allowed-in-let`).
 
+The field list takes bare names. A quoted name, such as `any(actor.email, 'Source User')`, returns HTTP 400 `Expected ")"` (regression case `any-quoted-field`). For a name with a space, leave it unquoted and escape the space: `any(actor.email, Source\ User) contains 'x'` parses (regression case `any-escaped-space-field-runs`).
+
 ### Triple-quoted strings
 
 `"""..."""` holds single and double quotes without escaping: `let t = """it's "both" quotes"""` (regression case `triple-quoted-string`). Useful for regexes and command lines full of quotes.

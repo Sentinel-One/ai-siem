@@ -154,32 +154,29 @@ Variables (`$request`), browser shape:
 
 Full end-to-end flow for one user question (observed in browser session):
 
-```text
-1. purpleLaunchQuery  (NATURAL_LANGUAGE, /web/api/v2.1/graphql)
-   → result.powerQuery.query  (the generated PQ string)
-
-2. addPurpleInputOutputMessage  (/sdl/v2/graphql)
-   → persists user prompt + generated PQ into the notebook
-
-3. launchQuery  (/sdl/v2/graphql)
-   → submits PQ to SDL execution engine
-   → returns { token, ids, status: RUNNING }
-
-4. pingQuery × N  (/sdl/v2/graphql, ~1 Hz)
-   → polls until status = COMPLETED
-   → returns columns + cells (table data)
-
-5. purpleLaunchQuery  (QUERY_RESULTS, /web/api/v2.1/graphql)
-   → result.summary  (English summary of the rows)
-
-6. purpleLaunchQuery  (SUGGEST_QUESTIONS, /web/api/v2.1/graphql)
-   → result.suggestedQuestions[]  (follow-up chips)
-
-7. addPurpleInputOutputMessage  (/sdl/v2/graphql)
-   → persists the final answer into the notebook
-
-8. removeQuery  (/sdl/v2/graphql)
-   → cleanup / releases query budget
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant M as /web/api/v2.1/graphql
+    participant S as /sdl/v2/graphql
+    B->>M: 1. purpleLaunchQuery (NATURAL_LANGUAGE)
+    M-->>B: result.powerQuery.query (the generated PQ string)
+    B->>S: 2. addPurpleInputOutputMessage
+    Note over S: persists user prompt + generated PQ into the notebook
+    B->>S: 3. launchQuery (submits PQ to SDL execution engine)
+    S-->>B: { token, ids, status: RUNNING }
+    loop 4. pingQuery × N, ~1 Hz, until status = COMPLETED
+        B->>S: pingQuery
+    end
+    S-->>B: columns + cells (table data)
+    B->>M: 5. purpleLaunchQuery (QUERY_RESULTS)
+    M-->>B: result.summary (English summary of the rows)
+    B->>M: 6. purpleLaunchQuery (SUGGEST_QUESTIONS)
+    M-->>B: result.suggestedQuestions[] (follow-up chips)
+    B->>S: 7. addPurpleInputOutputMessage
+    Note over S: persists the final answer into the notebook
+    B->>S: 8. removeQuery
+    Note over S: cleanup / releases query budget
 ```
 
 Starter-prompt flow (e.g. "Find install logs" on the homepage):

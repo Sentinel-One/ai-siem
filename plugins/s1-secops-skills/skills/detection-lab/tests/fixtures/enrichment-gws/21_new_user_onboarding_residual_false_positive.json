@@ -1,0 +1,128 @@
+{
+  "name": "21_new_user_onboarding_residual_false_positive",
+  "description": "Known residual false positive: a new user pulling own onboarding files has no history, so only collection fires (LOW) and nothing escalates it",
+  "synthetic": true,
+  "now": "2026-12-17T13:00:00Z",
+  "event": {
+    "detection": "DL-GWS-007",
+    "tier": "feed",
+    "user": "user01@example.test",
+    "windowStart": "2026-12-16T12:00:00Z",
+    "windowEnd": "2026-12-17T12:00:00Z",
+    "docs": 15,
+    "others_docs": 0,
+    "own_docs": 15,
+    "hc_docs": 0,
+    "owners": 4,
+    "downloads": 18,
+    "asns": "[\"[64500]\"]",
+    "countries": "[\"US\"]"
+  },
+  "evidence": {
+    "schema": "dl-enrichment-evidence/1",
+    "collectedAt": "2026-12-17T12:45:00Z",
+    "identity": {
+      "status": "OK",
+      "rows": [
+        {
+          "employee_type": "EMPLOYEE",
+          "account_status": "ACTIVE",
+          "has_uid": true,
+          "has_manager": true
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z",
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "device": {
+      "status": "OK",
+      "rows": [
+        {
+          "agent_uuid": "00000000-0000-4000-8000-000000000001",
+          "endpoint_type": "laptop",
+          "endpoint_os": "windows"
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z",
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "device_mgmt": {
+      "status": "OK",
+      "rows": [
+        {
+          "is_managed": "true",
+          "is_compliant": "true",
+          "devices": 1
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z",
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "classification": {
+      "status": "OK",
+      "rows": [
+        {
+          "label": "Confidential",
+          "docs": 10,
+          "downloads": 12
+        },
+        {
+          "label": "Internal",
+          "docs": 40,
+          "downloads": 50
+        },
+        {
+          "label": "unknown",
+          "docs": 10,
+          "downloads": 10
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "baseline": {
+      "status": "OK",
+      "rows": [
+        {
+          "day": "2026-11-01",
+          "docs": 8
+        },
+        {
+          "day": "2026-11-02",
+          "docs": 8
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "external_share": {
+      "status": "OK",
+      "rows": [
+        {
+          "shares": 0,
+          "docs": 0,
+          "target_domains": 0
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "web_upload": {
+      "status": "OK",
+      "rows": [],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "related_alerts": {
+      "status": "OK",
+      "rows": [],
+      "observedAt": "2026-12-17T12:30:00Z"
+    }
+  },
+  "expect": {
+    "priority": "LOW",
+    "signalsAbsent": [
+      "VOLUME_ABOVE_BASELINE",
+      "EXTERNAL_SHARE_FOLLOWON"
+    ],
+    "fields": {
+      "baseline.status": "INSUFFICIENT_HISTORY"
+    }
+  }
+}

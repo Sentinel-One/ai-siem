@@ -1215,6 +1215,30 @@
       "expect": {
         "min_rows": 1
       }
+    },
+    {
+      "id": "any-quoted-field",
+      "doc": "syntax-and-operators.md any/all: any(...) and all(...) take bare field names; a quoted name is rejected",
+      "query": "any(actor.email, 'Source User') contains \"nosuchvalue_lintcheck\" | limit 1",
+      "expect": {
+        "error_contains": "Expected \")\""
+      }
+    },
+    {
+      "id": "any-bare-fields-run",
+      "doc": "syntax-and-operators.md any/all: the same any(...) with bare field names runs",
+      "query": "any(actor.email, user.name) contains \"nosuchvalue_lintcheck\" | limit 1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "any-escaped-space-field-runs",
+      "doc": "syntax-and-operators.md any/all: an unquoted name with an escaped space parses inside any(...)",
+      "query": "any(actor.email, Source\\ User) contains \"nosuchvalue_lintcheck\" | limit 1",
+      "expect": {
+        "ok": true
+      }
     }
   ]
 }

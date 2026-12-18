@@ -89,6 +89,25 @@ const VALUE_BEFORE = /(?:[=<>]|\b(?:contains|matches|starts_with|ends_with|in)(?
 // A quoted literal that is an indexed field name ('a[0].b') in field position. A literal after
 // an operator (x contains 'list[1]') or inside parentheses (an in-list or a function argument)
 // is a value and is not flagged.
+// A quoted literal in the field list of any(...) / all(...): any(a, 'b c') contains 'x'.
+function anyQuotedField(qt) {
+  const [b, spans] = scan(qt);
+  const starts = new Set(spans.map(([a]) => a));
+  for (const m of b.matchAll(/\b(?:any|all)\s*\(/gi)) {
+    let d = 1;
+    let j = m.index + m[0].length;
+    let lits = false;
+    while (j < b.length && d) {
+      if (b[j] === '(') d += 1;
+      else if (b[j] === ')') d -= 1;
+      else if (d === 1 && starts.has(j)) lits = true;
+      j += 1;
+    }
+    if (lits && /^\s*(?:!?=|==|contains|matches|starts_with|ends_with|in\b)/i.test(b.slice(j))) return true;
+  }
+  return false;
+}
+
 function quotedIndexedName(qt) {
   const [b, spans] = scan(qt);
   const depth = new Array(b.length + 1).fill(0);
@@ -295,7 +314,8 @@ function singleBackslash(body) {
   let i = 0;
   while (i < body.length) {
     if (body[i] === '\\') {
-      if (body[i + 1] === '\\') {
+      // \\ is one backslash; \' and \" are an escaped quote, also kept
+      if (body[i + 1] === '\\' || body[i + 1] === "'" || body[i + 1] === '"') {
         i += 2;
         continue;
       }
@@ -544,6 +564,22 @@ const BARE_BANG = new RegExp(String.raw`(?<![!=<>\w.])!\s*(?![=(\s])([A-Za-z_][\
  * Returns findings {rule, severity, message, fix, case}, in the same order and
  * with the same text as pq_lint.lint(q) in Python.
  */
+// %X% is a template placeholder only in its upper-case form. Windows environment variables (%TEMP%, %SystemRoot%)
+// and two-character hex escapes (%C0%) are literal text that detections match on, so they are not flagged.
+const WINDOWS_ENV_VARS = new Set([
+  'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMW6432', 'COMMONPROGRAMFILES',
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PUBLIC', 'USERPROFILE', 'ALLUSERSPROFILE', 'HOMEDRIVE',
+  'HOMEPATH', 'USERDNSDOMAIN', 'LOGONSERVER', 'PATHEXT', 'PSMODULEPATH', 'ONEDRIVE', 'DRIVERDATA']);
+
+function hasPlaceholder(text) {
+  if (/<[A-Za-z][A-Za-z0-9_]*>/.test(text)) return true;
+  for (const m of text.matchAll(/%([A-Za-z][A-Za-z0-9_]*)%/g)) {
+    const name = m[1];
+    if (name === name.toUpperCase() && !WINDOWS_ENV_VARS.has(name) && !/^[A-F][0-9A-F]$/.test(name)) return true;
+  }
+  return false;
+}
+
 export function lintPowerQuery(query) {
   const f = [];
   const add = x => f.push(x);
@@ -554,6 +590,7 @@ export function lintPowerQuery(query) {
   const top = pls[0];
 
   if (quotedIndexedName(stripTemplates(q))) add(finding('E_INDEXED_ARRAY_QUOTED'));
+  if (anyQuotedField(stripTemplates(q))) add(finding('E_ANY_QUOTED_FIELD'));
   if (t === '*' || (t.startsWith('*') && !/^\*\s*(contains|matches)\b/.test(t))) add(finding('E_BARE_STAR'));
   else if (t.startsWith('*')) add(finding('W_ALL_FIELD_SEARCH'));
 
@@ -617,7 +654,7 @@ export function lintPowerQuery(query) {
   }
   const wm = new RegExp(String.raw`\|\s*(` + WRITE_COMMANDS.join('|') + String.raw`)\b`, 'i').exec(s);
   if (wm) add(finding('W_WRITE_COMMAND', `| ${wm[1].toLowerCase()} writes to the tenant.`));
-  if (/<[A-Za-z][A-Za-z0-9_]*>|%[A-Za-z][A-Za-z0-9_]*%/.test(uncomment(q))) add(finding('I_PLACEHOLDER'));
+  if (hasPlaceholder(uncomment(q))) add(finding('I_PLACEHOLDER'));
 
   // stage rules, per pipeline
   let posHit = false;
@@ -694,10 +731,10 @@ export function lintPowerQuery(query) {
   let plainSingle = false;
   let rxDropped = null;
   let rxDot = false;
-  for (const m of qt.matchAll(literalRe())) {
-    if (isRaw(qt, m.index)) continue;
-    const body = m[0].slice(1, -1);
-    if (rxStarts.has(m.index)) {
+  for (const [start, end] of scan(qt)[1]) {
+    if (isRaw(qt, start)) continue;
+    const body = qt.slice(start + 1, end - 1);
+    if (rxStarts.has(start)) {
       const level = droppedBackslash(body);
       if (level === 'error' || (level && !rxDropped)) rxDropped = level;
       if (/(?<=\w)(?<!\\)\.(?=\w)/.test(body)) rxDot = true;

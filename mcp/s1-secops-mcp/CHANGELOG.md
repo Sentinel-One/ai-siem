@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.3 (image `sentinelone/secops-mcps:1.7.3`, plugin 1.4.13)
+
+### s1-secops-mcp: changed
+
+- The PowerQuery linter (lint 1.2.3) refuses a quoted field name inside `any()` or `all()` with `E_ANY_QUOTED_FIELD`, since SDL rejects it with `Expected ")"`; the fix names the form that runs (a bare name, or an unquoted name with an escaped space such as `Source\ User`). An escaped quote (`\"`, `\'`) is no longer reported as a single backslash, and text inside a `//` comment is no longer checked. `I_PLACEHOLDER` needs an upper-case `%NAME%` or a `<NAME>`: Windows variables such as `%TEMP%` and literal text such as `%s%` or `%C0%` no longer raise it. Findings on the 4,319-query test corpus change only by the new error and the warnings that no longer appear; on the 9,625-query library corpus the placeholder change removes the note from 81 queries and nothing else.
+
+### Skills (plugin 1.4.13)
+
+- `threat-hunter`: eight behaviour hunts for LLMjacking and local models: Bedrock models listed then invoked by one identity, an invalid model call used to test a key, model access enabled through the API, an identity's first invocation, invocation logging or a guardrail deleted, Azure OpenAI and AI Services keys listed, a local model server started, and model weights written. The library holds 410 hunts, 65 of them behaviour hunts.
+- `powerquery`: `pq_lint.py` 1.2.3 with the lint changes above; the `any()` and `all()` reference covers the field list and names with spaces.
+- `sdl-solutions`: in a Custom Detection rule, an exclusion lookup by CIDR or wildcard goes after the first `| group`, keyed on a grouped field; the exclusions reference and its example rule use that placement.
+- `detection-lab` (new, by Maxie Chubb, Kolin Giuliano and Prithvi Moses): designs one custom detection from the tenant's fields, proves it fires with a temporary `DLTEST-` rule and a real UAM alert, places and tunes it on evidence, and takes in detections.ai rules and indicators (IOC store push after a reputation check). powerquery, threat-hunter, mgmt-console-api and sdl-solutions point single-rule work to it.
+- `sdl-dashboard`: the escaped array form returns values where the field is flattened, the same as `[*]`.
+- Docs: new detection-lab and detections.ai pages; architecture, getting-started, solution, Hyperautomation and Purple AI diagrams converted to Mermaid.
+
 ## 1.7.2 (image `sentinelone/secops-mcps:1.7.2`, plugin 1.4.13)
 
 ### s1-secops-mcp: changed

@@ -35,7 +35,7 @@ import json
 import re
 import sys
 
-__version__ = "1.2.2"
+__version__ = "1.2.3"
 
 FACTS = {
     "correlation_subquery_max_chars": 8192,
@@ -70,6 +70,8 @@ RULES: dict[str, tuple[str, str, str, str, str]] = {
                             "Compare it: | filter x = *, | filter x = true.", "2026-12-09", ""),
     "E_SHORTCUT_FIELD": ("error", "Shortcut fields such as #dns or #cmdline are not supported in rule bodies: the rule is auto-disabled with \"Don't understand [#]\".",
                          "Use the full field name (event.dns.request, tgt.process.cmdline).", "2026-12-09", ""),
+    "E_ANY_QUOTED_FIELD": ("error", "A quoted name inside any(...) or all(...) returns HTTP 400 \"Expected )\": the field list takes bare field names only.",
+                           "Write each field name bare: any(actor.email, user.name). For a name with a space, escape the space and leave it unquoted: any(actor.email, Source\\ User) parses.", "2026-12-18", "any-quoted-field"),
     "E_INDEXED_ARRAY_QUOTED": ("error", "A quoted indexed field name ('a[0].b') is read as a string literal and returned as the value.",
                                "Use the wildcard accessor [*] or the flat parent field.", "2026-12-09", ""),
     "E_INDEXED_ARRAY": ("error", "Indexed array fields ([0]) return HTTP 400 in filters, columns and group by.",
@@ -121,7 +123,7 @@ RULES: dict[str, tuple[str, str, str, str, str]] = {
                        "Move indicators to a lookup table or the IOC store.", "2026-12-09", ""),
     "W_WRITE_COMMAND": ("warning", "A write command changes tenant state (savelookup writes a lookup table).",
                         "Keep read-only queries free of write commands.", "2026-11-01", ""),
-    "I_PLACEHOLDER": ("info", "Template placeholder (<X> or %X%): replace it before running.", "Substitute the real value.", "", ""),
+    "I_PLACEHOLDER": ("info", "Template placeholder (<X> or an upper-case %X%): replace it before running.", "Substitute the real value.", "", ""),
     # rule-type checks
     "E_EVENTS_PIPE": ("error", "Single-event, correlation sub-query and First Seen bodies are one filter expression; pipes are not allowed.",
                       "Use a scheduled rule for pipelines.", "2026-12-09", ""),
@@ -248,6 +250,26 @@ def _blank(q: str) -> str:
 def _uncomment(q: str) -> str:
     """Comments blanked, literals kept."""
     return _scan(q, keep_strings=True)[0]
+
+
+def _any_quoted_field(qt: str) -> bool:
+    """A quoted literal in the field list of any(...) / all(...): any(a, 'b c') contains 'x'."""
+    blank, spans = _scan(qt)
+    starts = {a for a, _ in spans}
+    for m in re.finditer(r"\b(?:any|all)\s*\(", blank, re.I):
+        d, j = 1, m.end()
+        lits = False
+        while j < len(blank) and d:
+            if blank[j] == "(":
+                d += 1
+            elif blank[j] == ")":
+                d -= 1
+            elif d == 1 and j in starts:
+                lits = True
+            j += 1
+        if lits and re.match(r"\s*(?:!?=|==|contains|matches|starts_with|ends_with|in\b)", blank[j:], re.I):
+            return True
+    return False
 
 
 _VALUE_BEFORE = re.compile(r"(?:[=<>]|\b(?:contains|matches|starts_with|ends_with|in)(?::\w+)?)\s*$", re.I)
@@ -465,7 +487,7 @@ def _single_backslash(body: str, regex: bool = False) -> bool:
     i = 0
     while i < len(body):
         if body[i] == "\\":
-            if i + 1 < len(body) and body[i + 1] == "\\":
+            if i + 1 < len(body) and body[i + 1] in "\\'\"":
                 i += 2
                 continue
             if not regex or i + 1 >= len(body):
@@ -681,6 +703,24 @@ _BARE_BANG = re.compile(r"(?<![!=<>\w.])!\s*(?![=(\s])([A-Za-z_][\w.]*)(?![\w.]*
 
 
 # ---------------------------------------------------------------------------- the linter
+# %X% is a template placeholder only in its upper-case form. Windows environment variables (%TEMP%, %SystemRoot%)
+# and two-character hex escapes (%C0%) are literal text that detections match on, so they are not flagged.
+WINDOWS_ENV_VARS = frozenset({
+    "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMW6432", "COMMONPROGRAMFILES",
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PUBLIC", "USERPROFILE", "ALLUSERSPROFILE", "HOMEDRIVE",
+    "HOMEPATH", "USERDNSDOMAIN", "LOGONSERVER", "PATHEXT", "PSMODULEPATH", "ONEDRIVE", "DRIVERDATA"})
+
+
+def _has_placeholder(text: str) -> bool:
+    if re.search(r"<[A-Za-z][A-Za-z0-9_]*>", text):
+        return True
+    for m in re.finditer(r"%([A-Za-z][A-Za-z0-9_]*)%", text):
+        name = m.group(1)
+        if name == name.upper() and name not in WINDOWS_ENV_VARS and not re.fullmatch(r"[A-F][0-9A-F]", name):
+            return True
+    return False
+
+
 def lint(q: str, rule_type: str | None = None, extra: tuple[str, ...] = ()) -> list[dict]:
     """Lint one PowerQuery. Returns findings (dicts: rule, severity, message, fix, case) of severity error,
     warning and info; add "perf" and/or "summary" to extra for the opt-in tiers."""
@@ -695,6 +735,8 @@ def lint(q: str, rule_type: str | None = None, extra: tuple[str, ...] = ()) -> l
 
     if _quoted_indexed_name(_strip_templates(q)):
         add(finding("E_INDEXED_ARRAY_QUOTED"))
+    if _any_quoted_field(_strip_templates(q)):
+        add(finding("E_ANY_QUOTED_FIELD"))
     if t == "*" or (t.startswith("*") and not re.match(r"\*\s*(contains|matches)\b", t)):
         add(finding("E_BARE_STAR"))
     elif t.startswith("*"):
@@ -778,7 +820,7 @@ def lint(q: str, rule_type: str | None = None, extra: tuple[str, ...] = ()) -> l
     for m in re.finditer(r"\|\s*(" + "|".join(WRITE_COMMANDS) + r")\b", s, re.I):
         add(finding("W_WRITE_COMMAND", f"| {m.group(1).lower()} writes to the tenant."))
         break
-    if re.search(r"<[A-Za-z][A-Za-z0-9_]*>|%[A-Za-z][A-Za-z0-9_]*%", _uncomment(q)):
+    if _has_placeholder(_uncomment(q)):
         add(finding("I_PLACEHOLDER"))
 
     # stage rules, per pipeline
@@ -859,11 +901,11 @@ def lint(q: str, rule_type: str | None = None, extra: tuple[str, ...] = ()) -> l
     rx_starts = {a for a, _ in rx_spans}
     plain_single = rx_dot = False
     rx_dropped = None
-    for m in _LITERAL_RE.finditer(qt):
-        if _is_raw(qt, m.start()):
+    for start, end in _scan(qt)[1]:
+        if _is_raw(qt, start):
             continue
-        body = m.group()[1:-1]
-        if m.start() in rx_starts:
+        body = qt[start + 1:end - 1]
+        if start in rx_starts:
             level = _dropped_backslash(body)
             if level == "error" or (level and not rx_dropped):
                 rx_dropped = level

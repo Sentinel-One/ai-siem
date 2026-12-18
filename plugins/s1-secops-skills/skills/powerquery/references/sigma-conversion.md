@@ -2,7 +2,8 @@
 
 Use this when converting community or vendor detection content (Sigma YAML, KQL or SPL hunts) into
 SentinelOne PowerQuery rule bodies. Convert by hand from the rule's intent, then prove every
-converted rule with the detection testing playbook (`sdl-solutions/references/detection-testing.md`).
+converted rule: one at a time with the `detection-lab` skill, in bulk with the detection testing
+playbook (`sdl-solutions/references/detection-testing.md`).
 
 ## Before you convert
 

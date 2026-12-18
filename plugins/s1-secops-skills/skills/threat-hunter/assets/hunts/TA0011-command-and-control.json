@@ -1636,6 +1636,28 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_model_weights_written",
+      "title": "Model weights written to disk",
+      "tactic": "TA0011",
+      "technique": "T1105",
+      "techniqueName": "Ingress Tool Transfer",
+      "description": "A GGUF model file, or a blob in Ollama's model store, is created, changed or renamed. These are the weights a local model server loads, several gigabytes each; on a server with no reason to run a model they mean someone is setting one up there. Read it with the local model server hunt.",
+      "severity": "medium",
+      "noise": "Workstations and GPU hosts where teams run models on purpose, and applications that bundle a small GGUF model. On a web, database or domain server any hit is worth a look.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": [".gguf", "/.ollama/models/blobs/sha256-", "\\.ollama\\models\\blobs\\sha256-"]}],
+          "keys": ["host", "file_name"],
+          "optionalKeys": ["process", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

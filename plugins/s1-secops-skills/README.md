@@ -1,6 +1,6 @@
 # SentinelOne AI Analyst: Claude Skills
 
-Orchestrate the entire SentinelOne platform in natural language. Nine Claude skills and one MCP
+Orchestrate the entire SentinelOne platform in natural language. Ten Claude skills and one MCP
 server (`s1-secops-mcp`) give Claude the console, the Singularity Data Lake, Hyperautomation,
 Purple AI and threat intelligence. Ask in plain English and Claude investigates alerts, hunts
 threats, writes detections, builds dashboards and parsers, and automates response on your tenant.
@@ -34,7 +34,8 @@ A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method t
 |---|---|---|
 | **Investigate alerts** | Works an alert or case to a verdict: context, threat-intel enrichment of every indicator, cross-source correlation, MITRE ATT&CK mapping, and a report for SOC leaders | [soc-investigator](./docs/skills.md#soc-investigator) |
 | **Hunt with no alert** | Hunts every ATT&CK tactic across every connected source, plus the tenant's own exploited and KEV-listed CVEs, and reports only what is new | [docs/threat-hunter.md](./docs/threat-hunter.md) |
-| **Write and test detections** | Turns a behaviour into a validated PowerQuery or Custom Detection rule, proves it before go-live, and manages rules from Git | [Detection testing](./docs/solutions/detection-testing.md) · [Detection as Code](./docs/solutions/detection-as-code.md) |
+| **Write and test detections** | Builds one detection from a behaviour, a hunt or a detections.ai or Sigma rule, proves it fires with a real alert, tunes it on evidence, and manages rule libraries from Git | [Detection lab](./docs/detection-lab.md) · [Detection testing](./docs/solutions/detection-testing.md) · [Detection as Code](./docs/solutions/detection-as-code.md) |
+| **Bring in detections.ai content** | Turns detections.ai rules, hunt packages and report indicators into proven rules, hunts and IOC store entries on your tenant | [detections.ai to SentinelOne](./docs/detections-ai.md) |
 | **Onboard data sources** | Takes a raw log stream to OCSF-parsed, enriched, dashboarded and detection-covered in one session | [Data source onboarding](./docs/solutions/data-source-onboarding.md) |
 | **Spot anomalies** | Baselines any signal per user, host or device and flags spikes, drops, silences and first-seen behaviour | [UEBA anomaly detection](./docs/solutions/ueba-anomaly-detection.md) |
 | **Automate response** | Builds Hyperautomation workflows from a sentence, including human approval steps | [hyperautomation](./docs/skills.md#hyperautomation) |
@@ -98,6 +99,7 @@ More prompts by use case: [docs/example-prompts.md](./docs/example-prompts.md).
 | [Zero to Hero](./docs/zero-to-hero.md) | [Example prompts](./docs/example-prompts.md) | [Skills](./docs/skills.md) |
 | [Installation](./docs/installation.md) | [Packaged solutions](./docs/solutions/README.md) | [MCP tools](./docs/mcp-tools.md) |
 | [Upgrading](./docs/upgrading.md) | [Threat hunter](./docs/threat-hunter.md) | [Architecture](./docs/architecture.md) |
+| | [Detection lab](./docs/detection-lab.md) | [detections.ai to SentinelOne](./docs/detections-ai.md) |
 | [Credentials](./docs/credentials.md) | [Dashboards](./docs/sdl-dashboard.md) | [Detection rule types](./docs/detection-rule-types.md) |
 | [Read-only mode](./docs/read-only.md) | [Optional tools](./docs/connect-optional-tools.md) | [Docker reference](./docs/docker.md) |
 | | | [Testing](./docs/testing.md) |

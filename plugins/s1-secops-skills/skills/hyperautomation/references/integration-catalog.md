@@ -227,6 +227,7 @@ inserting a packaged action.
 | 1 | Fetch Files | POST | `/web/api/v2.1/agents/<<agentId>>/actions/fetch-files` |
 | 1 | Initiate Scan on Agents | POST | `/web/api/v2.1/agents/actions/initiate-scan` |
 | 1 | Get Agents Installed Applications | GET | `/web/api/v2.1/agents/applications` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /web/api/v2.1/threats/notes` (n=34)
@@ -273,6 +274,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 1 | Trigger Agentic Investigation | POST | `/web/api/v2.1/unifiedalerts/graphql` |
 | 1 | Get Available Response Action | POST | `/web/api/v2.0/threats` |
 | 1 | get alert eventseq | POST | `/web/api/v2.0/threats` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /web/api/v2.1/unifiedalerts/graphql` (n=32)
@@ -315,6 +317,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 2 | Archive Channel 2 | POST | `/api/conversations.create` |
 | 1 | Get info about channel | POST | `/api/conversations.history` |
 | 1 | Send a File to a Channel | POST | `/api/files.upload` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /api/chat.postMessage` (n=221)
@@ -338,6 +341,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 1 | Search Domain | GET | `/api/v3/domains/<<domain>>` |
 | 1 | Send file to VT | POST | `/api/v3/urls/<<url-id>>/analyse` |
 | 1 | Get Votes of a File | GET | `/api/v3/files/<<file-id>>/votes` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `GET /api/v3/files/<<file_hash>>` (n=112)
@@ -361,6 +365,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 1 | Unsuspend a User | POST | `/api/v1/users/<<id>>/lifecycle/unsuspend` |
 | 1 | Unsuspend a User | POST | `/api/v1/users/<<id>>/lifecycle/unsuspend` |
 | 1 | Create a User | POST | `/api/v1/users` |
+
 ### Atlassian / Jira Cloud
 
 `product_key: jira-cloud` | `integration_id`: `0a9250ea-11da-4427-977f-8a4aef183a09` | 11 actions seen in workflows, 79 in the library
@@ -378,6 +383,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 1 | Get issue | GET | `/rest/api/2/issue/<<issueIdOrKey>>` |
 | 1 | Create issue | POST | `/rest/api/2/issue` |
 | 1 | Search for existing issues using JQL | POST | `/rest/api/2/search` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /rest/api/2/issue/<<issueIdOrKey>>/comment` (n=17)
@@ -401,6 +407,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 3 | Create spreadsheet | POST | `/v4/spreadsheets` |
 | 1 | GetValuesFromWorkday | GET | `/v4/spreadsheets/<<spreadsheet_id>>/values/1:10000` |
 | 1 | Get Values | GET | `/v4/spreadsheets/<<spreadsheet_id>>/values/B2:clear` |
+
 ### Microsoft / Office365 (MSGraph)
 
 `product_key: office365-(msgraph)` | `integration_id`: `7f98b9aa-7e5c-4b55-a14d-e197e7064823` | 9 actions seen in workflows, 50 in the library
@@ -416,6 +423,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 2 | Get Manager by Email Address | GET | `/v1.0/users/<<userEmail>>/manager` |
 | 2 | Get Users By Department | GET | `/v1.0/users` |
 | 2 | Send Email to Manager | POST | `/v1.0/me/sendMail` |
+
 ### DataSet / DataSet
 
 `product_key: dataset` | `integration_id`: `92cfc975-2e0f-4c96-be29-00ea2fa91805` | 8 actions seen in workflows, 19 in the library
@@ -430,6 +438,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 3 | PQ Detection Rule | POST | `/api/timeseriesQuery` |
 | 1 | Run Query | POST | `/api/timeseriesQuery` |
 | 1 | Retrieve the Custom Monitors Config | POST | `/api/getFile` |
+
 ### Microsoft / Entra ID
 
 `product_key: entra-id` | `integration_id`: `73475bd9-3762-4f17-aab5-c544ec5ec31b` | 7 actions seen in workflows, 13 in the library
@@ -443,6 +452,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 2 | Get User | GET | `/v1.0/users/` |
 | 1 | Delete a User | DELETE | `/v1.0/users/<<user-id>>` |
 | 1 | List Messages | GET | `/v1.0/teams/9c53c2c3-88b5-45e6-a3d5-ccee2ce25f72/channels/19:2a2e6849497040a898aab38784c963e8@thread.tacv2/messages` |
+
 ### AlienVault / OTX
 
 `product_key: alienlans-otx` | `integration_id`: `99c539d6-9597-4e8e-97df-a2e802fd6387` | 7 actions seen in workflows, 43 in the library
@@ -456,6 +466,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 1 | Find Pulses Related to Adversary | GET | `/api/v1/pulses/related` |
 | 1 | Submit a File for Analysis 1 | POST | `/api/v1/indicators/submit_file` |
 | 1 | Retrieve Pulse Indicators | GET | `/api/v1/pulses/<<pulse_id>>/indicators` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /api/v1/indicators/file/<<file-hash>>/general` (n=53)
@@ -471,6 +482,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 18 | SDL Power Query | POST | `/sdl/api/powerQuery` |
 | 1 | Timeseries Query | POST | `/sdl/api/timeseriesQuery` |
 | 1 | Get lookup table | POST | `/sdl/api/getFile` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /sdl/v2/api/queries` (n=13)
@@ -508,6 +520,7 @@ dead ends for new flows:
 | 1 | Update URL Filtering Profile | POST | `/api/` |
 | 1 | End Palo Alto GlobalProtect VPN Session | GET | `/api/` |
 | 1 | Create Security Policy | POST | `/api/` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST https://gns-palo.free.beeceptor.com/paloblocklist` (n=1)
@@ -522,6 +535,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 12 | Update Incident Ticket | PUT | `/api/now/v1/table/incident/<<incident_id>>` |
 | 2 | Perform a Global Search for Keyword | GET | `/api/now/globalsearch/search` |
 | 1 | Get Incident | GET | `/api/now/table/<<tableName>>/<<sys_id>>` |
+
 ### Zendesk / Support
 
 `product_key: support` | `integration_id`: `af8487dd-a473-4277-a458-fa64da7cfb23` | 4 actions seen in workflows, 12 in the library
@@ -532,6 +546,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 11 | List Tickets | GET | `/api/v2/tickets.json` |
 | 5 | Update Ticket | PUT | `/api/v2/tickets/<<_ticket_id>>.json` |
 | 2 | Add Comment to Ticket | PUT | `/api/v2/tickets/<<_ticket_id>>.json` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /api/v2/users.json` (n=1)
@@ -546,6 +561,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 7 | List Prompts in Obsidian Vault | GET | `/drive/v3/files` |
 | 5 | Create File Report | POST | `/drive/v3/files` |
 | 3 | Update Context File | PATCH | `/drive/v3/files/<<file_id>>` |
+
 ### Microsoft / Teams
 
 `product_key: teams` | `integration_id`: `afe4fbed-e8ee-4c6d-823f-6c7077af7fd7` | 4 actions seen in workflows, 15 in the library
@@ -556,6 +572,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 2 | Create Channel In Team | POST | `/v1.0/teams/<<team_id>>/channels` |
 | 1 | Create group chat | POST | `/v1.0/chats` |
 | 1 | Send chatMessage In Chat | POST | `/v1.0/chats/<<chat_id>>/messages` |
+
 ### AWS / EC2
 
 `product_key: ec2` | `integration_id`: `5bd2c922-6c64-4586-ad01-8b72d75491f8` | 3 actions seen in workflows, 11 in the library
@@ -565,6 +582,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 15 | Revoke Security Group Rules Ingress | GET | `/` |
 | 2 | Describe Security Groups | GET | `/` |
 | 1 | Revoke Security Group Rules Ingress | GET | `/` |
+
 ### Google / Gmail
 
 `product_key: gmail` | `integration_id`: `1d5ae5b6-3dce-48e4-beec-6c3134d5ce87` | 3 actions seen in workflows, 42 in the library
@@ -574,6 +592,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 5 | Delete Message | DELETE | `/gmail/v1/users/<<user>>/messages/<<emailId>>` |
 | 2 | Get Social | GET | `/gmail/v1/users/<<user>>/messages` |
 | 1 | Get Promotions | GET | `/gmail/v1/users/<<user>>/messages` |
+
 ### Fortinet / FortiGate
 
 `product_key: fortigate` | `integration_id`: `84b7a30c-5e9f-48dd-b4e9-c7a42f3d8a1b` | 3 actions seen in workflows, 38 in the library
@@ -583,6 +602,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 2 | Get Object Name | GET | `/api/v2/cmdb/firewall/address` |
 | 2 | Retrieve Address Group Contents | GET | `/api/v2/cmdb/firewall/addrgrp` |
 | 1 | Add Firewall Policy | POST | `/api/v2/cmdb/firewall/policy` |
+
 ### Hybrid Analysis / Hybrid Analysis
 
 `product_key: hybrid-analysis` | `integration_id`: `ec2d72f8-18d6-49e5-8ada-4e10a479e16a` | 3 actions seen in workflows, 7 in the library
@@ -592,6 +612,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | 1 | Upload a File | POST | `/api/v2/submit/file` |
 | 1 | Get Sandbox Report Summary | GET | `/api/v2/report/<<job_id>>/summary` |
 | 1 | Search Hash | POST | `/api/v2/search/hash` |
+
 ### abuse.ch / Malware Bazaar
 
 `product_key: malware-bazaar` | `integration_id`: `63c4fa5d-c67a-450a-b245-846b31dfad5e` | 2 actions seen in workflows, 7 in the library
@@ -600,6 +621,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 10 | Query a Malware Sample | POST | `/api/v1/` |
 | 1 | Query malwares by signature | POST | `/api/v1/` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /api/v1/` (n=2)
@@ -612,6 +634,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 4 | Create a Ticket | POST | `/helpdesk/tickets.json` |
 | 4 | Resolve Ticket | PUT | `/api/v2/tickets/<<id>>` |
+
 ### IOC Parser / IOC Parser
 
 `product_key: ioc-parser` | `integration_id`: `cdfe1ad0-f0cb-4985-b7e7-8f109c6bb39e` | 2 actions seen in workflows, 4 in the library
@@ -620,6 +643,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 5 | Parse IOCs from URL | POST | `/url` |
 | 3 | IOC | POST | `/text` |
+
 ### AWS / S3
 
 `product_key: amazon-s3` | `integration_id`: `39a29be6-4456-4232-925d-25a08c09cb73` | 2 actions seen in workflows, 2 in the library
@@ -628,6 +652,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 5 | Modify S3 Public Access | PUT | `/<<object_key>>` |
 | 2 | Get S3 publicAccessBlock Settings | GET | `/` |
+
 ### Recorded Future / Recorded Future
 
 `product_key: recorded-future` | `integration_id`: `7e2b34bc-daf3-471b-8453-d5f8b86a320f` | 2 actions seen in workflows, 42 in the library
@@ -636,6 +661,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 2 | Hash Lookup | GET | `/v2/hash/<<hash>>` |
 | 1 | IP Lookup | GET | `/v2/ip/<<ip-address>>` |
+
 ### GitHub / GitHub
 
 `product_key: github` | `integration_id`: `bed78455-3b7b-48cc-8e9e-c63a2f076bc6` | 2 actions seen in workflows, 47 in the library
@@ -644,6 +670,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 1 | Get repository content | GET | `/repos/<<owner>>/<<repository>>/contents` |
 | 1 | Invite Github user to Organization | POST | `/orgs/<<org>>/code-scanning/alerts` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `GET (dynamic)` (n=5)
@@ -659,6 +686,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 1 | List Asset Vulnerabilities | GET | `/workbenches/assets/<<agent_uuid>>/vulnerabilities` |
 | 1 | Scan Details | GET | `/scans/<<scan_uuid>>` |
+
 ### Tenable / Web App Scanning
 
 `product_key: web-app-scanning` | `integration_id`: `0a264681-0e39-45d9-a869-dfb2c831d180` | 2 actions seen in workflows, 11 in the library
@@ -667,6 +695,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 |--:|---|---|---|
 | 1 | Get Web App Scan Notes | GET | `/was/v2/scans/<<scan_id>>/notes` |
 | 1 | Search Web App Vulnerabilities for Scan | POST | `/was/v2/scans/<<scan_id>>/vulnerabilities/search` |
+
 ### Abuse IPDB / Abuse IPDB
 
 `product_key: abuse-ipdb` | `integration_id`: `75af0459-ecea-48eb-9a62-7ec2e68a4c73` | 1 actions seen in workflows, 4 in the library
@@ -674,6 +703,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 23 | AbuseIPDB Check IP | GET | `/api/v2/check` |
+
 ### Abnormal Security / Abnormal Security
 
 `product_key: abnormal-security` | `integration_id`: `870d40d6-248b-4ae7-bc83-3d81cd9398e8` | 1 actions seen in workflows, 10 in the library
@@ -681,6 +711,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 7 | Get Cases | GET | `/v1/threats/<<threatId>>` |
+
 ### Cloudflare / Cloudflare
 
 `product_key: cloudflare` | `integration_id`: `0dedd07c-0b9a-4205-9215-03ab1a95eb3a` | 1 actions seen in workflows, 51 in the library
@@ -688,6 +719,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 7 | Cloudflare Block IP | POST | `/client/v4/user/firewall/access_rules/rules` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /client/v4/zones/cf4d15af4a7eb86b033f859aefec1047/firewall/access_rules/rules` (n=7)
@@ -706,6 +738,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 3 | Create a Ticket | POST | `/api/v2/tickets` |
+
 ### OpenAI / OpenAI
 
 `product_key: openai` | `integration_id`: `e1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b5c` | 1 actions seen in workflows, 4 in the library
@@ -713,6 +746,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 3 | Final Analysis | POST | `/v1/responses` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST https://api.openai.com/v1/chat/completions` (n=1)
@@ -724,6 +758,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 2 | Create message | POST | `/v1/messages` |
+
 ### Atlassian / Confluence
 
 `product_key: confluence` | `integration_id`: `bc64acb7-008a-49f8-9d0b-46a9acb22922` | 1 actions seen in workflows, 5 in the library
@@ -731,6 +766,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 2 | Get pages | GET | `/wiki/rest/api/content` |
+
 ### Microsoft / MSGraph Security
 
 `product_key: msgraph-security` | `integration_id`: `fd2422cd-001f-4603-ba6e-bc17f1869e2f` | 1 actions seen in workflows, 22 in the library
@@ -738,6 +774,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 2 | Retrieve Alerts with Category 'Impossible Login Velocity' | GET | `/v1.0/security/alerts` |
+
 ### Shodan / Shodan
 
 `product_key: shodan` | `integration_id`: `6c8b70cb-2c9d-42ed-a2f4-c931a3e0d8f4` | 1 actions seen in workflows, 27 in the library
@@ -745,6 +782,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 2 | Search Shodan | GET | `/shodan/host/search` |
+
 ### Twilio / Twilio
 
 `product_key: twilio` | `integration_id`: `5076573f-9086-4076-90f4-3a64345801d3` | 1 actions seen in workflows, 11 in the library
@@ -752,6 +790,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 2 | Send a Text Message to User | POST | `/2010-04-01/Accounts/<<twilio_account_id>>/Messages.json` |
+
 ### Atlassian / Jira Server
 
 `product_key: jira-server` | `integration_id`: `b01188c3-13ea-45ec-bc86-77ea751e2515` | 1 actions seen in workflows, 48 in the library
@@ -759,6 +798,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | Create issue | POST | `/rest/api/2/issue` |
+
 ### Cisco / Duo
 
 `product_key: duo` | `integration_id`: `0e57ea51-6fbe-4d0c-b785-861ee752c4a4` | 1 actions seen in workflows, 33 in the library
@@ -766,6 +806,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | Retrieve Users | GET | `/admin/v1/users` |
+
 ### Microsoft / Intune
 
 `product_key: intune` | `integration_id`: `babd39bf-783a-4c61-abd2-02d9f25b96a9` | 1 actions seen in workflows, 25 in the library
@@ -773,6 +814,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | List Managed Devices | GET | `/beta/deviceManagement/managedDevices` |
+
 Ad-hoc calls also seen against this integration (no `public_action_id`):
 
 - `POST /beta/deviceManagement/deviceManagementScripts` (n=4)
@@ -791,6 +833,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | Add Tags to Alert | POST | `/v2/alerts/<<identifier_id>>/tags` |
+
 ### Proofpoint / Protection Server
 
 `product_key: protection-server` | `integration_id`: `e1d0593e-132e-4a37-a27e-21cc98cec385` | 1 actions seen in workflows, 12 in the library
@@ -798,6 +841,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | Delete Quarantined Message | POST | `/rest/v1/quarantine` |
+
 ### Zscaler / Zscaler
 
 `product_key: zscaler` | `integration_id`: `18c67901-6aaf-4d0b-89ef-ea765005bea9` | 1 actions seen in workflows, 48 in the library
@@ -805,6 +849,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | Add URLs to Blocklist | POST | `/api/v1/security/advanced/blacklistUrls` |
+
 ### abuse.ch / URLHaus
 
 `product_key: urlhaus` | `integration_id`: `04ec38ee-2fd3-42f2-b42a-75f7b4f94ea2` | 1 actions seen in workflows, 9 in the library
@@ -812,6 +857,7 @@ Ad-hoc calls also seen against this integration (no `public_action_id`):
 | n | Action | Method | Path |
 |--:|---|---|---|
 | 1 | Query URL information | POST | `/v1/host/` |
+
 ---
 
 ## Custom integrations (52)

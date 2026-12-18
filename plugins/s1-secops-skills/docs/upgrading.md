@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.2`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.0 or 1.7.1 to 1.7.2](#170-or-171-to-172-plugin-1413).
+`-Image`). The current release is image `1.7.3`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.2 to 1.7.3](#172-to-173-plugin-1413).
 
-- [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413) (current release: image `1.7.2`, s1-secops-mcp `1.7.2`, plugin `1.4.13`)
+- [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413) (current release: image `1.7.3`, s1-secops-mcp `1.7.3`, plugin `1.4.13`)
+- [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413)
 - [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412)
 - [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412)
 - [1.6.7 to 1.6.8 (plugin 1.4.11)](#167-to-168-plugin-1411)
@@ -36,6 +37,38 @@ sections in between for what changed, then follow [1.7.0 or 1.7.1 to 1.7.2](#170
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.2 to 1.7.3 (plugin 1.4.13)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.3 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.3` (Windows `-Image`).
+2. **Install plugin `1.4.13`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**). If you already have plugin 1.4.13, install it again: its skills are
+   updated in this release.
+3. **Quit and reopen** Claude Desktop.
+
+No setting is new.
+
+**What you get:**
+
+- **LLMjacking and local model hunts** in `threat-hunter`: Bedrock models listed then invoked,
+  invalid probe calls, model access enabled through the API, first-time invocation, invocation
+  logging or guardrails deleted, Azure OpenAI and AI Services keys listed, a local model server
+  started, and model weights written.
+- **PowerQuery lint** refuses a quoted field name inside `any()` or `all()` and shows the form that
+  runs, and no longer warns about escaped quotes, text inside a comment, or Windows variables such
+  as `%TEMP%`.
+- **Custom Detection exclusions:** a lookup by CIDR or wildcard goes after the first `| group`.
+- **A new skill, `detection-lab`**, in the same plugin: builds one detection, proves it fires with
+  a real alert, and takes in detections.ai rules and indicators. See
+  [detection-lab.md](./detection-lab.md).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.3 versions` shows `image_version` `1.7.3`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.3`.
 
 ---
 

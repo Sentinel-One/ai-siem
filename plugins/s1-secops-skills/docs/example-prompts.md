@@ -24,6 +24,28 @@ These are real questions you can ask. Claude will pick the right skill automatic
 
 How it works, its coverage, and its limits: [docs/threat-hunter.md](./threat-hunter.md).
 
+## Detection engineering (detection-lab)
+
+- *"Write a detection for someone disabling Defender real-time protection with PowerShell, and prove it fires"*
+- *"Turn this hunt into an alert and tell me which rule type it should be"*
+- *"Alert when Defender is disabled and then the Security log is cleared on the same host"* (a correlation rule)
+- *"Create a First Seen rule for a new country per user sign-in"*
+- *"Convert this Sigma rule into a SentinelOne detection and prove it fires"*
+- *"Convert this Splunk security-content rule to a SentinelOne detection and prove it fires"*
+- *"Prove this rule fires before we turn it on"*
+- *"This rule is too noisy. Is excluding this service account safe? Show me the evidence"*
+- *"Migrate SDL monitor `<monitor label>` to a detection rule and prove it fires on the test account"*
+- *"Here are 40 PowerQueries from our hunt library. Dedupe them and tell me which should be detections"*
+
+### detections.ai content
+
+- *"Pull detections for LSASS credential dumping from detections.ai and turn the best one into a SentinelOne rule"*
+- *"Which detections.ai detections for `<CVE>` can run on our sources, and which cannot?"*
+- *"Put the indicators from the detections.ai hunt pack for `<CVE>` in our IOC store and alert on any match"* (plan on about an hour for the first match)
+- *"Hunt for `<campaign>` using the detections.ai hunt package and report the blind spots"*
+
+How it works, with use cases and more prompts: [docs/detection-lab.md](./detection-lab.md) and [docs/detections-ai.md](./detections-ai.md).
+
 ## Behavioural baselining and anomaly detection
 
 - *"Build a 30-day behavioural baseline for Okta and show me anomalies for today"*

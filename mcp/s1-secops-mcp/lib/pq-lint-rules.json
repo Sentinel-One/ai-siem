@@ -1,6 +1,6 @@
 {
   "generatedFrom": "powerquery/scripts/pq_lint.py",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "rules": {
     "E_BARE_STAR": {
       "severity": "error",
@@ -67,6 +67,12 @@
       "message": "Shortcut fields such as #dns or #cmdline are not supported in rule bodies: the rule is auto-disabled with \"Don't understand [#]\".",
       "fix": "Use the full field name (event.dns.request, tgt.process.cmdline).",
       "case": ""
+    },
+    "E_ANY_QUOTED_FIELD": {
+      "severity": "error",
+      "message": "A quoted name inside any(...) or all(...) returns HTTP 400 \"Expected )\": the field list takes bare field names only.",
+      "fix": "Write each field name bare: any(actor.email, user.name). For a name with a space, escape the space and leave it unquoted: any(actor.email, Source\\ User) parses.",
+      "case": "any-quoted-field"
     },
     "E_INDEXED_ARRAY_QUOTED": {
       "severity": "error",
@@ -250,7 +256,7 @@
     },
     "I_PLACEHOLDER": {
       "severity": "info",
-      "message": "Template placeholder (<X> or %X%): replace it before running.",
+      "message": "Template placeholder (<X> or an upper-case %X%): replace it before running.",
       "fix": "Substitute the real value.",
       "case": ""
     },

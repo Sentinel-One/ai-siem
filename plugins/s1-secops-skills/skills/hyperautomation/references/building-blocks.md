@@ -926,10 +926,11 @@ Full descriptions are in `marketplace-templates.md`.
 
 ### Success/Fail branch pattern (used throughout M365 workflows)
 
-```text
-Action → Condition (Is Success, checks status_code) → 
-  TRUE: Variable (success note) → HTTP (add note)
-  FALSE: Variable (fail note) → HTTP (add note)
+```mermaid
+flowchart LR
+    A["Action"] --> C{"Condition (Is Success, checks status_code)"}
+    C -->|TRUE| S["Variable (success note)"] --> SN["HTTP (add note)"]
+    C -->|FALSE| F["Variable (fail note)"] --> FN["HTTP (add note)"]
 ```
 
 ### Add Note to Unified Alert (GraphQL mutation: most common pattern)

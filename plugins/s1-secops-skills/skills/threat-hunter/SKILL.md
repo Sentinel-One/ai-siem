@@ -2,18 +2,18 @@
 name: threat-hunter
 author: Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
-  Principal threat hunter for SentinelOne. Hunts every MITRE ATT&CK tactic across every Data Lake
+  Principal SentinelOne threat hunter. Hunts every ATT&CK tactic across every Data Lake
   log source with a hunt library compiled per tenant, escalates through baseline, targeted and
-  per-entity DFIR queries, runs threat-led hunts from the platform's vulnerability data (CISA KEV,
+  per-entity DFIR queries, runs threat-led hunts from vulnerability data (CISA KEV,
   exploited in the wild, EPSS, exploit maturity) on the exposed assets, and hunts agentic attack
-  frameworks (ARTEX and others). Keeps state for continuous hunting and
+  frameworks (e.g. ARTEX). Keeps state for continuous hunting and
   writes a customer-owned hunt report with coverage, findings, CVE exposure and every
   query cited. Triggers: hunt my environment, proactive threat hunt, hunt all TTPs, what is the
   adversary doing that no alert caught, ATT&CK coverage of my logs, hunt the latest critical CVEs,
   exposed to or exploited by a KEV, CVE or campaign, AI agent or agentic attack
   frameworks, red or purple team exercise, sweep published indicators or hunt packages
   (detections.ai), scheduled hunt, hunter home, continuous hunting, hunt report. Not for
-  working one alert (use soc-investigator).
+  one alert (soc-investigator) or IOC store pushes (detection-lab).
 ---
 
 # Threat Hunter
@@ -50,7 +50,8 @@ Before the first query or console call:
 | One-alert triage and forensic timelines | `soc-investigator` (SHORT, MEDIUM, LONG) |
 | Alert-stream technique matrix | `soc-investigator` SWEEP phase 3 (`\| datasource alerts`, `mitreTechniques`) |
 | Long windows | `powerquery_run` `slices` (the query slicing solution) |
-| Turning a proven hunt into a detection | `powerquery` detection-rules guide, then `sdl-solutions` detection testing and custom detection MITRE mapping |
+| Turning a proven hunt into a detection | `detection-lab` (one rule: design, prove it fires, tune); `sdl-solutions` detection testing for a library, custom detection MITRE mapping |
+| Keeping report indicators matched on new events | `detection-lab` IOC feed (`dl_iocs.py`) pushes them to the IOC store |
 | Recurring benign hits | `sdl-solutions` detection exclusions (for promoted rules); hunter suppressions (for hunts) |
 | Asset criticality, coverage gaps | asset inventory (`asset_inventory_*`), `sdl-solutions` unprotected endpoints report |
 | A missing source family | `sdl-solutions` data source onboarding |
@@ -245,8 +246,8 @@ post-mortem for a multi-host incident. Do not re-run the hunt queries there; cit
    the baselines and fingerprints and sets the next interval (it backs off while runs are quiet).
    It refuses a run that fails the check (a plan not run, targets or ranked CVEs not hunted, or the
    report); fold a run that failed part way with `--incomplete "<reason>"`, which the history keeps.
-4. Offer, never apply: a detection for a hunt that found real activity (powerquery detection-rules
-   guide, then detection testing), a suppression for a recurring benign hit (`hunt_state.py
+4. Offer, never apply: a detection for a hunt that found real activity (detection-lab designs and
+   proves it), a suppression for a recurring benign hit (`hunt_state.py
    suppress`), and onboarding for each missing source family. Detail: `references/continuous-operation.md`.
 
 ## Read-only mode

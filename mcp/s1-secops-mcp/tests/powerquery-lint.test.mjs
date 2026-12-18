@@ -82,9 +82,30 @@ const CASES = [
   // a quote inside a comment opens no string, so later stages are still checked
   ["dataSource.name='x' // don't\n| filter msg contains 'y' | head 5", 'E_HEAD'],
   ["dataSource.name='x' | group n=count() by \"a[0].b\"", 'E_INDEXED_ARRAY_QUOTED'],
+  ["any(actor.email, 'Source User') contains \"x\" | limit 1", 'E_ANY_QUOTED_FIELD'],
+  ["dataSource.name='x' | filter all(endpoint.name, \"Source User\") contains 'x'", 'E_ANY_QUOTED_FIELD'],
+  ["any(actor.email, user.name) contains 'x' | limit 1", null],
+  // an escaped quote is not a dropped backslash, and a quote inside a comment opens no literal
+  ["dataSource.name='x' tgt.process.cmdline contains \"a\\\"b\" | limit 1", null],
+  ["// Sage's files under C:\\Windows\\Temp\ndataSource.name='x' | group n=count()", null],
   ["dataSource.name='x' tag != 'logVolume' | group n=count() by dataSource.name | sort -n | limit 10", null],
   ['| group ct=count() by event.type', null],
 ];
+
+test('escaped quotes and comments are not single backslashes', () => {
+  for (const q of [
+    "dataSource.name='x' tgt.process.cmdline contains \"a\\\"b\" | limit 1",
+    "dataSource.name='x' tgt.process.cmdline contains 'a\\'b' | limit 1",
+    "// Sage's files under C:\\Windows\\Temp\ndataSource.name='x' | group n=count()",
+  ]) assert.ok(!lintPowerQuery(q).some(x => x.rule === 'W_LITERAL_BACKSLASH'), q);
+  assert.ok(lintPowerQuery("dataSource.name='x' tgt.file.path contains 'C:\\Windows' | limit 1").some(x => x.rule === 'W_LITERAL_BACKSLASH'));
+});
+
+test('placeholders skip Windows variables and literal percent text', () => {
+  const has = v => lintPowerQuery(`dataSource.name='x' tgt.file.path contains '${v}' | limit 1`).some(x => x.rule === 'I_PLACEHOLDER');
+  for (const v of ['<APP_NAME>', '%HOSTNAME%', '%USERNAME%', '%AGENT_UUID%']) assert.ok(has(v), v);
+  for (const v of ['%TEMP%', '%SystemRoot%', '%AppData%', '%USERDNSDOMAIN%', '%C0%', '%c0%', '%s%', '%dT%']) assert.ok(!has(v), v);
+});
 
 test('every synthetic case triggers its rule, and clean cases have no error', () => {
   for (const [q, rule] of CASES) {

@@ -1,0 +1,65 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "11b_insufficient_evidence",
+ "description": "Executed evidence below every threshold and without a sensitivity label, with no alert: nothing expands",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-SUSPECTED_DA",
+   "type": "suspected_data_exfiltration",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "suspected_data_exfiltration"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {}
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "drive_download",
+     "rows": 4,
+     "finding": "synthetic: a few downloads, no labels"
+    },
+    {
+     "forBehavior": "web_upload",
+     "rows": 0,
+     "finding": "synthetic: no uploads in the window"
+    }
+   ]
+  }
+ ]
+}

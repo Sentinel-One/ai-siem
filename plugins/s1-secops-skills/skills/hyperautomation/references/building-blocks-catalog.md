@@ -843,10 +843,11 @@ Always pair with a Condition that branches on `{{local_var.alert-hash}} != "no-h
 
 **Where**: 79 conditions named "Get Response on Time", 92 named "Is File Suspicious in VT".
 
-```text
-HTTP Request → Condition (status_code == 200)
-  TRUE  → Variable (success_note) → HTTP (Add Note "Enriched")
-  FALSE → Variable (fail_note)    → HTTP (Add Note "Enrichment failed")
+```mermaid
+flowchart LR
+    H["HTTP Request"] --> C{"Condition (status_code == 200)"}
+    C -->|TRUE| S["Variable (success_note)"] --> SN["HTTP (Add Note #quot;Enriched#quot;)"]
+    C -->|FALSE| F["Variable (fail_note)"] --> FN["HTTP (Add Note #quot;Enrichment failed#quot;)"]
 ```
 
 Body of each condition:
@@ -866,19 +867,17 @@ after every external API call that the analyst needs receipts for.
 **Where**: 75 occurrences of "Set Default Cursor" / "Set Filtered Channels" / "Last Page" trio
 across Slack channel-discovery flows.
 
-```text
-Variable (cursor = "")
-  ↓
-Loop (while)
-  ↓ (inner)
-HTTP (List Page) using {{local_var.cursor}}
-  ↓
-Variable (cursor = next_cursor from response)
-  ↓
-Condition (cursor is empty?)
-  TRUE  → Break Loop
-  (NO false edge, the while loop re-runs the inner block automatically; see warning)
+```mermaid
+flowchart TD
+    V["Variable (cursor = #quot;#quot;)"] --> L
+    subgraph L["Loop (while), inner block"]
+        H["HTTP (List Page) using {{local_var.cursor}}"] --> N["Variable (cursor = next_cursor from response)"]
+        N --> C{"Condition (cursor is empty?)"}
+        C -->|TRUE| B["Break Loop"]
+    end
 ```
+
+The condition has NO false edge: the while loop re-runs the inner block automatically (see the warning below).
 
 > Do NOT wire the condition's `FALSE` branch back to the
 > top of the inner block. A `while` loop re-runs its inner subgraph automatically until a
@@ -1051,16 +1050,19 @@ Most flows then check `body.data.attributes.last_analysis_stats.malicious > 0` i
 
 ### B11. Slack post + interactive wait + branch on choice
 
-```text
-HTTP (chat.postMessage with Block Kit buttons) → captures {{post.body.ts}}
-  ↓
-Wait for Slack (message_ts = {{post.body.ts}}, value = 30 minutes)
-  ↓
-Condition (timeout?)
-  TRUE  → fallback path
-  FALSE → Condition ({{wait-for-slack.body.actions[0].value}} == "approve") → ...
-            else → ...
-HTTP (chat.delete the original message, observed 83 times)
+```mermaid
+flowchart TD
+    P["HTTP (chat.postMessage with Block Kit buttons)<br/>captures {{post.body.ts}}"]
+    P --> W["Wait for Slack (message_ts = {{post.body.ts}}, value = 30 minutes)"]
+    W --> BR
+    subgraph BR[" "]
+        T{"Condition (timeout?)"}
+        T -->|TRUE| FB["fallback path"]
+        T -->|FALSE| A{"Condition ({{wait-for-slack.body.actions[0].value}} == #quot;approve#quot;)"}
+        A --> AY["..."]
+        A -->|else| AN["..."]
+    end
+    BR --> D["HTTP (chat.delete the original message, observed 83 times)"]
 ```
 
 The `chat.delete` cleanup is a recurring polish step in mature flows.
@@ -1115,12 +1117,15 @@ packaged actions (`scripts/find_action.py agentic investigation`): **Trigger Age
 Investigation** and **Get Agentic Investigation Summary** (status, verdict and report). Both POST
 to `{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/unifiedalerts/graphql`.
 
-```text
-Singularity Response Trigger (alert)                        [A1]
-  → Trigger Agentic Investigation (SentinelOne GraphQL)     [A13]
-  → Loop (while) + Delay → Get Agentic Investigation Summary [A8, A10, A13]
-       → Condition: status complete → Break Loop            [A7, A9]
-  → Switch on the verdict (malicious / benign / Default)    [A18]
+```mermaid
+flowchart TD
+    T["Singularity Response Trigger (alert) [A1]"] --> I["Trigger Agentic Investigation (SentinelOne GraphQL) [A13]"]
+    I --> L
+    subgraph L["Loop (while) + Delay [A8, A10]"]
+        G["Get Agentic Investigation Summary [A13]"] --> C{"Condition: status complete [A7]"}
+        C --> B["Break Loop [A9]"]
+    end
+    L --> S["Switch on the verdict (malicious / benign / Default) [A18]"]
 ```
 
 Requires Agentic Investigations enabled on the account and a SentinelOne GraphQL connection. The
@@ -1135,14 +1140,17 @@ The packaged **Run Remote Script** action (`scripts/find_action.py run remote sc
 account or site may use) and `singularityxdrKeyword`. `filter` is required next to `data`; pin each
 batch with `filter.ids` and `filter.osTypes`.
 
-```text
-Manual or scheduled trigger                                  [A2/A3]
-  → POST remote-scripts/guardrails/check {data:{scriptId, agentIds}}   [A13]
-  → Condition: data.requiresApproval false, else stop for review       [A7]
-  → Loop over batches of at most 25 agent ids                         [A8]
-       → Run Remote Script (SingularityXDR + profile + keyword)        [A13]
-  → Delay, then GET remote-scripts/status?parentTaskId=<id>          [A10, A13]
-  → PowerQuery: records per agent for task.parentId                  [B8]
+```mermaid
+flowchart TD
+    T["Manual or scheduled trigger [A2/A3]"] --> G["POST remote-scripts/guardrails/check {data:{scriptId, agentIds}} [A13]"]
+    G --> C{"Condition: data.requiresApproval [A7]"}
+    C -->|else| R["stop for review"]
+    C -->|false| L
+    subgraph L["Loop over batches of at most 25 agent ids [A8]"]
+        X["Run Remote Script (SingularityXDR + profile + keyword) [A13]"]
+    end
+    L --> D["Delay, then GET remote-scripts/status?parentTaskId=#lt;id#gt; [A10, A13]"]
+    D --> P["PowerQuery: records per agent for task.parentId [B8]"]
 ```
 
 Bind these HTTP actions to the **SentinelOne** (management API) connection, not the SentinelOne SDL
@@ -1161,42 +1169,42 @@ starting templates.
 
 ### C1. Alert → enrich-with-VT → add-note (the workhorse, ~100 active flows)
 
-```text
-Singularity Response Trigger (severity ∈ HIGH/CRITICAL, EDR)
-  → Variable (alert-hash via DEFAULT chain)               [B1]
-  → Condition (alert-hash != "no-hash")
-       FALSE → Variable (note = "no hash") → HTTP add-note  [B6]
-       TRUE  → HTTP GET virustotal.com/api/v3/files/{hash}  [B10]
-                 → Condition (status == 200)                [B2]
-                     TRUE  → Condition (malicious > 0)
-                                TRUE  → Variable (note = "VT says malicious") → HTTP add-note
-                                FALSE → Variable (note = "VT clean") → HTTP add-note
-                     FALSE → Variable (note = "VT lookup failed") → HTTP add-note
+```mermaid
+flowchart TD
+    T["Singularity Response Trigger (severity ∈ HIGH/CRITICAL, EDR)"] --> V["Variable (alert-hash via DEFAULT chain) [B1]"]
+    V --> C1{"Condition (alert-hash != #quot;no-hash#quot;)"}
+    C1 -->|FALSE| N0["Variable (note = #quot;no hash#quot;)"] --> A0["HTTP add-note [B6]"]
+    C1 -->|TRUE| VT["HTTP GET virustotal.com/api/v3/files/{hash} [B10]"]
+    VT --> C2{"Condition (status == 200) [B2]"}
+    C2 -->|TRUE| C3{"Condition (malicious #gt; 0)"}
+    C3 -->|TRUE| N1["Variable (note = #quot;VT says malicious#quot;)"] --> A1["HTTP add-note"]
+    C3 -->|FALSE| N2["Variable (note = #quot;VT clean#quot;)"] --> A2["HTTP add-note"]
+    C2 -->|FALSE| N3["Variable (note = #quot;VT lookup failed#quot;)"] --> A3["HTTP add-note"]
 ```
 
 ---
 
 ### C2. Scheduled IOC ingest (TOR / AbuseIPDB / GitHub list → S1 TI)
 
-```text
-Scheduled Trigger (daily 08:00)                             [A3]
-  → HTTP GET <ioc-list-url>                                 [A12]
-  → Variable (ioc_list = parsed lines)
-  → Loop (dynamic over local_var.ioc_list)                  [A8]
-       (inner) HTTP POST /threat-intelligence/iocs          [B9]
-                  with value = {{loop.item}}
-  → (after loop) Send Email "IOC ingest summary"            [A14]
+```mermaid
+flowchart TD
+    T["Scheduled Trigger (daily 08:00) [A3]"] --> G["HTTP GET #lt;ioc-list-url#gt; [A12]"]
+    G --> V["Variable (ioc_list = parsed lines)"]
+    V --> L
+    subgraph L["Loop (dynamic over local_var.ioc_list) [A8]"]
+        P["HTTP POST /threat-intelligence/iocs [B9]<br/>with value = {{loop.item}}"]
+    end
+    L -->|after loop| E["Send Email #quot;IOC ingest summary#quot; [A14]"]
 ```
 
 ---
 
 ### C3. Webhook → device-control rule + analyst email
 
-```text
-HTTP Trigger (POST/GET, dedup 180s)                          [A4]
-  → HTTP POST /web/api/v2.1/device-control                   [A13]
-       with serial/site from {{http-trigger.query_params.*}}
-  → Send Email confirmation                                  [A14]
+```mermaid
+flowchart TD
+    T["HTTP Trigger (POST/GET, dedup 180s) [A4]"] --> D["HTTP POST /web/api/v2.1/device-control [A13]<br/>with serial/site from {{http-trigger.query_params.*}}"]
+    D --> E["Send Email confirmation [A14]"]
 ```
 
 This recipe matches the "Create Device Control Rule" flow exactly, a complete, working
@@ -1206,42 +1214,46 @@ zero-trigger-input automation.
 
 ### C4. Manual investigation playbook (analyst-driven hunt)
 
-```text
-Manual Trigger (dynamic, Hostname text input)               [A2]
-  → HTTP POST PowerQuery (filter src.endpoint.name = ...)    [B8]
-  → Variable (rows = body.matches)
-  → Loop over local_var.rows                                  [A8]
-       (inner) Variable (build summary row)                   [A6]
-                 → Variable (results = APPEND)                [B4]
-  → (after loop) Send Email with HTML table                   [A14]
+```mermaid
+flowchart TD
+    T["Manual Trigger (dynamic, Hostname text input) [A2]"] --> P["HTTP POST PowerQuery (filter src.endpoint.name = ...) [B8]"]
+    P --> V["Variable (rows = body.matches)"]
+    V --> L
+    subgraph L["Loop over local_var.rows [A8]"]
+        S["Variable (build summary row) [A6]"] --> R["Variable (results = APPEND) [B4]"]
+    end
+    L -->|after loop| E["Send Email with HTML table [A14]"]
 ```
 
 ---
 
 ### C5. Approval gate via Slack (analyst confirms a remediation)
 
-```text
-Singularity Response Trigger                                  [A1]
-  → HTTP POST chat.postMessage (Block Kit Approve/Deny)
-  → Wait for Slack (message_ts, 30 minutes)                   [A16]
-  → Condition (timeout?)
-       TRUE  → Variable (note "no analyst response") → add-note → end
-       FALSE → Condition (action.value == "approve")
-                  TRUE  → HTTP POST /agents/<id>/disable-network → add-note "Isolated"
-                  FALSE → Variable (note "Analyst denied") → add-note
-  → HTTP POST chat.delete                                     [B11]
+```mermaid
+flowchart TD
+    T["Singularity Response Trigger [A1]"] --> P["HTTP POST chat.postMessage (Block Kit Approve/Deny)"]
+    P --> W["Wait for Slack (message_ts, 30 minutes) [A16]"]
+    W --> BR
+    subgraph BR[" "]
+        C1{"Condition (timeout?)"}
+        C1 -->|TRUE| N1["Variable (note #quot;no analyst response#quot;)"] --> A1["add-note"] --> END1["end"]
+        C1 -->|FALSE| C2{"Condition (action.value == #quot;approve#quot;)"}
+        C2 -->|TRUE| ISO["HTTP POST /agents/#lt;id#gt;/disable-network"] --> A2["add-note #quot;Isolated#quot;"]
+        C2 -->|FALSE| N2["Variable (note #quot;Analyst denied#quot;)"] --> A3["add-note"]
+    end
+    BR --> D["HTTP POST chat.delete [B11]"]
 ```
 
 ---
 
 ### C6. Periodic posture report (UEBA-style)
 
-```text
-Scheduled Trigger (interval, every 6 hours)                   [A3]
-  → HTTP POST PowerQuery (logon counts per user)              [B8]
-  → Variable (rows = MAP_TABLE(columns, matches))
-  → HTTP POST addEvents → SDL (one event per row)             [B7]
-  → Send Email "UEBA snapshot uploaded"                       [A14]
+```mermaid
+flowchart TD
+    T["Scheduled Trigger (interval, every 6 hours) [A3]"] --> P["HTTP POST PowerQuery (logon counts per user) [B8]"]
+    P --> V["Variable (rows = MAP_TABLE(columns, matches))"]
+    V --> A["HTTP POST addEvents → SDL (one event per row) [B7]"]
+    A --> E["Send Email #quot;UEBA snapshot uploaded#quot; [A14]"]
 ```
 
 This is the shape of the "UEBA - User Baselines" active flow.

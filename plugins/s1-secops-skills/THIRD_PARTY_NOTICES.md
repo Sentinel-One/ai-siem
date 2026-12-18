@@ -60,7 +60,7 @@ The image is distroless: it has no shell and no package manager. Four base packa
 
 A complete, machine-readable inventory of every package in the image, with its version and declared license, is attached to each published image as an SPDX SBOM attestation:
 
-```
+```bash
 docker buildx imagetools inspect sentinelone/secops-mcps:<version> --format '{{ json .SBOM }}'
 ```
 

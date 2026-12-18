@@ -1,50 +1,50 @@
 # Architecture
 
-This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the three orchestrator skills (`sdl-solutions`, `soc-investigator` and `threat-hunter`), the primitive Claude skills, and the MCP server that reaches the live APIs.
+This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the four orchestrator skills (`sdl-solutions`, `soc-investigator`, `threat-hunter` and `detection-lab`), the primitive Claude skills, and the MCP server that reaches the live APIs.
 
 ---
 
 ## The layers
 
-The stack runs top-down: CLAUDE.md decides what to do and invokes skills. Three orchestrator
+The stack runs top-down: CLAUDE.md decides what to do and invokes skills. Four orchestrator
 skills drive the primitive skills: `sdl-solutions` for whole solutions, `soc-investigator` for one
-alert or case, and `threat-hunter` for hunting with no alert. The skills reach the live APIs through
+alert or case, `threat-hunter` for hunting with no alert, and `detection-lab` for building and
+proving one detection. The skills reach the live APIs through
 the MCP server.
 
-```text
-CLAUDE.md                       Main instruction layer: SOC Analyst persona, session protocol,
-                                evidence rules, investigation workflow, classification gates.
-                                Loaded as a resource via s1-secops-mcp at session start. Decides what
-                                to do and invokes skills as needed.
-       |  invokes skills
-       v
-Orchestrator skills (SKILL.md)
-  sdl-solutions                 Packaged solutions. On a "deploy / onboard / monitor a whole
-                                solution" request it runs first, collects parameters, previews,
-                                then drives the primitive skills below in dependency order.
-                                (Skipped when the ask is a single query, parser, or workflow.)
-  soc-investigator              Investigation: staged triage of one alert or case to a verdict,
-                                or an alert-agnostic sweep of a time window for MITRE-mapped TTPs.
-  threat-hunter                 Hunting: every ATT&CK tactic across every source with no alert,
-                                plus hunts from the tenant's own exploitable CVEs. Hands what it
-                                confirms to soc-investigator.
-       |  orchestrates
-       v
-Primitive skills (SKILL.md)     Procedural knowledge Claude reads when a request triggers them:
-  powerquery         PowerQuery authoring and execution
-  sdl-dashboard      Dashboard JSON authoring and deployment
-  sdl-log-parser     Parser authoring and validation
-  hyperautomation    Workflow JSON authoring and import
-  sdl-api            SDL log ingest and config file ops
-  mgmt-console-api   Mgmt Console REST, UAM, Purple AI, HA
-       |  call MCP tools, which reach the APIs
-       v
-MCP Server                      Live API access, outside the Cowork sandbox proxy:
-  s1-secops-mcp                 PowerQuery, SDL API, Hyperautomation, Mgmt REST, UAM, UAM ingest,
-                                Case Management, Detection as Code, Asset Inventory, Purple AI
-                                questions, built-in VirusTotal and Shodan lookups
-  optional (your choice)        other MCP servers from their official sources, e.g. another
-                                threat-intel provider (see connect-optional-tools.md)
+```mermaid
+flowchart TD
+    CLAUDE["<b>CLAUDE.md</b><br/>Main instruction layer: SOC Analyst persona, session protocol,<br/>evidence rules, investigation workflow, classification gates.<br/>Loaded as a resource via s1-secops-mcp at session start.<br/>Decides what to do and invokes skills as needed."]
+
+    subgraph ORCH["Orchestrator skills (SKILL.md)"]
+        SOL["<b>sdl-solutions</b><br/>Packaged solutions. On a #quot;deploy / onboard / monitor<br/>a whole solution#quot; request it runs first, collects parameters,<br/>previews, then drives the primitive skills below in dependency order.<br/>Skipped when the ask is a single query, parser, or workflow."]
+        INV["<b>soc-investigator</b><br/>Investigation: staged triage of one alert or case to a verdict,<br/>or an alert-agnostic sweep of a time window for MITRE-mapped TTPs."]
+        HUNT["<b>threat-hunter</b><br/>Hunting: every ATT&CK tactic across every source with no alert,<br/>plus hunts from the tenant's own exploitable CVEs."]
+        LAB["<b>detection-lab</b><br/>Detection engineering: one rule designed from the tenant's fields,<br/>proven to fire with a real alert, and tuned on evidence.<br/>Brings in detections.ai rules and indicators."]
+        HUNT -->|hands what it confirms| INV
+        HUNT -->|a proven hunt becomes a rule| LAB
+    end
+
+    subgraph PRIM["Primitive skills (SKILL.md): procedural knowledge Claude reads when a request triggers them"]
+        PQ["<b>powerquery</b><br/>PowerQuery authoring and execution"]
+        DASH["<b>sdl-dashboard</b><br/>Dashboard JSON authoring and deployment"]
+        PARSER["<b>sdl-log-parser</b><br/>Parser authoring and validation"]
+        HA["<b>hyperautomation</b><br/>Workflow JSON authoring and import"]
+        SDLAPI["<b>sdl-api</b><br/>SDL log ingest and config file ops"]
+        MGMT["<b>mgmt-console-api</b><br/>Mgmt Console REST, UAM, Purple AI, HA"]
+        PQ ~~~ HA
+        DASH ~~~ SDLAPI
+        PARSER ~~~ MGMT
+    end
+
+    subgraph MCP["MCP Server: live API access, outside the Cowork sandbox proxy"]
+        S1MCP["<b>s1-secops-mcp</b><br/>PowerQuery, SDL API, Hyperautomation, Mgmt REST, UAM, UAM ingest,<br/>Case Management, Detection as Code, Asset Inventory, Purple AI questions,<br/>built-in VirusTotal and Shodan lookups"]
+        OPT["<b>optional (your choice)</b><br/>other MCP servers from their official sources, e.g. another<br/>threat-intel provider (see connect-optional-tools.md)"]
+    end
+
+    CLAUDE -->|invokes skills| ORCH
+    ORCH -->|orchestrates| PRIM
+    PRIM -->|call MCP tools, which reach the APIs| MCP
 ```
 
 ---
@@ -124,18 +124,24 @@ The skills are read-only procedural knowledge. They do not execute API calls dir
 
 Two credentials cover the API surfaces. The console service-user token (`S1_CONSOLE_API_TOKEN`) authorises the management, SDL and UAM surfaces. Raw log ingest to the event collector is the exception: it authorises with the SDL Log Write Key (`S1_HEC_TOKEN`).
 
-```text
-S1_CONSOLE_API_TOKEN  ──► S1 Mgmt REST API    (Authorization: ApiToken <jwt>)
-                      ──► SDL config ops       (Authorization: Bearer <jwt>)
-                      ──► UAM GraphQL          (Authorization: ApiToken <jwt>)
-                      ──► Purple AI GraphQL    (Authorization: ApiToken <jwt>)
-                      ──► LRQ PowerQuery       (Authorization: Bearer <jwt>)
-                      ──► UAM alert ingest     (Authorization: Bearer <jwt>, POST /v1/alerts, S1-Scope required)
+```mermaid
+flowchart LR
+    CT["S1_CONSOLE_API_TOKEN"]
+    HEC["S1_HEC_TOKEN"]
+    VTK["VIRUSTOTAL_API_KEY"]
+    SHK["SHODAN_API_KEY"]
 
-S1_HEC_TOKEN          ──► HEC log ingest       (Authorization: Bearer <write-key>, host S1_HEC_INGEST_URL, no S1-Scope)
+    CT -->|"Authorization: ApiToken #lt;jwt#gt;"| MGMT["S1 Mgmt REST API"]
+    CT -->|"Authorization: Bearer #lt;jwt#gt;"| SDLCFG["SDL config ops"]
+    CT -->|"Authorization: ApiToken #lt;jwt#gt;"| UAMGQL["UAM GraphQL"]
+    CT -->|"Authorization: ApiToken #lt;jwt#gt;"| PURPLE["Purple AI GraphQL"]
+    CT -->|"Authorization: Bearer #lt;jwt#gt;"| LRQ["LRQ PowerQuery"]
+    CT -->|"Authorization: Bearer #lt;jwt#gt;,<br/>POST /v1/alerts, S1-Scope required"| UAMING["UAM alert ingest"]
 
-VIRUSTOTAL_API_KEY    ──► VirusTotal API v3    (optional, ti_vt_* tools)
-SHODAN_API_KEY        ──► Shodan API           (optional, ti_shodan_* tools)
+    HEC -->|"Authorization: Bearer #lt;write-key#gt;,<br/>host S1_HEC_INGEST_URL, no S1-Scope"| HECING["HEC log ingest"]
+
+    VTK -->|"optional, ti_vt_* tools"| VT["VirusTotal API v3"]
+    SHK -->|"optional, ti_shodan_* tools"| SH["Shodan API"]
 ```
 
 `S1_CONSOLE_API_TOKEN` authorises every SDL config read, config write and log read, plus UAM alert ingest on `/v1/alerts` (which also needs an `S1-Scope` header) and the IOC endpoints. Raw log ingest to the event collector uses the SDL Log Write Key (`S1_HEC_TOKEN`) instead; [credentials.md](./credentials.md) explains why the two are not interchangeable.
@@ -159,34 +165,39 @@ The Cowork sandbox runs API calls through a proxy that blocks outbound HTTPS to 
 
 ## Data flow in a typical investigation
 
-```text
-User: "Investigate alert abc-123"
-       │
-       ▼
-Claude reads CLAUDE.md instructions for investigation protocol
-       │
-       ├── s1-secops-mcp: uam_get_alert(abc-123) → alert details, notes, history
-       ├── s1-secops-mcp: s1_api_get(/agents, uuid) → asset context
-       ├── s1-secops-mcp: s1_api_get(/threats, filter=alert) → threat context
-       │
-       ▼
-Claude reads powerquery SKILL.md → writes hunt query
-       │
-       ├── s1-secops-mcp: powerquery_enumerate_sources → confirm data sources present
-       ├── s1-secops-mcp: purple_ai_query(question) → suggested PowerQuery (optional)
-       └── s1-secops-mcp: powerquery_run(hunt_query) → corroborating telemetry
-              │
-              ▼
-       IOC extracted from telemetry
-              │
-              ├── s1-secops-mcp: ti_vt_lookup(hash) → multi-engine verdict
-              ├── s1-secops-mcp: ti_vt_relationship(ip, related_threat_actors) → attribution
-              └── s1-secops-mcp: ti_shodan_host(ip) → exposed ports, services, host CVEs
-              (or your org's approved threat-intel MCP, connected next to s1-secops-mcp)
-                     │
-                     ▼
-              Claude generates SOC report (.docx) with verdict, MITRE mapping,
-              IOC table, and recommendations
+```mermaid
+sequenceDiagram
+    actor User
+    participant Claude
+    participant MCP as s1-secops-mcp
+
+    User->>Claude: "Investigate alert abc-123"
+    Note over Claude: reads CLAUDE.md instructions for investigation protocol
+    Claude->>MCP: uam_get_alert(abc-123)
+    MCP-->>Claude: alert details, notes, history
+    Claude->>MCP: s1_api_get(/agents, uuid)
+    MCP-->>Claude: asset context
+    Claude->>MCP: s1_api_get(/threats, filter=alert)
+    MCP-->>Claude: threat context
+
+    Note over Claude: reads powerquery SKILL.md, writes hunt query
+    Claude->>MCP: powerquery_enumerate_sources
+    MCP-->>Claude: confirm data sources present
+    Claude->>MCP: purple_ai_query(question) (optional)
+    MCP-->>Claude: suggested PowerQuery
+    Claude->>MCP: powerquery_run(hunt_query)
+    MCP-->>Claude: corroborating telemetry
+
+    Note over Claude: IOC extracted from telemetry
+    Claude->>MCP: ti_vt_lookup(hash)
+    MCP-->>Claude: multi-engine verdict
+    Claude->>MCP: ti_vt_relationship(ip, related_threat_actors)
+    MCP-->>Claude: attribution
+    Claude->>MCP: ti_shodan_host(ip)
+    MCP-->>Claude: exposed ports, services, host CVEs
+    Note over MCP: or your org's approved threat-intel MCP,<br/>connected next to s1-secops-mcp
+
+    Note over Claude: generates SOC report (.docx) with verdict,<br/>MITRE mapping, IOC table, and recommendations
 ```
 
 ---
@@ -213,6 +224,8 @@ ai-siem/
       skills.md                     Per-skill capability reference
       testing.md                    Test coverage: what was validated, gotchas per surface
       upgrading.md                  Version-to-version upgrade steps
+      detection-lab.md              Detection lab: design, prove and tune one detection
+      detections-ai.md              detections.ai content to SentinelOne rules, hunts and IOCs
       solutions/                    SDL solution guides
       release-notes/                Release notes per version
     skills/
@@ -225,8 +238,9 @@ ai-siem/
       sdl-solutions/                Repeatable SDL solution deployment (onboarding, enrichment)
       soc-investigator/             Autonomous DFIR alert investigation and correlation
       threat-hunter/                Proactive threat and CVE hunting across all sources
+      detection-lab/                Design, prove and tune one custom detection; detections.ai intake
     scripts/build.sh                Builds the plugin and the per-skill .skill files
-    dist/                           The .plugin bundle and the nine .skill files
+    dist/                           The .plugin bundle and the ten .skill files
   mcp/
     s1-secops-mcp/                  MCP server (Node.js): 73 tools, stdio
     docker/                         Image build (one server, distroless), dispatcher, host keychain launchers and their tests

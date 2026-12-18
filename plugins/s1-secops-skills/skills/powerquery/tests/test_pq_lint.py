@@ -29,6 +29,8 @@ BAD = [
     ("E_BARE_STAR", "* | group n=count()", None),
     ("E_HEAD", S + "// don't\n| filter msg contains 'y' | head 5", None),
     ("E_INDEXED_ARRAY_QUOTED", S + '| group n=count() by "a[0].b"', None),
+    ("E_ANY_QUOTED_FIELD", "any(actor.email, 'Source User') contains \"x\" | limit 1", None),
+    ("E_ANY_QUOTED_FIELD", S + "| filter all(endpoint.name, \"Source User\") contains 'x'", None),
     ("E_NULL_EQ", S + "| filter src.process.name == null | limit 5", None),
     ("E_NULL_EQ", S + "src.process.name = null", None),
     ("E_BARE_NEGATION", S + "!src.process.name", None),
@@ -133,6 +135,19 @@ class EngineRules(unittest.TestCase):
                 noisy.append(f"{q!r} -> {errs}")
         self.assertEqual([], noisy, "\n".join(noisy))
 
+    def test_escaped_quotes_and_comments_are_not_single_backslashes(self):
+        clean = [
+            S + 'tgt.process.cmdline contains "a\\"b" | limit 1',
+            S + "tgt.process.cmdline contains 'a\\'b' | limit 1",
+            "// Sage's files under C:\\Windows\\Temp\n" + S + "| group n=count()",
+            "any(actor.email, user.name) contains 'x' | limit 1",
+        ]
+        for q in clean:
+            rules = [f["rule"] for f in pq_lint.lint(q)]
+            self.assertNotIn("W_LITERAL_BACKSLASH", rules, q)
+            self.assertNotIn("E_ANY_QUOTED_FIELD", rules, q)
+        self.assertIn("W_LITERAL_BACKSLASH", [f["rule"] for f in pq_lint.lint(S + "tgt.file.path contains 'C:\\Windows' | limit 1")])
+
     def test_quoted_numbers_where_sdl_converts_them_are_not_flagged(self):
         for q in (S + "src.process.pid = '8652' | group n=count()",
                   S + "| filter src.process.pid > '8000' | group n=count()",
@@ -157,6 +172,15 @@ class EngineRules(unittest.TestCase):
             rules = {f["rule"] for f in pq_lint.lint(S + "src.process.cmdline matches " + lit)}
             got = rules & {"E_REGEX_BACKSLASH", "W_REGEX_BACKSLASH"}
             self.assertEqual(got, {want} if want else set(), lit)
+
+    def test_placeholders_skip_windows_variables_and_literals(self):
+        flagged = ("<APP_NAME>", "%HOSTNAME%", "%USERNAME%", "%AGENT_UUID%")
+        literal = ("%TEMP%", "%SystemRoot%", "%AppData%", "%USERDNSDOMAIN%", "%C0%", "%c0%", "%s%", "%dT%")
+        for v in flagged:
+            self.assertIn("I_PLACEHOLDER", {f["rule"] for f in pq_lint.lint(S + f"tgt.file.path contains '{v}' | limit 1")}, v)
+        for v in literal:
+            self.assertNotIn("I_PLACEHOLDER", {f["rule"] for f in pq_lint.lint(S + f"tgt.file.path contains '{v}' | limit 1")}, v)
+        self.assertNotIn("I_PLACEHOLDER", {f["rule"] for f in pq_lint.lint("// replace <HOST>\n" + S + "| limit 1")})
 
     def test_let_computed_numbers(self):
         for let in ("x = 5", "x = number(src.process.pid)", "x = src.process.pid + 0",

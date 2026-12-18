@@ -52,4 +52,3 @@ dataSource.name='X'
   make the source look live.
 - A full-text nonce search also matches `queryOutcome` / `audit` rows created by your own
   queries and config writes. Anchor on `dataSource.name` or a body field instead.
-

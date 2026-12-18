@@ -2,7 +2,7 @@
 
 ### Custom Detection Rules and STAR Rules: POST /cloud-detection/rules
 
-Before deploying or replacing a rule, prove it with the detection testing playbook (`sdl-solutions/references/detection-testing.md`): platform coverage, real-data validation, alert proof and A/B.
+Before deploying or replacing a rule, prove it: one rule end to end with the `detection-lab` skill, a library or batch with the detection testing playbook (`sdl-solutions/references/detection-testing.md`: platform coverage, real-data validation, alert proof and A/B).
 
 **STAR rules** ("streaming threat assessment rules") are the product name for real-time
 detection rules that evaluate every matching event as it arrives. There is no separate

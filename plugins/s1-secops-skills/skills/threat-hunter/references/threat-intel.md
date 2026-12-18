@@ -67,6 +67,10 @@ list, say so once in the run summary and the report's limitations:
    that queries a public resolver names that resolver too. `not_found` means no report names it, not
    that it is benign.
 
+A sweep looks back over history. To keep matching the same indicators as new events arrive, push
+them to the IOC store with the detection-lab IOC feed (`dl_iocs.py`: extract, reputation, payload,
+verify).
+
 ## Deciding a match
 
 A sweep match is a lead. For each matched indicator:

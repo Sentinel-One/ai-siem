@@ -32,20 +32,19 @@ For SentinelOne specifically: the Management Console exposes 843 operations acro
 
 Three pieces work together in every session:
 
-```text
-CLAUDE.md            SOC Analyst persona, evidence rules, session protocol
-       |
-       v
-MCP Server           Live API access from your machine, credentials from the OS keychain
-  s1-secops-mcp      Up to 73 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,
-                     Hyperautomation, Purple AI questions, Detection as Code, Asset
-                     Inventory, and built-in VirusTotal and Shodan lookups (listed
-                     when their API keys are stored)
-  optional           Other MCP servers you add from their official sources
-       |
-       v
-Skills (SKILL.md)    Procedural knowledge: confirmed schemas, field requirements,
-                     usage patterns, validated against live tenants
+```mermaid
+flowchart TD
+    CLAUDE["<b>CLAUDE.md</b><br/>SOC Analyst persona, evidence rules, session protocol"]
+
+    subgraph MCP["MCP Server: live API access from your machine, credentials from the OS keychain"]
+        S1MCP["<b>s1-secops-mcp</b><br/>Up to 73 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,<br/>Hyperautomation, Purple AI questions, Detection as Code, Asset Inventory,<br/>and built-in VirusTotal and Shodan lookups (listed when their API keys are stored)"]
+        OPT["<b>optional</b><br/>Other MCP servers you add from their official sources"]
+    end
+
+    SKILLS["<b>Skills (SKILL.md)</b><br/>Procedural knowledge: confirmed schemas, field requirements,<br/>usage patterns, validated against live tenants"]
+
+    CLAUDE --> MCP
+    MCP --> SKILLS
 ```
 
 A useful analogy: **MCP servers are hands** (they touch the API), **skills are training manuals** (they say how to use the hands), and **CLAUDE.md is the job description** (it says what kind of work to do, in what order, with what discipline).
@@ -58,7 +57,7 @@ You can also be explicit. "Use the SDL log parser skill to..." or "switch to Pow
 
 ### What ships in this repo
 
-Nine skills, one MCP server (`s1-secops-mcp`) and `CLAUDE.md` at the repo root, which turns Claude into a **Principal SOC Analyst** that runs a senior analyst's enrichment, correlation and reasoning on every alert. What each skill does: [skills.md](./skills.md). What it does and the value it brings: the [README](../README.md).
+Ten skills, one MCP server (`s1-secops-mcp`) and `CLAUDE.md` at the repo root, which turns Claude into a **Principal SOC Analyst** that runs a senior analyst's enrichment, correlation and reasoning on every alert. What each skill does: [skills.md](./skills.md). What it does and the value it brings: the [README](../README.md).
 
 ---
 
@@ -179,7 +178,7 @@ Find PowerShell scripts that encoded a Base64 command, group by endpoint,
 and rank by hit count over the last 7 days.
 ```
 
-What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `array_agg_distinct`, validated against your sources, run, and the top-N endpoints summarised. You can ask Claude to convert it to a STAR detection rule if it looks useful.
+What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `array_agg_distinct`, validated against your sources, run, and the top-N endpoints summarised. You can ask Claude to turn it into a detection and prove it fires (`detection-lab`, [detection-lab.md](./detection-lab.md)) if it looks useful.
 
 ### Alert triage
 
@@ -277,7 +276,7 @@ Expected: the server is read-only by default. If you intend to change the tenant
 
 ### Plugin upload failed
 
-Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/). Double-click each `.skill` file to install, or upload one at a time via Browse plugins. The nine files are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`.
+Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/). Double-click each `.skill` file to install, or upload one at a time via Browse plugins. The ten files are: `mgmt-console-api.skill`, `powerquery.skill`, `sdl-api.skill`, `sdl-dashboard.skill`, `sdl-log-parser.skill`, `hyperautomation.skill`, `sdl-solutions.skill`, `soc-investigator.skill`, `threat-hunter.skill`, `detection-lab.skill`.
 
 ### "I imported a workflow but I can't see it in the console UI"
 
@@ -318,6 +317,8 @@ It runs through the MCP server and every skill, reports what's healthy, and give
 | [`docs/sdl-dashboard.md`](./sdl-dashboard.md) | Every supported panel type with confirmed JSON examples |
 | [`docs/testing.md`](./testing.md) | Test coverage matrix and confirmed API field requirements |
 | [`docs/threat-hunter.md`](./threat-hunter.md) | What the threat hunter does and how far it reaches |
+| [`docs/detection-lab.md`](./detection-lab.md) | Building one detection and proving it fires |
+| [`docs/detections-ai.md`](./detections-ai.md) | detections.ai rules, hunt packages and indicators into SentinelOne |
 | [`docs/read-only.md`](./read-only.md) | Read-only mode, and how to turn on write access |
 | [`docs/solutions/README.md`](./solutions/README.md) | The packaged solutions, one guide each |
 | [`docs/example-prompts.md`](./example-prompts.md) | Example prompts by task |

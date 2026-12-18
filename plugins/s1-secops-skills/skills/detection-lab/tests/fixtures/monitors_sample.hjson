@@ -1,0 +1,12 @@
+// Test fixture: synthetic monitors, one per case the converter handles.
+{
+  executionIntervalMinutes: 5,
+  monitors: [
+    { type: "powerquery", logAttributes: { pqAlert: 'auth_spray', severity: 4, },
+      queries: [ { query: "dataSource.name='DetectionLab Golden' outcome.result='FAILURE' | group n=count() by client.ipAddress | filter n > 20", startTime: "20 minutes", endTime: "5 minutes" } ] },
+    { type: "powerquery", logAttributes: { pqLookup: 'daily' }, queries: [ { query: "x=1 | group n=count() by a | savelookup 'daily'", startTime: "1d" } ] },
+    { type: "s3Bucket", bucket: "b" },
+    { type: "powerquery", executionIntervalMinutes: 60, logAttributes: { pqEvent: "noisy", severity: "warning" },
+      queries: [ { query: "dataSource.name='DetectionLab Golden' a='b'", startTime: "30m" } ] },
+  ],
+}

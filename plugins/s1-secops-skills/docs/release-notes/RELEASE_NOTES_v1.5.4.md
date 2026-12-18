@@ -130,8 +130,7 @@ membership or higher key for dependable results. Every Shodan API plan is limite
 ### Maintainers
 
 The vendoring script is generalised to `scripts/vendor-node-fork.sh <dir>` (runs inside a `node:24`
-container); `scripts/vendor-vt-fork.sh` remains as a wrapper. Refresh steps:
-[docker/README.md → Refresh the Shodan fork against upstream](../../../../mcp/docker/README.md#refresh-the-shodan-fork-against-upstream).
+container); `scripts/vendor-vt-fork.sh` remains as a wrapper.
 
 ### Rollback
 

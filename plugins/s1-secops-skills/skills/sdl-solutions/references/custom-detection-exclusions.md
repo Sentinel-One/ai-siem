@@ -198,11 +198,14 @@ on a host-style field (`edge`: list entry `EDGE-NYC` matched `edge-nyc`, proving
 **STAR scheduled-rule operator support.** The rule trigger validator accepts
 `=`, `=:anycase`, and `left join`, but before the first `| group` (where an exclusion anti-join sits) it REJECTS `=:cidr` ("lookupType 'CIDR' is not supported") and
 `=:wildcard` ("lookupType 'WILDCARD' is not supported"). So a `=:cidr` or `=:wildcard` exclusion
-cannot live in a STAR scheduled rule. Options for those two: (a) run the detection from a
+cannot sit before the first `| group` of a STAR scheduled rule. Options for those two: (a) run the detection from a
 Hyperautomation flow that POSTs the PowerQuery to the SDL query endpoint (CIDR and wildcard both run
 fine there, see `assets/exclusion_detection_ha_workflow.template.json`); (b) for assets, use exact-IP
 or hostname `=:anycase` in the rule; (c) pre-expand the subnet/pattern to literal member values when
-building the list. `=:cidr` and `=:wildcard` work normally in ad-hoc PowerQuery and in dashboards.
+building the list; (d) for a CIDR list keyed on a field the rule groups by, place the
+`=:cidr` lookup and its `filter` after the `| group`: the validator accepts it there, and the
+anti-join removes the matching groups (lab check: 1,751 groups = 1,729 kept + 22 excluded).
+`=:cidr` and `=:wildcard` work normally in ad-hoc PowerQuery and in dashboards.
 
 ## Questions to configure the solution (ask only what the prompt left out)
 
@@ -225,8 +228,10 @@ with one word; only the source and the list are truly required.
    - prefix or suffix pattern, `=:wildcard`
    - exact case-sensitive token, `=`
 5. **Where it runs** (the CIDR/wildcard caveat). A STAR scheduled rule supports `=` and `=:anycase`.
-   If the match is `=:cidr` or `=:wildcard`, the detection must run as a Hyperautomation flow instead
-   (the rule validator rejects those operators). Confirm that is acceptable, or supply exact values.
+   If the match is `=:cidr` on a field the rule groups by, the lookup goes after the `| group`. For any
+   other `=:cidr` or `=:wildcard` match, the detection runs as a Hyperautomation flow instead (the rule
+   validator rejects those operators before the first `| group`). Confirm that is acceptable, or supply
+   exact values.
 6. **Scope** (default account). Account-wide for SDL sources, or resolve a site name to a siteId.
 7. **Severity, cadence, prefix** (defaults: Medium severity; run every 60 min over a 24h lookback;
    re-notify per entity every 240 min; a short `{{PREFIX}}` code; alert when the query returns
@@ -311,7 +316,7 @@ Keep the list an opt-in allowlist (bounded), not an open-ended denylist.
 
 ## Step 2: render and preview the detection
 
-**Regression check before deploying a suppression.** List the entities it removes over the same window and check each against analyst verdicts on past alerts for the rule (`uam_list_alerts`, any `TRUE_POSITIVE_*` verdict except `TRUE_POSITIVE_BENIGN`). If the rule has tagged positive test events, run the tuned body over them: it must still match every one. A removed entity with a true-positive verdict blocks the change (`references/detection-testing.md`, step 7).
+**Regression check before deploying a suppression.** List the entities it removes over the same window and check each against analyst verdicts on past alerts for the rule (`uam_list_alerts`, any `TRUE_POSITIVE_*` verdict except `TRUE_POSITIVE_BENIGN`). If the rule has tagged positive test events, run the tuned body over them: it must still match every one. A removed entity with a true-positive verdict blocks the change (`references/detection-testing.md`, step 7). For one rule, detection-lab's tuning gate (`dl_tune_gate.py`) asks for a benign citation for every excluded value and blocks a change that loses a labeled positive.
 
 Render `assets/exclusion_detection.template.json`. The body is the base detection wrapped with the
 anti-join. Because the STAR scheduled-rule validator accepts only `=` and `=:anycase` before the first `| group`, and REJECTS
@@ -333,8 +338,9 @@ dataSource.name='{{SOURCE}}' {{BASE_FILTER}} {{KEY_FIELD}} = *
 | limit 500
 ```
 
-For an IP/subnet (`=:cidr`) or prefix/suffix (`=:wildcard`) exclusion, do NOT render it into a STAR
-scheduled rule: route it to the Hyperautomation LRQ path
+For an IP/subnet (`=:cidr`) exclusion on a field the rule groups by, render the lookup and its `filter`
+after the `| group` (option (d) above). For any other `=:cidr` or a prefix/suffix (`=:wildcard`)
+exclusion, do NOT render it into a STAR scheduled rule: route it to the Hyperautomation LRQ path
 (`assets/exclusion_detection_ha_workflow.template.json`), where the CIDR anti-join
 (`| lookup excl_asset = reason from {{ASSET_TABLE}} by cidr =:cidr src_endpoint.ip`) runs fine, or
 pre-expand the subnet to literal member values, or fall back to the hostname `=:anycase` key as

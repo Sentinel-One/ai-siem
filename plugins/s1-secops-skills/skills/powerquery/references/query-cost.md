@@ -188,10 +188,10 @@ load variance cannot invert the conclusion:
 3. **Join server-side audit telemetry** after a short ingest delay using `lrqToken` (for a `v2.`
    `queryId`, decode its base64url JSON payload and read `token`):
 
-```pq
-serverHost='scalyr-metalog' tag='queryOutcome' lrqToken in ('<token-A>', '<token-B>')
-| columns lrqToken, elapsedTimeMs, cpuUsageMs, coverBytes, matchCount, outcome
-```
+   ```pq
+   serverHost='scalyr-metalog' tag='queryOutcome' lrqToken in ('<token-A>', '<token-B>')
+   | columns lrqToken, elapsedTimeMs, cpuUsageMs, coverBytes, matchCount, outcome
+   ```
 
 4. **Report medians and spread** separately for client `elapsedMs` and server `elapsedTimeMs` /
    `cpuUsageMs` / `coverBytes`, plus any failures or missing joins. Never infer Summary Service use

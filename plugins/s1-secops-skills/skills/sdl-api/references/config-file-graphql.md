@@ -6,8 +6,6 @@ datatables, automatic lookups, monitors, alerts, and partition rules.
 This is the **canonical** config-file surface. The legacy REST endpoints (`/sdl/api/listFiles`,
 `getFile`, `putFile`) are incomplete, see "Why not REST" below.
 
-Every claim here was verified live against `<console>` on 2026-08-07.
-
 ## Endpoint and authentication
 
 ```text
@@ -26,15 +24,15 @@ Content-Type: application/json
 | Auth scheme | `Bearer`. `ApiToken` returns `unauthenticated`. |
 | Token | A standard console API token, already a JWT. |
 | `?opname=` and `?requestId=` | Optional, correlation only. The server routes on the request body. |
-| `s1-scope` header | **Required in practice on a multi-scope token, and it is NOT ignored.** See "Scope" below. |
+| `s1-scope` header | **Required in practice on a multi-scope token: it filters every listing and read.** See "Scope" below. |
 
 Errors come back as **HTTP 200 with an `errors` array**. Check `errors`, not the status code.
 
 ## Scope
 
-**Corrected 2026-08-17.** An earlier revision of this file said the `s1-scope` header was "ignored, not rejected" on this endpoint. That was wrong and it caused real false negatives: config listings and dashboard reads ARE scope-filtered.
+Config listings and dashboard reads are scope-filtered by the `s1-scope` header. A call at the wrong scope reports live files as absent.
 
-Measured on `<console>`, same token, same query, one header apart. Absolute counts are
+One console, same token, same query, one header apart. Absolute counts are
 per-token (a token scoped to a larger tenant sees more); the *ratio* is the point:
 
 | `S1-Scope` | `configFiles` returned | of which `/dashboards/` |
@@ -43,21 +41,21 @@ per-token (a token scoped to a larger tenant sees more); the *ratio* is the poin
 | `<accountId>` (account) | 113 | 20 |
 | `<accountId>:<siteId>` (site) | **4** | 4 |
 
-A dashboard created at site scope is **invisible** to an account-scoped listing, and `configFile` on its `udoId` reports it absent. So a missing header is not a neutral default; it silently changes which objects exist as far as the caller can tell. Console traffic capture confirms the UI sends `s1-scope` on all 23 SDL GraphQL operations.
+A dashboard created at site scope is **invisible** to an account-scoped listing, and `configFile` on its `udoId` reports it absent. So a missing header is not a neutral default: it changes which objects exist as far as the caller can tell, without an error. Console traffic capture confirms the UI sends `s1-scope` on all 23 SDL GraphQL operations.
 
 Format:
 
 - Account scope: `S1-Scope: <accountId>`
 - Site scope: `S1-Scope: <accountId>:<siteId>`
 
-Ids come from `GET /web/api/v2.1/accounts` and `GET /web/api/v2.1/sites`. Group scope does not exist in SDL: the console silently promotes a Group selection to the Site above it.
+Ids come from `GET /web/api/v2.1/accounts` and `GET /web/api/v2.1/sites`. Group scope does not exist in SDL: the console promotes a Group selection to the Site above it.
 
 **Consequences for correctness, not just visibility:**
 
 1. Absence checks must re-list at the **same** scope as the failed lookup. Disambiguating a site-scoped miss against an account-scoped listing reports a live file as deleted.
 2. The `/dashboards/` duplicate guard must list at the scope of the write, or it will either miss a same-named sibling or block a legitimate create.
 3. "File not found" is always scope-relative. Before concluding an object is gone, re-check at the scope it was created in.
-4. Lookup tables and other config files are per scope. Writing `/datatables/<name>` at account scope and at `<accountId>:<siteId>` creates two independent files (separate versions), each read back at its own scope (verified 2026-10-09). An LRQ `| dataset 'config://datatables/<name>'` or `| lookup` reads the copy named by the `S1-Scope` header, on an account token and a global token alike; a global token with `accountIds` and no header got "does not exist".
+4. Lookup tables and other config files are per scope. Writing `/datatables/<name>` at account scope and at `<accountId>:<siteId>` creates two independent files (separate versions), each read back at its own scope. An LRQ `| dataset 'config://datatables/<name>'` or `| lookup` reads the copy named by the `S1-Scope` header, on an account token and a global token alike; a global token with `accountIds` and no header got "does not exist".
 
 The `sdl_*` MCP tools and the host-only `SDLClient` take an explicit `scope` argument, defaulting to `S1_SCOPE` from the environment or the OS keychain. Passing `scope=None` / `scope: null` deliberately suppresses that default and sends no header, which is what a token-default listing needs.
 
@@ -161,9 +159,9 @@ Update addresses by `udoId` and passes the current `version` as `expectedVersion
 **A delete returning `null` with no `errors` array is SUCCESS.** The deleted object is not echoed
 back. Treating that null as a failure is the most common mistake against this operation.
 
-## Write semantics: the duplicate trap
+## Write semantics: name-addressed writes to dashboards create duplicates
 
-`addConfigFile(name:)` behaves differently by namespace. Both branches verified live:
+`addConfigFile(name:)` behaves differently by namespace:
 
 | Target | `addConfigFile(name:)` on an existing file |
 |---|---|
@@ -173,7 +171,7 @@ back. Treating that null as a failure is the most common mistake against this op
 So: create a dashboard by name once (no `udoId` exists yet), then address it by `udoId` forever
 after.
 
-This is not theoretical. On the live tenant, 1,510 dashboard files carry only 1,254 distinct
+On one tenant, 1,510 dashboard files carry only 1,254 distinct
 names, **256 surplus copies**, including **152 copies of `/dashboards/AI Usage`**, 25 of
 `EDR Data Collection Analysis`, and 21 of `FIM for PCI DSS v4.0.1 Compliance`. Every duplicated
 name is a stock template dashboard; hand-authored names have none. Each install of a template
@@ -181,8 +179,7 @@ creates another file, so a shared tenant accumulates copies over time.
 
 `expectedVersion` is honoured on **both** address forms. A stale value is rejected with
 `{"errors":[{"message":"There are conflicting changes in the file."}],"data":{"addConfigFile":null}}`
-and the stored content is left untouched (verified 2026-08-07 on a name-addressed
-`/datatables/` write). Always pass it on an update; omitting it is last-write-wins.
+and the stored content is left untouched. Always pass it on an update; omitting it is last-write-wins.
 
 ## Client
 
@@ -215,8 +212,6 @@ which `udoId`s already hold that name.
 
 ## The `dashboardsV2` surface (dashboard lifecycle)
 
-**Added 2026-08-17** from a console network capture (280 requests, 23 operations, `<console>`).
-
 The same `POST /sdl/v2/graphql` endpoint carries a second, higher-level surface that the console itself drives. Everything above operates on raw config files; these operations are dashboard-aware.
 
 | Operation | Type | Purpose |
@@ -224,7 +219,7 @@ The same `POST /sdl/v2/graphql` endpoint carries a second, higher-level surface 
 | `dashboardsV2` | query | List dashboards with `access { public users owner }` |
 | `getDashboardV2(id, dashboardName, resolveParameters)` | query | One dashboard incl. tabs, duration, authorship |
 | `createDashboardV2(dashboardName, config, public)` | mutation | Create from a full dashboard-JSON string |
-| `saveDashboardLayout(id, dashboardName, graphs, options, tabName)` | mutation | Save panel POSITIONS of ONE tab (layout only, matched by index; content ignored, panel count must match) |
+| `saveDashboardLayout(id, dashboardName, graphs, options, tabName)` | mutation | Save panel POSITIONS of ONE tab (layout only, matched by index; content is not read, panel count must match) |
 | `shareResource(id, users, scopes)` | mutation | Share with the account or with users |
 | `deleteDashboard(id, dashboardName)` | mutation | Delete; returns a bare boolean |
 
@@ -234,7 +229,7 @@ The same `POST /sdl/v2/graphql` endpoint carries a second, higher-level surface 
 
 - **Creating a dashboard** → `createDashboardV2`. It takes the whole document (`configType`, `duration`, `description`, `tabs[]`) as one `config` string.
 - **Updating a whole dashboard** → `addConfigFile(udoId:, expectedVersion:)`. Only the config-file layer exposes the numeric CAS token.
-- **Moving or resizing panels on one tab** → `saveDashboardLayout`. It saves layout only, matched by array index: titles, markdown and queries in the payload are ignored, a shorter payload changes nothing, and a longer one is refused ("Index 4 out of bounds for length 4"). Live-verified 2026-10-03. To change panel content or add or remove panels, use `addConfigFile` with `expectedVersion`.
+- **Moving or resizing panels on one tab** → `saveDashboardLayout`. It saves layout only, matched by array index: titles, markdown and queries in the payload are not read, a shorter payload changes nothing, and a longer one is refused ("Index 4 out of bounds for length 4"). To change panel content or add or remove panels, use `addConfigFile` with `expectedVersion`.
 - **Anything about sharing or ownership** → `dashboardsV2` / `shareResource`. The config-file layer has no concept of either.
 
 ### Two version fields, do not cross them
@@ -263,7 +258,7 @@ The same `POST /sdl/v2/graphql` endpoint carries a second, higher-level surface 
 
 `tabs[].graphs`, `.parameters`, `.filters` and `.options` come back as **strings**, not objects; the console parses them client-side. `saveDashboardLayout` expects `graphs` shaped `{"graphs":[...]}` **including the wrapper key**, even though the response echoes a bare array.
 
-### Trap: the UI stub-append
+### Pasting JSON into the UI stub
 
 Creating an empty dashboard in the console and pasting JSON into its editor starts from a `{graphs: []}` stub. Pasting *after* the stub instead of replacing it produces `{graphs: []}{...}`, and `addConfigFile` rejects it:
 
@@ -271,11 +266,11 @@ Creating an empty dashboard in the console and pasting JSON into its editor star
 {"errors":[{"path":["addConfigFile"],"details":{"content":"Additional text after JSON object","lineNumber":2,"columnNumber":12},"message":"Content is invalid json"}]}
 ```
 
-The dashboard survives as an empty shell (`configType: "NOT_SPECIFIED"`, `graphs: []`), which looks like a rendering bug rather than a rejected write. `createDashboardV2` cannot hit this class of error; prefer it.
+The dashboard survives as an empty shell (`configType: "NOT_SPECIFIED"`, `graphs: []`) because the write was rejected; check the response for `errors`. `createDashboardV2` cannot hit this class of error; prefer it.
 
 ### Site-level lifecycle, end to end
 
-Create the dashboard in place: call `createDashboardV2` with `S1-Scope: <accountId>:<siteId>` (MCP: `sdl_create_dashboard` with `scope: "<accountId>:<siteId>"`). This is the one documented way to deploy to a site, and it works from an account-scoped service user (verified live 2026-10-08).
+Create the dashboard in place: call `createDashboardV2` with `S1-Scope: <accountId>:<siteId>` (MCP: `sdl_create_dashboard` with `scope: "<accountId>:<siteId>"`). This is the one documented way to deploy to a site, and it works from an account-scoped service user.
 
 Then verify: `dashboardsV2` at the site scope must list it, and at account scope it must be absent. Confirming at only one scope proves nothing.
 
@@ -295,13 +290,13 @@ accepted with one, on others it gets
 `HTTP 403 {"text":"User token not allowed for this endpoint","code":4}` either way. Use the write
 key in both cases.
 
-### `createDashboardV2` gotchas (verified live 2026-08-17)
+### `createDashboardV2` rules
 
 **1. `public` defaults to false, and a private service-user dashboard is invisible to humans.**
 
 `createDashboardV2(dashboardName, config, public)` files the dashboard with `access.owner` set to the *calling identity*. With an API service-account token that is something like `serviceuser-<uuid>@mgmt-<n>.sentinelone.net`, not a person. If `public` is false, the dashboard exists, is readable through the API, and is **invisible in the console to the human operator**, even at the correct scope. It looks exactly like a failed deploy.
 
-Pass `public: true` for anything a person is meant to open. Verified: the same dashboard at the same scope went from invisible to visible in the console purely by recreating it with `public: true`, and every pre-existing dashboard at that site carried `public: true`.
+Pass `public: true` for anything a person is meant to open. The same dashboard at the same scope went from invisible to visible in the console purely by recreating it with `public: true`, and every pre-existing dashboard at that site carried `public: true`.
 
 `shareResource` does **not** flip `public`; the two are independent.
 
@@ -313,4 +308,4 @@ Probed one character class at a time against a live tenant:
 |---|---|
 | letters, digits, space, `-`, `_`, `.`, `/` | `(` `)` `[` `]` `{` `}` `:` `,` `&` `'` `%` `#` |
 
-The failure is `{"errors":[{"message":"Invalid name"}]}` with no indication of which character offended, so a name like `My Dashboard (prod)` fails opaquely. Strip punctuation to spaces or hyphens before creating.
+The failure is `{"errors":[{"message":"Invalid name"}]}` and does not name the character, so a name like `My Dashboard (prod)` fails with that message alone. Strip punctuation to spaces or hyphens before creating.

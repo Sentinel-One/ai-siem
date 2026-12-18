@@ -59,14 +59,14 @@ AD instead of a hand-maintained CSV. Identity assets carry
 `activeCoverage: ["ISPM"]`, `assetEnvironment: "Active Directory"`, and per-object AD attributes
 `privileged`, `adminCount`, `serviceAccount`, `memberOf`, `distinguishedName` (OU), `objectSid`,
 `principalName` / `samAccountName`, and `riskFactors` (for example `["Unresolved Alerts"]`). A privileged
-account such as `IMPERIUM\adm.webb` (`privileged=true`, `adminCount=1`) therefore gets a higher multiplier
+account such as `CORP\adm.jdoe` (`privileged=true`, `adminCount=1`) therefore gets a higher multiplier
 automatically, while a service account is factored down. Without ISPM, fall back to the endpoint surface
 for host context plus a static CSV for the rest. The factor table is refreshed nightly so the multipliers
 track AD changes.
 
 ## Scoring example
 
-A privileged AD user, `IMPERIUM\adm.webb`, picks up a x2.0 multiplier from the AD-sourced factor table.
+A privileged AD user, `CORP\adm.jdoe`, picks up a x2.0 multiplier from the AD-sourced factor table.
 Over one 24h window four contributors fire:
 
 | Contributor | MITRE tactic | base_score | x factor | risk_score |
@@ -77,7 +77,7 @@ Over one 24h window four contributors fire:
 | eventlog_clear | Defense Evasion | 25 | 2.0 | 50 |
 
 Cumulative 24h risk score = **150** across **4 MITRE tactics**, so the user 24h cumulative-score rule
-(threshold 50) fires one HIGH alert bound to `IMPERIUM\adm.webb`, with those four events as the timeline.
+(threshold 50) fires one HIGH alert bound to `CORP\adm.jdoe`, with those four events as the timeline.
 The same four observations on a standard user (x1.0) total 75, over the line but ranked lower; on a service
 account (x0.5) they total 37.5, *below* threshold and intentionally silent. Identical behaviour, different
 outcome, driven by the AD-derived risk factor, which is the core idea of RBA.
@@ -108,7 +108,7 @@ high-risk objects rise and benign noise stays below the line.
 
 ## Validated
 
-Validated on `Okta`-style EDR telemetry: risk index stood up via the ingest endpoint; a real contributor
+Validated on live EDR telemetry: risk index stood up via the ingest endpoint; a real contributor
 produced well-formed risk events; a privileged user's risk factor amplified base 15 to 30; the
 collector flow ran end to end (6/6 actions, ~2.9s) and published clean risk events; and the user
 24h-cumulative incident rule fired a real HIGH UAM alert on an object at score 60 against a threshold

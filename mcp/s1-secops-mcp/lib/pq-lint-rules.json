@@ -1,0 +1,514 @@
+{
+  "generatedFrom": "powerquery/scripts/pq_lint.py",
+  "version": "1.2.3",
+  "rules": {
+    "E_BARE_STAR": {
+      "severity": "error",
+      "message": "A bare * as the initial filter returns HTTP 400 \"Don't understand [*]\".",
+      "fix": "Open with a field filter, such as dataSource.name=*.",
+      "case": "bare-star-initial"
+    },
+    "W_ALL_FIELD_SEARCH": {
+      "severity": "warning",
+      "message": "* contains 'x' searches every field: valid in a hunt, slow, and not valid in PowerQuery Alerts.",
+      "fix": "Name the field.",
+      "case": ""
+    },
+    "E_NULL_EQ": {
+      "severity": "error",
+      "message": "field == null (or = null) in a filter that runs before the first | limit, | group or | lookup returns HTTP 500 \"Illegal value [null]\", on a raw field and on a let field.",
+      "fix": "Absent is !(field = *); present is field = *. A null test is valid inside count() and a let ternary, in a | filter after | limit, | group or | lookup, and on a field a left join produced.",
+      "case": "null-eq-filter-500"
+    },
+    "E_BARE_NEGATION": {
+      "severity": "error",
+      "message": "Bare !field in the initial filter, or as a whole | filter expression, matches every row; !x contains / !x = without parentheses negates the bare field and returns 0 rows.",
+      "fix": "Put the negated predicate in parentheses: !(x contains 'y'), !(field = *).",
+      "case": "bare-bang-initial-every-row"
+    },
+    "E_NOT_IN": {
+      "severity": "error",
+      "message": "Unparenthesised negation: 'x not in (...)' returns 0 rows with one value and HTTP 400 \"Expected )\" with two or more; 'NOT x contains', 'not contains' and 'NOT x = ...' return 0 rows.",
+      "fix": "Use !(x in (...)), !(x contains 'y'), !(x = 'y').",
+      "case": "not-in-silent-zero"
+    },
+    "E_QUERYLANG_1_OPERATOR": {
+      "severity": "error",
+      "message": "A queryLang 1.0 operator in a PowerQuery body is accepted and matches nothing.",
+      "fix": "Use the 2.0 operators: contains:anycase, in:anycase, starts_with, ends_with, matches.",
+      "case": ""
+    },
+    "W_QUERYLANG_1_OPERATOR": {
+      "severity": "warning",
+      "message": "'In (' is the queryLang 1.0 spelling.",
+      "fix": "Write in (...) or in:anycase (...).",
+      "case": ""
+    },
+    "E_COUNT_PRESENCE": {
+      "severity": "error",
+      "message": "count(field = *) and count(!(field = *)) return HTTP 400 \"Don't understand [*]\".",
+      "fix": "Use count(field != null), or count(field == null) for absent.",
+      "case": "count-presence-predicate-rejected"
+    },
+    "E_NOT_STAR": {
+      "severity": "error",
+      "message": "field != * returns HTTP 400.",
+      "fix": "Absent is !(field = *).",
+      "case": "not-star-400"
+    },
+    "W_FILTER_BARE_FIELD": {
+      "severity": "warning",
+      "message": "| filter x with a bare field is a text search and returned 0 rows.",
+      "fix": "Compare it: | filter x = *, | filter x = true.",
+      "case": ""
+    },
+    "E_SHORTCUT_FIELD": {
+      "severity": "error",
+      "message": "Shortcut fields such as #dns or #cmdline are not supported in rule bodies: the rule is auto-disabled with \"Don't understand [#]\".",
+      "fix": "Use the full field name (event.dns.request, tgt.process.cmdline).",
+      "case": ""
+    },
+    "E_ANY_QUOTED_FIELD": {
+      "severity": "error",
+      "message": "A quoted name inside any(...) or all(...) returns HTTP 400 \"Expected )\": the field list takes bare field names only.",
+      "fix": "Write each field name bare: any(actor.email, user.name). For a name with a space, escape the space and leave it unquoted: any(actor.email, Source\\ User) parses.",
+      "case": "any-quoted-field"
+    },
+    "E_INDEXED_ARRAY_QUOTED": {
+      "severity": "error",
+      "message": "A quoted indexed field name ('a[0].b') is read as a string literal and returned as the value.",
+      "fix": "Use the wildcard accessor [*] or the flat parent field.",
+      "case": ""
+    },
+    "E_INDEXED_ARRAY": {
+      "severity": "error",
+      "message": "Indexed array fields ([0]) return HTTP 400 in filters, columns and group by.",
+      "fix": "Use the wildcard accessor [*] or the flat parent field.",
+      "case": "indexed-array-400"
+    },
+    "E_BRACKET_KEY": {
+      "severity": "error",
+      "message": "Bracket key access field['key'] returns HTTP 400 \"Unable to parse the entire query\".",
+      "fix": "Use the flattened field name, or parse the JSON value.",
+      "case": "bracket-key-400"
+    },
+    "E_DOT_QUOTE": {
+      "severity": "error",
+      "message": "Dot-quote sub-field access field.\"key\" in columns, group or let returns HTTP 400.",
+      "fix": "Use the flattened field name. A top-level \"quoted field\" reference is valid.",
+      "case": "dot-quote-columns-400"
+    },
+    "W_DOT_QUOTE": {
+      "severity": "warning",
+      "message": "Dot-quote sub-field access field.\"key\" in a filter parses, but what it matches is not verified.",
+      "fix": "Use the flattened field name.",
+      "case": ""
+    },
+    "E_HEAD": {
+      "severity": "error",
+      "message": "| head is not a command (HTTP 400 \"Unknown command [head]\").",
+      "fix": "Use | limit N.",
+      "case": "head-unknown-command"
+    },
+    "E_SORT_DIRECTION": {
+      "severity": "error",
+      "message": "sort field desc|asc returns HTTP 400.",
+      "fix": "Use | sort -field or | sort field.",
+      "case": "sort-direction-400"
+    },
+    "E_UNKNOWN_FUNCTION": {
+      "severity": "error",
+      "message": "Not a PowerQuery function (HTTP 400 \"Unknown function\").",
+      "fix": "Use a function listed in references/functions-reference.md.",
+      "case": "unknown-function-400"
+    },
+    "E_BACKTICK": {
+      "severity": "error",
+      "message": "Backtick-quoted identifiers return HTTP 400 \"Don't understand [`]\".",
+      "fix": "Write dotted field names bare.",
+      "case": "backtick-400"
+    },
+    "E_COLUMNS_STAR": {
+      "severity": "error",
+      "message": "| columns * returns HTTP 400.",
+      "fix": "Name the columns, or run a LOG query for every field.",
+      "case": "columns-star-rejected"
+    },
+    "E_UNION_POSITION": {
+      "severity": "error",
+      "message": "union and join are only valid as the first command of a pipeline (HTTP 400 \"union can only be used as the first command\").",
+      "fix": "Start the pipeline with | union or | join. Inside a subquery, union first is valid.",
+      "case": "union-not-first-400"
+    },
+    "E_TRANSPOSE_POSITION": {
+      "severity": "error",
+      "message": "transpose must be the last command.",
+      "fix": "Move transpose to the end; trailing // comments are fine.",
+      "case": "transpose-not-last-400"
+    },
+    "E_COMPARE_POSITION": {
+      "severity": "error",
+      "message": "compare must be the last command.",
+      "fix": "Move compare to the end.",
+      "case": "compare-not-last-400"
+    },
+    "E_LET_DUPLICATE": {
+      "severity": "error",
+      "message": "A field is defined in more than one let stage of the same pipeline (HTTP 400 \"duplicate definition\").",
+      "fix": "Use a new name and rename it in columns. The same name in separate union or join branches is valid.",
+      "case": "let-duplicate-400"
+    },
+    "E_HYPHEN_ARITH": {
+      "severity": "error",
+      "message": "A hyphen without spaces next to a name the query used or defined earlier (total-min) returns HTTP 400 \"Identifier is ambiguous\".",
+      "fix": "Add spaces: total - min.",
+      "case": "hyphen-arith-ambiguous"
+    },
+    "W_HYPHEN_FIELD": {
+      "severity": "warning",
+      "message": "Two field names joined by a hyphen without spaces (a.b-c.d), neither used earlier in the query, are read as one field name, which is null when no such field exists.",
+      "fix": "Add spaces to subtract: a.b - c.d.",
+      "case": "hyphen-raw-fields-one-name"
+    },
+    "E_NAMED_SUBQUERY": {
+      "severity": "error",
+      "message": "A named subquery (let name = (... | group ...)) is not supported.",
+      "fix": "Inline the values, use a join, or split the panel.",
+      "case": ""
+    },
+    "E_FIRST_LAST_NO_SORT": {
+      "severity": "error",
+      "message": "first() / last() need an earlier | sort (\"requires a previous sort command\").",
+      "fix": "Add | sort before the group, or use min_by / max_by.",
+      "case": "first-needs-sort"
+    },
+    "E_NOLIMIT_SUBQUERY": {
+      "severity": "error",
+      "message": "| nolimit cannot be combined with a membership subquery.",
+      "fix": "Drop nolimit or the subquery.",
+      "case": ""
+    },
+    "E_ANYCASE_EQ": {
+      "severity": "error",
+      "message": "field =:anycase 'v' returns 0 rows on a populated structured field, without an error.",
+      "fix": "Use field in:anycase ('v').",
+      "case": "anycase-eq-zero-rows"
+    },
+    "W_EDR_FIELD": {
+      "severity": "warning",
+      "message": "Field not populated on SentinelOne EDR telemetry.",
+      "fix": "Use the EDR field named in the message.",
+      "case": "edr-dns-request-field"
+    },
+    "E_BACKSLASH_QUOTE": {
+      "severity": "error",
+      "message": "A string literal never closes: a backslash escapes the character after it, so a literal ending in one backslash escapes its own closing quote (HTTP 400 \"Start quote with no matching end quote\").",
+      "fix": "Double every literal backslash: '\\\\appdata\\\\'.",
+      "case": "trailing-backslash-unterminated"
+    },
+    "W_LITERAL_BACKSLASH": {
+      "severity": "warning",
+      "message": "A single backslash in a literal: the engine reads backslash as an escape (\\\\ is one backslash, a single one before another character is dropped), so the value that reaches the engine is not the path written.",
+      "fix": "Double every literal backslash ('\\\\appdata\\\\'), or use a raw string r'...'.",
+      "case": ""
+    },
+    "E_REGEX_BACKSLASH": {
+      "severity": "error",
+      "message": "A single backslash before a letter, a digit or a regex operator is dropped by the string: \\d reaches the regex as d, \\b as b, \\+ as + and \\- inside [...] as a range, so the regex misses or over-matches without an error.",
+      "fix": "Double every regex backslash ('\\\\d', '\\\\+'), use a raw string r'\\d', or a backslash-free class ([0-9]).",
+      "case": "regex-single-backslash-overmatch"
+    },
+    "W_REGEX_BACKSLASH": {
+      "severity": "warning",
+      "message": "A single backslash before a dot or other punctuation is dropped by the string, so \\. reaches the regex as . (any character) and the pattern can over-match; the result is often the same. \\/, \\: and \\- outside [...] are not flagged: the regex is the same.",
+      "fix": "Double it ('\\\\.') or use a class ([.]).",
+      "case": "regex-lone-dot-is-any-char"
+    },
+    "W_REGEX_DOT": {
+      "severity": "warning",
+      "message": "An unescaped dot between two word characters in a matches pattern matches any character.",
+      "fix": "Write '\\\\.' unless any character is intended.",
+      "case": ""
+    },
+    "E_CONTRADICTION": {
+      "severity": "error",
+      "message": "The initial filter ANDs one field to two different values: no event carries both, so the query returns 0 rows.",
+      "fix": "Use in (...) for either value, or a correlation rule for a sequence.",
+      "case": ""
+    },
+    "W_SEVERITY_FIELD": {
+      "severity": "warning",
+      "message": "The alert, vulnerability, misconfiguration, asset and Identity streams have no plain severity field (it is severity_).",
+      "fix": "Use severity_id (numeric) or severity_.",
+      "case": ""
+    },
+    "W_CASE_LITERAL": {
+      "severity": "warning",
+      "message": "Hash or IP literal in the query: indicators belong in a lookup or the IOC store, not a detection body.",
+      "fix": "Move indicators to a lookup table or the IOC store.",
+      "case": ""
+    },
+    "W_WRITE_COMMAND": {
+      "severity": "warning",
+      "message": "A write command changes tenant state (savelookup writes a lookup table).",
+      "fix": "Keep read-only queries free of write commands.",
+      "case": ""
+    },
+    "I_PLACEHOLDER": {
+      "severity": "info",
+      "message": "Template placeholder (<X> or an upper-case %X%): replace it before running.",
+      "fix": "Substitute the real value.",
+      "case": ""
+    },
+    "E_EVENTS_PIPE": {
+      "severity": "error",
+      "message": "Single-event, correlation sub-query and First Seen bodies are one filter expression; pipes are not allowed.",
+      "fix": "Use a scheduled rule for pipelines.",
+      "case": ""
+    },
+    "E_SUBQUERY_TOO_LONG": {
+      "severity": "error",
+      "message": "A correlation sub-query is at most 8192 characters.",
+      "fix": "Shorten the sub-query or split it into two.",
+      "case": ""
+    },
+    "W_SUBQUERY_LEADING_NOT": {
+      "severity": "warning",
+      "message": "A correlation sub-query that opens with ! is accepted and misbehaves.",
+      "fix": "Open with a positive predicate and put the negation after it.",
+      "case": ""
+    },
+    "E_SCHEDULED_NO_GROUP": {
+      "severity": "error",
+      "message": "Pipe commands with no | group are rejected (\"must include a 'group' command\").",
+      "fix": "Add | group hits=count() by <entity>, or use a bare filter with no pipes.",
+      "case": ""
+    },
+    "W_SCHEDULED_BARE_FILTER": {
+      "severity": "warning",
+      "message": "A bare-filter scheduled body is valid, but its threshold counts matching events and the alert carries no entity column.",
+      "fix": "Group by the entity if analysts need to pivot from the alert.",
+      "case": ""
+    },
+    "E_SCHEDULED_TIME_FN": {
+      "severity": "error",
+      "message": "now(), querystart(), queryend() and queryspan() before the first group are rejected.",
+      "fix": "Move them after the first | group.",
+      "case": ""
+    },
+    "E_SCHEDULED_LOOKUP_TYPE": {
+      "severity": "error",
+      "message": "A =:cidr or =:wildcard lookup before the first group is rejected.",
+      "fix": "Move the lookup after the first | group.",
+      "case": ""
+    },
+    "E_TIMEBUCKET_SMALL": {
+      "severity": "error",
+      "message": "timebucket under 30 seconds is rejected in a scheduled rule.",
+      "fix": "Use timebucket('30s') or longer.",
+      "case": ""
+    },
+    "E_SCHEDULED_NOLIMIT": {
+      "severity": "error",
+      "message": "nolimit is not allowed in a scheduled rule body.",
+      "fix": "Remove | nolimit.",
+      "case": ""
+    },
+    "W_UNION_BRANCH_GROUP": {
+      "severity": "warning",
+      "message": "A | group after | union sees only the columns the union branches output (only timestamp and message without a group or columns stage): a missing key gives HTTP 400 \"undefined field\".",
+      "fix": "End each branch with | columns or | group that outputs every key the later group uses.",
+      "case": "union-ungrouped-branch-undefined-field"
+    },
+    "W_JOIN_UNION_GROUP": {
+      "severity": "warning",
+      "message": "When the query aggregates, every sub-query inside a join or union needs its own | group.",
+      "fix": "Group each side.",
+      "case": ""
+    },
+    "W_NUMBER_CAST": {
+      "severity": "warning",
+      "message": "A column first ingested as text stays text: sum/avg/max/min then return NaN and thresholds fail.",
+      "fix": "Wrap numeric fields: sum(number(x)).",
+      "case": ""
+    },
+    "W_POST_GROUP_QUOTED_NUMBER": {
+      "severity": "warning",
+      "message": "After a group, a quoted number is not converted: on a numeric column | filter p = '8652' returned 0 rows and != kept every row. Before the first group the same comparison converts.",
+      "fix": "Write the number unquoted: | filter p = 8652. Keep the quotes only when the column holds text.",
+      "case": "post-group-comparison-is-strict"
+    },
+    "W_AGG_QUOTED_NUMBER": {
+      "severity": "warning",
+      "message": "Inside count(), a quoted number is not converted: on a numeric field count(pid = '8652') and count(pid > '0') returned 0 and count(pid != '8652') counted every row. in ('8652') converts, and so does the same comparison in the initial filter or a | filter before the first group.",
+      "fix": "Write the number unquoted: count(pid = 8652). Keep the quotes only when the field holds text.",
+      "case": "agg-quoted-number-zero"
+    },
+    "W_LET_QUOTED_NUMBER": {
+      "severity": "warning",
+      "message": "A number computed by let is not converted: after let x = number(pid) (also len(), arithmetic or a number literal), | filter x > '0' returned 0 rows and x != '5' kept every row. A let that only copies a field (let p = pid) converts.",
+      "fix": "Write the number unquoted: | filter x > 0.",
+      "case": "let-computed-quoted-number"
+    },
+    "W_METERING_ROWS": {
+      "severity": "warning",
+      "message": "Ingest-metering rows (tag='logVolume') share the dataSource.name and inflate counts.",
+      "fix": "Add tag != 'logVolume' to the initial filter.",
+      "case": ""
+    },
+    "W_GROUP_NO_ENTITY": {
+      "severity": "warning",
+      "message": "Grouping by dataSource.name alone gives no entity: one alert for the whole source.",
+      "fix": "Group by a user, host, IP or hash column.",
+      "case": ""
+    },
+    "E_QUERY_TOO_LONG": {
+      "severity": "error",
+      "message": "Scheduled query longer than 32768 characters.",
+      "fix": "Shorten the query, or move long value lists into a lookup table.",
+      "case": ""
+    },
+    "E_SCHEDULED_UNSUPPORTED": {
+      "severity": "error",
+      "message": "Leading | dataset / | datasource or | savelookup is not a scheduled-rule body.",
+      "fix": "Use a Hyperautomation watchdog.",
+      "case": ""
+    },
+    "PERF_OR_CONTAINS": {
+      "severity": "perf",
+      "message": "OR-chained contains on the same field.",
+      "fix": "Use field contains ('a', 'b').",
+      "case": ""
+    },
+    "PERF_ARRAY_AGG_CAP": {
+      "severity": "perf",
+      "message": "array_agg / array_agg_distinct with no element cap.",
+      "fix": "Pass a limit: array_agg_distinct(field, 20).",
+      "case": ""
+    },
+    "PERF_FORMAT_BEFORE_GROUP": {
+      "severity": "perf",
+      "message": "format() runs per row before | group.",
+      "fix": "Format after group / limit.",
+      "case": ""
+    },
+    "PERF_ALL_FIELD_OR": {
+      "severity": "perf",
+      "message": "All-field * contains / * matches inside an OR branch widens the whole scan.",
+      "fix": "Name the field.",
+      "case": ""
+    },
+    "PERF_TOP_ENTITY": {
+      "severity": "perf",
+      "message": "| top on an entity datasource loses pushdown and can stall.",
+      "fix": "Use | group ... | sort -n | limit N.",
+      "case": ""
+    },
+    "PERF_REGEX_ALIAS": {
+      "severity": "perf",
+      "message": "The regex operator is an undocumented alias.",
+      "fix": "Use matches, or contains for literals.",
+      "case": ""
+    },
+    "SUM_NO_GROUP": {
+      "severity": "summary",
+      "message": "No | group: ungrouped queries cannot use Summary Service.",
+      "fix": "Aggregate with | group if the panel should be pre-aggregated.",
+      "case": ""
+    },
+    "SUM_RAW_TIMESTAMP": {
+      "severity": "summary",
+      "message": "Raw timestamp in the first group by blocks Summary Service.",
+      "fix": "Bucket with timebucket(...).",
+      "case": ""
+    },
+    "SUM_SMALL_BUCKET": {
+      "severity": "summary",
+      "message": "First timebucket finer than 30s blocks Summary Service.",
+      "fix": "Use 30s or coarser.",
+      "case": ""
+    },
+    "SUM_TIME_FN": {
+      "severity": "summary",
+      "message": "now() / query*() before or inside the first group blocks Summary Service.",
+      "fix": "Move the time function after the first group.",
+      "case": ""
+    },
+    "SUM_PARSE_NO_FILTER": {
+      "severity": "summary",
+      "message": "| parse before the first group with no selective initial filter blocks Summary Service.",
+      "fix": "Add a selective initial filter before | parse.",
+      "case": ""
+    },
+    "SUM_JOIN": {
+      "severity": "summary",
+      "message": "| join blocks Summary Service.",
+      "fix": "Accept the slower panel, or precompute the joined side into a lookup table.",
+      "case": ""
+    },
+    "SUM_SUBQUERY": {
+      "severity": "summary",
+      "message": "A membership subquery blocks Summary Service.",
+      "fix": "Accept the slower panel, or precompute the list into a lookup table.",
+      "case": ""
+    },
+    "SUM_COMPARE": {
+      "severity": "summary",
+      "message": "| compare blocks Summary Service.",
+      "fix": "Accept the slower panel, or chart two windows side by side.",
+      "case": ""
+    }
+  },
+  "unknownFunctions": {
+    "round": "floor(x*10+0.5)/10",
+    "count_distinct": "estimate_distinct(x)",
+    "lowercase": "lower(x)",
+    "uppercase": "upper(x)",
+    "day_of_week": "strftime(ts, '%a')",
+    "replace_all": "replace(x, regex, repl)",
+    "contains_any": "f contains ('a', 'b')",
+    "coalesce": "a ? a : b",
+    "ifnull": "a ? a : b",
+    "percentile": "p50(x) / p95(x) / p99(x)",
+    "formatdate": "strftime(ts)",
+    "formattime": "strftime(ts)",
+    "floor_time": "timebucket(unit) in group by",
+    "date_trunc": "timebucket(unit)",
+    "date_format": "strftime(ts, pattern)",
+    "bin": "timebucket('1h')",
+    "substring": "substr(x, start[, len])",
+    "net_incidr": "net_ipsubnet(ip, cidr)",
+    "count_if": "count(predicate)",
+    "countif": "count(predicate)"
+  },
+  "edrFields": [
+    {
+      "pattern": "(?<![\\w.])dns\\.(?:request|response)\\b",
+      "flags": "",
+      "message": "dns.request / dns.response are not populated on EDR telemetry: use event.dns.request / event.dns.response."
+    },
+    {
+      "pattern": "\\bregistry\\.valueName\\b",
+      "flags": "",
+      "message": "registry.valueName is not populated on EDR telemetry: the value name is the last segment of registry.keyPath."
+    },
+    {
+      "pattern": "\\btgt\\.process\\.image\\.originalFileName\\b",
+      "flags": "",
+      "message": "tgt.process.image.originalFileName is not populated on EDR process events: match tgt.process.name or tgt.process.displayName."
+    },
+    {
+      "pattern": "event\\.category\\s*=+\\s*['\\\"]network['\\\"]",
+      "flags": "i",
+      "message": "EDR telemetry has no network category: use ip, dns or url."
+    }
+  ],
+  "writeCommands": [
+    "savelookup",
+    "deletelookup",
+    "appendlookup",
+    "outputlookup",
+    "writelookup",
+    "savedataset"
+  ]
+}

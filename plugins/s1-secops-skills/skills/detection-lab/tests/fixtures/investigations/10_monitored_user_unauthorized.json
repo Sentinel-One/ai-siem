@@ -1,0 +1,50 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "10_monitored_user_unauthorized",
+ "description": "A monitored user with no recorded case authorization: nothing is selected",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-MONITORED_US",
+   "type": "monitored_user",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": true
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "monitored_user"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {}
+ },
+ "rounds": []
+}

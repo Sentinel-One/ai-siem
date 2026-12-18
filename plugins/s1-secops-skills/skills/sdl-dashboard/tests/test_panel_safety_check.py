@@ -6,7 +6,7 @@ Run: python3 -m unittest discover -s sdl-dashboard/tests -v
 
 Stdlib only, no tenant and no credentials.
 
-Why S01/S02 exist, measured on <console> 2026-08-17 for site Metacortex
+Why S01/S02 exist, measured on <console> 2026-08-17 for site Example
 (id 9876543210987654321):
 
     site.id='9876543210987654321'                    -> 60,410 events
@@ -129,12 +129,12 @@ class TestS01SiteScopeMissing(unittest.TestCase):
 
 class TestS02SiteNameAsScope(unittest.TestCase):
     def test_flags_site_name_equality_filter(self):
-        d = dash(number("site.name='Metacortex' | group c=count() | limit 1"))
+        d = dash(number("site.name='Example' | group c=count() | limit 1"))
         issues = psc.check(d, [])
         self.assertIn("S02", ids(issues))
 
     def test_message_explains_the_dropped_records(self):
-        d = dash(number("site.name='Metacortex' | group c=count() | limit 1"))
+        d = dash(number("site.name='Example' | group c=count() | limit 1"))
         msg = [i[2] for i in psc.check(d, []) if i[0] == "S02"][0]
         self.assertIn("site.id", msg)
         self.assertIn("alert", msg)
@@ -145,7 +145,7 @@ class TestS02SiteNameAsScope(unittest.TestCase):
 
     def test_not_flagged_when_site_id_is_also_present(self):
         # site.name as a display/grouping column alongside a site.id filter is fine.
-        d = dash(number(f"site.id='{SITE_ID}' site.name='Metacortex' | group c=count() | limit 1"))
+        d = dash(number(f"site.id='{SITE_ID}' site.name='Example' | group c=count() | limit 1"))
         self.assertNotIn("S02", ids(psc.check(d, [])))
 
     def test_grouping_by_site_name_is_not_a_scope_filter(self):
@@ -153,11 +153,11 @@ class TestS02SiteNameAsScope(unittest.TestCase):
         self.assertNotIn("S02", ids(psc.check(d, [])))
 
     def test_S02_fires_independently_of_site_id_argument(self):
-        d = dash(number("site.name='Metacortex' | group c=count() | limit 1"))
+        d = dash(number("site.name='Example' | group c=count() | limit 1"))
         self.assertIn("S02", ids(psc.check(d, [], site_id=None)))
 
     def test_S02_is_ignorable(self):
-        d = dash(number("site.name='Metacortex' | group c=count() | limit 1"))
+        d = dash(number("site.name='Example' | group c=count() | limit 1"))
         self.assertNotIn("S02", ids(psc.check(d, ["S02"])))
 
 

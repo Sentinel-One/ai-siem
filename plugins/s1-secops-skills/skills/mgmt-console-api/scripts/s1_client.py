@@ -73,7 +73,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tupl
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.12"
+USER_AGENT = "s1-secops-skills/1.4.13"
 
 try:
     import requests
@@ -107,11 +107,11 @@ _keystore = _import_keystore()
 
 # ─── isLegacy=false safety net ────────────────────────────────────────────
 #
-# GET /cloud-detection/rules silently drops queryType="scheduled" PowerQuery
-# rules unless isLegacy=false is on the query string. There is no error and
-# no warning: the response just lies by omission. This is the #1 way
-# "list my scheduled detections" returns 0 when scheduled rules actually
-# exist. Auto-inject the parameter so callers cannot forget. Honors an
+# GET /cloud-detection/rules returns only events-type rules unless
+# isLegacy=false is on the query string; queryType="scheduled" PowerQuery
+# rules are listed only with it. Without the parameter, "list my scheduled
+# detections" returns 0 when scheduled rules exist. Auto-inject the parameter
+# so callers cannot forget. Honors an
 # explicit override if the caller already set isLegacy in params.
 #
 # Mirrors normalizeS1ApiGetParams in s1-secops-mcp/tools/mgmt-console.js;

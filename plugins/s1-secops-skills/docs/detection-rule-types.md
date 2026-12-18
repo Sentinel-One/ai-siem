@@ -2,16 +2,16 @@
 
 There are five ways to build a detection. Four are Custom Detection (STAR) rule types, created at
 the same endpoint, `POST /web/api/v2.1/cloud-detection/rules`, with `queryLang: "2.0"`, and listed
-with `isLegacy=false` (omit that param and scheduled and correlation rules are silently dropped from
-the list). They differ in where the detection logic lives and what language it uses.
+with `isLegacy=false` (without that param the list holds legacy rules only, with no scheduled or
+correlation rules). They differ in where the detection logic lives and what language it uses.
 
 The fifth, the **HA watchdog**, is not a rule. It is a Hyperautomation workflow that runs the query
 itself and raises the alert itself, and it exists for the PowerQuery a scheduled rule will not
-accept. It is a fully supported option, not a workaround: the UEBA SILENT and DORMANT detections and
+accept. It is a fully supported option: the UEBA SILENT and DORMANT detections and
 ingest-health monitoring all ship as watchdogs.
 
-Everything here is tenant-validated (2026-06-24). The
-authoring reference with full request bodies and gotchas is in the PowerQuery skill:
+Everything here is validated on a live tenant. The
+authoring reference with full request bodies and error fixes is in the PowerQuery skill:
 [`powerquery/references/detection-rules.md`](../skills/powerquery/references/detection-rules.md).
 For making the alert bind a real Target Asset, see
 [detection-asset-binding.md](./detection-asset-binding.md).
@@ -98,7 +98,7 @@ hardcode an inline negative list: `AND NOT (src.process.user in:anycase ('domain
 
 - `entity`: the key events are correlated by. Built-in API values `user`, `ip`, `process`, `storyline` and `none` are tenant-confirmed; `custom` keys on field paths you choose (below).
 - `matchInOrder`: `false` = sub-queries can match in any order; `true` = ordered sequence (sub-query 1, then 2, and so on).
-- `timeWindow.windowMinutes`: the correlation window, one of `10`, `30`, `60`, `240`, `480`, `720`. Use 60 unless the threat's tempo says otherwise, and always send it (a rule created without it stored 480).
+- `timeWindow.windowMinutes`: the correlation window, one of `10`, `30`, `60`, `240`, `480`, `720`. Use 60 unless the threat's tempo says otherwise, and always send it (a rule created without it stores 480).
 - `subQueries[]`: 1 to 10 entries, each `{ "matchesRequired": N, "subQuery": "<boolean S1QL, no pipes>" }`, at most 8,192 characters per sub-query. One sub-query with `matchesRequired: N` (N of 2 or more) is a threshold detection (N of the same event by entity within the window). Multiple sub-queries form a multi-stage or sequence detection.
 
 **Custom correlation entities** (`entity: "custom"`; Entity type **Custom** in the console) take
@@ -153,10 +153,9 @@ Built-in entity field sets, the full rejection table and troubleshooting:
 }
 ```
 
-Validated 2026-06-24: a single-subQuery correlation (`entity:"user"`, `matchInOrder:false`,
-`windowMinutes:60`, `matchesRequired:2`) was accepted (created as Draft, then deleted). The existing
-"Abnormal Spike in SSH Login Failures" rule on the tenant uses two sub-queries with
-`matchesRequired:500` each over a 60-minute window.
+A single-subQuery correlation (`entity:"user"`, `matchInOrder:false`, `windowMinutes:60`,
+`matchesRequired:2`) is accepted and created as Draft. Two sub-queries with `matchesRequired:500`
+each over a 60-minute window are also valid.
 
 ## 3. Scheduled (`queryType: "scheduled"`)
 

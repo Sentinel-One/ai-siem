@@ -1,0 +1,65 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "03_salesforce_export",
+ "description": "Salesforce export: expands to network and cloud-storage activity; Salesforce ingestion is delayed",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-SALESFORCE_E",
+   "type": "salesforce_export",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "salesforce_export"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {
+   "salesforce": {
+    "status": "LIVE",
+    "lagSeconds": 30000
+   }
+  }
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "sfdc_export",
+     "rows": 3,
+     "finding": "synthetic: report exports in the window"
+    }
+   ]
+  }
+ ]
+}

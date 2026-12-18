@@ -83,6 +83,8 @@ test('addSiteFilter: leading pipe, filter with OR, LOG filter, and refusal for |
   assert.equal(addSiteFilter("x | y", null).applied, false);
   // A pipe inside quotes is not the first top-level pipe.
   assert.equal(addSiteFilter("msg contains 'a|b' | limit 1", S).query, `site.id='${S}' and (msg contains 'a|b'\n) | limit 1`);
+  // A pipe inside a // comment is not a stage.
+  assert.equal(addSiteFilter("a=1 // note | filter false\n| limit 1", S).query, `site.id='${S}' and (a=1 // note | filter false\n) | limit 1`);
   assert.throws(() => addSiteFilter('| x', "1' or '1"), /numeric/);
 });
 

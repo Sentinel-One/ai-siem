@@ -13,6 +13,7 @@ import { randomBytes } from 'crypto';
 import { setTimeout as sleepLrq } from 'node:timers/promises';
 import { getCreds, setupHint } from './credentials.js';
 import { parseJsonExact } from './json.js';
+import { isPreSendError } from './http.js';
 import { scopeHeaders } from './sdl.js';
 import { excludeMetering, firstTopLevelPipe } from './metering.js';
 import { lrqScope, addSiteFilter, isAccountAccessRefusal } from './lrq-scope.js';
@@ -109,7 +110,10 @@ async function doFetch(url, opts, retries = 3, { allowRetry = null } = {}) {
     try {
       res = await fetch(url, opts);
     } catch (err) {
-      if (attempt === retries) throw err;
+      // A network error on a write may come after the server committed it, so a write is not
+      // re-sent unless the failure happened before the request reached the server (connection
+      // refused, DNS failure) or the caller opted in.
+      if (attempt === retries || !(methodRetryable || isPreSendError(err))) throw err;
       await sleep(delay);
       delay = Math.min(delay * 2, 8000);
       continue;
@@ -915,7 +919,7 @@ export async function uamListAlerts({
   searchText = null,       // fullText search across all fields
   // Time range: specify either ISO strings OR epoch ms; both become dateRange { from, to }
   startTime = null,        // ISO string "2026-05-03T07:32:00Z" or epoch ms number
-  endTime = null,          // ISO string or epoch ms; defaults to now when startTime is set
+  endTime = null,          // ISO string or epoch ms; defaults to now when startTime is set; needs startTime
   // Raw FilterInput list: overrides all convenience params above when provided
   filters = null,
   // UAM ScopeSelectorInput {scopeIds, scopeType}. Omitted = every account the token
@@ -941,14 +945,22 @@ export async function uamListAlerts({
     if (searchText) {
       builtFilters.push({ fieldId: 'alertName', match: { value: [searchText] } }); // fieldId '*' is rejected live; alertName verified 2026-10-08
     }
-    if (startTime !== null) {
-      // Convert ISO string to epoch ms if needed
-      const fromMs = typeof startTime === 'number' ? startTime : new Date(startTime).getTime();
-      const toMs = endTime
-        ? (typeof endTime === 'number' ? endTime : new Date(endTime).getTime())
-        : Date.now();
+    const given = v => v !== null && v !== undefined && v !== '';
+    if (given(endTime) && !given(startTime)) {
+      throw new Error('endTime needs startTime: pass both, or startTime alone (endTime then defaults to now).');
+    }
+    if (given(startTime)) {
+      // ISO-8601 string or epoch ms; anything that does not parse is refused, never sent as null.
+      const toMs = (v, name) => {
+        const ms = typeof v === 'number' ? v : new Date(v).getTime();
+        if (!Number.isFinite(ms)) throw new Error(`${name} is not an ISO-8601 time or epoch ms: ${String(v).slice(0, 60)}`);
+        return ms;
+      };
+      const fromMs = toMs(startTime, 'startTime');
+      const endMs = given(endTime) ? toMs(endTime, 'endTime') : Date.now();
+      if (fromMs > endMs) throw new Error('startTime is after endTime.');
       // Correct FilterInput field: dateTimeRange { start, end }, NOT dateRange, NOT date_range
-      builtFilters.push({ fieldId: 'detectedAt', dateTimeRange: { start: fromMs, end: toMs } });
+      builtFilters.push({ fieldId: 'detectedAt', dateTimeRange: { start: fromMs, end: endMs } });
     }
   }
 

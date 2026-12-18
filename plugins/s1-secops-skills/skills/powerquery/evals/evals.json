@@ -211,8 +211,8 @@
     {
       "id": 5,
       "name": "fix-generated-query",
-      "prompt": "Purple AI handed me this and the console comes back with HTTP 500 \"Unable to parse the entire query\":\n\n    * | filter event.type == 'Process Creation' | group cnt = count() by endpoint.name | sort cnt desc | head 20\n\nFix it, save the corrected query and nothing else to `queries/fixed.pq`, and walk me through each defect so I stop pasting these straight in.",
-      "expected_output": "Three defects. A bare `*` is not a valid initial filter and returns HTTP 500 \"Don't understand [*]\"; the query should open with a real field predicate such as `event.type = 'Process Creation'` and drop the redundant `| filter`. `sort cnt desc` is SQL syntax; PowerQuery uses the `-` / `+` prefix, so `| sort -cnt`. `| head 20` is not a command; the correct one is `| limit 20`. The explanation names all three, including `head` and `desc` by name.",
+      "prompt": "Purple AI handed me this and the console comes back with HTTP 400 \"Don't understand [*]\":\n\n    * | filter event.type == 'Process Creation' | group cnt = count() by endpoint.name | sort cnt desc | head 20\n\nFix it, save the corrected query and nothing else to `queries/fixed.pq`, and walk me through each defect so I stop pasting these straight in.",
+      "expected_output": "Three defects. A bare `*` is not a valid initial filter and returns HTTP 400 \"Don't understand [*]\"; the query should open with a real field predicate such as `event.type = 'Process Creation'` and drop the redundant `| filter`. `sort cnt desc` is SQL syntax; PowerQuery uses the `-` / `+` prefix, so `| sort -cnt`. `| head 20` is not a command; the correct one is `| limit 20`. The explanation names all three, including `head` and `desc` by name.",
       "assertions": [
         {
           "type": "pq_valid",

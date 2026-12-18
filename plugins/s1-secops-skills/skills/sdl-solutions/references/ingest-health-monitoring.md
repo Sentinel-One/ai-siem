@@ -17,9 +17,9 @@ sdl-dashboard, hyperautomation, sdl-api, mgmt-console-api. Full queries: the ing
 
 Per-device z-score vs the device's 7-day hour-of-day seasonal baseline, refreshed daily by an HA
 flow: `z = (current_hour - expected_for_hour_of_day) / sigma_for_hour_of_day`. Spike z>=+3, drop z<=-3.
-(2026-07-29 fix: sigma is computed per (source, device, hour-of-day) over the same 7 hourly samples
-as the expectation and stored in the same baseline row; the earlier pooled per-device sigma mixed all
-24 hours and systematically understated z for diurnal devices. PENDING: validate on demo tenant.)
+Sigma is computed per (source, device, hour-of-day) over the same 7 hourly samples as the
+expectation and stored in the same baseline row. A pooled per-device sigma would mix all 24 hours
+and understate z for diurnal devices.
 
 Device identity coalesce (one key for all source types, falls back to source):
 `device = device.name ? ... : endpoint.name ? ... : agent.uuid ? ... : src_endpoint.hostname ? ... :
@@ -89,7 +89,7 @@ Mechanics:
   CSV. The shipped template pre-populates those internal streams; keep or trim per tenant.
 - Scheduled detection rules accept the anti-join (`lookup ... by value =:anycase ... | filter excl = null`);
   `=` and `=:anycase` are the supported operators.
-- CSV gotcha: a value containing a comma needs double-quotes; spaces do not (`Microsoft O365` is one value).
+- CSV quoting: a value containing a comma needs double-quotes; spaces do not (`Microsoft O365` is one value).
   `sdl_get_file` reflows the CSV for display, that is cosmetic; the stored table parses correctly.
 - Create the CSV BEFORE deploying anything that references it, or `lookup ... from ingestHealthExclusions.csv`
   errors "file not found".
@@ -117,14 +117,14 @@ Mechanics:
    Health'` -> send_email). Core actions only; activate directly.
 6. Dashboard: put_file `assets/ingesthealth_dashboard.template.json` -> `/dashboards/Ingest Health Monitoring`.
 7. Publish + test E2E with run-now + prompt the user: publish each imported flow to a Shared Draft so it
-   is visible (`POST .../workflows/{id}/publish?siteIds=<id>`, see Gotchas), bind "SentinelOne SDL"
+   is visible (`POST .../workflows/{id}/publish?siteIds=<id>`, see Known constraints), bind "SentinelOne SDL"
    (Bearer), activate the flows, then
    `POST .../workflow-execution/manual/{id}/{version}?accountIds=<acct>` each flow and poll
    `GET .../workflow-execution/{exec_id}` to `Completed` with `error_actions:[]`. Confirm the tables wrote
    (`| dataset 'config://datatables/ingestHealthBaseline' | group count()`), the dashboard renders, and a
    detection alert is present. Always prompt the user to run this E2E check after a deploy.
 
-## Gotchas (tenant-validated)
+## Known constraints
 
 - A Linux or Container endpoint whose EDR event volume drops without the agent going offline may be
   matched by an event collection filter (console: Policies and settings > Event control), which drops
@@ -137,8 +137,8 @@ Mechanics:
   not `by devkey = devkey`) or the rule parser errors "Expected ')'".
 - Work in `group`: `avg, stddev, p10/p90/p95/p99/p999, pct(N,x), median, sum, count, max_by,
   oldest/newest, overall_max/min`; also `format, simpledateformat, number, sqrt`.
-- `replace_all()` absent (use `replace`). `count(<predicate>)` is valid and counts matching rows
-  (live-verified 2026-07-29); only `count(field=*)` errors -> use `sum((field?1:0))` for presence counts.
+- `replace_all()` absent (use `replace`). `count(<predicate>)` is valid and counts matching rows;
+  only `count(field=*)` errors -> use `sum((field?1:0))` for presence counts.
 - No transpose on `dataSource.name`/`device` (spaces); use honeycomb / single-series / grouped_data.
 - A second `group` cannot reference a field renamed in the first; after `by source = dataSource.name`
   use `by source`.
@@ -155,7 +155,7 @@ Mechanics:
 - HA LRQ is async AND the query id is ephemeral. Every flow LRQ (`POST /sdl/v2/api/queries`, both
   savelookups and the watchdog anti-join) must launch -> capture `body.id` + `X-Dataset-Query-Forward-Tag`
   -> POLL LOOP {poll(GET) -> `stepsCompleted = stepsTotal`? break : delay ~5s, cap ~60}. The done-condition
-  field is `stepsTotal` (live-verified 2026-07-29 by dumping a raw poll body: it carries BOTH `stepsTotal`
+  field is `stepsTotal` (a raw poll body carries BOTH `stepsTotal`
   and `totalSteps`, equal; either works, use `stepsTotal` for consistency with pq.py and the SDL docs).
   A long fixed wait 404s (id expired); reading `body.data` off the launch
   is always null. Actions that consume a poll result must live INSIDE the loop (loop-scoped outputs are
@@ -172,19 +172,17 @@ Add this as `references/ingest-health-monitoring.md`, tokenized templates in `as
 {{FLOOR_HR}} {{STAT_HRS}} {{STAT_EV}} {{CONTINUITY_H}} {{DRIFT}} {{START_AT}}`), a catalog row, and
 trigger terms in the frontmatter.
 
-`{{START_AT}}` format (bisected live 2026-08-01 on two otherwise-identical copies): the
+`{{START_AT}}` format: the
 scheduler requires millisecond-precision ISO-8601, e.g. `2026-08-02T00:00:00.000Z`. With
 `"tz": "UTC"` present in the interval `schedule_value` entry (as shipped), the millisecond
-form activated with HTTP 204 while the plain `2026-08-02T00:00:00Z` form still imported and
-published cleanly but failed activation with HTTP 500. The 500 is therefore caused by the
-missing milliseconds alone; carrying `tz` does not compensate for a millisecond-less
-`start_at`. Keep `"tz": "UTC"` in the template and always render `{{START_AT}}` with
+form activates with HTTP 204. The plain `2026-08-02T00:00:00Z` form imports and publishes,
+but activation returns HTTP 500 because the milliseconds are missing; carrying `tz` does not
+make a millisecond-less `start_at` valid. Keep `"tz": "UTC"` in the template and always render `{{START_AT}}` with
 milliseconds.
 
 ## Example alert emails
 
-Real Watchdog alert emails from the demo tenant (hourly runs, 2026-07-31 and 2026-08-01).
-Both show the two-table layout: source-level silent sources and device-level silent devices,
+Two Watchdog alert emails from hourly runs. Both show the two-table layout: source-level silent sources and device-level silent devices,
 each row carrying the 7-day avg events/hr, active hours out of 168, and 7-day volume that
 justify the alert. Note how device-level granularity isolates a single silent FortiGate
 serial while the rest of the source keeps flowing.
@@ -207,9 +205,9 @@ Not fully tested (needs the console or a live cycle):
 - End-to-end HA flow execution and email delivery: the Baseline Builder and Watchdog flows need the
   "SentinelOne SDL" (Bearer) connection bound and activation in the console; the Watchdog counts poll
   result rows via `Function.JQ(poll-slug.body.data.values, "length", true)` (the raw LRQ response has no
-  `totalRows` field). Validated 2026-06-25 end to end via run-now: both flows Completed, `error_actions:[]`.
-  Email DELIVERY confirmed 2026-08-01: operator received the hourly Watchdog alert mails in the inbox
-  (see Example alert emails above).
+  `totalRows` field). A run-now end to end takes both flows to Completed with `error_actions:[]`,
+  and the hourly Watchdog alert mails reach the inbox (see Example alert emails above).
+- The per-(source, device, hour-of-day) sigma over a full live baseline cycle.
 - Detection alerts firing on the next evaluation (rules go Active within ~1 hour, then run on the
   interval) and the Alert Notifier emailing.
 - Dashboard rendering at very wide time windows: heavy full-scan volume/parser panels can hit

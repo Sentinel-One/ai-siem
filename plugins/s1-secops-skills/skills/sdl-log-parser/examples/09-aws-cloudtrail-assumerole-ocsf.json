@@ -27,7 +27,7 @@
   //   2. Rename/copy into OCSF dotted names inside a single v1
   //      mappings block. Dotted source keys (e.g. `user.email`) stay
   //      FLAT under `unmapped.*`: reference them literally, do NOT
-  //      escape the dots (tenant-validated April 2026).
+  //      escape the dots.
   //   3. Emit reserved-field-safe severity via `severity_id` only
   //      (OCSF string labels collide with SDL's reserved `severity`).
   // -----------------------------------------------------------
@@ -59,8 +59,8 @@
       // stay flat (`unmapped.userIdentity.principalId` is one field
       // name, not a nested object).
       //
-      // WHY strictDottedJson (array handling, per the tenant-validated
-      // section in references/parse-directives.md, 2026-06-22):
+      // WHY strictDottedJson (array handling, per the
+      // section in references/parse-directives.md):
       //   Non-strict `gron` / `dottedJson` DO expand arrays, into
       //   `[N]`-indexed attributes (`unmapped.resources[0].ARN`,
       //   `unmapped.resources[0].type`), one attribute per array leaf.
@@ -150,7 +150,7 @@
                         "to":   "tls.sni" } },
 
           // ---- Target resource -------------------------------------
-          // IMPORTANT (array handling, tenant-validated 2026-06-22, see
+          // IMPORTANT (array handling, see
           // references/parse-directives.md): non-strict gron/dottedJson
           // EXPAND arrays into `[N]`-indexed attributes
           // (`unmapped.resources[0].ARN`); only the `strict*` variants

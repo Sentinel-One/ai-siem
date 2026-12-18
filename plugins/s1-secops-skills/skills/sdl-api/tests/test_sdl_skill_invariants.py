@@ -114,7 +114,7 @@ class IngestCredentialSplit(unittest.TestCase):
     def test_key_mint_scope_decides_landing_and_header_is_ignored(self):
         auth = (SKILL_DIR / "references" / "auth_and_limits.md").read_text(encoding="utf-8")
         for text in (self.skill, auth):
-            self.assertRegex(text, r"(?i)collector ignores `S1-Scope`")
+            self.assertRegex(text, r"(?i)collector does not read `S1-Scope`")
             self.assertRegex(text, r"(?i)account-minted key lands account-only data")
             self.assertRegex(text, r"(?i)site-scoped detection rules do not see")
 

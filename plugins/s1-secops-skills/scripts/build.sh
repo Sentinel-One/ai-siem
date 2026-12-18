@@ -27,6 +27,7 @@ SOURCE_SKILLS=(
     hyperautomation
     soc-investigator
     threat-hunter
+    detection-lab
 )
 
 PLUGIN_JSON="$PLUGIN_DIR/.claude-plugin/plugin.json"

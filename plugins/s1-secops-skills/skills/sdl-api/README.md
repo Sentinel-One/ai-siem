@@ -118,7 +118,7 @@ The client reads credentials from the environment or the OS keychain, retries on
 - `scripts/sdl_client.py`: host-only `SDLClient` (console token, `Bearer` auth, retries, `iter_query` pagination, GraphQL config-file operations)
 - `scripts/sdl_cli.py`: shell CLI covering every method
 - `references/methods.md`: per-method reference (params, defaults, response shape, field requirements)
-- `references/auth_and_limits.md`: key matrix, console-token + S1-Scope rules, CPU leaky-bucket model, daily caps, 2026-03-19 8 QPS cap
+- `references/auth_and_limits.md`: key matrix, console-token + S1-Scope rules, CPU leaky-bucket model, daily caps, 8 QPS query cap
 - `references/integration_patterns.md`: ingestion moved to HEC (pointer)
 - `tests/smoke_test.py`: end-to-end test that hits every method
 

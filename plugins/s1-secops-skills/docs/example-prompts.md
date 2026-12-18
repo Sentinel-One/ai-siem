@@ -2,7 +2,7 @@
 
 These are real questions you can ask. Claude will pick the right skill automatically.
 
-**Keep them short.** The skills carry the constraints, so you do not have to. You never need to write "put the predicate in `where (...)`", "`now()` is nanoseconds", "use chained group not `estimate_distinct`", or "validate before deploying". Those are defaults. If you find yourself typing a constraint into a prompt, that is a bug in the skill, not a habit worth keeping, so raise it.
+**Keep them short.** The skills carry the constraints, so you do not have to. You never need to write "put the predicate in `where (...)`", "`now()` is nanoseconds", "use chained group not `estimate_distinct`", or "validate before deploying". Those are defaults. If you find yourself typing a constraint into a prompt, that is a gap in the skill, not a habit worth keeping, so raise it.
 
 ## Threat hunting
 
@@ -12,7 +12,7 @@ These are real questions you can ask. Claude will pick the right skill automatic
 - *"Find PowerShell scripts that encoded a Base64 command, group by endpoint"*
 - *"Show me the top 20 destination IPs for outbound connections from Windows servers this week"*
 - *"Write a STAR detection rule that fires when a script interpreter spawns a network tool"*
-- *"Impossible travel for the last 24 hours"* (geo-velocity in km/h, computed without the `| join` that silently reports an arbitrary pair)
+- *"Impossible travel for the last 24 hours"* (geo-velocity in km/h, computed without a `| join`, which would pair arbitrary rows)
 
 ## Proactive threat hunting (threat-hunter)
 
@@ -23,6 +23,28 @@ These are real questions you can ask. Claude will pick the right skill automatic
 - *"Run the hunter every morning and report only new findings"*
 
 How it works, its coverage, and its limits: [docs/threat-hunter.md](./threat-hunter.md).
+
+## Detection engineering (detection-lab)
+
+- *"Write a detection for someone disabling Defender real-time protection with PowerShell, and prove it fires"*
+- *"Turn this hunt into an alert and tell me which rule type it should be"*
+- *"Alert when Defender is disabled and then the Security log is cleared on the same host"* (a correlation rule)
+- *"Create a First Seen rule for a new country per user sign-in"*
+- *"Convert this Sigma rule into a SentinelOne detection and prove it fires"*
+- *"Convert this Splunk security-content rule to a SentinelOne detection and prove it fires"*
+- *"Prove this rule fires before we turn it on"*
+- *"This rule is too noisy. Is excluding this service account safe? Show me the evidence"*
+- *"Migrate SDL monitor `<monitor label>` to a detection rule and prove it fires on the test account"*
+- *"Here are 40 PowerQueries from our hunt library. Dedupe them and tell me which should be detections"*
+
+### detections.ai content
+
+- *"Pull detections for LSASS credential dumping from detections.ai and turn the best one into a SentinelOne rule"*
+- *"Which detections.ai detections for `<CVE>` can run on our sources, and which cannot?"*
+- *"Put the indicators from the detections.ai hunt pack for `<CVE>` in our IOC store and alert on any match"* (plan on about an hour for the first match)
+- *"Hunt for `<campaign>` using the detections.ai hunt package and report the blind spots"*
+
+How it works, with use cases and more prompts: [docs/detection-lab.md](./detection-lab.md) and [docs/detections-ai.md](./detections-ai.md).
 
 ## Behavioural baselining and anomaly detection
 
@@ -56,7 +78,7 @@ UQL and inventory, on `| datasource` rather than the event stream:
 - *"Build a SOC leader alert dashboard"*
 - *"Build a vulnerability management dashboard"*
 - *"Add an identity tab to `SOC Leader Alert Operations`"*
-- *"Fix the broken panels on `<dashboard>`"* (reaches the XDR scope trap, the visual's column contract and hyphens in transposed values on its own)
+- *"Fix the broken panels on `<dashboard>`"* (checks the XDR scope rule, the visual's column contract and hyphens in transposed values on its own)
 - *"This panel is blank but the query returns rows"*
 - *"Show me dashboards in this account that already use `| datasource`"*
 - *"Exact distinct count of assets with alerts"*
@@ -114,7 +136,7 @@ No alert ID at all (SWEEP mode, alert-agnostic):
 - *"Email the asset owner a form asking them to confirm they own the device and describe the activity"*
 - *"Collect a maintenance window and target scope from the change approver before running the remediation"*
 
-Requires platform S-26.2.6 or later. Field types are text, number, JSON, email, date, time and checkbox; there is no file upload. In the initial release the respondent needs view permission on the origin workflow, so this is for internal responders rather than arbitrary external recipients.
+Requires platform S-26.2.6 or later. Field types are text, number, JSON, email, date, time and checkbox; there is no file upload. The respondent needs view permission on the origin workflow, so this is for internal responders rather than arbitrary external recipients.
 
 **Autonomous SOC (auto-investigate and respond).** The canonical investigate-decide-respond pattern, with reusable response snippets and dynamic dispatch, lives in [hyperautomation/references/autonomous-soc-template.md](../skills/hyperautomation/references/autonomous-soc-template.md):
 

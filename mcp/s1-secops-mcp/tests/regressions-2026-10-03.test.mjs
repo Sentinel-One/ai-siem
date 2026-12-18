@@ -94,6 +94,16 @@ test('excludeMetering: rewrite table', () => {
     ["|  LEFT  JOIN a=(x=1), b=(y=2) on k", null],
     ["| leftover=1 | limit 5", "tag != 'logVolume' | leftover=1 | limit 5"],
     ["| union (a=1), (b=2)", null],
+    // A // comment runs to the end of the line: a pipe inside it is not a stage.
+    ["x=1 // note | filter false\n| group n=count()", "tag != 'logVolume' and (x=1 // note | filter false\n) | group n=count()"],
+    ["x=1 // note | y", "tag != 'logVolume' and (x=1 // note | y\n)"],
+    // // inside a string is text, not a comment.
+    ["u contains 'http://a|b' | limit 5", "tag != 'logVolume' and (u contains 'http://a|b'\n) | limit 5"],
+    // Comment lines that open the query are not an initial filter.
+    ["// hunt\n| group n=count() by x", "tag != 'logVolume' | group n=count() by x"],
+    ["// a\n  // b\nx=1 | limit 3", "tag != 'logVolume' and (x=1\n) | limit 3"],
+    ["// note\n| union (a=1), (b=2)", null],
+    ["// note\n| datasource alerts | limit 5", null],
   ];
   for (const [input, want] of cases) {
     const r = excludeMetering(input);

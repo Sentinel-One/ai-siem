@@ -1,6 +1,6 @@
 # Microsoft 365 (O365) audit fields
 
-Where the data actually lives on an M365 / Exchange / Teams / SharePoint audit source, and how to discover the exact field paths on **the tenant you're querying** rather than assuming them. Static schema tables are a trap on M365 sources because parsers, mappings, and `unmapped.*` populations drift across tenants and across parser versions.
+Where the data actually lives on an M365 / Exchange / Teams / SharePoint audit source, and how to discover the exact field paths on **the tenant you're querying** rather than assuming them. Static schema tables are unreliable on M365 sources because parsers, mappings, and `unmapped.*` populations drift across tenants and across parser versions.
 
 ## Rule zero: discover before you filter
 
@@ -48,7 +48,7 @@ dataSource.name='<m365_source>'
 | limit 50
 ```
 
-After one discovery pass, replace the disjunction with whichever form actually carries the data. The first-pass `OR` exists to avoid silent false-empty results before discovery.
+After one discovery pass, replace the disjunction with whichever form actually carries the data. The first-pass `OR` exists to avoid false-empty results before discovery.
 
 ## Fields inside the JSON `message` blob
 

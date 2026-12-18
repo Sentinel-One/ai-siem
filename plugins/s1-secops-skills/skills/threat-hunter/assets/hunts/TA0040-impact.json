@@ -222,6 +222,115 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_bedrock_list_then_invoke",
+      "title": "Bedrock models listed then invoked by one identity",
+      "tactic": "TA0040",
+      "technique": "T1496.004",
+      "techniqueName": "Cloud Service Hijacking",
+      "description": "One identity lists the Bedrock foundation models or inference profiles, checks which models it may use or reads the model invocation logging settings, and after that invokes a model (InvokeModel, InvokeModelWithResponseStream, Converse or ConverseStream) in the hunt window. An application that already knows its model just invokes it; a stolen key being tested, or resold for model access (LLMjacking), checks what it can reach first. The fail leg is the listing step and the success leg the invocation.",
+      "severity": "high",
+      "noise": "A developer trying Bedrock for the first time, and model catalogue tools. An IAM user key (a user ARN) or an instance role session, an address outside your ranges and an account that does not use Bedrock are the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "fail",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["ListFoundationModels", "GetFoundationModelAvailability", "ListInferenceProfiles", "GetModelInvocationLoggingConfiguration"]}],
+          "keys": [["user", "email"]]
+        },
+        {
+          "name": "success",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["InvokeModel", "InvokeModelWithResponseStream", "Converse", "ConverseStream"]}],
+          "keys": [["user", "email"]]
+        }
+      ],
+      "shape": {"kind": "fail_then_success", "minFailures": 1},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_bedrock_model_access_enabled",
+      "title": "Bedrock model access enabled through the API",
+      "tactic": "TA0040",
+      "technique": "T1496.004",
+      "techniqueName": "Cloud Service Hijacking",
+      "description": "PutUseCaseForModelAccess or PutFoundationModelEntitlement turns on models the account had not enabled. LLMjacking operators enable models this way in accounts whose owners never used Bedrock; model access is normally enabled once, by an administrator.",
+      "severity": "medium",
+      "noise": "An administrator enabling models in the console, and infrastructure as code enabling them with a deployment key. An IAM user key or an instance role session in an account with no Bedrock use is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["PutUseCaseForModelAccess", "PutFoundationModelEntitlement"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_bedrock_invoke_first_seen",
+      "title": "Identity invokes Bedrock models for the first time",
+      "tactic": "TA0040",
+      "technique": "T1496.004",
+      "techniqueName": "Cloud Service Hijacking",
+      "description": "An identity calls InvokeModel, InvokeModelWithResponseStream, Converse or ConverseStream with no such call in the 14-day baseline: someone else spending your model access, or a new key paying for an agent's model calls.",
+      "severity": "medium",
+      "noise": "New applications and AI pilots. An IAM user key, the instance role of a server with no AI workload, or a public address outside your ranges is the signal.",
+      "families": ["cloud"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["InvokeModel", "InvokeModelWithResponseStream", "Converse", "ConverseStream"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 1},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_model_server_started",
+      "title": "Local model server started",
+      "tactic": "TA0040",
+      "technique": "T1496.001",
+      "techniqueName": "Compute Hijacking",
+      "description": "Ollama (ollama serve), the llama.cpp server or llamafile, vLLM, the llama-cpp-python server or text-generation-inference starts. An attacker who wants a model nobody logs runs one on a server they control inside the network, and agentic attack frameworks run with local as well as hosted models.",
+      "severity": "medium",
+      "noise": "GPU hosts, developer machines and the Ollama desktop app. A web, database or domain server, or a model server started by a web or database service account, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {
+              "op": "any",
+              "of": [
+                {
+                  "op": "all",
+                  "of": [
+                    {"role": "spawn_child", "op": "contains_any", "values": ["ollama"]},
+                    {"role": "cmdline", "op": "contains_any", "values": [" serve"]}
+                  ]
+                },
+                {"role": "spawn_child", "op": "contains_any", "values": ["llama-server", "llamafile"]},
+                {"role": "cmdline", "op": "contains_any", "values": ["vllm.entrypoints", "vllm serve ", "llama_cpp.server", "text-generation-launcher"]}
+              ]
+            }
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "spawn_child", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

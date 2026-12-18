@@ -11,13 +11,18 @@ Coming from 1.4.x this is a **breaking** release: no `credentials.json`, no HTTP
 a host launcher instead of `docker run -e`. Budget ten minutes and follow
 [docs/upgrading.md](../upgrading.md#14x-to-150). In short:
 
-```bash
-# 1. Store your values in the OS keychain once (prompts without echo).
-~/.local/bin/s1-secops-mcp-launch.sh setup
-# 2. Pull and check the image.
-docker pull sentinelone/secops-mcps:1.5.2
-docker run --rm sentinelone/secops-mcps:1.5.2 versions
-```
+1. Store your values in the OS keychain once (prompts without echo):
+
+   ```bash
+   ~/.local/bin/s1-secops-mcp-launch.sh setup
+   ```
+
+2. Pull and check the image:
+
+   ```bash
+   docker pull sentinelone/secops-mcps:1.5.2
+   docker run --rm sentinelone/secops-mcps:1.5.2 versions
+   ```
 
 3. Point all three MCP entries in `claude_desktop_config.json` at the launcher
    (`"command": "<home>/.local/bin/s1-secops-mcp-launch.sh"`, `"args": ["s1-secops-mcp"]`,
@@ -28,7 +33,7 @@ docker run --rm sentinelone/secops-mcps:1.5.2 versions
 5. Delete any old `credentials.json` and its copies.
 
 Coming from 1.5.0 or 1.5.1: pull `:1.5.2` and replace the launcher; see
-[docs/upgrading.md](../upgrading.md#150-or-151-to-152) for the two small changes below.
+[docs/upgrading.md](../upgrading.md#150-151-or-152-to-153) for the two small changes below.
 
 ### What is new
 

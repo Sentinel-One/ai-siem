@@ -67,7 +67,7 @@ decommissioned ones and agents in other sites. The agent list comes from the Man
    a file.
 2. **Agent list.** Every agent the token can see, from the Management API, including decommissioned
    agents and agents in every site, written to files page by page. It does not look agents up by
-   individual MAC or IP: on three of six consoles tested, those lookups failed and read as "no match".
+   individual MAC or IP, because a per-device lookup that returns an error would read as "no match".
 3. **Match.** `scripts/nd_agent_crosscheck.py` builds keys from both lists (MAC, IP with its gateway
    MAC, hostname) with the guards in the table, pairs each device with each agent it shares a key
    with, and keeps the best verdict. The order follows the platform's own merge order: MAC first, then

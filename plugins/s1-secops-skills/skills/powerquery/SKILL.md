@@ -2,7 +2,7 @@
 name: powerquery
 author: Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
-  Use any time the user wants to author, debug, optimize, explain, or run a SentinelOne PowerQuery (PQ): Deep Visibility / Event Search queries, XDR/EDR threat hunting, investigations, STAR / Custom Detection rule bodies (including converted Sigma rules), PowerQuery Alerts, or Singularity Data Lake dashboard panels. Trigger on PowerQuery, PQ, pq, query, Event Search, Deep Visibility, S1QL, SDL, STAR rule, Custom Detection rule, PowerQuery Alert; on queries using fields like `event.type`, `src.process.*`, `tgt.file.*`, `indicator.*`, `agent.uuid`; on pipes like `| group`, `| filter`, `| let`, `| join`, `| parse`, `| columns`, `| compare`, `| top`, `| union`, `| lookup`, `| savelookup`, `| dataset`. Also trigger when asked to hunt a TTP, IOC, behaviour, or alert pattern on a SentinelOne tenant, even casually ("find powershell reaching out to the internet", "write a detection for lsass access"). Explicitly NOT Microsoft Power Query / M / Excel and NOT Splunk SPL; this is SentinelOne's pipeline query language.
+  Use any time the user wants to author, debug, optimize, explain, or run a SentinelOne PowerQuery (PQ): Deep Visibility / Event Search queries, XDR/EDR threat hunting, investigations, STAR / Custom Detection rule bodies (including converted Sigma rules), PowerQuery Alerts, or Singularity Data Lake dashboard panels. Trigger on PowerQuery, PQ, pq, query, Event Search, Deep Visibility, S1QL, SDL, STAR rule, Custom Detection rule, PowerQuery Alert; on queries using fields like `event.type`, `src.process.*`, `tgt.file.*`, `indicator.*`, `agent.uuid`; on pipes like `| group`, `| filter`, `| let`, `| join`, `| parse`, `| columns`, `| compare`, `| top`, `| union`, `| lookup`, `| savelookup`, `| dataset`. Also trigger when asked to hunt a TTP, IOC, behaviour, or alert pattern on a SentinelOne tenant, even casually ("find powershell reaching out to the internet", "write a detection for lsass access"). Not Microsoft Power Query / M / Excel or Splunk SPL. To prove or tune a rule end to end, use detection-lab.
 ---
 # SentinelOne PowerQuery
 
@@ -23,7 +23,7 @@ Before the first query or console call:
 
 1. **Pin intent, scope, and window.** Ask only when ambiguous. Pass explicit `scope` (`"<accountId>"` or `"<accountId>:<siteId>"`) on multi-account tokens and fixed UTC `startTime`/`endTime` for historical or comparable runs. Call `powerquery_enumerate_sources` and `powerquery_schema_discover` (both accept `startTime`/`endTime` for historical windows) when a source's presence or exact fields are unverified.
 2. **Choose the cheapest source and query shape** (see "Query performance and cost" below). Default hunt shape: `selective initial filter | group ... | sort -metric | limit N`.
-3. **Run via `powerquery_run`.** LRQ (`POST /sdl/v2/api/queries`) is the primary programmatic path (legacy `/api/powerQuery` and `/dv/events/pq` retire Feb 15 2027). If the user's request is clear and read-only, run directly without asking permission.
+3. **Lint, then run via `powerquery_run`.** `python3 scripts/pq_lint.py --query '<pq>'` checks the query offline against every rejected or silently wrong shape measured on a live tenant (exit 1 on an error; `--type scheduled` adds the Custom Detection checks). Then run it. `powerquery_run` applies the same rules before sending a PQ query: it refuses an error with the rule and the fix (`skipLint: true` sends it as written) and returns warnings in `lint.findings`. LRQ (`POST /sdl/v2/api/queries`) is the primary programmatic path (legacy `/api/powerQuery` and `/dv/events/pq` retire Feb 15 2027). If the user's request is clear and read-only, run directly without asking permission.
 4. **Diagnose failures and zero results.** Check `elapsedMs`, `scopeApplied`, `effectiveQuery`, and completeness flags (`truncatedByServerCap`, `partialResultsDueToTimeLimit`, `omittedEvents`, `warnings`). Do not blindly loosen a zero-row query: verify scope, source name, exact field spelling (`edrStrict: true` for EDR), and window first. On long-window timeouts, choose parallel vs. sequential slicing from the decision matrix rather than shrinking the requested range.
 5. **Explain briefly** and cite the fields, window, and any caveats (e.g., cap hits, approximate counts, or partial-scan warnings).
 
@@ -43,14 +43,14 @@ initial-filter-expression
 |---|---|
 | `x contains 'sub'` / `x contains ('a','b')` | Case-insensitive substring (multi-arg for OR on one field); `:matchcase` for case-sensitive. |
 | `x matches 'regex'` / `x matches ('r1','r2')` | Case-insensitive regex, double-escape (`\\d+`, `\\\\`); `:matchcase` for case-sensitive. |
-| `x in ('a','b')` / `x in:anycase ('a','b')` | Exact membership (`in` is case-sensitive; never matches null). Use `in:anycase ('val')` even for a single case-insensitive value; **never write `=:anycase`** (silently searches `message` text instead of the structured field). |
+| `x in ('a','b')` / `x in:anycase ('a','b')` | Exact membership (`in` is case-sensitive; never matches null). Use `in:anycase ('val')` even for a single case-insensitive value; **never write `=:anycase`** (on a populated structured field it returns 0 rows, without an error). |
 | `x starts_with 'p'` / `x ends_with 's'` | Case-insensitive prefix/suffix (`:matchcase` available). |
 | `any(a, b) contains 'x'` / `all(a, b) = 'x'` | Cross-field filter predicate (filter stage only, not in `let` or `in (subquery)`). |
-| `!(x contains 'y')` / `!(x in ('a','b'))` | **Always parenthesise negations.** `NOT x contains 'y'` and `x not in (...)` silently return 0 rows. |
-| `x = *` / `!(x = *)` | Presence / absence in filters. Use `filter x = null` only after `let`/`join`/`lookup` defines `x`; before that it returns HTTP 500. |
-| `* contains 'x'` / `* matches 'r'` | All-indexed-fields search (cheapest in initial filter; not valid in Alerts). **`*` alone is NOT a valid initial filter** (HTTP 500 `Don't understand [*]`). |
+| `!(x contains 'y')` / `!(x in ('a','b'))` | **Always parenthesise negations.** `NOT x contains 'y'` returns 0 rows without an error; `x not in (...)` returns 0 rows with one value and HTTP 400 with two or more. |
+| `x = *` / `!(x = *)` | Presence / absence in filters. `filter x = null` before the first `\| limit`, `\| group` or `\| lookup` (including after `let`) returns HTTP 500 `Illegal value [null]`; after them, or on a field a left `join` produced, it is accepted. Outside a filter `== null` is fine: `count(x == null)`, `let y = x == null ? 1 : 0`. |
+| `* contains 'x'` / `* matches 'r'` | All-indexed-fields search (cheapest in initial filter; not valid in Alerts). **`*` alone is NOT a valid initial filter** (HTTP 400 `Don't understand [*]`). |
 
-## Banned functions and high-frequency gotchas
+## Banned functions and common errors
 
 Do not invent function names; if a function is not in `references/functions-reference.md`, it does not exist (`Unknown function`).
 
@@ -63,11 +63,11 @@ Do not invent function names; if a function is not in `references/functions-refe
 | `bin(...)` / `floor_time(...)` / `date_trunc(...)` | `by bucket = timebucket('1h')` (always alias function group keys) |
 | `substring(...)` / `lowercase` / `uppercase` / `replace_all` | `substr(x, start[, len])` / `lower(x)` / `upper(x)` / `replace(x, regex, repl)` |
 | `contains_any(...)` / `net_incidr(ip, cidr)` / `f[0]` | `f contains ('a','b')` / `net_ipsubnet(ip, cidr)` / `array_get(f, 0)` |
-| `coalesce(a, b)` / `ifnull(a, b)` / `(a = *) ? a : b` | `a ? a : b` (bare-field truthy ternary; `= *` inside `let` returns HTTP 500) |
+| `coalesce(a, b)` / `ifnull(a, b)` / `(a = *) ? a : b` | `a ? a : b` (bare-field truthy ternary; `= *` inside `let` returns HTTP 400) |
 | `if(cond, 1, 0)` in agg / `count(f=*)` | `count(cond)` / `count(f != null)` (`count(f=*)` returns 400; absent = `count() - count(f != null)`) |
 | `round(x)` | `floor(x * 10 + 0.5) / 10` (`round` is unknown) |
-| `sort count desc` / `sort f asc` | `sort -count` / `sort +f` (SQL `desc`/`asc` returns HTTP 500; fix Purple AI drafts) |
-| `` `field.name` `` / `\| columns *` | Bare `field.name` (backticks return 500) / `queryType: "LOG"` for all fields |
+| `sort count desc` / `sort f asc` | `sort -count` / `sort +f` (SQL `desc`/`asc` returns HTTP 400; fix Purple AI drafts) |
+| `` `field.name` `` / `\| columns *` | Bare `field.name` (backticks return HTTP 400) / `queryType: "LOG"` for all fields |
 
 **Valid date/time functions only:** `strftime`, `simpledateformat`, `strptime`, `simpledateparse`, `timebucket`, `querystart`, `queryend`, `queryspan`.
 
@@ -123,12 +123,12 @@ src.process.name in:anycase ('powershell.exe', 'powershell', 'pwsh.exe', 'pwsh')
 | Parameter | Use |
 |---|---|
 | `query` | PQ pipeline, or filter expression only (no pipes) when `queryType: "LOG"`. |
-| `hours` or `startTime` / `endTime` | Window (default `24` h). Use ISO-8601 UTC bounds for fixed or historical windows. On `powerquery_enumerate_sources` and `powerquery_schema_discover`, `startTime` / `endTime` need s1-secops-mcp 1.6.5 or later; an older server ignores them and uses `hours`. |
+| `hours` or `startTime` / `endTime` | Window (default `24` h). Use ISO-8601 UTC bounds for fixed or historical windows. On `powerquery_enumerate_sources` and `powerquery_schema_discover`, `startTime` / `endTime` need s1-secops-mcp 1.6.5 or later; an older server does not read them and uses `hours`. |
 | `scope` | `"<accountId>"` or `"<accountId>:<siteId>"`; narrows global/multi-account tokens and selects lookup-table scope. |
 | `queryType` + `logLimit` | `"PQ"` (default) or `"LOG"` (every parsed field per event, server cap `logLimit` max 5,000 per query/slice; inspect `truncatedByServerCap` / `anySliceTruncated` and subdivide capped intervals). |
 | `slices` + `merge` | 2-15 parallel time slices. For PQ group-by, pass `merge: {"keys": [...], "sum": [...], "min": [...], "max": [...]}` (`count()` is a sum). The runner validates keys/columns preflight and post-flight, applies trailing `\| sort` / `\| limit` after merging, and refuses non-additive aggregates and any sliced `savelookup`. Without `merge`, slice rows concatenate. |
 | `maxRows` | Caps inline rows (default 1,000). With `outputFile`, every row returned by the engine is written. |
-| `edrStrict` | Sends top-level `scheme: "edr"` so unknown/miscased EDR fields fail with HTTP 400 instead of silent 0 rows. |
+| `edrStrict` | Sends top-level `scheme: "edr"` so unknown/miscased EDR fields fail with HTTP 400 instead of returning 0 rows. |
 | `outputFile` (+ `overwrite`) | Absolute path on the user's machine; `.csv`, `.jsonl`/`.ndjson`, or JSON. The full result is written there (mode 0600, must be inside `S1_OUTPUT_DIRS`, default home and temp; under the Docker launcher, inside the mounted `S1_OUTPUT_DIR`) and returns a summary with a configurable preview (default 5 rows), `bytesWritten`, `sha256`, and (for LOG) `observedStart`/`observedEnd`/`undatedRows`. If the server refuses the path because no folder is shared with the container, tell the user to run `~/.local/bin/s1-secops-mcp-launch.sh install --output-dir <folder>` (Windows: `-OutputDir`) and restart Claude Desktop; do not ask them to set `S1_OUTPUT_DIRS`, which never reaches the container. |
 | `previewRows` | With `outputFile`, 0 to 50 preview rows (default 5). Set `0` for summary-only receipts (`preview: []`). |
 | `logRowFormat` | LOG only. `"lrq"` (default) preserves the raw match. `"event"` returns `{timestamp, severity, values}` with `serverInfo` session fields merged into `values` (event fields win) for offline JSONL readers. |
@@ -183,7 +183,7 @@ Choosing the wrong `queryType` (`POST /web/api/v2.1/cloud-detection/rules`, `que
 |---|---|
 | Wire LRQ protocol, slicing matrix, LOG subdivision, metering rewrite | `references/lrq-api.md` |
 | Cost hierarchy, post-group lookup, heavy-tenant slicing, A/B benchmarking | `references/query-cost.md` |
-| Failure catalog, memory/union/timeout fixes, silent 0-row traps | `references/pitfalls.md` |
+| Failure catalog, memory/union/timeout fixes, 0-row results without an error | `references/pitfalls.md` |
 | Operators, shortcuts, regex dialect, date formats | `references/syntax-and-operators.md` |
 | Deep command syntax (`join`, subqueries, `lookup`, `transpose`, `compare`, `top`) | `references/commands-reference.md` |
 | Built-in functions (string, numeric, JSON, net/URL, agg, array, geo, time) | `references/functions-reference.md` |

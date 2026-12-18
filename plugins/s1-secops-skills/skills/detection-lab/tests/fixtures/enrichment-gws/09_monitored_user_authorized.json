@@ -1,0 +1,210 @@
+{
+  "name": "09_monitored_user_authorized",
+  "description": "Authorized monitored user: scenario label and context only, priority unchanged",
+  "synthetic": true,
+  "now": "2026-12-17T13:00:00Z",
+  "event": {
+    "detection": "DL-GWS-007",
+    "tier": "feed",
+    "user": "user01@example.test",
+    "windowStart": "2026-12-16T12:00:00Z",
+    "windowEnd": "2026-12-17T12:00:00Z",
+    "docs": 14,
+    "others_docs": 3,
+    "own_docs": 11,
+    "hc_docs": 0,
+    "owners": 4,
+    "downloads": 17,
+    "asns": "[\"[64500]\"]",
+    "countries": "[\"US\"]"
+  },
+  "evidence": {
+    "schema": "dl-enrichment-evidence/1",
+    "collectedAt": "2026-12-17T12:45:00Z",
+    "identity": {
+      "status": "OK",
+      "rows": [
+        {
+          "employee_type": "EMPLOYEE",
+          "account_status": "ACTIVE",
+          "has_uid": true,
+          "has_manager": true
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z",
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "device": {
+      "status": "OK",
+      "rows": [
+        {
+          "agent_uuid": "00000000-0000-4000-8000-000000000001",
+          "endpoint_type": "laptop",
+          "endpoint_os": "windows"
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z",
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "device_mgmt": {
+      "status": "OK",
+      "rows": [
+        {
+          "is_managed": "true",
+          "is_compliant": "true",
+          "devices": 1
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z",
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "classification": {
+      "status": "OK",
+      "rows": [
+        {
+          "label": "Confidential",
+          "docs": 10,
+          "downloads": 12
+        },
+        {
+          "label": "Internal",
+          "docs": 40,
+          "downloads": 50
+        },
+        {
+          "label": "unknown",
+          "docs": 10,
+          "downloads": 10
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "baseline": {
+      "status": "OK",
+      "rows": [
+        {
+          "day": "2026-11-01",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-02",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-03",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-04",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-05",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-06",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-07",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-08",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-09",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-10",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-11",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-12",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-13",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-14",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-15",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-16",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-17",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-18",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-19",
+          "docs": 12
+        },
+        {
+          "day": "2026-11-20",
+          "docs": 12
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "external_share": {
+      "status": "OK",
+      "rows": [
+        {
+          "shares": 0,
+          "docs": 0,
+          "target_domains": 0
+        }
+      ],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "web_upload": {
+      "status": "OK",
+      "rows": [],
+      "observedAt": "2026-12-17T12:30:00Z"
+    },
+    "related_alerts": {
+      "status": "OK",
+      "rows": [],
+      "observedAt": "2026-12-17T12:30:00Z"
+    }
+  },
+  "expect": {
+    "priority": "INFORMATIONAL",
+    "scenarios": [
+      "MONITORED_USER_ACTIVITY"
+    ],
+    "fields": {
+      "context.monitoredUser.status": "AUTHORIZED_MONITORED"
+    }
+  },
+  "authorization": {
+    "caseId": "SYNTH-CASE-1",
+    "subjectKey": "91cca76ef5f591fb",
+    "scopes": [
+      "monitored_user"
+    ],
+    "monitoredUser": {
+      "enrolled": true
+    },
+    "expiresAt": "2026-12-20T00:00:00Z"
+  }
+}

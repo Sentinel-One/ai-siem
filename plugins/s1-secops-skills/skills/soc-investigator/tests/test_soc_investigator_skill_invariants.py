@@ -423,5 +423,23 @@ class EdrExamplesAndHtmlHandoff(unittest.TestCase):
                 self.assertRegex(doc, r"incident post-mortem report")
 
 
+class MdrCasesAreReadNotChanged(unittest.TestCase):
+    """SentinelOne MDR owns the cases it opens; the investigator reads them and leaves them alone."""
+
+    def test_mdr_case_counts_as_mdr_confirmation(self):
+        self.assertIn("SentinelOne MDR", SKILL)
+        self.assertRegex(SKILL, r"`mdr: true`")
+        self.assertRegex(SKILL, r"counts as MDR\s+confirmation under the verdict gate")
+
+    def test_never_changes_or_escalates_through_assignment(self):
+        self.assertRegex(SKILL, r"Do not change its status, severity, verdict, assignee or alerts")
+        self.assertRegex(SKILL, r"Never suggest assigning a case\s+to SentinelOne MDR to escalate")
+
+    def test_null_case_is_not_proof_on_a_scoped_token(self):
+        self.assertRegex(SKILL, r"does not see GLOBAL cases")
+        self.assertRegex(SKILL, r'"no case\s+visible", not "no case"')
+        self.assertRegex(SKILL, r"MDR Support case")
+
+
 if __name__ == "__main__":
     unittest.main()

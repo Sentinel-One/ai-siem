@@ -81,7 +81,7 @@ Tools: `s1_api_get` / `s1_api_post` and `powerquery_run` in s1-secops-mcp. Endpo
    a second run.
 4. **Watch the task.** `GET /web/api/v2.1/remote-scripts/status?parentTaskId=<id>` for per-agent
    status (the endpoint requires `parentTaskId` or `parentTaskId__in`). A completed task is not
-   proof of delivery (see gotchas).
+   proof of delivery (see Known constraints).
 5. **Prove it landed.** Query the records by `task.parentId` (below), per agent. An agent with records but no final or
    summary record was cut off; an agent with nothing at all did not deliver.
 6. **Build on it.** Dashboards and scheduled rules read the same events (`sdl-dashboard`,
@@ -150,7 +150,7 @@ with `queryType: "LOG"`) and confirm the script's field names and types.
 - Records carry `agent.uuid`, which host counts key on.
 - Field types match what the panels and rules expect.
 
-## Gotchas
+## Known constraints
 
 - **Check the Data Export Profile first.** Data Lake delivery needs a profile whose destination is
   the Data Lake; without one there is nowhere to send results.

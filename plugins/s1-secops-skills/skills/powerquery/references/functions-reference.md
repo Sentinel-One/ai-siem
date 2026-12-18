@@ -44,7 +44,7 @@ These are element-wise; don't confuse with the `min()` / `max()` aggregation fun
 | `pad_version(x)` | Zero-pad each dotted segment to 5 digits: enables lexicographic version sort |
 | `replace(x, y, z)` | Regex replace in `x`. `y` is a regex (case-insensitive). Use `$1` / `$2` for capture references, `\$` for a literal `$` |
 
-> **String-function gotchas (tenant-validated 2026-06-16):** the substring function is `substr`, not `substring` (`substring(...)` returns `400 Unknown function 'substring'`). Because `replace`'s pattern is a regex, a lone bracket errors: `replace(x, '[', '')` returns `error parsing regexp: missing closing ]`. To strip literal `[` / `]` without escaping, use the character class `[][]` (a `]` placed first in a class is literal), e.g. `replace(x, '[][]', '')`.
+> **String-function notes:** the substring function is `substr`, not `substring` (`substring(...)` returns `400 Unknown function 'substring'`). Because `replace`'s pattern is a regex, a lone bracket errors: `replace(x, '[', '')` returns `error parsing regexp: missing closing ]`. To strip literal `[` / `]` without escaping, use the character class `[][]` (a `]` placed first in a class is literal), e.g. `replace(x, '[][]', '')`.
 
 ### Method chaining
 
@@ -124,7 +124,7 @@ Two distinct concepts:
 
 See [commands-reference §4](commands-reference.md#4-group) for the full list. These collapse groups of rows into one row.
 
-**Confirmed working** (tested live): `count()`, `sum(x)`, `avg(x)`, `stddev(x)`, `min(x)`, `max(x)`, `any(x)`, `estimate_distinct(x)`, `median(x)`, `p10(x)` / `p50(x)` / `p90(x)` / `p95(x)` / `p99(x)` / `p999(x)`, `pct(N, x)`, `array_agg(x[, N])`, `array_agg_distinct(x[, N])`, `oldest(ts)`, `newest(ts)`, `min_by(x, ord)`, `max_by(x, ord)`.
+**Confirmed working**: `count()`, `sum(x)`, `avg(x)`, `stddev(x)`, `min(x)`, `max(x)`, `any(x)`, `estimate_distinct(x)`, `median(x)`, `p10(x)` / `p50(x)` / `p90(x)` / `p95(x)` / `p99(x)` / `p999(x)`, `pct(N, x)`, `array_agg(x[, N])`, `array_agg_distinct(x[, N])`, `oldest(ts)`, `newest(ts)`, `min_by(x, ord)`, `max_by(x, ord)`.
 
 `intersect_estimate_distinct(a, b[, c ...])` (used after the `group`, in `let`) estimates how many distinct keys two or more `estimate_distinct` sketches share. Build each sketch with a `where` clause in one `group`, then intersect: the cheap alternative to joining two key sets just to count the overlap.
 
@@ -137,9 +137,9 @@ event.type in ('Process Creation','DNS Resolved')
 
 The result is an estimate that never exceeds either input (regression case `intersect-estimate-distinct`).
 
-`avg(x)` is the group mean and `stddev(x)` is the sample standard deviation; percentiles support `p10/p50/p90/p95/p99/p999` and the general `pct(N, x)`. Tenant-validated.
+`avg(x)` is the group mean and `stddev(x)` is the sample standard deviation; percentiles support `p10/p50/p90/p95/p99/p999` and the general `pct(N, x)`.
 
-**Avoid** on general tenants (return 500 error on this deployment even though docs list them):
+**Avoid** (these return an error):
 
 - `percentile(x, N)`: use `p50` / `p95` / `p99` instead.
 - `first(x)` / `last(x)` without a `sort` earlier in the pipeline: they fail with `grouping function "first" requires a previous sort command`. Add `| sort timestamp` before the `group`, or use `min_by(x, timestamp)` / `max_by(x, timestamp)`, which need no sort and state the ordering explicitly.
@@ -166,7 +166,7 @@ Useful for Pareto-style "top contributors" reports:
 
 ---
 
-## 7. Array (beta)
+## 7. Array
 
 Array functions are only in PowerQueries (not alerts). Arrays cap at 8 MB. Create with `array(…)` (up to 50 values), `array_from_json(…)` (JSON capped at 1 MB), or, much more commonly, via `array_agg()` / `array_agg_distinct()` inside `group`.
 
@@ -236,7 +236,7 @@ returned 10559.555, which is 16993.957 / 1.609344. `geo_ip_location(ip)` returns
 `geo_is_point(s)` returns 1.0 for a valid point, which is a better resolution gate than
 a null check.
 
-Two things turn a distance into a speed, and both have a trap.
+Two things turn a distance into a speed, and both need care.
 
 **`timestamp` is nanoseconds, so the divisor to hours is `3600000000000`.** A 24h window
 measured 23.9546 hours with that divisor.
@@ -249,7 +249,7 @@ measured 23.9546 hours with that divisor.
 | let guarded   = (hours > 0 ? km / hours : 0)    # Correct: returns 0.0
 ```
 
-A string sorts as a string, so `| sort -kmh` puts the broken rows in the wrong place, and
+A string sorts as a string, so `| sort -kmh` puts those rows in the wrong place, and
 every numeric threshold such as `| filter kmh >= 900` compares against a string. Nothing
 errors. **The ternary guard is mandatory, not stylistic.**
 

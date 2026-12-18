@@ -1,0 +1,60 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "name": "05_slack_file_collection",
+ "description": "Slack bulk downloads: expands to file access and endpoint activity",
+ "context": {
+  "schema": "dl-investigation-context/2",
+  "investigation": {
+   "id": "SYN-SLACK_FILE_C",
+   "type": "slack_file_collection",
+   "synthetic": true
+  },
+  "subject": {
+   "id": "<subject-email>",
+   "monitoredUser": false
+  },
+  "identity": {
+   "aliases": {
+    "slack": {
+     "value": "<slack-id>",
+     "status": "UNVERIFIED"
+    },
+    "github": {
+     "value": "<github-login>",
+     "status": "UNVERIFIED"
+    },
+    "endpoint": {
+     "value": "<endpoint-user>",
+     "status": "VERIFIED"
+    }
+   }
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "slack_file_collection"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false,
+   "hrAuthorized": true
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [],
+  "telemetry": {}
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forBehavior": "slack_file_download",
+     "rows": 25,
+     "finding": "synthetic: slack file download"
+    }
+   ]
+  }
+ ]
+}

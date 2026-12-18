@@ -1,6 +1,6 @@
 # Skills Reference
 
-Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All nine skills are bundled in the `s1-secops-skills` plugin.
+Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All ten skills are bundled in the `s1-secops-skills` plugin.
 
 Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They run on the user's machine and read credentials from environment variables or the OS keychain, so they work from Cowork, whose sandbox cannot reach `*.sentinelone.net`. The Python scripts listed below are host-only: they run from Claude Code or a terminal and read the same environment variables or keychain entries. No skill reads or writes a credentials file, and when a value is missing the skills ask the user to run `s1-secops-mcp setup` rather than ask for a token in chat.
 
@@ -99,7 +99,7 @@ Full field reference: `mgmt-console-api/SKILL.md`
 - SDL parser JSON schema (`formats`, `patterns`, `lineGroupers`, `rewrites`, `discardAttributes`)
 - OCSF field mapping guidance by log format (CEF, syslog, JSON key=value, multi-line, CSV)
 - Timestamp normalization patterns
-- Offline lint: `scripts/lint_parser.py` checks a parser file for 22 live-validated traps before deploy, with no tenant and no dependencies (`--new` when authoring, `--csv` / `--json` to audit a directory)
+- Offline lint: `scripts/lint_parser.py` checks a parser file for 22 live-validated error patterns before deploy, with no tenant and no dependencies (`--new` when authoring, `--csv` / `--json` to audit a directory)
 - End-to-end validation: `sdl_put_file` → `hec_ingest` (ingest test event) → `powerquery_run` (confirm fields appear)
 
 **Workflow:** Parse raw log sample → generate parser JSON → lint offline → deploy to SDL → ingest test event → confirm field extraction in query results.
@@ -175,6 +175,27 @@ Library sizes and how far it reaches: [threat-hunter.md](./threat-hunter.md).
 **Depends on:** `powerquery`, `mgmt-console-api` (XSPM findings), `sdl-solutions` (post-mortem report engine), `soc-investigator` (hand-off), and threat intelligence for every IOC.
 
 How it works, how comprehensive it is, and why it holds up for new CVEs and threats: [threat-hunter.md](threat-hunter.md). Full reference: `threat-hunter/SKILL.md`
+
+---
+
+## detection-lab
+
+Detection engineering for one rule at a time: design it from the tenant's real fields, prove it fires, and tune it on evidence. Built by Maxie Chubb, Kolin Giuliano and Prithvi Moses.
+
+**Triggers on:** "write a detection for", "turn this hunt into an alert", "convert this Sigma rule and prove it fires", "convert this Splunk security-content rule", "pull detections for <technique> from detections.ai", "which rule type", "build a correlation rule", "create a First Seen rule", "prove this rule fires", "tune this rule", "is this exclusion safe", "too noisy to alert", "migrate this monitor", "push these indicators to the IOC store".
+
+**What it provides:**
+
+- Intake from a behaviour, a PowerQuery or a bulk set of them, a detections.ai, Sigma or Splunk security-content rule, or an SDL monitor, with every field checked against the tenant before a rule is written.
+- A rule type chosen with a reason (events, correlation, scheduled, First Seen), ATT&CK mapping, benign twins for every positive, lint (the shared PowerQuery linter plus the skill's own checks) and a payload valid for its type.
+- Proof on a test scope: a temporary `DLTEST-` rule, tagged synthetic events, a real UAM alert for every positive and none for the negatives, then cleanup and a scored verdict.
+- Backtest and placement: how noisy the rule would be on real data and whether it belongs as an alert, a tuned alert, a correlation signal or an investigation aid.
+- Tuning gated on evidence: analyst verdicts, kept positives and measured latency.
+- detections.ai indicators to the IOC store: extract, reputation check, payload, push after a yes, and read back.
+
+**Depends on:** `powerquery` (linter and query facts), `mgmt-console-api` (rule and IOC APIs), `sdl-solutions` (library-wide testing, exclusions and MITRE mapping on existing rules), `threat-hunter` (indicator sweeps over history).
+
+Principles, architecture, sample prompts and use cases: [detection-lab.md](./detection-lab.md). detections.ai walkthroughs: [detections-ai.md](./detections-ai.md). Full reference: `detection-lab/SKILL.md`
 
 ---
 

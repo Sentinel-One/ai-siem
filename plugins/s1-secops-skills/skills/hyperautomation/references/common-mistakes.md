@@ -1,13 +1,11 @@
 # Common mistakes to avoid
 
-Moved out of `SKILL.md` to keep it under the 500-line authoring limit. The content is unchanged.
-
 ## Common mistakes to avoid
 
-- ❌ Emitting a `data_formation` action, or copying one from an older exported flow. It never
-  reached GA, even though some consoles still import it.
+- ❌ Emitting a `data_formation` action, or copying one from an exported flow. It is not a
+  released action type, even though some consoles still import it.
   ✅ Use a `variable` action: put the value or JSON object in `value`, read it as
-  `{{local_var.<name>}}`. See `references/building-blocks.md` → **Data Formation: not GA**.
+  `{{local_var.<name>}}`. See `references/building-blocks.md` → **Data Formation: not released**.
 - ❌ An on-demand activity trigger: a `singularity_response_trigger` group with
   `"event_type": "activity"` and `"run_automatically": false`. The import accepts it, but there is
   no activity page to start it from, so the flow never runs.
@@ -48,17 +46,17 @@ Moved out of `SKILL.md` to keep it under the 500-line authoring limit. The conte
 - ❌ Encoding `compared_value` for `comparison_operator: "in"` as a raw JSON array.
   ✅ JSON-string-encode it: `"[\"HIGH\",\"CRITICAL\"]"`.
 - ❌ `condition_type: "simple"`: never used in active corpus. Always emit `"multi"`.
-- ❌ `wait_for_interaction` using `interaction_id` / `value` field names (older docs).
+- ❌ `wait_for_interaction` using `interaction_id` / `value` field names.
   ✅ Real fields are `identifier` / `time_value`.
 - ❌ Hard-coding site IDs in TI IOC creates: breaks on tenant transfer.
   ✅ Pull from a Variable, Manual Trigger param, or `singularity-response-trigger.data.scopeId`.
 - ❌ Importing with a Service User token: workflows become invisible to humans in the UI.
   ✅ Always use a personal Console User API token for `S1_CONSOLE_API_TOKEN`.
 - ❌ Running an SDL PowerQuery (LRQ / `datasource` / `savelookup`) from an HTTP action bound to the **"SentinelOne"** mgmt connection. That connection signs as `Authorization: ApiToken`, but the SDL query endpoints (`POST /sdl/v2/api/queries` and `POST {sdl-host}/api/powerQuery`) require `Bearer`, so the action returns `HTTP 500 "Header must start with Bearer"`.
-  ✅ Bind the **"SentinelOne SDL"** connection (Bearer by default) on the HTTP action. Notes: the ApiToken-only `/web/api/v2.1/dv/events/pq` cannot run the `datasource` command (returns 400) and is just an async wrapper over LRQ, so it is not usable for asset/inventory refresh; `/api/powerQuery` on the SDL host is synchronous (one call completes a `savelookup`) while `/sdl/v2/api/queries` is async. Tenant-validated 2026-06-13.
+  ✅ Bind the **"SentinelOne SDL"** connection (Bearer by default) on the HTTP action. Notes: the ApiToken-only `/web/api/v2.1/dv/events/pq` cannot run the `datasource` command (returns 400) and is just an async wrapper over LRQ, so it is not usable for asset/inventory refresh; `/api/powerQuery` on the SDL host is synchronous (one call completes a `savelookup`) while `/sdl/v2/api/queries` is async.
 - ❌ Ingesting OCSF / structured events into AI SIEM via HEC (`/services/collector/event?isParsed=true`) without SentinelOne source-attribution fields. OCSF omits them, so events land with a null source (no attribution, degraded console rendering, and `dataSource.name`-based filters/detections miss).
   ✅ Include `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security`, required for AI SIEM to process custom OCSF sources), `event.type`, and `site_id`. Emit `event.type` as a FLAT dotted key (`"event.type": "..."`); a nested `event:{...}` object is dropped on ingest because `event` is a HEC-reserved key.
-- ❌ **Leaving every action's `client_data.position` at `{x:0,y:0}`.** The flow runs fine but the console renders every node stacked on top of itself, unreadable. ALWAYS lay out the graph (tenant-validated 2026-07-18).
+- ❌ **Leaving every action's `client_data.position` at `{x:0,y:0}`.** The flow runs fine but the console renders every node stacked on top of itself, unreadable. ALWAYS lay out the graph.
   ✅ Assign real coordinates: top-level nodes (`parent_action: null`) step DOWN the y-axis (~180px apart, x=0); a loop's child nodes (`parent_action` = the loop's `export_id`) sit INSIDE the loop container at an x offset (~210) stepping down (~180px). Give the `loop` a large `client_data.dimensions` (e.g. `{width:620,height:720}`) so it encloses its children. A one-pass layout after you build the action list is enough; see the reference `_layout(actions)` pattern:
 
   ```python
@@ -76,13 +74,13 @@ Moved out of `SKILL.md` to keep it under the 500-line authoring limit. The conte
               cd["position"] = {"x": 210, "y": y}; child_y[a["parent_action"]] = y + 180
   ```
 
-- ❌ **Binding an http_request action to a CONNECTION id.** Setting `action.integration_id` to a specific connection instance's id imports + activates fine (204) but FAILS AT RUNTIME with `"Must provide connection in order..."` (activation does not validate the binding; see below). Tenant-validated 2026-07-18.
+- ❌ **Binding an http_request action to a CONNECTION id.** Setting `action.integration_id` to a specific connection instance's id imports + activates fine (204) but FAILS AT RUNTIME with `"Must provide connection in order..."` (activation does not validate the binding; see below).
   ✅ Bind the built-in **integration (action-pack) id**, the value `discover`/list returns as the workflow action's `integration_id` (e.g. the SentinelOne SDL action-pack id). A connection created via `POST /web/api/v2.1/hyper-automate/api/v1/connections` returns a *connection* id; do NOT bind that, bind the integration id it was created under, and rely on a connection existing under that integration.
 - ❌ **Trusting activation (204) as proof a flow works.** Activation validates neither connection binding nor `{{Function.JQ}}` references.
   ✅ Always run-now (or the per-action **Test Action**) after activating and confirm state `Completed` with empty `error_actions`.
-- ❌ **Reading an http_request's `status` field to decide whether the call worked.** `status` is `"success"` whenever ANY response arrives, including `404`/`4xx`. A flow that branches on it treats an error body as data. Tenant-validated 2026-08-09.
+- ❌ **Reading an http_request's `status` field to decide whether the call worked.** `status` is `"success"` whenever ANY response arrives, including `404`/`4xx`. A flow that branches on it treats an error body as data.
   ✅ Branch on `{{action-slug.status_code}}` (top level of the action output, NOT under `.body`). `continue_on_fail` governs transport failures, not HTTP status; only `retry_on_status_codes` reacts to codes, and it cannot help with a terminal 4xx.
-- ❌ **Triggering run-now on several flows concurrently.** Executions park in `Running` with `executed_actions: 0` indefinitely, and abandoned parked executions accumulate and hold scheduler slots (10 observed on one tenant after a day of killed harnesses, blocking new runs). Tenant-validated 2026-08-09.
+- ❌ **Triggering run-now on several flows concurrently.** Executions park in `Running` with `executed_actions: 0` indefinitely, and abandoned parked executions accumulate and hold scheduler slots; enough of them block new runs.
   ✅ Serialise run-now. To clear a parked execution: `deactivate` → `activate` → run again (a full delete of the workflow also releases it). Before blaming a flow that will not start, check `workflow-execution` for `state: Running` + `executed_actions: 0`. Calibrate any "is it stuck?" timeout against measured healthy start latency: a heavy flow legitimately sat at 0 actions for ~82s before completing with 40.
 - ❌ **`select((ARR | index(.field)) != null)` in `Function.JQ`.** The `| index(...)` pipe rebinds `.` to `ARR`, so `.field` then indexes the array → `Cannot index array with string "field"`.
   ✅ Bind first: `select(.field as $n | (ARR | index($n)) != null)`. And when building HTML inside a `Function.JQ` string, use SINGLE-quoted HTML attributes so the only double quotes are jq string delimiters (pre-escaping `\"` inside collides with the wrapper's single quote-escape and the platform reports "Invalid References").
@@ -90,7 +88,7 @@ Moved out of `SKILL.md` to keep it under the 500-line authoring limit. The conte
   ✅ Fail CLOSED: test `... equals "approved"` and route the destructive action off the `"true"` branch only (see `references/validation-rules.md` → Condition rules).
 - ❌ Setting `parent_action` to a previous (non-loop) node's `export_id` to express flow order: this returns import `422 "Invalid workflow data"` even when everything else looks correct. `parent_action` is loop-membership ONLY.
   ✅ `parent_action: null` on every node that is not inside a loop; wire flow order strictly via `connected_to.target` (see `references/validation-rules.md` → Import / `parent_action` rules).
-- ❌ Writing back to an alert (note / analyst verdict / status) via the old `/web/api/v2.0/threats` REST endpoints: they are decommissioned and return HTTP 405.
+- ❌ Writing back to an alert (note / analyst verdict / status) via the `/web/api/v2.0/threats` REST endpoints: they return HTTP 405.
   ✅ Use the Unified Alerts GraphQL API (`POST /web/api/v2.1/unifiedalerts/graphql`) for every write-back, not just notes (see `references/api-integration.md` → SentinelOne alert write-backs).
 - ❌ Wrapping a body variable in template markers, e.g. `"query": "<<{{local_var.pq}}>>"`. The console then shows "Please configure {{local_var.pq}}" (Requires Configuration) and the action cannot run.
   ✅ Reference it plainly: `"query": "{{local_var.pq}}"`. `<<name>>` marks catalog input tokens and `<@/path@>` marks the URL path only.

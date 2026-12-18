@@ -43,20 +43,20 @@ subset selector, returns at most 20 rows. `assetStatus = 'Active'`, `assetStatus
 after a pipe (`| filter assetStatus = 'Active'`) returned the full 249. No error is raised. Put every
 `assets` predicate after the pipe.
 
-## Hidden-by-default rows (measured 2026-10-05, S-26.3.4)
+## Hidden-by-default rows
 
 Two adapters return a subset unless you filter for the rest explicitly. Panels that look complete
-can be silently short.
+can be short, with no error.
 
 | Adapter | Hidden unless filtered | Filter that shows them |
 |---|---|---|
 | `alert_aggregated_snapshots` | weekly rows (up to 1 year); unfiltered returns only the last-30-day daily rows | `filter timeRangeType = 'WEEKLY'` (never sum DAILY and WEEKLY together, they overlap) |
-| `alerts` | `confidenceLevel = 'INFORMATIONAL'` alerts (new in S-26.2.6) | `filter confidenceLevel = 'INFORMATIONAL'` |
+| `alerts` | `confidenceLevel = 'INFORMATIONAL'` alerts (S-26.2.6 and later) | `filter confidenceLevel = 'INFORMATIONAL'` |
 
 The UAM GraphQL `alerts` query behaves the same way for Informational alerts: an unfiltered list
 omits them and a `confidenceLevel` filter returns them.
 
-New snapshot fields for trend panels (S-26.3.4): `analystVerdict`, `mitigationResult`,
+Snapshot fields for trend panels (S-26.3.4 and later): `analystVerdict`, `mitigationResult`,
 `confidenceLevel`, `analyticsCategory`, `detectionProduct`, `classification`, `analyticsName`,
 `snapshotDateTo`. Weekly trend panel body:
 

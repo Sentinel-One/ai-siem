@@ -45,12 +45,12 @@ A duplicate-`Nonce` response (`status: "success", message: "ignoring request, du
 | `powerquery_run` returns rows but expected fields are null | Line format didn't match. Check: regex escaping (`\\d` not `\d`), delimiter mismatches, `halt: true` on an earlier format eating the line, `message`-as-field-name mistake. |
 | `powerquery_run` returns zero rows | The nonce filter does not match, or the window is too short. Widen to a few hours. **Also check event time:** if the parser sets event time from a field in the log (a `timestamp` rewrite off `createdDateTime`/`activityDateTime`/etc.), events are stamped at the log's own time, not ingest time, so a log a few hours old falls outside a `10m`/`1h` window seconds after you ingest it. Widen the window to `hours: 24` or `168` (or filter by a `claude_test=<nonce>` field instead of time). |
 | Field X populated sometimes, null others | The format works for some variants and not others. Add a fragment format for the other shape, or widen the regex. |
-| Re-ingested event still shows the OLD shape on a LIVE source | Parser propagation is ~3-5 min; a continuously-ingesting source keeps producing events parsed by the PREVIOUS version during that window, and SDL does not re-parse historical events. A "still broken" event is usually pre-propagation, not a parser bug. Confirm with the version canary below before concluding anything. |
+| Re-ingested event still shows the OLD shape on a LIVE source | Parser propagation is ~3-5 min; a continuously-ingesting source keeps producing events parsed by the PREVIOUS version during that window, and SDL does not re-parse historical events. An event that still shows the old shape is usually pre-propagation, not a parser error. Confirm with the version canary below before concluding anything. |
 | `\| columns unmapped.x[0].y` → "Unable to parse the entire query" | You can't type a `[N]` array-index field name in a raw PowerQuery `columns`/`filter` clause (backticks and quotes don't help). The field exists; read it via `powerquery_schema_discover` or the Event Search field picker instead. |
 
 ## Version canary: confirm WHICH parser version parsed an event
 
-Parser propagation is ~3-5 min on the tenant, and on a live source events keep flowing through the old version during that window. Make "which version produced this event" observable:
+Parser propagation is ~3-5 min, and on a live source events keep flowing through the old version during that window. Make "which version produced this event" observable:
 
 1. Bump `metadata.version` on every deploy (semver).
 2. After deploying, poll until the new version appears in the live stream, with `powerquery_run`:
@@ -59,7 +59,7 @@ Parser propagation is ~3-5 min on the tenant, and on a live source events keep f
    { "query": "dataSource.name='Microsoft Entra ID' | group c=count() by metadata.version", "hours": 1 }
    ```
 
-3. When validating a specific re-ingested sample, check `metadata.version` on that event, if it still shows the prior version, you're looking at a pre-propagation event; wait and re-ingest, don't "fix" a non-bug.
+3. When validating a specific re-ingested sample, check `metadata.version` on that event, if it still shows the prior version, you're looking at a pre-propagation event; wait and re-ingest instead of changing the parser.
 
 ## Validating array (`[N]`) and bracketed fields
 

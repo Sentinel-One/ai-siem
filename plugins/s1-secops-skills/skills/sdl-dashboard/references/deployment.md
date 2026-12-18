@@ -19,13 +19,13 @@ Two routes. Pick by what you need, not by habit.
 
 ## Site-level deployment
 
-**Deployment scope and query scope are separate decisions.** Before deploying to a site, confirm the panels are scoped too: see the **Scope doctrine** section of `SKILL.md`. A site-deployed dashboard whose panels have no `site.id` predicate reports the wrong numbers, and one that filters on `site.name` silently drops `alert` and `asset` records.
+**Deployment scope and query scope are separate decisions.** Before deploying to a site, confirm the panels are scoped too: see the **Scope doctrine** section of `SKILL.md`. A site-deployed dashboard whose panels have no `site.id` predicate reports the wrong numbers, and one that filters on `site.name` drops `alert` and `asset` records without an error.
 
 Create the dashboard in place at the site:
 
 ```text
 sdl_create_dashboard {
-  name:     "Metacortex Site",
+  name:     "Site Overview",
   config:   <dashboard JSON as a string>,       # panels already filter site.id='<SITE_ID>'
   isPublic: true,
   scope:    "<ACCOUNT_ID>:<SITE_ID>"
@@ -41,11 +41,11 @@ An account-scoped API token can create at any site in its account this way.
 false and records `access.owner` as the calling identity. With an API service-account token that
 owner is `serviceuser-<uuid>@mgmt-<n>.sentinelone.net`, not a person, so a private dashboard is
 readable through the API and **invisible in the console to the operator**. It presents exactly like
-a failed deploy. Verified live: the same dashboard at the same scope became visible purely by
+a failed deploy. The same dashboard at the same scope became visible purely by
 recreating it with `public: true`, and every pre-existing dashboard at that site was public.
 Sharing a dashboard does not flip `public`; they are independent.
 
-**Dashboard names reject punctuation, and the only error is `Invalid name`.** Probed live, one
+**Dashboard names reject punctuation, and the only error is `Invalid name`.** Tested one
 character class at a time:
 
 | Accepted | Rejected |
@@ -64,7 +64,7 @@ sdl_list_dashboards { scope: "<ACCOUNT_ID>:<SITE_ID>" }   -> must contain the da
 sdl_list_dashboards { scope: "<ACCOUNT_ID>" }         -> expect it ABSENT from the account listing
 ```
 
-Measured on `<console>` 2026-08-17: `configFiles` returned 113 files at account scope and 4 at a site scope, same token and query. A dashboard created at site scope is invisible from account scope and `config_file` on its `udoId` reports it absent. **Every "not found" is scope-relative.**
+On one console, `configFiles` returned 113 files at account scope and 4 at a site scope, same token and query. A dashboard created at site scope is invisible from account scope and `config_file` on its `udoId` reports it absent. **Every "not found" is scope-relative.**
 
 ### Getting the ids
 
@@ -131,11 +131,11 @@ Resolve a name to its `udoId` with `sdl_list_files` (`pathPrefix: "/dashboards/"
 `sdl-api/references/config-file-graphql.md`.
 
 **Resolving a name can return more than one file, and they need not share a storage form.**
-Measured on a live tenant: 16 dashboard names had duplicates, and in 11 of those a single
+On one tenant, 16 dashboard names had duplicates, and in 11 of those a single
 name-addressed copy (`udoId: null`) sat alongside the `udoId`-addressed ones. Two consequences:
 
 - Never assume a name resolves to exactly one file. Filter the listing, check the match count,
-  and stop for a human decision when it is greater than one. Picking the first match silently
+  and stop for a human decision when it is greater than one. Picking the first match
   edits an arbitrary copy.
 - A name-addressed copy of a dashboard can exist. It is readable and writable by name, so a
   script that only ever addressed dashboards by name may appear to work correctly while
@@ -185,11 +185,11 @@ Without the wait, verification looks like a deploy failure even when the deploy 
 ## Escalation ladder when a deployed dashboard hangs
 
 1. **Log out and log back in.** The SDL UI caches panel render state in the session. After a `put_file`, the browser can serve a stale render from the prior version even though the underlying config changed. A fresh login clears session state completely. Try this before any config investigation when the query is confirmed to return data.
-2. **Hard refresh** (`Ctrl+Shift+R` / `Cmd+Shift+R`). Eliminates cached state from a previous broken version. Resolves ~10% of "still hung" reports.
+2. **Hard refresh** (`Ctrl+Shift+R` / `Cmd+Shift+R`). Eliminates cached state from a previous version. Resolves ~10% of "still hung" reports.
 3. **Check dev-tools network tab.** If panel queries are NOT being fired, the renderer is stuck before any HTTP call. Cause is structural (layout/options/JSON parse), not query performance. If queries ARE firing, record the slowest and move to step 3.
 4. **Run the slow panel's query in isolation with `powerquery_run`.** If it returns fast, the issue is renderer-side (column names, `transpose`, panel options). If it is slow, optimise the query.
 5. **Reduce panel count by 50%.** If the dashboard now loads, the issue was concurrency or memory in the renderer. Add panels back 25% at a time until a regression isolates the offender.
-6. **Diff against a working reference dashboard in the same tenant.** `sdl_list_files` with `pathPrefix: "/dashboards/"`, `sdl_get_file` by `udoId` on a working dashboard, compare top-level keys, panel `layout` shape, `options` keys, and `graphStyle`-specific fields. Working dashboards in the same tenant are more reliable ground truth than any external documentation, because rendering rules drift between SDL releases.
+6. **Diff against a working reference dashboard in the same tenant.** `sdl_list_files` with `pathPrefix: "/dashboards/"`, `sdl_get_file` by `udoId` on a working dashboard, compare top-level keys, panel `layout` shape, `options` keys, and `graphStyle`-specific fields. Working dashboards in the same tenant are more reliable ground truth than any external documentation, because they reflect the rendering rules of the release the tenant runs.
 7. **Roll back.** Always keep a backup of the prior dashboard JSON before writing a new version. Restore it with `sdl_put_file` by `udoId` and `expectedVersion: <current>` to unblock analysts while iterating offline.
 
 ---

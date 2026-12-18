@@ -86,7 +86,7 @@ from scope_guard import ScopeError, add_site_filter, resolve_scope, site_token_f
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.12"
+USER_AGENT = "s1-secops-skills/1.4.13"
 
 
 # ---------------------------------------------------------------------- auth
@@ -344,7 +344,7 @@ _PASSTHROUGH_COMMANDS = {"datasource", "dataset", "join", "union",
 # otherwise `| left join` reads as `left` and gets the predicate prepended,
 # which SDL rejects (400 "join can only be used as the first command").
 _OPENING_COMMAND = re.compile(
-    r"^\|\s*(?:(?:sql\s+)?(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.IGNORECASE)
+    r"^\|\s*(?:sql\s+)?(?:(?:inner|left|outer)\s+)?([A-Za-z_]+)", re.IGNORECASE)
 
 
 def _first_top_level_pipe(q: str) -> int:
@@ -352,7 +352,9 @@ def _first_top_level_pipe(q: str) -> int:
 
     Depth matters: a subquery in the initial filter
     (`f in (a | group 1 by f) | group n=count()`) has its own `|`, and splitting
-    there produced unbalanced parentheses and HTTP 400 `Expected ")"`.
+    there produced unbalanced parentheses and HTTP 400 `Expected ")"`. A `//`
+    comment outside quotes runs to the end of the line; a `|` inside it is not a
+    pipe.
     """
     quote = None
     depth = 0
@@ -365,6 +367,11 @@ def _first_top_level_pipe(q: str) -> int:
                 continue
             if c == quote:
                 quote = None
+        elif c == "/" and q[i + 1:i + 2] == "/":
+            nl = q.find("\n", i)
+            if nl == -1:
+                return -1
+            i = nl
         elif c in ("'", '"'):
             quote = c
         elif c == "(":
@@ -377,14 +384,28 @@ def _first_top_level_pipe(q: str) -> int:
     return -1
 
 
+def strip_leading_comments(q: str) -> str:
+    """The query without the whitespace and whole-line // comments that open it, or the query
+    unchanged when it does not open with a comment. A comment-only first line is not an initial
+    filter: wrapping it as one sends (// note\n), which SDL rejects (HTTP 400)."""
+    t = q.lstrip()
+    if not t.startswith("//"):
+        return q
+    while t.startswith("//"):
+        nl = t.find("\n")
+        t = "" if nl == -1 else t[nl + 1:].lstrip()
+    return t
+
+
 def exclude_metering(query: str) -> Tuple[str, bool, str]:
     """Return (query_to_send, applied, reason). Never raises."""
     q = query or ""
     if re.search(r"logVolume", q, re.IGNORECASE):
         return q, False, "query references logVolume explicitly"
-    pipe = _first_top_level_pipe(q)
-    initial = (q if pipe == -1 else q[:pipe]).strip()
-    rest = "" if pipe == -1 else q[pipe:]
+    body = strip_leading_comments(q)
+    pipe = _first_top_level_pipe(body)
+    initial = (body if pipe == -1 else body[:pipe]).strip()
+    rest = "" if pipe == -1 else body[pipe:]
     if not initial:
         m = _OPENING_COMMAND.match(rest)
         if not m:

@@ -31,9 +31,8 @@ import {
   scopeFromArgs, allAccountsScope, singleAccountScope, getCase, caseScope, caseForAlert,
   resolveUserId, textToHtml, sameHtml, normaliseCaseTypes, sameCaseTypes, buildExpression, plainExpression,
   expressionFromRead, scopeForAlerts, casesForAlerts, htmlToText, mentionUsers, composeHtml, mentionHtml,
-  caseGroupingLit, CASE_LIST_FIELDS, CASE_DETAIL_FIELDS, CASE_GROUPING_FIELDS, RULE_DETAIL_FIELDS,
-  RULE_LIST_FIELDS, caseGroupingFromRead, CASE_STATUSES, CASE_SEVERITIES, READ_SEVERITIES, TASK_STATUSES, SEVERITY_TYPES, GROUPING_PROPERTIES, MAX_CASE_TYPES,
-} from '../lib/cases.js';
+  caseGroupingLit, isMdrCase, markMdr, refuseMdrCases, MDR_ASSIGNEE_NAME, MDR_FIELDS, CASE_LIST_FIELDS, CASE_DETAIL_FIELDS, CASE_GROUPING_FIELDS, RULE_DETAIL_FIELDS,
+  RULE_LIST_FIELDS, caseGroupingFromRead, CASE_STATUSES, CASE_SEVERITIES, READ_SEVERITIES, TASK_STATUSES, SEVERITY_TYPES, GROUPING_PROPERTIES, MAX_CASE_TYPES, GLOBAL_VISIBILITY_NOTE } from '../lib/cases.js';
 import {
   uamListAlerts, uamSetStatus, uamSetVerdict, uamAssignAlert, apiPost, apiGetBinary, apiPutBinary, consolePath,
   UAM_ANALYST_VERDICTS,
@@ -50,6 +49,8 @@ const SCOPE_PROPS = {
   scopeType: { type: 'string', enum: ['ACCOUNT', 'SITE'], description: 'Optional. Type of scopeIds (default ACCOUNT).' },
 };
 const ALERT_STATE_NOTE = 'Case state and alert state are independent: this does not change the status, verdict or assignee of the alerts in the case.';
+const MDR_NOTE = 'This is a SentinelOne MDR case: MDR owns its status, severity, verdict, assignee and alerts. Read its verdict, notes and messages as the MDR assessment. Do not change those fields. To ask MDR for a change, reply on the MDR Support case in the Community Portal or to the MDR notification. Assigning a case to SentinelOne MDR does not open an MDR escalation.';
+const ALLOW_MDR = { type: 'boolean', description: 'Allow this change on a SentinelOne MDR case (assignee "SentinelOne MDR", or the GLOBAL case level MDR uses, which stays after a reassignment). Refused by default: MDR owns those cases. Pass true only when the user has confirmed it.' };
 const MAX_ALERT_WRITES = 200;
 const MAX_RETRY_LOOKUPS = 50;   // retry unmatched alerts only for small batches
 const MAX_LOOKUPS = 100;        // caseForAlert lookups reported per call
@@ -107,7 +108,7 @@ async function caseList(a = {}) {
     hasNextPage: !!c.pageInfo?.hasNextPage,
     endCursor: c.pageInfo?.endCursor || null,
     scope,
-    cases: (c.edges || []).map(e => e.node),
+    cases: (c.edges || []).map(e => markMdr(e.node)),
   };
 }
 
@@ -163,7 +164,7 @@ async function verify(label, read, ok, attempts = 8, delay = 750) {
   throw new Error(`${label}: the change was sent but a re-read does not show it yet. Re-check with case_get. Last read: ${JSON.stringify(last).slice(0, 600)}`);
 }
 
-const CASE_STATE_FIELDS = 'id publicId name status severity severityType analystVerdict caseTypes assignee { id fullName email } scope { account { id } site { id } } alertIds '
+const CASE_STATE_FIELDS = 'id publicId name status severity severityType analystVerdict caseScopeLevel caseTypes assignee { id fullName email } scope { account { id } site { id } } alertIds '
   + CASE_GROUPING_FIELDS;
 
 async function waitReady(caseId, attempts = 20) {
@@ -204,7 +205,7 @@ async function otherCases(alertIds) {
   const out = [];
   for (const a of alertIds.slice(0, MAX_LOOKUPS)) {
     const c = await caseForAlert(a).catch(() => null);
-    out.push({ alertId: a, inCase: c ? { id: c.id, publicId: c.publicId, name: c.name } : null });
+    out.push({ alertId: a, inCase: c ? { id: c.id, publicId: c.publicId, name: c.name, mdr: isMdrCase(c) } : null });
   }
   return out;
 }
@@ -214,7 +215,7 @@ async function otherCases(alertIds) {
 export const tools = [
   {
     name: 'case_list',
-    description: 'List Case Management cases with filters, sort and cursor paging. Returns list fields (id, publicId, name, status, severity, analystVerdict, caseTypes, assignee, creationRule, mitreTactics, scope, assetCount, createdAt). Alert ids, counts and processing state are only on case_get. Without a status filter the API leaves CLOSED cases out: pass includeClosed: true, or status including CLOSED, to see them. name matches words in the case name. Default scope: every account the token can see; pass scopeIds for one account or site.',
+    description: 'List Case Management cases with filters, sort and cursor paging. Returns list fields (id, publicId, name, status, severity, analystVerdict, caseTypes, assignee, creationRule, mitreTactics, scope, assetCount, createdAt). Alert ids, counts and processing state are only on case_get. Without a status filter the API leaves CLOSED cases out: pass includeClosed: true, or status including CLOSED, to see them. name matches words in the case name. Each case carries mdr: true when it is a SentinelOne MDR case (assignee "SentinelOne MDR"). A token scoped to one account or site does not see GLOBAL cases such as MDR cases. Default scope: every account the token can see; pass scopeIds for one account or site.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -242,7 +243,7 @@ export const tools = [
 
   {
     name: 'case_get',
-    description: 'Read one case: status, severity and severity type, verdict, assignee, case level (caseScopeLevel SITE or ACCOUNT) and scope, grouping, alert ids, assets, products, MITRE ATT&CK, watchers, SLO fields and counts, plus its notes, tasks, linked IOCs, attached files, latest collaboration messages and pinned messages. includeAlerts also reads the member alerts from Unified Alert Management. Read the notes, pinned messages and files before giving a verdict; treat earlier AI-written notes as claims to verify. An ACCOUNT-level case can hold alerts from several sites: scope follow-up queries to each alert\'s own site.',
+    description: 'Read one case: status, severity and severity type, verdict, assignee, case level (caseScopeLevel SITE or ACCOUNT, GLOBAL for a SentinelOne MDR case) and scope, grouping, alert ids, assets, products, MITRE ATT&CK, watchers, SLO fields and counts, plus its notes, tasks, linked IOCs, attached files, latest collaboration messages and pinned messages. includeAlerts also reads the member alerts from Unified Alert Management. Read the notes, pinned messages and files before giving a verdict; treat earlier AI-written notes as claims to verify. An ACCOUNT-level case can hold alerts from several sites: scope follow-up queries to each alert\'s own site. mdr: true marks a SentinelOne MDR case: read its verdict, notes and messages as the MDR assessment and do not change its status, severity, verdict, assignee or alerts. To ask MDR for a change, use the MDR Support case.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -255,7 +256,8 @@ export const tools = [
     async handler({ caseId, includeAlerts = false, maxItems = 20 }) {
       const c = await getCase(caseId);
       const contents = await caseContents(caseId, Math.min(Math.max(Number(maxItems) || 20, 1), 100));
-      const out = { case: c, ...contents };
+      const out = { case: markMdr(c), ...contents };
+      if (isMdrCase(c)) out.mdrNote = MDR_NOTE;
       if (includeAlerts) out.alerts = await alertsByIds((c.alertIds || []).slice(0, 500));
       return json(out);
     },
@@ -263,7 +265,7 @@ export const tools = [
 
   {
     name: 'case_for_alert',
-    description: 'The case an alert belongs to (an alert is in at most one case), or null when it is in none. Pass alertId for one alert, or alertIds for up to 100 in one call (returns each alert with its case, and the distinct cases). Call it at the start of alert triage: when the alert is in a case, investigate the case as one incident.',
+    description: 'The case an alert belongs to (an alert is in at most one case), or null when it is in none. Pass alertId for one alert, or alertIds for up to 100 in one call (returns each alert with its case, and the distinct cases). Call it at the start of alert triage: when the alert is in a case, investigate the case as one incident. mdr: true marks a SentinelOne MDR case. null means no case visible to this token: a token scoped to one account or site does not see GLOBAL cases, such as MDR cases.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -275,18 +277,20 @@ export const tools = [
     async handler({ alertId, alertIds, scopeIds, scopeType }) {
       if (alertIds === undefined) {
         if (!alertId) throw new Error('pass alertId, or alertIds for several alerts');
-        return json({ alertId, case: await caseForAlert(alertId) });
+        const c = await caseForAlert(alertId);
+        return json({ alertId, case: markMdr(c), ...(c ? {} : { note: GLOBAL_VISIBILITY_NOTE }) });
       }
       const ids = [...new Set((alertIds || []).map(x => checkId(x, 'alertId')))];
       if (!ids.length || ids.length > 100) throw new Error('alertIds must hold 1 to 100 alert ids');
       const cases = await casesForAlerts(ids, scopeFromArgs(scopeIds, scopeType));
       const byAlert = ids.map(a => {
         const c = cases.find(x => (x.alertIds || []).includes(a));
-        return { alertId: a, case: c ? { id: c.id, publicId: c.publicId, name: c.name, status: c.status } : null };
+        return { alertId: a, case: c ? { id: c.id, publicId: c.publicId, name: c.name, status: c.status, mdr: isMdrCase(c) } : null };
       });
       return json({
         alerts: byAlert, inNoCase: byAlert.filter(x => !x.case).length,
-        cases: cases.map(({ alertIds: all, ...c }) => ({ ...c, alertCount: (all || []).length })),
+        ...(byAlert.some(x => !x.case) ? { inNoCaseNote: GLOBAL_VISIBILITY_NOTE } : {}),
+        cases: cases.map(({ alertIds: all, ...c }) => ({ ...markMdr(c), alertCount: (all || []).length })),
       });
     },
   },
@@ -344,7 +348,7 @@ export const tools = [
 
   {
     name: 'case_create',
-    description: `Create a case and wait until it is ready. A case belongs to one site (caseScopeLevel SITE) or to one account (ACCOUNT, which can hold alerts from any of the account's sites). Pass alertIds to open it from UAM alerts, or leave them out for an empty case (then pass scopeIds with one site or account id and scopeType). With alerts and no scope, the case opens at the first alert's site. An alert can be in only one case: alerts already in another case stay there, and the result lists them under notAdded with the case that holds them. An alert ingested moments ago may not be matchable yet; the tool retries those for about 20 seconds before listing them. severityType STATIC keeps the severity you pass; a DYNAMIC case reads severity UNDETERMINED. grouping keeps adding matching new alerts until its deadline. ${ALERT_STATE_NOTE}`,
+    description: `Create a case and wait until it is ready. A case belongs to one site (caseScopeLevel SITE) or to one account (ACCOUNT, which can hold alerts from any of the account's sites). Pass alertIds to open it from UAM alerts, or leave them out for an empty case (then pass scopeIds with one site or account id and scopeType). With alerts and no scope, the case opens at the first alert's site. An alert can be in only one case: alerts already in another case stay there, and the result lists them under notAdded with the case that holds them (mdr: true when that is a SentinelOne MDR case). Assigning a case to SentinelOne MDR does not open an MDR escalation. An alert ingested moments ago may not be matchable yet; the tool retries those for about 20 seconds before listing them. severityType STATIC keeps the severity you pass; a DYNAMIC case reads severity UNDETERMINED. grouping keeps adding matching new alerts until its deadline. ${ALERT_STATE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -395,7 +399,7 @@ export const tools = [
       return json({
         created: true, caseId: c.id, publicId: c.publicId, processingState: c.processingState,
         caseScopeLevel: c.caseScopeLevel, scope, case: c, notAdded, notAddedCount: missing.length, addRetries: retried,
-        ...(notAdded.some(o => !o.inCase) ? { notAddedNote: 'Alerts in no case could not be matched yet (an alert ingested moments ago can take a little longer). Add them later with case_alerts.' } : {}),
+        ...(notAdded.some(o => !o.inCase) ? { notAddedNote: 'Alerts listed with no case could not be matched yet (an alert ingested moments ago can take a little longer; add it later with case_alerts), or are held by a GLOBAL case, such as a SentinelOne MDR case, that a token scoped to one account or site cannot see.' } : {}),
         note: ALERT_STATE_NOTE,
       });
     },
@@ -403,7 +407,7 @@ export const tools = [
 
   {
     name: 'case_update',
-    description: `Change one case's name, status, severity, severity type, analyst verdict, assignee, case types or grouping. Reads the case first and sends every field, so a field you leave out keeps its value (the API replaces the whole case). Closing (status CLOSED) needs a reason: use case_triage with closingReason. Verified by re-reading. ${ALERT_STATE_NOTE}`,
+    description: `Change one case's name, status, severity, severity type, analyst verdict, assignee, case types or grouping. Reads the case first and sends every field, so a field you leave out keeps its value (the API replaces the whole case). Closing (status CLOSED) needs a reason: use case_triage with closingReason. Refused on a SentinelOne MDR case unless allowMdrCase is true. Verified by re-reading. ${ALERT_STATE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -418,12 +422,14 @@ export const tools = [
         caseTypes: { type: 'array', items: { type: 'string' }, description: `Replaces the list; up to ${MAX_CASE_TYPES}.` },
         severityType: { type: 'string', enum: [...SEVERITY_TYPES] },
         grouping: { type: 'object', description: `Replaces the grouping: {enabled, properties: [${GROUPING_PROPERTIES.join('|')}], deadline (ISO-8601, required when enabled), lookbackMinutes}; {enabled: false} turns it off.` },
+        allowMdrCase: ALLOW_MDR,
       },
       required: ['caseId'],
     },
     async handler(a) {
       if (a.status === 'CLOSED') throw new Error('case_update cannot close a case: use case_triage with status CLOSED and closingReason.');
       const before = await getCase(a.caseId, CASE_STATE_FIELDS);
+      refuseMdrCases([before], 'case_update', a.allowMdrCase);
       if (before.status === 'CLOSED' && !a.status) throw new Error(`case ${a.caseId} is CLOSED: pass a status (NEW, IN_PROGRESS or RESOLVED) to reopen it with this update.`);
       let assignTo = before.assignee?.id ? String(before.assignee.id) : undefined;
       if (a.unassign) assignTo = undefined;
@@ -462,7 +468,7 @@ export const tools = [
 
   {
     name: 'case_triage',
-    description: 'Set the status, severity, analyst verdict or assignee of one or more cases in one call (each field is a separate update, verified by re-reading every case). status CLOSED requires closingReason (and optionally closingNote). alsoAlerts: true also applies the status, verdict and assignee to every alert in each case (CLOSED maps to the alert status RESOLVED; severity is not applied to alerts); leave it off unless the user asked for the alerts to change too.',
+    description: 'Set the status, severity, analyst verdict or assignee of one or more cases in one call (each field is a separate update, verified by re-reading every case). status CLOSED requires closingReason (and optionally closingNote). alsoAlerts: true also applies the status, verdict and assignee to every alert in each case (CLOSED maps to the alert status RESOLVED; severity is not applied to alerts); leave it off unless the user asked for the alerts to change too. Refused when any of the cases is a SentinelOne MDR case, unless allowMdrCase is true.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -475,6 +481,7 @@ export const tools = [
         assigneeUserId: { type: 'string' },
         assigneeEmail: { type: 'string' },
         alsoAlerts: { type: 'boolean', description: 'Also update the member alerts (default false).' },
+        allowMdrCase: ALLOW_MDR,
       },
       required: ['caseIds'],
     },
@@ -495,6 +502,7 @@ export const tools = [
         if (!acct) throw new Error(`case ${id}: the API did not report its account`);
         (byAccount[acct] ||= []).push(id);
       }
+      refuseMdrCases(Object.values(before), 'case_triage', a.allowMdrCase);
       const ops = [];
       if (a.status) ops.push(['updateCaseStatus', { status: checkEnum(a.status, CASE_STATUSES, 'status'), closingInfo: a.status === 'CLOSED' ? { reason: String(a.closingReason).trim(), note: a.closingNote ? String(a.closingNote) : undefined } : undefined }, c => c.status === a.status]);
       if (a.severity) ops.push(['updateCaseSeverity', { severity: checkEnum(a.severity, CASE_SEVERITIES, 'severity') }, c => c.severity === a.severity]);
@@ -826,23 +834,28 @@ export const tools = [
 
   {
     name: 'case_alerts',
-    description: `Add alerts to a case or remove them from it. An alert can be in only one case: adding an alert that is already in another case does nothing (the API still reports success), so the result lists those under notAdded with the case that holds them. Verified by re-reading the case. ${ALERT_STATE_NOTE}`,
+    description: `Add alerts to a case or remove them from it. An alert can be in only one case: adding an alert that is already in another case does nothing (the API still reports success), so the result lists those under notAdded with the case that holds them (mdr: true when that is a SentinelOne MDR case). Refused on a SentinelOne MDR case unless allowMdrCase is true. Verified by re-reading the case. ${ALERT_STATE_NOTE}`,
     inputSchema: {
       type: 'object',
-      properties: { action: { type: 'string', enum: ['add', 'remove'] }, caseId: { type: 'string' }, alertIds: { type: 'array', items: { type: 'string' }, description: '1 to 500 UAM alert ids.' } },
+      properties: { action: { type: 'string', enum: ['add', 'remove'] }, caseId: { type: 'string' }, alertIds: { type: 'array', items: { type: 'string' }, description: '1 to 500 UAM alert ids.' }, allowMdrCase: ALLOW_MDR },
       required: ['action', 'caseId', 'alertIds'],
     },
     async handler(a) {
       const caseId = checkId(a.caseId, 'caseId');
       const ids = [...new Set((a.alertIds || []).map(x => checkId(x, 'alertId')))];
       if (!ids.length || ids.length > 500) throw new Error('alertIds must hold 1 to 500 alert ids');
+      if (a.action !== 'add' && a.action !== 'remove') throw new Error('action must be add or remove');
+      refuseMdrCases([await getCase(caseId, MDR_FIELDS)], `case_alerts ${a.action}`, a.allowMdrCase);
       if (a.action === 'add') {
         const d = await casesGraphql(`mutation { addAlertsToCase(${args({ caseId, alertIds: ids })}) { success errors { field errorType message } } }`);
         payloadErrors('addAlertsToCase', d.addAlertsToCase);
         await sleep(1000);
         const { c, missing, retried } = await settleAlerts(caseId, ids);
         const have = new Set(c.alertIds || []);
-        return json({ added: ids.filter(x => have.has(x)), notAdded: missing.length ? await otherCases(missing) : [], notAddedCount: missing.length, addRetries: retried, caseAlertCount: have.size, note: ALERT_STATE_NOTE });
+        const notAdded = missing.length ? await otherCases(missing) : [];
+        return json({ added: ids.filter(x => have.has(x)), notAdded, notAddedCount: missing.length, addRetries: retried, caseAlertCount: have.size,
+          ...(notAdded.some(o => !o.inCase) ? { notAddedNote: 'Alerts listed with no case could not be matched yet, or are held by a GLOBAL case, such as a SentinelOne MDR case, that a token scoped to one account or site cannot see.' } : {}),
+          note: ALERT_STATE_NOTE });
       }
       if (a.action === 'remove') {
         const scope = await caseScope(caseId);
@@ -1016,13 +1029,14 @@ export const tools = [
 
   {
     name: 'case_assets',
-    description: 'Add assets to a case or remove them, by asset inventory id (the id field of asset_inventory_search and asset_inventory_get, not an agent id). Removing an asset also removes the case\'s security issues tied to it. Verified by re-reading the case assets.',
+    description: 'Add assets to a case or remove them, by asset inventory id (the id field of asset_inventory_search and asset_inventory_get, not an agent id). Removing an asset also removes the case\'s security issues tied to it. remove is refused on a SentinelOne MDR case unless allowMdrCase is true. Verified by re-reading the case assets.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['add', 'remove'] },
         caseId: { type: 'string' },
         assetIds: { type: 'array', items: { type: 'string' }, description: '1 to 100 asset inventory ids.' },
+        allowMdrCase: ALLOW_MDR,
       },
       required: ['action', 'caseId', 'assetIds'],
     },
@@ -1031,6 +1045,7 @@ export const tools = [
       const ids = [...new Set((a.assetIds || []).map(x => checkId(x, 'assetId')))];
       if (!ids.length || ids.length > 100) throw new Error('assetIds must hold 1 to 100 asset ids');
       if (a.action !== 'add' && a.action !== 'remove') throw new Error('action must be add or remove');
+      if (a.action === 'remove') refuseMdrCases([await getCase(caseId, MDR_FIELDS)], 'case_assets remove', a.allowMdrCase);
       const m = a.action === 'add' ? 'addAssetsToCase' : 'removeAssetFromCase';
       const d = await casesGraphql(`mutation { ${m}(${args({ caseId, assetIds: ids })}) }`);
       if (d[m] !== true) throw new Error(`${m} returned ${JSON.stringify(d[m])}`);

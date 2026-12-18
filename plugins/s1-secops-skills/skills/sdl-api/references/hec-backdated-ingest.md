@@ -2,10 +2,10 @@
 
 Companion to the HEC section of `sdl-api/SKILL.md`.
 
-## Current finding (re-tested live 2026-10-03)
+## What the extra rows are
 
 The extra receive-time rows seen after a back-dated HEC POST are **SDL ingest-metering
-rows, not copies of the event**. No event was duplicated.
+rows, not copies of the event**. Events are not duplicated.
 
 | Row kind | `tag` | Carries body fields | Timestamp | What it is |
 |---|---|---|---|---|
@@ -14,8 +14,7 @@ rows, not copies of the event**. No event was duplicated.
 | Query audit | `queryOutcome` / `audit` | no `dataSource.name` | when you ran a query or saved a config | logs of your own queries and config writes. Any of them that contain the nonce match a full-text `* contains '<nonce>'` search |
 
 Metering rows carry the URL-supplied `dataSource.name` and `dataSource.vendor`, so an
-unfiltered `dataSource.name='X'` count includes them. That is the inflation described in
-the 2026-07-29 and 2026-08-09 notes. The rows aren't 1:1 with POSTs or events.
+unfiltered `dataSource.name='X'` count includes them. The rows aren't 1:1 with POSTs or events.
 
 ### Evidence
 
@@ -53,4 +52,3 @@ dataSource.name='X'
   make the source look live.
 - A full-text nonce search also matches `queryOutcome` / `audit` rows created by your own
   queries and config writes. Anchor on `dataSource.name` or a body field instead.
-

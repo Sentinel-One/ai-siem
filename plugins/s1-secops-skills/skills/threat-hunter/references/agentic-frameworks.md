@@ -34,9 +34,13 @@ as `cloud`, so these hunts reach them (`field-roles.md`).
 
 ## Behaviour hunts
 
+The 65 behaviour hunts by theme:
+
 | Theme | Catches |
 |---|---|
 | Agent and model traffic | An AI agent CLI driving attack tools, servers calling model APIs, agent page readers, probes for AI assistant and MCP config files |
+| Model access hijacking (LLMjacking) | Bedrock models listed then invoked by one identity, invalid-request access tests, model access enabled through the API, identities invoking models for the first time, invocation logging or guardrails deleted, Azure OpenAI and AI Services keys listed |
+| Local models | Model servers (Ollama, llama.cpp, llamafile, vLLM, text-generation-inference) starting on a host, and model weights (GGUF files, Ollama model blobs) written to disk |
 | Web probing and exploitation | Exploit and SSRF probes, path and config sweeps, bursts of tool user agents from one address, scripts written into web folders, web and database services starting tools |
 | Credential and secret harvesting | Password sprays at machine speed, Kerberos enumeration, cloud secret and Key Vault reads, Terraform state reads, secret file searches |
 | Cloud reconnaissance and access | Permission mapping, DryRun and access-denied sweeps, scripted Graph bursts, new application credentials or roles, instance access changes, remote run commands, deleted diagnostic settings |
@@ -194,6 +198,17 @@ Some upstream logic has no equivalent in a single hunt: joins and sequences acro
 sources (a page reader next to attack traffic from the same address, a server calling back to the
 address that probed it), per-event time windows, second aggregations (median request gap, gap
 between failures), regular expressions, HTTP method, response code and header fields, TLS and JA3
-fingerprints, and YARA file content. The hunts carry the markers those rules start from. For the rest,
-deploy the upstream rules as detections (SentinelOne PowerQuery and Sigma are both published) with
-the mgmt-console-api skill.
+fingerprints, and YARA file content. The hunts carry the markers those rules start from. Three
+upstream details are not carried:
+
+- **The caller's identity type.** The upstream Bedrock rules keep only IAM user keys and instance role
+  sessions; no field role carries the identity type, so the `ag_bhv_bedrock_*` hunts match every
+  caller and name the key type in their noise note. The list-then-invoke hunt keeps the order but not
+  the 15-minute bound.
+- **A web client that reads the answers like an AI agent.** It needs page assets missing from a
+  burst, Referer headers on followed links and the pauses between requests.
+- **The web tripwire that names the model and harness.** It needs a decoy area planted on your site,
+  and reads the declared model and the way leaked tokens come back from query strings.
+
+For the rest, deploy the upstream rules as detections (SentinelOne PowerQuery and Sigma are both
+published) with the mgmt-console-api skill.

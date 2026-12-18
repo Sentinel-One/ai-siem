@@ -61,7 +61,7 @@ Tools: the `case_*` tools in s1-secops-mcp. Request shapes, inheritance and expr
 - The test case was opened by the temporary rule (`creationRule.id` on the `case_list` row), holds
   the test alert, and has the rule's default task.
 
-## Gotchas
+## Known constraints
 
 - Rule writes are refused while the scope is linked; `case_rule_apply` says so and names
   `case_rules_scope`. Unlinking changes how the scope gets its rules from then on: ask first.

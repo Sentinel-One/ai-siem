@@ -1,0 +1,13 @@
+{
+  "DetectionLab Golden": {
+    "__total__": 1000,
+    "actor.user.name": 1000,
+    "endpoint.name": 1000,
+    "event.type": 1000,
+    "src.ip.address": 1000,
+    "src.process.user": 1000,
+    "status": 1000,
+    "tgt.process.cmdline": 1000,
+    "tgt.process.name": 1000
+  }
+}

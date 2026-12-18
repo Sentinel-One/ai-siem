@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.7.3 and s1-secops-skills plugin 1.4.13: detection-lab skill, sharper PowerQuery lint
+
+- detection-lab (new skill, by Maxie Chubb, Kolin Giuliano and Prithvi Moses): builds one custom detection from the tenant's real fields, proves it fires with a real UAM alert on a test scope, places and tunes it on evidence, and brings in detections.ai detections, hunt packages and indicators, with IOC store pushes proven by a canary match. Guides: [Detection lab](plugins/s1-secops-skills/docs/detection-lab.md) and [detections.ai to SentinelOne](plugins/s1-secops-skills/docs/detections-ai.md).
+- powerquery and s1-secops-mcp: lint refuses a quoted field name inside `any()` or `all()` and no longer warns about escaped quotes, comment text, Windows variables such as `%TEMP%` or literal `%` text.
+- threat-hunter: LLMjacking and model-server behaviour hunts.
+- Docs: Mermaid diagrams across the guides, ten skills listed throughout.
+- Image: base unchanged; no critical, high or medium finding in Docker Scout.
+- Release notes: [s1-secops-skills 1.7.3](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.3.md).
+
+### Added - s1-secops-mcp 1.7.2 and s1-secops-skills plugin 1.4.13: PowerQuery lint tested on more than 4,000 PowerQueries, SentinelOne MDR cases and alerts, writes sent once
+
+- s1-secops-mcp: `powerquery_run` lints every PQ query before sending it. A query that would be rejected, or that would return rows that do not answer the question, is refused with the rule and the fix; warnings come back in `lint.findings`; `skipLint: true` sends the query as written. The linter runs in linear time, so very long queries are checked in well under a second.
+- powerquery: `scripts/pq_lint.py` runs the same rules offline for hunts, Custom Detection rule bodies and dashboard panels, and the query workflow, the dashboard checker and the evals use it. Tested on more than 4,000 PowerQueries written for real hunts, detections and dashboards; each rule is measured on a live tenant and has a regression case.
+- s1-secops-mcp: SentinelOne MDR cases are marked `mdr: true` and recognised by their assignee or GLOBAL case level. The case tools, and `uam_set_status`, `uam_set_verdict` and `uam_assign_alert` for alerts in an MDR case, leave them to MDR unless the user confirms with `allowMdrCase: true`.
+- s1-secops-mcp: a write interrupted by a network error is sent again only if it never reached the server; `uam_list_alerts` refuses a time window it cannot honour; a sliced `powerquery_run` refuses `| sort` after `| limit`.
+- s1-secops-mcp: a `|` inside a `//` comment stays in the comment when the metering or site filter is added; `sdl_datatable_get_content` reads CSV-uploaded tables like row-created ones, including empty tables.
+- soc-investigator, hyperautomation, mgmt-console-api, sdl-api, powerquery, sdl-solutions: working alongside MDR, correlation and First Seen rule behaviour measured on a live tenant, what a Windows Remote Shell session looks like, platform detection rules, Data Lake table content formats, and the scheduled-rule limit.
+- Image: base unchanged; no critical, high or medium finding in Docker Scout, and no fixable finding at any severity.
+- Release notes: [s1-secops-skills 1.7.2](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.2.md).
+
 ### Added - s1-secops-mcp 1.7.0 and s1-secops-skills plugin 1.4.12: scope guard, lifecycle tests, API reference additions
 
 - s1-secops-mcp: scope guard. On a token that reaches more than one account, a query, alert listing, inventory call or other guarded tool names the account or site it is for; an unscoped call is refused with `scope_required` (listing the reachable accounts) or `tenant_wide_blocked` above `S1_MAX_TENANT_ACCOUNTS`. `scope: "all"` asks for every account explicitly, `S1_SCOPE` sets a default, and results report what ran in `scopeApplied`. Account- and site-level tokens are unchanged. Guide: [scope](plugins/s1-secops-skills/docs/scope.md).

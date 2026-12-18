@@ -346,7 +346,7 @@ test('scope:null suppresses the credentials default', async () => {
 
 test('a malformed scope is rejected before any request is sent', async () => {
   const calls = stubFetchH([gql({ configFiles: [] })]);
-  await assert.rejects(configFiles({ scope: 'Metacortex' }), /Invalid S1-Scope/);
+  await assert.rejects(configFiles({ scope: 'Example' }), /Invalid S1-Scope/);
   assert.equal(calls.length, 0, 'nothing may go out with a bad scope');
 });
 
@@ -519,12 +519,12 @@ test('saveDashboardLayout passes the wrapped graphs string and tab name through'
   const graphs = JSON.stringify({ graphs: [{ title: 'p' }] });
   // 1.3.10: the tab is read first so a panel-count change can be refused.
   const calls = stubFetchH([
-    gql({ getDashboardV2: { id: '1', name: 'd', tabs: [{ tabName: '2. Metacortex operations', graphs: '[{"title":"p"}]' }] } }),
+    gql({ getDashboardV2: { id: '1', name: 'd', tabs: [{ tabName: '2. Example operations', graphs: '[{"title":"p"}]' }] } }),
     gql({ saveDashboardLayout: { graphs: '[{"title":"p"}]', options: '{}' } }),
   ]);
-  await saveDashboardLayout({ id: '1', tabName: '2. Metacortex operations', graphs });
+  await saveDashboardLayout({ id: '1', tabName: '2. Example operations', graphs });
   assert.equal(calls[1].body.variables.graphs, graphs);
-  assert.equal(calls[1].body.variables.tabName, '2. Metacortex operations');
+  assert.equal(calls[1].body.variables.tabName, '2. Example operations');
 });
 
 // ─── listDashboards ───

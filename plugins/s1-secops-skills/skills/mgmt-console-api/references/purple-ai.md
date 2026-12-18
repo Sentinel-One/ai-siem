@@ -75,7 +75,7 @@ query purpleLaunchQuery($request: PurpleLaunchQueryRequest!) {
 }
 ```
 
-**Request shape that works with a console API token (s1-secops-mcp 1.6.0, measured 2026-11-05: HTTP 200 in about 6 s, `POWER_QUERY` for a hunt question, `MESSAGE` for a knowledge question).** The same `tenantDetails` block goes in twice, at `request.tenantDetails` and at `request.inputContent.tenantDetails`, with an empty `conversation.messages` list and a fresh conversation id per call. This is what `purple_ai_query` sends (`purpleLaunchQuery` in `s1-secops-mcp/lib/s1.js` in the source repo, not shipped):
+**Request shape that works with a console API token (s1-secops-mcp 1.6.0 or later: HTTP 200 in about 6 s, `POWER_QUERY` for a hunt question, `MESSAGE` for a knowledge question).** The same `tenantDetails` block goes in twice, at `request.tenantDetails` and at `request.inputContent.tenantDetails`, with an empty `conversation.messages` list and a fresh conversation id per call. This is what `purple_ai_query` sends (`purpleLaunchQuery` in `s1-secops-mcp/lib/s1.js` in the source repo, not shipped):
 
 ```graphql
 query PurpleQuery($input: String!) {
@@ -102,7 +102,7 @@ query PurpleQuery($input: String!) {
 }
 ```
 
-The browser sends the larger shape below (observed in a console session). It failed for API tokens in the 2026-05-03 tests; use the shape above.
+The browser sends the larger shape below (observed in a console session). It returns an error for API tokens; use the shape above.
 
 Variables (`$request`), browser shape:
 
@@ -154,32 +154,29 @@ Variables (`$request`), browser shape:
 
 Full end-to-end flow for one user question (observed in browser session):
 
-```text
-1. purpleLaunchQuery  (NATURAL_LANGUAGE, /web/api/v2.1/graphql)
-   → result.powerQuery.query  (the generated PQ string)
-
-2. addPurpleInputOutputMessage  (/sdl/v2/graphql)
-   → persists user prompt + generated PQ into the notebook
-
-3. launchQuery  (/sdl/v2/graphql)
-   → submits PQ to SDL execution engine
-   → returns { token, ids, status: RUNNING }
-
-4. pingQuery × N  (/sdl/v2/graphql, ~1 Hz)
-   → polls until status = COMPLETED
-   → returns columns + cells (table data)
-
-5. purpleLaunchQuery  (QUERY_RESULTS, /web/api/v2.1/graphql)
-   → result.summary  (English summary of the rows)
-
-6. purpleLaunchQuery  (SUGGEST_QUESTIONS, /web/api/v2.1/graphql)
-   → result.suggestedQuestions[]  (follow-up chips)
-
-7. addPurpleInputOutputMessage  (/sdl/v2/graphql)
-   → persists the final answer into the notebook
-
-8. removeQuery  (/sdl/v2/graphql)
-   → cleanup / releases query budget
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant M as /web/api/v2.1/graphql
+    participant S as /sdl/v2/graphql
+    B->>M: 1. purpleLaunchQuery (NATURAL_LANGUAGE)
+    M-->>B: result.powerQuery.query (the generated PQ string)
+    B->>S: 2. addPurpleInputOutputMessage
+    Note over S: persists user prompt + generated PQ into the notebook
+    B->>S: 3. launchQuery (submits PQ to SDL execution engine)
+    S-->>B: { token, ids, status: RUNNING }
+    loop 4. pingQuery × N, ~1 Hz, until status = COMPLETED
+        B->>S: pingQuery
+    end
+    S-->>B: columns + cells (table data)
+    B->>M: 5. purpleLaunchQuery (QUERY_RESULTS)
+    M-->>B: result.summary (English summary of the rows)
+    B->>M: 6. purpleLaunchQuery (SUGGEST_QUESTIONS)
+    M-->>B: result.suggestedQuestions[] (follow-up chips)
+    B->>S: 7. addPurpleInputOutputMessage
+    Note over S: persists the final answer into the notebook
+    B->>S: 8. removeQuery
+    Note over S: cleanup / releases query budget
 ```
 
 Starter-prompt flow (e.g. "Find install logs" on the homepage):
@@ -220,17 +217,16 @@ Verdict enum: `UNKNOWN`, `TRUE_POSITIVE`, `FALSE_POSITIVE`.
 
 **Which alerts are eligible.** Eligibility depends on the alert type and on what is enabled for the
 console, so ask the alert rather than assume: `uam_available_actions` lists
-`S1/aiInvestigation/run` with `isDisabled` and `disabledReason`. On S-26.4.2 an EDR alert offers
-it; custom STAR alerts (single-event and scheduled rules) report `This alert type is not supported
+`S1/aiInvestigation/run` with `isDisabled` and `disabledReason`. An EDR alert offers it; custom STAR alerts (single-event and scheduled rules) report `This alert type is not supported
 by AI investigations`. Agentic Investigations for custom STAR alerts is a separate capability that
 extends eligibility to those alerts where it is enabled: the same check shows when an alert
 qualifies.
 
-**Not available with an API token.** `aiInvestigation/run` via `alertTriggerActions` returned `SERVICE_ERROR` for service-account API tokens (2026-05-03) and still needs a browser session; s1-secops-mcp does not expose it. Run auto-investigation from the console. For an API-token workflow, combine `purple_ai_alert_summary` with your own investigation (`uam_get_alert`, `purple_ai_query`, `powerquery_run`).
+**Not available with an API token.** `aiInvestigation/run` via `alertTriggerActions` returns `SERVICE_ERROR` for service-account API tokens and needs a browser session; s1-secops-mcp does not expose it. Run auto-investigation from the console. For an API-token workflow, combine `purple_ai_alert_summary` with your own investigation (`uam_get_alert`, `purple_ai_query`, `powerquery_run`).
 
 ### Python CLI
 
-> **`purple_query()` and `scripts/call_purple.py` send the older request shape**, which failed with `AsimovError` / `SERVICE_ERROR` for service-account tokens (2026-05-03). They are kept for reference. Use the `purple_ai_query` MCP tool, then `powerquery_run` to run the returned PQ.
+> **`purple_query()` and `scripts/call_purple.py` send the browser request shape**, which returns `AsimovError` / `SERVICE_ERROR` for service-account tokens. They are kept for reference. Use the `purple_ai_query` MCP tool, then `powerquery_run` to run the returned PQ.
 
 ### Domain boundary
 
@@ -241,13 +237,13 @@ Purple AI answers questions about **SDL telemetry** (process/network/file events
 | Operation | API-token result | Notes |
 |---|---|---|
 | `purpleAlertSummary` (ALERT_ENTRY) | **PASS**: returns real LLM summary | Works with `userDetails: null`; no SDL dependency. MCP tool `purple_ai_alert_summary` |
-| `purpleLaunchQuery` (NATURAL_LANGUAGE), 1.6.0 request shape | **PASS** (2026-11-05) | `tenantDetails` at `request` and at `request.inputContent`, empty `messages`. MCP tool `purple_ai_query` |
-| `purpleLaunchQuery` (NATURAL_LANGUAGE), browser request shape | **FAIL** (2026-05-03): `AsimovError` from `LaunchQueryManager` | The older shape the Python helpers still send |
-| `aiInvestigation/run` via `alertTriggerActions` | **FAIL** (2026-05-03): `SERVICE_ERROR` | Needs a browser session; not exposed |
+| `purpleLaunchQuery` (NATURAL_LANGUAGE), 1.6.0 request shape | **PASS** | `tenantDetails` at `request` and at `request.inputContent`, empty `messages`. MCP tool `purple_ai_query` |
+| `purpleLaunchQuery` (NATURAL_LANGUAGE), browser request shape | **FAIL**: `AsimovError` from `LaunchQueryManager` | The shape the Python helpers send |
+| `aiInvestigation/run` via `alertTriggerActions` | **FAIL**: `SERVICE_ERROR` | Needs a browser session; not exposed |
 | `/sdl/v2/graphql` queries (`purpleConversations`, etc.) | **FAIL**: `unauthenticated` | SDL queries require browser session cookie |
 | `/sdl/v2/graphql` mutations (`createNotebook`, etc.) | **PARTIAL**: schema validation reached | Auth passes for mutations; mutation names differ from browser UI (introspection blocked) |
 
-**History of the NATURAL_LANGUAGE failure:** the 2026-05-03 tests sent the browser request shape, which passed GraphQL validation (HTTP 200) and then failed at the LLM dispatch layer (`LaunchQueryManager`, `AsimovError`). At the time this was attributed to the missing browser-session `teamToken`. The 1.6.0 shape, which carries `tenantDetails` in both places, succeeds with the same kind of token, which points to the request shape rather than the token type.
+**Why the browser shape fails with an API token:** it passes GraphQL validation (HTTP 200) and then fails at the LLM dispatch layer (`LaunchQueryManager`, `AsimovError`). The 1.6.0 shape, which carries `tenantDetails` in both places, succeeds with the same kind of token, so the request shape decides the outcome, not the token type.
 
 `purpleAlertSummary` is a self-contained summarisation operation: the full alert context is supplied inline in `inputAlert`, no SDL session lookup is needed.
 
@@ -255,7 +251,7 @@ Purple AI answers questions about **SDL telemetry** (process/network/file events
 
 - The GraphQL endpoint is **not a committed public API**. Field names and schema can change between console releases.
 - Notebooks have a TTL: old notebooks return "Notebook is expired" and queries return no results.
-- Each GraphQL request should carry a unique `requestId` UUID as a query param for tracing (`?opname=<op>&requestId=<uuid>`). The server ignores it but it aids debugging.
+- Each GraphQL request should carry a unique `requestId` UUID as a query param for tracing (`?opname=<op>&requestId=<uuid>`). The server does not act on it.
 - Permission failures for `purpleLaunchQuery` surface as `status.state = FAILED` with `error.origin = LaunchQueryManager` (HTTP 200, not 400 or 403): not the usual "invalid query" 400 you get for schema errors.
-- Do **not** auto-execute generated PQ without showing it to the user first, Purple can hallucinate fields.
+- Do **not** auto-execute generated PQ without showing it to the user first: a generated query can reference fields the source does not have.
 - In the browser shape, `inputContent` must appear at **both** the top level of `request` AND inside `conversation.messages[0].inputMessage.inputContent` (confirmed via live validation). The 1.6.0 shape sends `inputContent` once, with `messages: []`, and repeats `tenantDetails` instead.

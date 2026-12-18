@@ -367,6 +367,28 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_bedrock_logging_removed",
+      "title": "Bedrock invocation logging or a guardrail deleted",
+      "tactic": "TA0112",
+      "technique": "T1685.002",
+      "techniqueName": "Disable or Modify Cloud Log",
+      "description": "DeleteModelInvocationLoggingConfiguration or DeleteGuardrail. Invocation logging is the only record of the prompts and answers; LLMjacking operators delete it with stolen keys so the account owner cannot see what the models were used for.",
+      "severity": "high",
+      "noise": "Teams tearing down a test account or moving logging to another destination; check it against a change record.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["DeleteModelInvocationLoggingConfiguration", "DeleteGuardrail"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

@@ -8,7 +8,7 @@ Prove that a detection works before it goes live, and record which results came 
 
 It applies to new custom rules, migrated or converted rules (for example Sigma rules or KQL hunts converted to PowerQuery), and tuning changes to existing rules.
 
-Use it when the user asks to test, validate, prove or A/B a detection, to migrate a detection library, or before enabling a batch of custom rules.
+Use it when the user asks to test, validate, prove or A/B a detection, to migrate a detection library, or before enabling a batch of custom rules. For one rule taken end to end (intake, field gate, proof that it fires, tuning gate), use the `detection-lab` skill.
 
 ## Contents
 
@@ -187,7 +187,7 @@ Name it `<run prefix> <rule title>` and add the run tag to its body so it can on
 | First Seen | `uebafirstseen` (lowercase) | Filter in `s1ql` (no pipes), `uebaParams{entitiesAndFields, windowMinutes}` | `entitiesAndFields` is a list of lists; `windowMinutes` 1440 to 43200; a field ending in `cmdline` is rejected; `networkQuarantine: true` is rejected; at most 10 First Seen rules per scope |
 | Scheduled | `scheduled` | `scheduledParams{query, lookbackWindowMinutes, runIntervalMinutes, threshold}`, `s1ql` empty | `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false`; `runIntervalMinutes` must divide 1440 (14 is rejected); the lookback cap depends on the interval (60 at a 1-minute interval, 360 at 5 or 10); at most 3 `entityMappings` |
 
-Measured 2026-12-09. The proof shape for a scheduled rule:
+The proof shape for a scheduled rule:
 
 ```json
 {
@@ -214,13 +214,13 @@ Measured 2026-12-09. The proof shape for a scheduled rule:
 
 - `identifierType` takes `agent.uuid`, `cloud_resource_id`, `distinguished_name`, `hostname`, `mac_addresses`, `object_guid`, `object_sid`, `serial_number` or `user_principal_name` (any other value returns 400 `invalid_identifier_type`); a row with only `columnName` is accepted too. Every mapped column with a value becomes one alert resource, in mapping order: map the device column first so the endpoint becomes the target asset.
 - With deduplication on (`disableStreaksLogic` false, the default), a result row that persists alerts once; with `true` it alerts on every run.
-- An older measurement rejected a lookback-to-interval ratio above 96; the 2026-12-09 probe accepted higher ratios at longer intervals. Keep the proof at 5 minutes over 120 and let the create response decide anything else.
+- The accepted lookback-to-interval ratio varies with the interval; longer intervals accept higher ratios. Keep the proof at 5 minutes over 120 and let the create response decide anything else.
 - **Never retry a create automatically**: a retry after a timeout makes a duplicate. Record the id from the response first, so cleanup can always find it. If the response is lost, list `GET /web/api/v2.1/cloud-detection/rules?name__contains=<run prefix>&isLegacy=false` and take the id from there.
 
 ### Enable, then wait for Active
 
 1. **A create with `status: "Disabled"` is stored as Draft**, and a new rule can be stored as a draft whatever status the create asked for. Enable every new rule: `PUT /web/api/v2.1/cloud-detection/rules/enable` with `{"filter": {"ids": [...], "accountIds": [...]}}`. Record the time just before the call. Do not put `isLegacy` in an action body (HTTP 400).
-2. **Poll the rule's status every 30 seconds** (`GET .../rules?ids=<id>&isLegacy=false`) and read `statusReason` while it stays `Activating`. Enable to Active, measured 2026-12-09:
+2. **Poll the rule's status every 30 seconds** (`GET .../rules?ids=<id>&isLegacy=false`) and read `statusReason` while it stays `Activating`. Typical time from enable to Active:
 
    | Type | Enable to Active | Wait cap |
    | --- | --- | --- |
@@ -246,7 +246,7 @@ An alert carries no event fields (a correlation alert's indicators do list the m
 Single-event, correlation and First Seen rules only see events that arrive after they are Active. Scheduled rules read their lookback on each run, so events sent while the rule activates count if they are still inside the lookback at the first run. Resend with the same principals and fresh times, near misses first:
 
 - **Single event and First Seen** judge each event on its own: resend every 10 minutes.
-- **Scheduled and correlation** judge a window: never send a second copy while the last copy is still inside it. A scheduled rule counts every row in its lookback, so a resent "5 large archives" near miss against a "more than 5" threshold becomes 10 and fires. A correlation rule reads arrival order, so a resent wrong-order pair (B, A) becomes B, A, B, A, which holds A then B. Wait out the whole window (the 120-minute lookback, or the correlation window) first.
+- **Scheduled and correlation** judge a window: never send a second copy while the last copy is still inside it. A scheduled rule counts every row in its lookback, so a resent "5 large archives" near miss against a "more than 5" threshold becomes 10 and fires. An ordered correlation rule reads arrival order, so a resent wrong-order pair (B, A) becomes B, A, B, A, which holds A then B. A correlation alert uses up the events that completed it, so after a pass send a whole new sequence, not one more leg. Wait out the whole window (the 120-minute lookback, or the correlation window) first.
 
 ### Await and judge the alert
 
@@ -259,7 +259,7 @@ Single-event, correlation and First Seen rules only see events that arrive after
    ```
 
    `finding_info.analytic.uid` is the rule id. Also accept a match on the first 60 characters of the title, in case a long title is shortened.
-2. **Timings** (measured 2026-12-09): a real-time alert reached UAM about 5 seconds after the last event was sent; a First Seen alert about 71 seconds after the event, once per new value. A scheduled rule also waits for its next run, and its alert lands in the alert stream about 8 minutes after detection.
+2. **Timings**: a real-time alert reached UAM about 5 seconds after the last event was sent; a First Seen alert about 71 seconds after the event, once per new value. A scheduled rule also waits for its next run, and its alert lands in the alert stream about 8 minutes after detection.
 3. **Judge every case, not a count.**
    - Every positive case needs an alert that names one of its own values (principal, host, IP or bound asset). One alert for two positive cases fails a real-time rule.
    - No near miss value may appear on any alert.
@@ -531,12 +531,12 @@ Field placement varies by parser and connector version. Before a rule reads one 
 - S1QL 1.0 operators (`ContainsCIS`, `StartsWithCIS`, `EndsWithCIS`) match nothing in a 2.0 body.
 - `| union` and `| join` must be the first command; indexed array fields (`f[0]`) are rejected. A typed join (`| left join`, `| inner join`) is a join too: put the run tag inside every join subquery, never in front of the join, which returns 400 "join can only be used as the first command". Join keys are comma-separated (`AND` between them is a parse error).
 - `let x = f = *` returns 400. Measure how often a field is filled with `| filter f = * | group n = count()` against the total, or with `count(f != null)`.
-- Shortcut fields such as `#dns` and `#cmdline` work in Event Search but not in rule bodies: a rule using one is auto-disabled with "Don't understand [#]" (measured 2026-12-09).
+- Shortcut fields such as `#dns` and `#cmdline` work in Event Search but not in rule bodies: a rule using one is auto-disabled with "Don't understand [#]".
 - **Backslashes in real-time bodies** (`events`, correlation sub-queries). The create unescapes `\\` to `\`, and a single `\` escapes the next character: `'\appdata\'` returns 400 "Start quote with no matching end quote", and the regex `'(?i)\\appdata\\'` returns 400 "Unescaped trailing backslash". Write every backslash doubled, as in PowerQuery (a string `'\\appdata\\'`, a regex literal backslash `\\\\`): the doubled body creates the rule, matches paths that hold single backslashes, and runs unchanged as a hunt. Double the backslash in regex classes too (`\\d`, `\\s`, `\\W`): a single `'\s-nop'` is the regex `s-nop`, in the events rule and in PowerQuery alike. These are the counts in the rule text; JSON doubles each one again on the wire.
 
 ## 16. Cleanup
 
-- **Temporary rules:** deleted and read back by name, deleted again while any remain (step 4). Fail the run if any remain, and sweep rules a killed run left at the start of the next one.
+- **Temporary rules:** deleted and read back by name, deleted again while any remain (step 4). Fail the run if any remain, and sweep rules a killed run left at the start of the next one. The sweep covers both prefixes: `DTEST-` from this playbook and `DLTEST-` from detection-lab.
 - **RemoteOps scripts:** deleted.
 - **Endpoint artifacts:** stand-ins, marker files and lab folders removed by the runner.
 - **Test agents:** decommission with `POST /web/api/v2.1/agents/actions/decommission` (`{"filter": {"ids": ["<agent id>"]}}`) once the console shows the agent offline; an online agent returns `affected: 0`. Remove lab containers and images. Keep a lab VM for later tests, or delete it (`limactl delete`).
@@ -555,7 +555,7 @@ Field placement varies by parser and connector version. Before a rule reads one 
 | A First Seen near miss fires | The value was not in the data before the rule activated | Ingest the baseline on that host and wait until indexed before enable |
 | A wrong-order correlation case fires | Both legs arrived in one batch | Send legs in event-time order, about 15 seconds apart |
 | A real-time rule never alerts on a regex | Single-backslash class (`\d`) or a 1.0 operator in a 2.0 body | Double every backslash; use 2.0 operators |
-| Event times ignored, all events land at ingest time | Time sent in `timestamp` | Send a top-level `time` in epoch seconds |
+| All events land at ingest time instead of event time | Time sent in `timestamp` | Send a top-level `time` in epoch seconds |
 | Rule still listed after a delete returned `affected` | An Active rule was only disabled | Read back by name and delete the remaining ids again |
 | HTTP 400 on rule create | Mitigation fields on a scheduled rule, `count_distinct`, wrong `queryLang` | `treatAsThreat: "UNDEFINED"`, `networkQuarantine: false`, simple aggregates, `queryLang: "2.0"` |
 | Real-data run errors | Function or syntax the engine rejects, transient token or network error | Fix the body, or re-run the transient failure before recording it |

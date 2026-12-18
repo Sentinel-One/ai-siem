@@ -142,7 +142,7 @@ than loading it (it is too large to read whole). How to use an entry in a workfl
 | `a73235fc-9dea-451c-aa2d-1195c3652ade` | LimaCharlie | `limacharlie` | 111 |
 | `858e35cf-fed7-4c1e-b622-ee8ef5a95068` | Linear / Linear.app | `linear-app` | 3 |
 | `caa9009b-d1b2-4024-b0e7-a47cf4e2a34e` | Logzio | `logzio` | 56 |
-| `736c4862-8e8a-4711-9998-ff726ded753f` | Lookout | `lookout` | 1 | <!-- trufflehog:ignore (library id, not a credential) -->
+| `736c4862-8e8a-4711-9998-ff726ded753f` | Lookout | `lookout` | 1 <!-- trufflehog:ignore (library id, not a credential) --> |
 | `5a080370-d3e8-4fe2-a482-a7348c4415e6` | ManageEngine / Patch Manager Plus | `patch-manager-plus` | 5 |
 | `7368e2cc-f867-416c-a876-1867c298b2af` | Mandiant / Intel API | `intel-api` | 4 |
 | `981cac7d-955d-4420-b8a5-9581d20c89e4` | Material Security | `material-security` | 20 |
@@ -174,7 +174,7 @@ than loading it (it is too large to read whole). How to use an entry in a workfl
 | `1614cb04-d464-402c-932d-da6baf497499` | OpenAI | `openai` | 7 |
 | `e1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b5c` | OpenAI | `openai` | 4 |
 | `b6370881-4103-463d-8775-74ad6234834e` | Opsgenie | `opsgenie` | 60 |
-| `e5c7a861-cce1-4d73-8e66-12a1f07a8491` | Orca Security | `orca-security` | 65 | <!-- trufflehog:ignore (library id, not a credential) -->
+| `e5c7a861-cce1-4d73-8e66-12a1f07a8491` | Orca Security | `orca-security` | 65 <!-- trufflehog:ignore (library id, not a credential) --> |
 | `72322982-aee2-4509-a916-a4e16afcca16` | PagerDuty | `pagerduty` | 26 |
 | `92c1db51-1255-4383-95ec-3cd7e58b9bb3` | Palo Alto Networks / Cortex XDR | `cortex-xdr` | 23 |
 | `22921725-3da0-4e9d-a41f-067fe3a7b9b4` | Palo Alto Networks / Cortex Xpanse | `cortex-xpanse` | 12 |
@@ -206,7 +206,7 @@ than loading it (it is too large to read whole). How to use an entry in a workfl
 | `86ead70b-08b9-4b1b-bb79-cc2c5e0cef0b` | Smartsheet | `smartsheet` | 6 |
 | `8c4d06bc-9dc1-4f84-a751-cf80a1973b6c` | Snowflake | `snowflake` | 4 |
 | `5148cbc2-42f3-4ca4-8f8e-ee91abcfc428` | Snyk | `snyk` | 13 |
-| `922e71b5-b49f-430d-8b2f-488b4417d81c` | SOCRadar | `socradar` | 16 | <!-- trufflehog:ignore (library id, not a credential) -->
+| `922e71b5-b49f-430d-8b2f-488b4417d81c` | SOCRadar | `socradar` | 16 <!-- trufflehog:ignore (library id, not a credential) --> |
 | `518c2ecc-def8-48ce-8763-e09fd841cf02` | Sophos / Central | `central` | 3 |
 | `0d860ca6-ee8d-4678-b5e1-6cc18d023706` | Sophos / UTM | `utm` | 8 |
 | `e36ce7fd-100c-4027-97f9-5c1f0e9bd062` | Splunk / Enterprise | `enterprise` | 23 |

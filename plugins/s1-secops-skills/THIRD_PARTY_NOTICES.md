@@ -6,7 +6,7 @@
 
 This document identifies the third-party software bundled with this product, the license that governs each component, and the third-party services the product can connect to. It is provided to satisfy the attribution requirements of those licenses and to inform users of the terms that apply when they use those services.
 
-From 1.6.0 the image bundles no third-party MCP server. Purple AI, VirusTotal and Shodan are reached by tools that are part of s1-secops-mcp itself.
+The image bundles no third-party MCP server. Purple AI, VirusTotal and Shodan are reached by tools that are part of s1-secops-mcp itself.
 
 ---
 
@@ -60,7 +60,7 @@ The image is distroless: it has no shell and no package manager. Four base packa
 
 A complete, machine-readable inventory of every package in the image, with its version and declared license, is attached to each published image as an SPDX SBOM attestation:
 
-```
+```bash
 docker buildx imagetools inspect sentinelone/secops-mcps:<version> --format '{{ json .SBOM }}'
 ```
 

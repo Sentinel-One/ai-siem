@@ -368,7 +368,7 @@ src.process.cmdline contains '\\\\'
 | limit 100
 ```
 
-The four backslashes in the `contains` match a literal `\\` (UNC prefix); see `references/pitfalls.md` on escaping. Matching behavior could not be validated live (2026-07-29: no backslash-bearing command lines in the test window); four backslashes is consistent with the sibling example in `examples/investigations.md` and its prose.
+The four backslashes in the `contains` match a literal `\\` (UNC prefix); see `references/pitfalls.md` on escaping. Matching behaviour has not been validated against backslash-bearing command lines; four backslashes is consistent with the sibling example in `examples/investigations.md` and its prose.
 
 ### PSEXESVC.exe execution (T1021.002)
 
@@ -410,7 +410,7 @@ event.network.direction = 'OUTGOING'
 | limit 100
 ```
 
-Normalizing by `queryspan` keeps the threshold meaningful whatever lookback the rule runs with; ratios slightly above 1.0 are normal when the window straddles bucket boundaries. A/B-validated read-only 2026-07-29 over 1h of EDR IP Connect data: parses via LRQ v2 and returns plausible ratios.
+Normalizing by `queryspan` keeps the threshold meaningful whatever lookback the rule runs with; ratios slightly above 1.0 are normal when the window straddles bucket boundaries. Over 1h of EDR IP Connect data it parses via LRQ v2 and returns plausible ratios.
 
 ### DNS to low-reputation TLD
 

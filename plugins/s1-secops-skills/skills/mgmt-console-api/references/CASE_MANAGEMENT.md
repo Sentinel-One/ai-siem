@@ -15,12 +15,12 @@ using the shapes in this file.
 |---|---|---|
 | Find cases | `case_list` | Filters: status, severity, verdict, assignee or unassigned, case types, creation rule, name words, created range, raw `filters`. Cursor paging. Without a status filter CLOSED cases are left out: pass `includeClosed: true`. |
 | Read a case | `case_get` | Detail fields (case level, severity type, grouping, watchers, assets, SLO fields) plus notes, tasks, IOCs, files, latest messages and pinned messages. `includeAlerts: true` reads the member alerts from UAM. |
-| Which case holds an alert | `case_for_alert` | `alertId` for one, `alertIds` for up to 100 in one call. `null` when the alert is in no case. |
+| Which case holds an alert | `case_for_alert` | `alertId` for one, `alertIds` for up to 100 in one call. `null` when no case visible to the token holds it (an account- or site-scoped token does not see GLOBAL cases). |
 | Field ids, enum values, case type options, upload limits | `case_metadata` | |
 | Creation rules and inheritance | `case_rules` | List, one rule (`ruleId`), `linked`, and with `includeMetadata` the matchable properties and grouping limits. |
 | Open a case | `case_create` | From alerts (`alertIds`), or empty with `scopeIds` and `scopeType` SITE or ACCOUNT. Optional `severityType`, `grouping`, `caseTypes`, assignee. Waits until the case is ready; lists alerts that stayed in another case. |
-| Rename, retype, reassign, change status / severity / verdict / grouping of one case | `case_update` | Read-then-write; omitted fields keep their value. Cannot close (use `case_triage`). |
-| Status, severity, verdict or assignee of many cases; close | `case_triage` | CLOSED needs `closingReason`. `alsoAlerts: true` applies status / verdict / assignee to the member alerts. |
+| Rename, retype, reassign, change status / severity / verdict / grouping of one case | `case_update` | Read-then-write; omitted fields keep their value. Cannot close (use `case_triage`). Refuses an MDR case unless `allowMdrCase: true`. |
+| Status, severity, verdict or assignee of many cases; close | `case_triage` | CLOSED needs `closingReason`. `alsoAlerts: true` applies status / verdict / assignee to the member alerts. Refuses when any case is an MDR case, unless `allowMdrCase: true`. |
 | Notes | `case_add_note` | add / update / delete. Plain text in, escaped HTML sent. `mentionUserIds` @mentions users. |
 | Tasks | `case_task` | create / update (read-then-write) / delete. Status TO_DO, IN_PROGRESS or DONE. |
 | IOCs | `case_iocs` | link (optionally creating the Threat Intelligence IOC first) / unlink. |
@@ -44,9 +44,9 @@ Reads are allowed in read-only mode; every write tool needs write enabled (`S1_R
   it where it is, and the API still reports `success: true`. `case_create` and `case_alerts` re-read
   the case and list such alerts under `notAdded` with the case that holds them. Use `case_for_alert`
   before assuming an alert is free.
-- **A case belongs to one site or one account.** `caseScopeLevel` SITE holds alerts from one site;
-  ACCOUNT can hold alerts from any site of the account. Follow-up queries on an ACCOUNT case need
-  each member alert's own site scope.
+- **A case belongs to one site or one account,** or to GLOBAL scope for a SentinelOne MDR case.
+  `caseScopeLevel` SITE holds alerts from one site; ACCOUNT can hold alerts from any site of the
+  account. Follow-up queries on an ACCOUNT or GLOBAL case need each member alert's own site scope.
 - **The assignee is a watcher.** Assigning a case, by hand or through a rule, adds the assignee as
   a watcher. Removing a watcher does not change the assignee.
 - **Cases are not deleted.** Close them with a reason. Test runs should tag case names and close
@@ -68,6 +68,39 @@ Reads are allowed in read-only mode; every write tool needs write enabled (`S1_R
   in use, including custom ones.
 - **New cases are processed asynchronously.** `processingState` goes from `CREATING_FROM_ALERTS` to
   `READY` within seconds; `case_create` waits for `READY`.
+
+## SentinelOne MDR cases
+
+For MDR customers with Case Management, SentinelOne MDR opens a case for each P1 (Critical) and P2
+(High) incident it escalates and for each P3 Request For Information (RFI). These cases sit next to the customer's own cases:
+
+- **How to recognise one.** The assignee is the `SentinelOne MDR` user and `caseScopeLevel` is
+  GLOBAL. The Support case number is the 8-digit MDR number, and automated grouping uses the
+  External ticket ID. `case_list`, `case_get` and `case_for_alert` return `mdr: true` when
+  either marker is present: the `SentinelOne MDR` assignee, or the GLOBAL case level. Cases
+  opened from the console, the API or a creation rule are SITE or ACCOUNT, and the GLOBAL level
+  stays when someone reassigns the case, so a reassigned MDR case is still marked.
+- **MDR owns them.** MDR sets the status (In Progress, Resolved, Closed), the verdict and the
+  assignee, and moves related alerts out of customer cases into its case. Do not edit, close or
+  delete an MDR case, and do not reduce the permissions of the MDR user. `case_update`,
+  `case_triage`, `case_alerts` and `case_assets remove` refuse an MDR case with `mdr_case` unless
+  the call passes `allowMdrCase: true`; pass it only when the user has confirmed the change.
+  `uam_set_status`, `uam_set_verdict` and `uam_assign_alert` look up the alert's case first and
+  refuse the same way when it is an MDR case, because MDR keeps triaging those alerts. Notes stay
+  open. If the case lookup itself fails (for example on a tenant without Case Management), the
+  change goes ahead and the result's `mdrCheck` says the check did not run.
+- **What stays open to the customer.** Reading the case, notes, tasks, watching, files and the
+  collaboration space.
+- **Reaching MDR.** To ask for a case to be closed or a verdict to be changed, reply on the MDR
+  Support case in the Community Portal or to the MDR notification.
+- **Escalation.** MDR does not pick up customer-created cases. Creating a case, or assigning one to
+  SentinelOne MDR, does not open an MDR escalation.
+- **Alerts.** MDR keeps triaging and updating the alerts themselves in UAM, so an alert's own
+  status and verdict still reflect MDR's work.
+- **Visibility.** A token scoped to one account or site does not see GLOBAL cases. With such a
+  token, MDR cases are missing from `case_list`, and `case_for_alert` returns `null` for an alert
+  that sits in an MDR case, so `null` does not prove the alert is in no case. Read MDR cases with a
+  global-scope token.
 
 ## Endpoint and request shape
 

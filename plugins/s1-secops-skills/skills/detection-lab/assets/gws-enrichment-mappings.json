@@ -1,0 +1,401 @@
+{
+  "schema": "dl-enrichment-mappings/1",
+  "id": "gws-download",
+  "version": "1",
+  "note": "Field mappings for enriching a Google Workspace download detection. Every entry is classified NATIVE, LOOKUP, COMPUTED, EXTERNAL or BLOCKED. This file carries no tenant evidence: entries are REPORTED or UNKNOWN until the population probe runs on your tenant, and no row value, person, device or document is recorded here. LOOKUP entries name the dataset kind only; the tenant object name, its discovered columns and the source anchors are bound privately (see references/enrichment-gws-pipeline.md).",
+  "vocab": {
+    "support": {
+      "NATIVE": "Present on the event or from a platform capability",
+      "LOOKUP": "Available through an existing dataset once its columns are discovered; not production-ready until owner and refresh are recorded",
+      "COMPUTED": "Derived from validated fields",
+      "EXTERNAL": "Needs an approved feed that is not connected",
+      "BLOCKED": "Unavailable, unauthorized or unverified"
+    },
+    "evidenceStatus": [
+      "UNKNOWN",
+      "REPORTED",
+      "OBSERVED"
+    ]
+  },
+  "baseDetections": [
+    {
+      "id": "DL-GWS-007",
+      "role": "PRIMARY",
+      "kind": "scheduled PowerQuery",
+      "reusesMonitors": [
+        "example_gw_others_owned_sensitive_retrieval",
+        "example_gw_self_owned_sensitive_retrieval"
+      ],
+      "reuse": "Unchanged. The pipeline consumes the rows this detection emits and never replaces or edits it.",
+      "outputColumns": [
+        "user",
+        "docs",
+        "others_docs",
+        "own_docs",
+        "hc_docs",
+        "owners",
+        "downloads",
+        "asns",
+        "countries",
+        "first_seen.timestamp",
+        "last_seen.timestamp"
+      ]
+    },
+    {
+      "id": "DL-GWS-003",
+      "role": "CONSUMER",
+      "kind": "scheduled PowerQuery",
+      "reuse": "Unchanged. Daily distinct-document tier on the legacy pipeline.",
+      "outputColumns": [
+        "user",
+        "docs",
+        "downloads",
+        "owners",
+        "otherOwnersDocs",
+        "confidential",
+        "highlyConfidential",
+        "externallyShared",
+        "sourceIps",
+        "topIp"
+      ],
+      "limit": "No time window or ASN in its output: the caller must supply the window. Offline fixture only."
+    },
+    {
+      "id": "DL-GWS-003b",
+      "role": "CONSUMER",
+      "kind": "scheduled PowerQuery",
+      "reuse": "Unchanged. Hourly burst tier.",
+      "outputColumns": [
+        "user",
+        "docs",
+        "downloads",
+        "owners",
+        "otherOwnersDocs",
+        "externallyShared",
+        "topIp",
+        "bucket"
+      ],
+      "limit": "No sensitivity columns: labels come only from the classification step. Offline fixture only."
+    }
+  ],
+  "mappings": [
+    {
+      "id": "gws.actor",
+      "section": "event",
+      "field": "actor.email",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Population is per tenant: confirm the field on your Drive download events before relying on it."
+    },
+    {
+      "id": "gws.document_key",
+      "section": "classification",
+      "field": "event.doc_id",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Population is per tenant: confirm the field on your Drive download events before relying on it."
+    },
+    {
+      "id": "gws.document_owner",
+      "section": "classification",
+      "field": "event.owner",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Population is per tenant: confirm the field on your Drive download events before relying on it."
+    },
+    {
+      "id": "gws.label",
+      "section": "classification",
+      "field": "classificationLabel",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "The value 'unknown' means unlabelled, not low sensitivity. Label is as of event time. Measure the unlabelled share on your tenant."
+    },
+    {
+      "id": "gws.network",
+      "section": "device",
+      "field": "networkInfo.ipAsn, networkInfo.regionCode",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Network egress, not a device. No corporate proxy ASN list ships with the policy, so off-path is not scored until one is configured."
+    },
+    {
+      "id": "gws.device_id",
+      "section": "device",
+      "field": "device.uid",
+      "support": "BLOCKED",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "reason": "Drive events carry no device id, so a download cannot be tied to a specific device. Device context is an identity-to-device association only."
+    },
+    {
+      "id": "gws.history",
+      "section": "behavior",
+      "field": "Drive download events, 30 days",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "The baseline reads 30 days. Confirm retention on your tenant covers the lookback before relying on it."
+    },
+    {
+      "id": "identity.canonical_id",
+      "section": "identity",
+      "field": "directory employee uid",
+      "support": "LOOKUP",
+      "dataset": "directory-derived user table",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Service and admin accounts may have no uid: the record then falls back to a hash of the email. Owner and refresh are set per deployment."
+    },
+    {
+      "id": "identity.account_type",
+      "section": "identity",
+      "field": "directory employee type",
+      "support": "LOOKUP",
+      "dataset": "directory-derived user table",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "A row with no type is UNKNOWN, never assumed human."
+    },
+    {
+      "id": "identity.account_status",
+      "section": "identity",
+      "field": "directory account status",
+      "support": "LOOKUP",
+      "dataset": "directory-derived user table",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Owner and refresh are set per deployment. Enumerate the status values on your tenant."
+    },
+    {
+      "id": "identity.manager",
+      "section": "identity",
+      "field": "directory manager email",
+      "support": "LOOKUP",
+      "dataset": "directory-derived user table",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Not copied into the record: only the presence flag is kept (minimization)."
+    },
+    {
+      "id": "identity.aliases",
+      "section": "identity",
+      "field": "verified alias map",
+      "support": "BLOCKED",
+      "evidence": {
+        "status": "UNKNOWN",
+        "observedAt": null,
+        "ref": null
+      },
+      "reason": "No verified cross-source alias map is connected. A different email domain is reported as UNRESOLVED, not matched by name."
+    },
+    {
+      "id": "identity.hr_status",
+      "section": "investigation_context",
+      "field": "employment status and departure date",
+      "support": "EXTERNAL",
+      "evidence": {
+        "status": "UNKNOWN",
+        "observedAt": null,
+        "ref": null
+      },
+      "reason": "HR data is reachable only through case authorization with hrData, never from directory columns that may also carry hire date and home location."
+    },
+    {
+      "id": "device.agent_uuid",
+      "section": "device",
+      "field": "identity to workstation map (agent uuid)",
+      "support": "LOOKUP",
+      "dataset": "workstation assignment table",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Coverage varies by tenant. No match means UNKNOWN device, never unmanaged. A mapping is ASSOCIATED_DEVICE, not proof of which device downloaded."
+    },
+    {
+      "id": "device.managed_status",
+      "section": "device",
+      "field": "MDM is_managed and is_compliant",
+      "support": "LOOKUP",
+      "dataset": "MDM device table keyed by owner email",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "null is UNKNOWN. False is 'not enrolled in this MDM', not 'unmanaged by the company': the EDR agent is a separate management layer."
+    },
+    {
+      "id": "device.edr_agent",
+      "section": "device",
+      "field": "EDR agent record by uuid",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-09",
+        "ref": "references/entity-context.md"
+      },
+      "limit": "Confirm on your tenant that agent.uuid binds the endpoint."
+    },
+    {
+      "id": "classification.customer_data",
+      "section": "classification",
+      "field": "customer-data class, repository tier",
+      "support": "EXTERNAL",
+      "evidence": {
+        "status": "UNKNOWN",
+        "observedAt": null,
+        "ref": null
+      },
+      "reason": "No data catalog feed is connected."
+    },
+    {
+      "id": "behavior.baseline",
+      "section": "behavior",
+      "field": "per-user 30-day sensitive download history",
+      "support": "COMPUTED",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "Needs at least the policy's minimum active days; below it the record says INSUFFICIENT_HISTORY and makes no deviation claim."
+    },
+    {
+      "id": "behavior.ueba_baseline",
+      "section": "behavior",
+      "field": "platform UEBA baseline table",
+      "support": "BLOCKED",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "reason": "No populated UEBA baseline table is assumed, so nothing is reused. The baseline is computed instead."
+    },
+    {
+      "id": "behavior.peer_baseline",
+      "section": "behavior",
+      "field": "peer-group baseline",
+      "support": "BLOCKED",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "reason": "No usable peer table and no verified department grouping."
+    },
+    {
+      "id": "destination.share_followon",
+      "section": "destination",
+      "field": "external Drive shares by the same user",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "A share changes access; it does not show anyone opened the item. 'External' means a different domain from the actor, not an unapproved domain."
+    },
+    {
+      "id": "destination.web_upload",
+      "section": "destination",
+      "field": "proxy POST and PUT by the same user",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-16",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "A POST is a proxy attempt, not proof of receipt or of what was sent."
+    },
+    {
+      "id": "destination.classification",
+      "section": "destination",
+      "field": "approved versus unapproved destination",
+      "support": "EXTERNAL",
+      "evidence": {
+        "status": "UNKNOWN",
+        "observedAt": null,
+        "ref": null
+      },
+      "reason": "No approved-destination list exists. A small public reference labels leads only."
+    },
+    {
+      "id": "alerts.related",
+      "section": "related_alerts",
+      "field": "unified alerts for the user and window",
+      "support": "NATIVE",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "limit": "An existing alert is a lead that raises priority. It never expands an investigation by itself."
+    },
+    {
+      "id": "context.monitored_user",
+      "section": "investigation_context",
+      "field": "authorized monitored-user enrollment",
+      "support": "BLOCKED",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "reason": "A lookup table is not authorization. Status comes only from a case authorization object; absent means UNKNOWN."
+    },
+    {
+      "id": "context.confirmed_transfer",
+      "section": "destination",
+      "field": "verified receipt of the downloaded data outside the company",
+      "support": "BLOCKED",
+      "evidence": {
+        "status": "REPORTED",
+        "observedAt": "2026-12-17",
+        "ref": "reported by a prior deployment; run the population probe on your tenant"
+      },
+      "reason": "Confirmed external transfer needs receipt-grade evidence. None is available, so the pipeline can never report it from current sources."
+    }
+  ]
+}

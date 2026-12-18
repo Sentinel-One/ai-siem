@@ -211,7 +211,7 @@ class ParserEligibilityGate(unittest.TestCase):
                         r"anything else")
 
     def test_the_gate_is_repeated_in_the_onboarding_gotchas(self):
-        gotchas = ONBOARDING[ONBOARDING.index("## Gotchas"):]
+        gotchas = ONBOARDING[ONBOARDING.index("## Known constraints"):]
         self.assertRegex(gotchas, r"(?i)do not assume the source is editable")
 
     @NEEDS_LINTER

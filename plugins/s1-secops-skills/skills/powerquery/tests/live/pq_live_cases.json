@@ -889,6 +889,356 @@
       "expect": {
         "error_contains": "Don't understand"
       }
+    },
+    {
+      "id": "bare-star-initial",
+      "doc": "pitfalls.md: a bare * initial filter is rejected",
+      "query": "* | group n=count()",
+      "expect": {
+        "error_contains": "Don't understand [*]"
+      }
+    },
+    {
+      "id": "null-eq-filter-500",
+      "doc": "pitfalls.md: == null in a filter stage is HTTP 500",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | filter src.process.name == null | limit 1",
+      "expect": {
+        "error_contains": "Illegal value [null]"
+      }
+    },
+    {
+      "id": "null-eq-count-valid",
+      "doc": "pitfalls.md: == null inside count() is accepted",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count(src.process.name == null)",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "null-eq-let-ternary-valid",
+      "doc": "pitfalls.md: == null in a let ternary is accepted",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | let y = src.process.name == null ? 1 : 0 | limit 1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "bare-bang-initial-every-row",
+      "doc": "pitfalls.md: bare !field matches every row, not absent ones",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' !src.process.name | group n=count()",
+      "expect": {
+        "compare": "count_eq",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count()"
+      }
+    },
+    {
+      "id": "not-star-400",
+      "doc": "syntax-and-operators.md: field != * is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.name != * | limit 1",
+      "expect": {
+        "error_contains": "Don't understand [*]"
+      }
+    },
+    {
+      "id": "indexed-array-400",
+      "doc": "pitfalls.md: indexed array access is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | columns resources[0].name | limit 1",
+      "expect": {
+        "error_contains": "Unable to parse"
+      }
+    },
+    {
+      "id": "bracket-key-400",
+      "doc": "pitfalls.md: obj['key'] access is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | let s = src.process.name['x'] | limit 1",
+      "expect": {
+        "error_contains": "Unable to parse"
+      }
+    },
+    {
+      "id": "dot-quote-columns-400",
+      "doc": "pitfalls.md: obj.\"key\" in columns is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | columns src.\"process.name\" | limit 1",
+      "expect": {
+        "error_contains": "Unable to parse"
+      }
+    },
+    {
+      "id": "head-unknown-command",
+      "doc": "pitfalls.md: | head is not a command",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | head 5",
+      "expect": {
+        "error_contains": "Unknown command [head]"
+      }
+    },
+    {
+      "id": "sort-direction-400",
+      "doc": "syntax-and-operators.md: sort field desc is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count() by src.process.name | sort n desc",
+      "expect": {
+        "error_contains": "Unable to parse"
+      }
+    },
+    {
+      "id": "unknown-function-400",
+      "doc": "functions-reference.md: round() is not a function",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | let r = round(1.5) | limit 1",
+      "expect": {
+        "error_contains": "Unknown function 'round'"
+      }
+    },
+    {
+      "id": "backtick-400",
+      "doc": "pitfalls.md: backtick-quoted fields are rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | columns `src.process.name` | limit 1",
+      "expect": {
+        "error_contains": "Don't understand [`]"
+      }
+    },
+    {
+      "id": "union-not-first-400",
+      "doc": "commands-reference.md: union must open the pipeline",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | union (event.type='DNS Resolved') | limit 1",
+      "expect": {
+        "error_contains": "union can only be used as the first command"
+      }
+    },
+    {
+      "id": "transpose-not-last-400",
+      "doc": "commands-reference.md: transpose must be the last command",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count() by t=timebucket('1h'), src.process.name | transpose src.process.name | limit 5",
+      "expect": {
+        "error_contains": "can only be used as the last command"
+      }
+    },
+    {
+      "id": "transpose-comment-tail-valid",
+      "doc": "commands-reference.md: a comment after transpose is fine",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count() by t=timebucket('1h'), src.process.name | transpose src.process.name // trailing comment",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "compare-not-last-400",
+      "doc": "commands-reference.md: compare must be the last command",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count() | compare timeshift('-1d') | limit 5",
+      "expect": {
+        "error_contains": "can only be used as the last command"
+      }
+    },
+    {
+      "id": "let-duplicate-400",
+      "doc": "pitfalls.md: one field defined in two let stages is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | let a = 1 | let a = 2 | limit 1",
+      "expect": {
+        "error_contains": "duplicate definition of field"
+      }
+    },
+    {
+      "id": "hyphen-arith-ambiguous",
+      "doc": "sdl-dashboard lessons-learned.md: total-lo is read as one identifier",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group total=count(), lo=min(src.process.pid) | let d = total-lo",
+      "expect": {
+        "error_contains": "is ambiguous"
+      }
+    },
+    {
+      "id": "anycase-eq-zero-rows",
+      "doc": "pitfalls.md: =:anycase returns 0 rows where in:anycase matches",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.name =:anycase 'svchost.exe' | limit 1",
+      "expect": {
+        "compare": "rows_lt",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.name in:anycase ('svchost.exe') | limit 1"
+      }
+    },
+    {
+      "id": "trailing-backslash-unterminated",
+      "doc": "pitfalls.md: a literal ending in one backslash never closes",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.user = 'CORP\\' | limit 1",
+      "expect": {
+        "error_contains": "Start quote with no matching end quote"
+      }
+    },
+    {
+      "id": "regex-single-backslash-overmatch",
+      "doc": "pitfalls.md: a single backslash in a regex literal is dropped",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '\\s-' | group n=count()",
+      "expect": {
+        "compare": "count_eq",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches 's-' | group n=count()"
+      }
+    },
+    {
+      "id": "regex-lone-dot-is-any-char",
+      "doc": "pitfalls.md: a single backslash before a dot reaches the regex as any character",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '[a-z]\\.[a-z]' | group n=count()",
+      "expect": {
+        "compare": "count_eq",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '[a-z].[a-z]' | group n=count()"
+      }
+    },
+    {
+      "id": "regex-lone-slash-same",
+      "doc": "pitfalls.md: a single backslash before / leaves the regex unchanged",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '\\/[a-z]' | group n=count()",
+      "expect": {
+        "compare": "count_eq",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '\\\\/[a-z]' | group n=count()"
+      }
+    },
+    {
+      "id": "regex-lone-plus-quantifier",
+      "doc": "pitfalls.md: a single backslash before + turns it into a quantifier",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '[a-z]\\\\+[a-z]' | group n=count()",
+      "expect": {
+        "compare": "count_lt",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' tgt.process.cmdline matches '[a-z]\\+[a-z]' | group n=count()"
+      }
+    },
+    {
+      "id": "not-in-two-values-400",
+      "doc": "pitfalls.md not in: two or more values is a parse error",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.name not in ('svchost.exe', 'explorer.exe') | group n=count()",
+      "expect": {
+        "error_contains": "Expected \")\""
+      }
+    },
+    {
+      "id": "union-first-in-join-subquery-valid",
+      "doc": "commands-reference.md: union first inside a join subquery is valid",
+      "query": "| join a=(| union (event.type='Process Creation' | group n=count() by event.type), (event.type='DNS Resolved' | group n=count() by event.type)), b=(dataSource.name='SentinelOne' | group m=count() by event.type) on event.type | limit 3",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "union-ungrouped-branch-undefined-field",
+      "doc": "commands-reference.md: a group after union sees only branch output columns",
+      "query": "| union (event.type='Process Creation'), (event.type='DNS Resolved') | group n=count() by event.type",
+      "expect": {
+        "error_contains": "undefined field 'event.type'"
+      }
+    },
+    {
+      "id": "hyphen-raw-fields-one-name",
+      "doc": "pitfalls.md: a.b-c.d with neither side used earlier is one field name",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | let d = src.process.pid-tgt.process.pid | columns d | limit 1",
+      "expect": {
+        "first_row": {
+          "d": null
+        }
+      }
+    },
+    {
+      "id": "union-columns-branch-keeps-key",
+      "doc": "commands-reference.md: a branch ending in columns hands its columns to a later group",
+      "query": "| union (event.type='Process Creation' | columns event.type, endpoint.name), (event.type='DNS Resolved' | columns event.type, endpoint.name) | group n=count() by event.type",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "hyphen-used-field-ambiguous",
+      "doc": "pitfalls.md: a.b-c.d after either side was used is rejected",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* | let d = src.process.pid-tgt.process.pid | limit 1",
+      "expect": {
+        "error_contains": "is ambiguous"
+      }
+    },
+    {
+      "id": "agg-quoted-number-zero",
+      "doc": "pitfalls.md: a quoted number inside count() is not converted",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* | group n=count(src.process.pid > '0')",
+      "expect": {
+        "compare": "count_lt",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* | group n=count(src.process.pid > 0)"
+      }
+    },
+    {
+      "id": "let-computed-quoted-number",
+      "doc": "syntax-and-operators.md: a number computed by let is not converted for a quoted number",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* | let x = number(src.process.pid) | filter x > '0' | group n=count()",
+      "expect": {
+        "compare": "count_lt",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* | let x = number(src.process.pid) | filter x > 0 | group n=count()"
+      }
+    },
+    {
+      "id": "comment-pipe-not-a-stage",
+      "doc": "metering rewrite: a | inside a // comment is not a stage (run with --mcp-rewrite)",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* // note | filter false\n| group n=count()",
+      "expect": {
+        "compare": "count_eq",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.pid=* | group n=count()"
+      }
+    },
+    {
+      "id": "null-eq-after-limit-ok",
+      "doc": "pitfalls.md: == null in a | filter after | limit is accepted",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | limit 50 | filter zz_absent_field == null | group n=count()",
+      "expect": {
+        "first_row": {
+          "n": 50
+        }
+      }
+    },
+    {
+      "id": "null-eq-after-group-ok",
+      "doc": "pitfalls.md: == null in a | filter after | group is accepted",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count() by zz_absent_field | filter zz_absent_field == null",
+      "expect": {
+        "min_rows": 1
+      }
+    },
+    {
+      "id": "quoted-index-as-value-ok",
+      "doc": "pq_lint E_INDEXED_ARRAY_QUOTED: a quoted 'a[0]' after an operator is a value and runs",
+      "query": "dataSource.name='SentinelOne' event.type='Process Creation' src.process.cmdline contains 'list[1]' | group n=count()",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "comment-only-first-line",
+      "doc": "metering rewrite: a comment-only first line is not an initial filter (run with --mcp-rewrite)",
+      "query": "// hunt note:\ndataSource.name='SentinelOne' event.type='Process Creation' | group n=count()",
+      "expect": {
+        "compare": "count_eq",
+        "with": "dataSource.name='SentinelOne' event.type='Process Creation' | group n=count()"
+      }
+    },
+    {
+      "id": "comment-only-before-pipe",
+      "doc": "metering rewrite: a comment line before a leading pipe (run with --mcp-rewrite)",
+      "query": "// hunt note\n| group n=count() by dataSource.name | limit 3",
+      "expect": {
+        "min_rows": 1
+      }
+    },
+    {
+      "id": "any-quoted-field",
+      "doc": "syntax-and-operators.md any/all: any(...) and all(...) take bare field names; a quoted name is rejected",
+      "query": "any(actor.email, 'Source User') contains \"nosuchvalue_lintcheck\" | limit 1",
+      "expect": {
+        "error_contains": "Expected \")\""
+      }
+    },
+    {
+      "id": "any-bare-fields-run",
+      "doc": "syntax-and-operators.md any/all: the same any(...) with bare field names runs",
+      "query": "any(actor.email, user.name) contains \"nosuchvalue_lintcheck\" | limit 1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "any-escaped-space-field-runs",
+      "doc": "syntax-and-operators.md any/all: an unquoted name with an escaped space parses inside any(...)",
+      "query": "any(actor.email, Source\\ User) contains \"nosuchvalue_lintcheck\" | limit 1",
+      "expect": {
+        "ok": true
+      }
     }
   ]
 }

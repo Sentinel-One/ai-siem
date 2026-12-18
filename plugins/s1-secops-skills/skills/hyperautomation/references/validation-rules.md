@@ -26,8 +26,8 @@ Run this checklist before outputting any workflow JSON.
 - [ ] `llm`: an `"auto"` prompt contains the word "JSON"
 - [ ] `llm`: a decision feeds a Condition that tests `equals` against an enum member, with a safe default for anything else; destructive or irreversible actions also pass a human approval
 - [ ] `llm`: no secret variable (`is_secret: true`, connection secrets) appears in a prompt
-- [ ] `llm`: the step has an error branch or a later check of `<slug>.status`, so a failed run (for example no credits) does not pass silently
-- [ ] No `data_formation` action: it never reached GA. Rewrite it as a `variable` action
+- [ ] `llm`: the step has an error branch or a later check of `<slug>.status`, so a failed run (for example no credits) does not pass unnoticed
+- [ ] No `data_formation` action: it is not a released action type. Rewrite it as a `variable` action
 - [ ] `switch`: 1 to 20 cases; case names unique, at most 20 characters, letters, numbers and spaces only
 - [ ] `switch`: downstream references use `switch_cases_matches` keys derived from the case name (lowercase, spaces to hyphens)
 
@@ -134,7 +134,7 @@ Full detail in `interaction-forms.md`.
   its own dedicated Variable action, a single action must never define a variable whose value
   references another `local_var` set in the same action's `variables` array. Variables in one
   action are evaluated simultaneously, not sequentially, so forward/same-action references
-  silently resolve to empty.
+  resolve to empty with no error.
 
   ❌ Wrong: `fullPath` will be empty because `baseUrl` is resolved in the same pass:
 

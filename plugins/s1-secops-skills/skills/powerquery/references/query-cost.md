@@ -16,10 +16,10 @@ Same 24-hour window, same tenant, same day:
 | An entity datasource with `count_by` pushdown | 10^1 pre-aggregated | ~1.3 s |
 | `datasource metering` | 10^2 | ~6 s |
 | Raw event lake, one day | ~9x10^8 | 5-18 s |
-| Raw event lake, 15-30 days, one query | ~10^10 (documented, high-volume tenant) | documented as not completing; not reproduced |
+| Raw event lake, 15-30 days, one query | ~10^10 on a high-volume tenant | completes; cost grows with volume (see below) |
 | Raw event lake, 90 days, `\| group count()`, 15 slices | ~4.4x10^7 (measured) | 12 s (one query: 18 s) |
 
-The 15-30 day row was inferred from row counts on a high-volume tenant and never measured end to end. Re-measured 2026-10-05 on S-26.3.4 with a broad count and no source filter: 15, 30 and 90 days all completed, 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Choose parallel vs. sequential slicing from [`lrq-api.md#slicing-decision-matrix`](lrq-api.md#slicing-decision-matrix); never slice a `savelookup`.
+With a broad count and no source filter, 15, 30 and 90 days all complete: 3 to 12 s as 15 parallel slices and 5 to 18 s as one query. Long windows are a cost to warn about, not a hard limit; scan cost grows with tenant volume. Choose parallel vs. sequential slicing from [`lrq-api.md#slicing-decision-matrix`](lrq-api.md#slicing-decision-matrix); never slice a `savelookup`.
 
 **Before optimising a lake query, check whether the answer already exists pre-aggregated.** A real
 example: a dashboard was scanning ~9x10^8 events five times per tab load to compute numbers that
@@ -63,7 +63,7 @@ now" is not. A rolling window therefore only contains a **complete** day bucket 
 `run_hour + 24h`.
 
 The consequence bites scheduled work: the width needed tracks the schedule. 26 h at 01:00, 39 h at
-14:00. **Changing when a scheduled query runs silently changes how much it scans**, and can leave it
+14:00. **Changing when a scheduled query runs changes how much it scans, with no warning**, and can leave it
 scanning no complete bucket at all.
 
 Use absolute bounds instead. In Hyperautomation:
@@ -128,8 +128,7 @@ explicit wall-clock deadline.
 
 ## 7. Measuring honestly
 
-These are not style points. Each one changed a conclusion that had already been drawn and written
-down during the work that produced this file.
+These are not style points: each one can reverse a conclusion.
 
 1. **Result caching will fake a speedup.** Running old-then-new once each produced an apparent 3.2x
    win. Re-measured over a fixed window, the same rewrite was **2.5x slower**. Use cold windows,
@@ -158,7 +157,7 @@ intent.
   account costs time and changes nothing.
 - **Parse late.** `| parse` runs on every row it sees; put it after the most selective filter.
 - **Format late.** `format()` runs per surviving row; apply display formatting after `group`, numeric `sort`, and `limit`.
-- **Style.** Single quotes for strings; numbers unquoted (`dst.port.number = 443`, not `'443'`). Use `in:anycase ('val')` even for a single case-insensitive match (never `=:anycase`, which silently searches `message`).
+- **Style.** Single quotes for strings; numbers unquoted (`dst.port.number = 443`, not `'443'`). Use `in:anycase ('val')` even for a single case-insensitive match (never `=:anycase`, which returns 0 rows on a structured field, without an error).
 
 Dashboard panels have one more constraint: the Summary Service decides from everything before the
 first `group` whether a panel can be pre-aggregated. Use static selective predicates, composable aggregates (`count`, `sum`, `min`, `max`), and, if the first `group` has a
@@ -189,10 +188,10 @@ load variance cannot invert the conclusion:
 3. **Join server-side audit telemetry** after a short ingest delay using `lrqToken` (for a `v2.`
    `queryId`, decode its base64url JSON payload and read `token`):
 
-```pq
-serverHost='scalyr-metalog' tag='queryOutcome' lrqToken in ('<token-A>', '<token-B>')
-| columns lrqToken, elapsedTimeMs, cpuUsageMs, coverBytes, matchCount, outcome
-```
+   ```pq
+   serverHost='scalyr-metalog' tag='queryOutcome' lrqToken in ('<token-A>', '<token-B>')
+   | columns lrqToken, elapsedTimeMs, cpuUsageMs, coverBytes, matchCount, outcome
+   ```
 
 4. **Report medians and spread** separately for client `elapsedMs` and server `elapsedTimeMs` /
    `cpuUsageMs` / `coverBytes`, plus any failures or missing joins. Never infer Summary Service use

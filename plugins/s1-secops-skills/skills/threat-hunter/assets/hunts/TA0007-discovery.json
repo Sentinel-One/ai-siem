@@ -484,6 +484,31 @@
       ],
       "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "cloud_operation", "min": 15, "perBucket": true},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_bedrock_invalid_invoke_probe",
+      "title": "Bedrock model call refused as an invalid request",
+      "tactic": "TA0007",
+      "technique": "T1526",
+      "techniqueName": "Cloud Service Discovery",
+      "description": "InvokeModel, InvokeModelWithResponseStream, Converse or ConverseStream fails with ValidationException. Stolen keys are tested with a deliberately invalid request, such as a negative token limit: the error says the key may call the model without paying for a single token, where AccessDenied says it may not. A working application sends valid requests.",
+      "severity": "medium",
+      "noise": "A developer debugging request parameters. An IAM user key or an instance role session, and an identity that has not called Bedrock before, are the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cloud_operation", "op": "equals_any", "values": ["InvokeModel", "InvokeModelWithResponseStream", "Converse", "ConverseStream"]},
+            {"role": "error_code", "op": "contains_any", "values": ["ValidationException"]}
+          ],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

@@ -1,0 +1,59 @@
+{
+  "timestamp": "2026-12-01T12:00:00.166000+0000",
+  "flow_id": 199561980090010,
+  "pcap_cnt": 9,
+  "event_type": "alert",
+  "src_ip": "192.0.2.10",
+  "src_port": 49200,
+  "dest_ip": "203.0.113.80",
+  "dest_port": 80,
+  "proto": "TCP",
+  "pkt_src": "wire/pcap",
+  "tx_id": 0,
+  "alert": {
+    "action": "allowed",
+    "gid": 1,
+    "signature_id": 9000001,
+    "rev": 2,
+    "signature": "OCSF TEST suspicious URI requested",
+    "category": "A Network Trojan was detected",
+    "severity": 1,
+    "metadata": {
+      "mitre_tactic_id": [
+        "TA0011"
+      ],
+      "mitre_tactic_name": [
+        "Command_And_Control"
+      ],
+      "mitre_technique_id": [
+        "T1071"
+      ],
+      "mitre_technique_name": [
+        "Application_Layer_Protocol"
+      ]
+    }
+  },
+  "http": {
+    "hostname": "example.com",
+    "url": "/test-zeek-ocsf",
+    "http_user_agent": "ocsf-test/1.0",
+    "http_content_type": "text/plain",
+    "http_method": "GET",
+    "protocol": "HTTP/1.1",
+    "status": 200,
+    "length": 6
+  },
+  "app_proto": "http",
+  "direction": "to_server",
+  "flow": {
+    "pkts_toserver": 4,
+    "pkts_toclient": 3,
+    "bytes_toserver": 307,
+    "bytes_toclient": 232,
+    "start": "2026-12-01T12:00:00.112000+0000",
+    "src_ip": "192.0.2.10",
+    "dest_ip": "203.0.113.80",
+    "src_port": 49200,
+    "dest_port": 80
+  }
+}

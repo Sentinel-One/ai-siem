@@ -1,0 +1,24 @@
+metadata_details:
+  vendor: zeek
+  product: dns
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek dns.log JSON (open-source Zeek or Corelight). Maps each query/response record to DNS Activity (class_uid=4003): query, answers with TTLs and header flags, rcode, response time and rejected status."
+  datasource_vendor: zeek
+  dataSource: "Zeek dns.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126400.104218,\n  \"uid\": \"CHhAvVGS1DHFjwGM9\",\n  \"id.orig_h\": \"192.0.2.10\",\n  \"id.orig_p\": 53001,\n  \"id.resp_h\": \"198.51.100.53\",\n  \"id.resp_p\": 53,\n  \"proto\": \"udp\",\n  \"trans_id\": 6699,\n  \"rtt\": 0.012184,\n  \"query\": \"www.example.com\",\n  \"qclass\": 1,\n  \"qclass_name\": \"C_INTERNET\",\n  \"qtype\": 1,\n  \"qtype_name\": \"A\",\n  \"rcode\": 0,\n  \"rcode_name\": \"NOERROR\",\n  \"AA\": false,\n  \"TC\": false,\n  \"RD\": true,\n  \"RA\": true,\n  \"Z\": 0,\n  \"answers\": [\n    \"example.com\",\n    \"203.0.113.80\"\n  ],\n  \"TTLs\": [\n    3600.0,\n    300.0\n  ],\n  \"rejected\": false\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and answer lists.
+  ocsf_mapping:
+    class_uid: 4003
+    class_name: DNS Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, dns, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

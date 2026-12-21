@@ -1,0 +1,24 @@
+metadata_details:
+  vendor: zeek
+  product: conn
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek conn.log JSON (open-source Zeek or Corelight). Maps each connection to Network Activity (class_uid=4001), with activity from conn_state, direction from local_orig/local_resp, and UTC epoch-ms times from epoch or ISO 8601 ts."
+  datasource_vendor: zeek
+  dataSource: "Zeek conn.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126400.512834,\n  \"uid\": \"CkV3pQ2b9WzE4n7Xa1\",\n  \"id.orig_h\": \"192.0.2.10\",\n  \"id.orig_p\": 49200,\n  \"id.resp_h\": \"203.0.113.80\",\n  \"id.resp_p\": 443,\n  \"proto\": \"tcp\",\n  \"service\": \"ssl\",\n  \"duration\": 12.418503,\n  \"orig_bytes\": 1843,\n  \"resp_bytes\": 52617,\n  \"conn_state\": \"SF\",\n  \"local_orig\": true,\n  \"local_resp\": false,\n  \"missed_bytes\": 0,\n  \"history\": \"ShADadFf\",\n  \"orig_pkts\": 24,\n  \"orig_ip_bytes\": 3111,\n  \"resp_pkts\": 45,\n  \"resp_ip_bytes\": 54965,\n  \"orig_l2_addr\": \"02:00:00:00:00:01\",\n  \"resp_l2_addr\": \"02:00:00:00:00:02\",\n  \"vlan\": 110,\n  \"community_id\": \"1:pVhJ0ZmYHfLRvV8Q5b9mJ3pX1Ws=\"\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and answer lists.
+  ocsf_mapping:
+    class_uid: 4001
+    class_name: Network Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, network, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

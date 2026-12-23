@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - community detection: Competing Cryptominer Purge on Linux
 
-- `detections/community/linux_competing_cryptominer_purge-latest/`: STAR rule for SentinelOne EDR process events (T1496.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+- `detections/community/linux_competing_cryptominer_purge-latest/`: STAR rule for SentinelOne EDR process events (T1496.001, T1489). Converted from a Sigma rule that is tested against recorded attack and benign data.
 
 ### Fixed - Corelight conn parser: responder MAC field name
 

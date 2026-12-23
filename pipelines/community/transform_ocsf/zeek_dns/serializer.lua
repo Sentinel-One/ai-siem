@@ -12,8 +12,10 @@
 -- Mapping follows the OCSF Zeek dns_log dossier (ocsf/examples,
 -- mappings/markdown/Zeek/v1.3.0/dns_log). One Zeek record holds a query and,
 -- when seen, its response, so activity is 6 (Traffic) when a response code is
--- present and 1 (Query) when it is not. Header flags (AA, TC, RD, RA) go on
--- each answer's flag_ids, the only place OCSF 1.3.0 carries them.
+-- present and 1 (Query) when it is not. Header flags (AA, RD, RA) go on
+-- each answer's flag_ids, the only place OCSF 1.3.0 carries them. TC stays in
+-- unmapped: Zeek takes it from the query, so it does not show a truncated
+-- response (flag 2).
 --
 -- Records that do not look like dns.log (no query, no rcode, no trans_id) are
 -- returned unchanged, so a mis-routed event is never dropped.
@@ -26,17 +28,27 @@ local OCSF_VERSION = "1.3.0"
 
 local ACTIVITY_NAMES = { [1] = "Query", [2] = "Response", [6] = "Traffic", [99] = "Other" }
 
--- DNS RCODE values OCSF 1.3.0 enumerates as-is; anything else is 99 (Other)
-local RCODE_IDS = {
-    [0] = true, [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true,
-    [7] = true, [8] = true, [9] = true, [10] = true, [11] = true, [16] = true, [17] = true,
-    [18] = true, [19] = true, [20] = true, [21] = true, [22] = true, [23] = true,
+-- DNS RCODE values OCSF 1.3.0 enumerates as-is, with their OCSF captions.
+-- Other values map to 25 (Reserved) for 3841 to 4095 and 65535, else 24
+-- (Unassigned), as in the ocsf/examples Zeek dns_log dossier.
+local RCODE_CAPTIONS = {
+    [0] = "NoError", [1] = "FormError", [2] = "ServError", [3] = "NXDomain",
+    [4] = "NotImp", [5] = "Refused", [6] = "YXDomain", [7] = "YXRRSet",
+    [8] = "NXRRSet", [9] = "NotAuth", [10] = "NotZone", [11] = "DSOTYPENI",
+    [16] = "BADSIG_VERS", [17] = "BADKEY", [18] = "BADTIME", [19] = "BADMODE",
+    [20] = "BADNAME", [21] = "BADALG", [22] = "BADTRUNC", [23] = "BADCOOKIE",
+    [24] = "Unassigned", [25] = "Reserved",
 }
+
+function rcodeId(rcode)
+    if rcode >= 0 and rcode <= 11 or rcode >= 16 and rcode <= 23 then return rcode end
+    if rcode >= 3841 and rcode <= 4095 or rcode == 65535 then return 25 end
+    return 24
+end
 
 -- Zeek header flag -> OCSF answers[].flag_ids value and caption
 local FLAG_MAP = {
     {key = "AA", id = 1, name = "Authoritative Answer"},
-    {key = "TC", id = 2, name = "Truncated Response"},
     {key = "RD", id = 3, name = "Recursion Desired"},
     {key = "RA", id = 4, name = "Recursion Available"},
 }
@@ -125,7 +137,7 @@ local MAPPED_KEYS = {
     ["id.resp_h"] = true, ["id.resp_p"] = true, proto = true, trans_id = true,
     rtt = true, query = true, qclass_name = true, qtype_name = true,
     rcode = true, rcode_name = true, answers = true, TTLs = true, rejected = true,
-    AA = true, TC = true, RD = true, RA = true,
+    AA = true, RD = true, RA = true,
     _path = true, _write_ts = true, _system_name = true,
 }
 
@@ -222,8 +234,12 @@ function processEvent(event)
 
     -- Response code
     if rcode ~= nil then
-        result.rcode_id = RCODE_IDS[rcode] and rcode or 99
-        result.rcode = getField(event, "rcode_name")
+        result.rcode_id = rcodeId(rcode)
+        result.rcode = RCODE_CAPTIONS[result.rcode_id]
+        if result.rcode_id == 24 or result.rcode_id == 25 then
+            setNestedField(result, "unmapped.rcode", rcode)
+            setNestedField(result, "unmapped.rcode_name", getField(event, "rcode_name"))
+        end
     end
 
     -- Status from Zeek's rejected flag

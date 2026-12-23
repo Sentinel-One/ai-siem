@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne API.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.13"
+USER_AGENT = "s1-secops-skills/1.4.14"
 
 ENV_SCOPE = "S1_SCOPE"
 ENV_MAX = "S1_MAX_TENANT_ACCOUNTS"

@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.7.4 (image `sentinelone/secops-mcps:1.7.4`, plugin 1.4.14)
+
+### s1-secops-mcp: added
+
+- `powerquery_lint` checks a query with the same rules `powerquery_run` applies, without running it, and says whether `powerquery_run` would refuse it.
+- Lint on save. Creating or updating a detection rule (`s1_api_post` / `s1_api_put` on `/web/api/v2.1/cloud-detection/rules`) lints its PowerQuery bodies: scheduled, events and correlation. Saving a dashboard (`sdl_create_dashboard`, `sdl_put_file`) lints every panel query and runs the dashboard checks. Saving a parser (`sdl_put_file` to `/logParsers/`) runs the parser linter. An error refuses the save before anything is sent and names the field or panel, the rule and the fix; `skipLint` (and `skipDashboardChecks` for dashboards) saves anyway. On dashboards only problems that stop a panel loading or rendering refuse; layout, limit, site-scoping and sizing findings come back as warnings.
+- Rule payload checks. A rule with an invalid `queryLang`, a scheduled or correlation rule not on `"2.0"`, or a scheduled rule without `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false` is refused with the fix, never rewritten. `skipRuleChecks` overrides these checks only.
+- `sdl_parser_lint`: the SDL parser linter in the server, the same 22 rules and messages as `sdl-log-parser/scripts/parser_rules.py`.
+- `sdl_dashboard_validate`: static dashboard checks, then a replay of every panel query in your scope, with rows, time and a verdict per panel.
+- `detection_prove` (write): the detection-lab alert proof in one call, from a temporary `DLTEST-` rule to a real UAM alert, with the quiet period measured from timestamps and cleanup that always runs and reads back, also when the client cancels the call, the server is stopped or the client disconnects. Before creating the rule it checks that the Log Write Key lands events in the scope you named. It returns the evidence record `dl_prove_plan.py score` reads.
+- `powerquery_run` `summary`: column statistics and a small sample instead of the rows, so large results stay out of the conversation; the full rows still go to `outputFile`.
+
+### s1-secops-mcp: changed
+
+- `s1_api_get` on `/cloud-detection/rules` adds `isLegacy=false` unless you set it, so scheduled rules are listed; the tool description says so.
+- Server text works for any MCP client.
+- `sdl_put_file` by udoId picks the parser or dashboard checks from the content's top-level keys; content of neither kind is saved unchecked and the response says so.
+- An SDL config-file error carries the server's reason, line and column, for example `Unknown pattern "ts"`.
+- 77 tools: 38 read, 34 write and 5 that depend on their arguments.
+
+### Launcher
+
+- `install --copilot`, `--vscode` and `--quick` (Windows `-Copilot`, `-VSCode`, `-Quick`) write the server entry for GitHub Copilot CLI, VS Code and AWS Quick. Other servers and keys in those files are kept, with a backup; an entry the launcher did not write, or a file with comments, is left untouched.
+- `--default-output-dir` shares `~/s1-secops-mcp/output` with the server so `outputFile` works from the container.
+
+### Skills (plugin 1.4.14)
+
+- The plugin build makes three distributions from one source: the Claude `.skill` and `.plugin` files at the top of `dist/`, `dist/copilot` (skills, an agent file, and Copilot Studio skill ZIPs and instructions) and `dist/quick` (AWS Quick skill ZIPs and the operating guide). `build.sh --check` fails when `dist/` does not match a fresh build.
+- Skill text works for any MCP client, and `docs/installation.md` covers GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick.
+- The Python tenant clients are documented as a host-only fallback; the MCP tools are the supported route.
+- CI runs the identical-copy check for the shared scripts, the frontmatter check, the MCP tests and `build.sh --check`.
+
 ## 1.7.3 (image `sentinelone/secops-mcps:1.7.3`, plugin 1.4.13)
 
 ### s1-secops-mcp: changed

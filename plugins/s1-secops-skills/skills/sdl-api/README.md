@@ -1,6 +1,6 @@
-# sdl-api (Claude skill)
+# sdl-api (agent skill)
 
-A Claude skill wrapping the SentinelOne **Singularity Data Lake (SDL) API** for query and configuration-file management on a Scalyr/SDL/XDR tenant. Covers the SDL query methods (`query`, `numericQuery`, `facetQuery`, `timeseriesQuery`, `powerQuery`) and the GraphQL configuration-file operations (`configFiles`, `configFile`, `addConfigFile`, `deleteConfigFile`) through the `s1-secops-mcp` MCP tools, with per-method reference docs and a host-only Python client and CLI. Raw-log ingestion has moved to the HEC path (`hec_ingest`).
+An agent skill wrapping the SentinelOne **Singularity Data Lake (SDL) API** for query and configuration-file management on a Scalyr/SDL/XDR tenant. Covers the SDL query methods (`query`, `numericQuery`, `facetQuery`, `timeseriesQuery`, `powerQuery`) and the GraphQL configuration-file operations (`configFiles`, `configFile`, `addConfigFile`, `deleteConfigFile`) through the `s1-secops-mcp` MCP tools, with per-method reference docs and a host-only Python client and CLI. Raw-log ingestion has moved to the HEC path (`hec_ingest`).
 
 ## Install
 
@@ -16,6 +16,8 @@ In Cowork/Claude Code, the path is:
 /sessions/<session>/mnt/.claude/skills/sdl-api/
 ```
 
+These paths are for Claude. For GitHub Copilot (CLI and VS Code) and AWS Quick, follow the installation guide (`docs/installation.md` in the s1-secops-skills source repo, `plugins/s1-secops-skills/docs/installation.md` in ai-siem).
+
 ## Configure
 
 Two values, and only two. The SDL API lives under `<console>/sdl` on the Management
@@ -24,8 +26,8 @@ Console host, so the console URL and the console API token are all it needs.
 The primary path is the `s1-secops-mcp` MCP server (`sdl_*`, `powerquery_*` and
 `hec_ingest` tools; see `s1-secops-mcp/README.md` in the s1-secops-skills source
 repo, not shipped in the plugin). It runs on your machine and is the only path that
-works from Cowork, whose sandbox cannot reach `*.sentinelone.net`. The Python client
-and CLI below are host-only (Claude Code or a terminal).
+works from a client sandbox that cannot reach `*.sentinelone.net`, such as Claude Cowork's. The Python client
+and CLI below are a host-only fallback (a local shell) that gets no new features.
 
 Credentials live in environment variables or the OS keychain. There is no
 credentials file, and an MCP client config `env` block is plaintext, so do not put
@@ -114,7 +116,7 @@ The client reads credentials from the environment or the OS keychain, retries on
 
 ## Layout
 
-- `SKILL.md`: instructions Claude reads when the skill triggers
+- `SKILL.md`: instructions the agent reads when the skill triggers
 - `scripts/sdl_client.py`: host-only `SDLClient` (console token, `Bearer` auth, retries, `iter_query` pagination, GraphQL config-file operations)
 - `scripts/sdl_cli.py`: shell CLI covering every method
 - `references/methods.md`: per-method reference (params, defaults, response shape, field requirements)

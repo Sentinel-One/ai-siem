@@ -7,11 +7,12 @@ Each user runs their own instance on their own machine, with their own credentia
 ## What this exposes
 
 <!-- BEGIN AUTO-GENERATED TOOLS TABLE -->
-**73 tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and Threat Intel (the Threat Intel tools are listed only when their key is stored):
+**77 tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management, Detection Lab and Threat Intel (the Threat Intel tools are listed only when their key is stored):
 
 | Group | Tool | Skill |
 |-------|------|-------|
 | PowerQuery | `powerquery_enumerate_sources` | powerquery |
+| PowerQuery | `powerquery_lint` | powerquery / detection-lab / sdl-dashboard |
 | PowerQuery | `powerquery_run` | powerquery / threat-hunter |
 | PowerQuery | `powerquery_schema_discover` | powerquery / threat-hunter |
 | Mgmt Console | `purple_ai_alert_summary` | mgmt-console-api |
@@ -31,6 +32,7 @@ Each user runs their own instance on their own machine, with their own credentia
 | Mgmt Console | `uam_set_verdict` | mgmt-console-api |
 | SDL API | `hec_ingest` | sdl-api / sdl-log-parser |
 | SDL API | `sdl_create_dashboard` | sdl-api / sdl-dashboard |
+| SDL API | `sdl_dashboard_validate` | sdl-dashboard / sdl-api / powerquery |
 | SDL API | `sdl_datatable_create` | sdl-api / powerquery |
 | SDL API | `sdl_datatable_delete` | sdl-api / powerquery |
 | SDL API | `sdl_datatable_get` | sdl-api / powerquery |
@@ -45,6 +47,7 @@ Each user runs their own instance on their own machine, with their own credentia
 | SDL API | `sdl_get_file` | sdl-api / sdl-dashboard / sdl-log-parser |
 | SDL API | `sdl_list_dashboards` | sdl-api / sdl-dashboard |
 | SDL API | `sdl_list_files` | sdl-api / sdl-dashboard / sdl-log-parser |
+| SDL API | `sdl_parser_lint` | sdl-log-parser / sdl-api |
 | SDL API | `sdl_put_file` | sdl-api / sdl-dashboard / sdl-log-parser |
 | SDL API | `sdl_save_dashboard_layout` | sdl-api / sdl-dashboard |
 | SDL API | `sdl_share_dashboard` | sdl-api / sdl-dashboard |
@@ -80,15 +83,24 @@ Each user runs their own instance on their own machine, with their own credentia
 | Case Management | `case_triage` | mgmt-console-api / soc-investigator |
 | Case Management | `case_update` | mgmt-console-api |
 | Case Management | `case_watchers` | mgmt-console-api |
+| Detection Lab | `detection_prove` | detection-lab |
 | Threat Intel | `ti_shodan_dns` | soc-investigator (SHODAN_API_KEY) |
 | Threat Intel | `ti_shodan_host` | soc-investigator (SHODAN_API_KEY) |
 | Threat Intel | `ti_vt_lookup` | soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY) |
 | Threat Intel | `ti_vt_relationship` | soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY) |
 <!-- END AUTO-GENERATED TOOLS TABLE -->
 
-**Read-only by default.** Every call that would change the tenant is refused before any network request: the 33 write tools, plus the write forms of 5 conditional tools (`s1_api_post` outside its query allowlist, `powerquery_run` with `| savelookup`, and the write actions of `case_post_message`, `case_files` and `case_watchers`). The other 35 tools always run. Set `S1_READ_ONLY=false` to enable write. The classification lives in `lib/access.js`. Full reference and the per-tool list: **[docs/read-only.md](../../plugins/s1-secops-skills/docs/read-only.md)** and [docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md#read-only-mode).
+**Read-only by default.** Every call that would change the tenant is refused before any network request: the 34 write tools, plus the write forms of 5 conditional tools (`s1_api_post` outside its query allowlist, `powerquery_run` with `| savelookup`, and the write actions of `case_post_message`, `case_files` and `case_watchers`). The other 38 tools always run. Set `S1_READ_ONLY=false` to enable write. The classification lives in `lib/access.js`. Full reference and the per-tool list: **[docs/read-only.md](../../plugins/s1-secops-skills/docs/read-only.md)** and [docs/mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md#read-only-mode).
 
-**Built-in Purple AI and threat intelligence.** `purple_ai_query` asks Purple AI a natural-language question with the console token and returns its answer or a draft PowerQuery (Purple does not run it; review it, then run it with `powerquery_run`). `ti_vt_lookup` and `ti_vt_relationship` call the VirusTotal API v3 and are listed only when `VIRUSTOTAL_API_KEY` is stored; `ti_shodan_host` and `ti_shodan_dns` call the Shodan API and are listed only when `SHODAN_API_KEY` is stored. A client therefore sees 69 tools with no threat-intelligence key, 71 with VirusTotal only and 73 with both. All five are read-only and use only Node's `fetch`; no other MCP server or package is involved. To add another server yourself, see [docs/connect-optional-tools.md](../../plugins/s1-secops-skills/docs/connect-optional-tools.md).
+**PowerQuery lint before a query runs or is saved.** `powerquery_run` checks a PowerQuery before sending it and refuses one with a known fault (a query SDL rejects, or one that returns wrong rows without an error), naming the rule and the fix. The same lint runs when a Custom Detection rule is created or updated through `s1_api_post` / `s1_api_put` (the scheduled query, the real-time filter and correlation sub-queries of a `queryLang` "2.0" rule) and when a dashboard is saved through `sdl_create_dashboard` or `sdl_put_file` (every panel query, named by tab and panel). `skipLint: true` sends it unchanged. Rule writes also refuse a `queryLang` outside "1.0" / "2.0", a scheduled or correlation rule without "2.0", and a scheduled rule without `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false`; `skipRuleChecks: true` sends those unchanged. `powerquery_lint` runs the lint on its own, with no tenant call. `s1_api_get` on `/cloud-detection/rules` adds `isLegacy=false` unless the caller set `isLegacy`, so scheduled rules are listed.
+
+**Parser and dashboard checks before a save.** `sdl_put_file` to a `/logParsers/` path lints the parser offline with the sdl-log-parser rules and refuses an error (a parser that fails to deploy or parses wrongly), naming the rule, line and path; `skipLint: true` saves it unchanged, and warnings come back under `parserLint`. Dashboard saves (`sdl_create_dashboard`, and `sdl_put_file` to a dashboard by path or udoId) also run the static dashboard check of the sdl-dashboard skill after the panel lint. Only rules that stop a panel loading or rendering refuse the save (the P rules, Q01 and M01, naming the tab, panel, rule and fix; `skipDashboardChecks: true` saves it unchanged), while layout, limit, site-scoping and sizing rules (L01, N01, N02, S01, S02, T01, B01) come back as warnings under `dashboardChecks`; the list is `DASHBOARD_SAVE_POLICY` in `lib/dashboard-validate.js`. A fault the panel lint already reported is not repeated. `sdl_parser_lint` runs the parser lint on its own with no tenant call. `sdl_dashboard_validate` runs the save checks on a dashboard (given as JSON or fetched by udoId or path), reporting every rule at its own severity and marking the ones a save would refuse, and replays every panel query with the caller's scope, returning a status and verdict per panel; with `replay: false` it makes no tenant call. Both are read tools.
+
+**Detection proof as one call.** `detection_prove` runs detection-lab's alert proof (`detection-lab/references/prove-it-fires.md`) for a temporary `DLTEST-<tag>` rule: it creates and enables the rule, waits for Active, ingests the seeded negative twins through HEC, holds a quiet period measured from timestamps (180 s for real-time rules, two runs at the interval for scheduled rules), ingests the positives, resends on the protocol's schedule, waits for the UAM alert and reads it back with its alert stream rows. Cleanup always runs, even after a failure or the overall deadline: disable, delete by id, read back by name. A rule left behind fails the call with its ids. It refuses before any tenant call a rule name without the run's prefix, a rule that fails the lint or payload checks, a seed event without the run's tag, a missing or `"all"` account, and a timing knob below the protocol minimum. It returns the evidence record that `dl_prove_plan.py score` reads, or writes it to `outputFile`. A run usually takes 15 minutes to over an hour; the default deadline (`deadlineMinutes`) is the sum of the step limits, at most 240 minutes. It sends progress notifications when the client passes a progress token, and the client's tool timeout must be longer than the deadline.
+
+**Column summary of a large result.** `powerquery_run` with `summary: true` returns the row count, the columns and per-column stats (type, null count, distinct count up to a cap, the most frequent values with counts, min and max for numeric columns, where numeric strings count as numbers) with a small sample, in place of the rows. With `outputFile` the full rows go to the file and only the summary comes back. It works with slices and merge, and with `queryType: "LOG"`.
+
+**Built-in Purple AI and threat intelligence.** `purple_ai_query` asks Purple AI a natural-language question with the console token and returns its answer or a draft PowerQuery (Purple does not run it; review it, then run it with `powerquery_run`). `ti_vt_lookup` and `ti_vt_relationship` call the VirusTotal API v3 and are listed only when `VIRUSTOTAL_API_KEY` is stored; `ti_shodan_host` and `ti_shodan_dns` call the Shodan API and are listed only when `SHODAN_API_KEY` is stored. A client therefore sees 73 tools with no threat-intelligence key, 75 with VirusTotal only and 77 with both. All five are read-only and use only Node's `fetch`; no other MCP server or package is involved. To add another server yourself, see [docs/connect-optional-tools.md](../../plugins/s1-secops-skills/docs/connect-optional-tools.md).
 
 **Detection as Code and Asset Inventory.** `dac_export` exports custom detection rules as Detection as Code YAML, `dac_diff` previews a rules bundle against the console without changing anything, and `dac_apply` applies a bundle only when a fresh diff equals the summary the user reviewed. `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` read the Asset Inventory GraphQL API (all `query` documents).
 
@@ -201,7 +213,7 @@ s1-secops-mcp exec [--profile P] -- <command> [args...]
 s1-secops-mcp --help | --version
 ```
 
-Run `setup`, `status` and `forget` in a terminal on your own machine, never inside a chat. `--name` takes one of the names in the table above. Other environment settings: `S1_PROFILE`, `S1_KEYCHAIN=off`, `S1_KEYCHAIN_BACKEND`, `S1_KEYCHAIN_TIMEOUT_MS` (keychain call timeout, default 15000), `S1_OUTPUT_DIRS`, `S1_CLAUDE_MD_PATH`, `S1_READ_ONLY` (unset, `true`, `1`, `yes` or `on` is read-only; `false`, `0`, `no` or `off` enables write; any other value stays read-only with a warning).
+Run `setup`, `status` and `forget` in a terminal on your own machine, never inside a chat. `--name` takes one of the names in the table above. Other environment settings: `S1_PROFILE`, `S1_KEYCHAIN=off`, `S1_KEYCHAIN_BACKEND`, `S1_KEYCHAIN_TIMEOUT_MS` (keychain call timeout, default 15000), `S1_DOWNLOAD_TIMEOUT_MS` (timeout for file transfers: `s1_api_download`, case files, Detection as Code bundles; default 600000), `S1_DOWNLOAD_MAX_BYTES` (largest file download, default 1 GiB), `S1_TI_TIMEOUT_MS` (VirusTotal and Shodan request timeout, default 30000), `S1_OUTPUT_DIRS`, `S1_CLAUDE_MD_PATH`, `S1_READ_ONLY` (unset, `true`, `1`, `yes` or `on` is read-only; `false`, `0`, `no` or `off` enables write; any other value stays read-only with a warning).
 
 When write is enabled, a write is refused if no console token is configured (except `hec_ingest`) or the token is a JWT whose expiry has passed, startup warns when the token expires within 7 days, and each allowed write logs one stderr line, `[s1-secops-mcp] WRITE <time> tool=<name> path=...`, with no request bodies or tokens. The startup log always prints a `Mode:` line.
 
@@ -224,7 +236,7 @@ Parse `content[0].text` as JSON to get the actual data the tool returned. Tool-l
 
 The `maxRows` (`powerquery_run`) and `first` (`uam_list_alerts`) parameters are soft client-side hints, not hard backend caps. Verified on a live tenant:
 
-- `powerquery_run` `maxRows`: default 1000, but not a ceiling. The LRQ engine returns as many rows as the query's own `| limit N` asks for. A `| limit 20000` query with `maxRows: 20000` returned 20,000 rows in a single response. For large results pass `outputFile` instead, which keeps every row on disk and returns a summary. `queryType: "LOG"` is different: the server caps it at `logLimit` (max 5000) per query or slice and reports `truncatedByServerCap`.
+- `powerquery_run` `maxRows`: default 1000, but not a ceiling. The LRQ engine returns as many rows as the query's own `| limit N` asks for. A `| limit 20000` query with `maxRows: 20000` returned 20,000 rows in a single response. For large results pass `outputFile` instead, which keeps every row on disk and returns a summary, and add `summary: true` for per-column stats in place of the preview (`summary` alone keeps the rows out of the response). `queryType: "LOG"` is different: the server caps it at `logLimit` (max 5000) per query or slice and reports `truncatedByServerCap`.
 - `uam_list_alerts` `first`: default 20, not enforced client-side. The UAM GraphQL backend accepts larger pages: `first: 500` returned 500 alerts with `pageInfo.hasNextPage: true`. Paginate with the returned `pageInfo.endCursor` via `after` rather than requesting one unbounded page.
 
 ## Architecture
@@ -248,6 +260,8 @@ s1-secops-mcp/
     hec.js                    Event collector ingest
     uam-ingest.js             UAM Alert Interface ingestion
     ti.js                     VirusTotal API v3 and Shodan clients (read-only GET)
+    result-summary.js         Column summary of query rows (powerquery_run summary)
+    detection-prove.js        detection_prove protocol: timings, evidence record, cleanup
   tools/
     powerquery.js             PowerQuery enumerate / run / schema-discover
     mgmt-console.js           S1 REST verbs, binary download, Purple AI summary and query, UAM
@@ -255,6 +269,7 @@ s1-secops-mcp/
     hyperautomation.js        Hyperautomation list / get / import / export / delete
     uam-ingest.js             UAM Alert Interface ingestion tools
     threat-intel.js           ti_vt_lookup / ti_vt_relationship / ti_shodan_host / ti_shodan_dns
+    detection-lab.js          detection_prove
   mcpb/                       Optional Claude Desktop Extension bundle
   scripts/
     regen-readme-tools-table.mjs   Tools-table regenerator (no drift)

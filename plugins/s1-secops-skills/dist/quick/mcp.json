@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "s1-secops-mcp": {
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "exec \"$HOME/.local/bin/s1-secops-mcp-launch.sh\" --image sentinelone/secops-mcps:1.7.4 s1-secops-mcp"
+      ]
+    }
+  }
+}

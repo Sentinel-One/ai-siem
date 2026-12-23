@@ -1,0 +1,126 @@
+{
+ "_note": "SYNTHETIC. No real person, host or event. Evidence entries stand in for results an approved run would return.",
+ "context": {
+  "schema": "dl-investigation-context/1",
+  "investigation": {
+   "id": "SYN-DE-001",
+   "type": "departing_employee",
+   "synthetic": true
+  },
+  "subject": {
+   "idKind": "email",
+   "id": "<subject-email>",
+   "aliases": {
+    "slack": "<slack-id>"
+   },
+   "monitoredUser": false
+  },
+  "authorization": {
+   "caseId": "SYN-CASE-001",
+   "scope": [
+    "departing_employee"
+   ],
+   "expires": "2027-01-31",
+   "monitoredUserAuthorized": false
+  },
+  "window": {
+   "start": "2026-11-01",
+   "end": "2026-12-10"
+  },
+  "asOf": "2026-12-15",
+  "alerts": [
+   {
+    "name": "example_gw_mobile_sensitive_retrieval",
+    "intent": "file_download",
+    "source": "google_workspace",
+    "kind": "monitor"
+   }
+  ],
+  "telemetry": {
+   "slack": {
+    "status": "DARK",
+    "note": "synthetic collector outage"
+   }
+  },
+  "identity": {
+   "emails": [
+    "<subject-email>"
+   ],
+   "githubLogin": null
+  },
+  "evidence": [],
+  "budget": {
+   "costPoints": 26,
+   "maxQueries": 14,
+   "initialMax": 5,
+   "_note": "analyst-approved budget for this synthetic case; the policy default is 18 points"
+  }
+ },
+ "rounds": [
+  {
+   "evidence": [
+    {
+     "forIntent": "file_download",
+     "forFamily": "Google Workspace",
+     "flags": [
+      "bulk_download_seen"
+     ],
+     "finding": "synthetic: labelled-document downloads in the window",
+     "sensitivity": "Highly Confidential",
+     "rows": 12,
+     "complete": true,
+     "confidence": "MEDIUM",
+     "severity": "UNSET",
+     "label": "OBSERVED"
+    },
+    {
+     "forIntent": "file_download",
+     "forFamily": "Google Workspace",
+     "finding": "synthetic: labelled-document downloads in the window",
+     "sensitivity": "Confidential",
+     "rows": 36,
+     "complete": true,
+     "confidence": "MEDIUM",
+     "severity": "UNSET",
+     "label": "OBSERVED"
+    },
+    {
+     "forIntent": "file_share_external",
+     "forFamily": "Google Workspace",
+     "flags": [
+      "external_share_seen"
+     ],
+     "finding": "synthetic: externally visible documents; result hit the row cap",
+     "rows": 5000,
+     "complete": false,
+     "confidence": "LOW",
+     "label": "OBSERVED"
+    }
+   ]
+  },
+  {
+   "evidence": [
+    {
+     "forIntent": "file_upload",
+     "flags": [
+      "upload_seen"
+     ],
+     "finding": "synthetic: POST requests to a personal-storage category; a request does not show what was sent",
+     "rows": 3,
+     "complete": true,
+     "confidence": "LOW",
+     "label": "OBSERVED"
+    },
+    {
+     "forIntent": "file_share_external",
+     "forFamily": "Google Workspace",
+     "finding": "synthetic: narrowed re-run, complete",
+     "rows": 41,
+     "complete": true,
+     "confidence": "MEDIUM",
+     "label": "OBSERVED"
+    }
+   ]
+  }
+ ]
+}

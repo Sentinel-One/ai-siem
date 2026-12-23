@@ -20,7 +20,7 @@ Discovery is mandatory before querying any source, but it runs ONCE PER PROJECT 
 **Token scope (before the first query or console call):**
 
 - Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
-- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- If it reaches more than one account, ask the user which account or site to use. Never pick one yourself.
 - Pass that as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
 - `S1_SCOPE` in the server environment sets the default scope.
 

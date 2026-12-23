@@ -1,0 +1,22 @@
+{
+  "family": "storylines",
+  "queries": [
+    {
+      "id": "storylines",
+      "family": "storylines",
+      "title": "Every storyline on the host with its behavioural indicator counters",
+      "tactic": "TA0002",
+      "techniques": [],
+      "pivots": ["host"],
+      "families": ["endpoint"],
+      "edr": true,
+      "leg": {
+        "name": "storylines",
+        "kinds": ["any"],
+        "keys": ["storyline"],
+        "optionalKeys": ["process"],
+        "sums": ["ind_ransomware", "ind_evasion", "ind_persistence", "ind_injection", "ind_infostealer"]
+      }
+    }
+  ]
+}

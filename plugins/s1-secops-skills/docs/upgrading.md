@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.3`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.2 to 1.7.3](#172-to-173-plugin-1413).
+`-Image`). The current release is image `1.7.4`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.3 to 1.7.4](#173-to-174-plugin-1414).
 
-- [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413) (current release: image `1.7.3`, s1-secops-mcp `1.7.3`, plugin `1.4.13`)
+- [1.7.3 to 1.7.4 (plugin 1.4.14)](#173-to-174-plugin-1414) (current release: image `1.7.4`, s1-secops-mcp `1.7.4`, plugin `1.4.14`)
+- [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413)
 - [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413)
 - [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412)
 - [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412)
@@ -37,6 +38,37 @@ sections in between for what changed, then follow [1.7.2 to 1.7.3](#172-to-173-p
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.3 to 1.7.4 (plugin 1.4.14)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.4 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.4` (Windows `-Image`). To use the server from GitHub
+   Copilot CLI, VS Code or AWS Quick instead, add `--copilot`, `--vscode` or `--quick`
+   ([installation.md](./installation.md#other-clients-github-copilot-and-aws-quick)).
+2. **Install plugin `1.4.14`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+3. **Quit and reopen** your MCP client.
+
+New options: `skipRuleChecks` on rule writes, `skipDashboardChecks` on dashboard saves, and
+`summary` on `powerquery_run`. `--default-output-dir` on the launcher shares a folder for
+`outputFile`.
+
+**What you get:**
+
+- **Checks before a save.** Detection rule bodies, dashboard panel queries and parsers are linted
+  when you save them, and a save with an error is refused with the fix. Rule payloads with a wrong
+  `queryLang`, or a scheduled rule with mitigation settings, are refused before the API sees them.
+- **New tools:** `powerquery_lint`, `sdl_parser_lint`, `sdl_dashboard_validate` (replays every
+  panel and reports a verdict per panel) and `detection_prove` (the detection-lab alert proof in
+  one call, with guaranteed cleanup).
+- **Other clients:** launcher targets and skill builds for GitHub Copilot and AWS Quick.
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.4 versions` shows `image_version` `1.7.4`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.4`.
 
 ---
 

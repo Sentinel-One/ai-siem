@@ -5,13 +5,15 @@
  *   powerquery_run            Run a PowerQuery via the LRQ API
  *   powerquery_schema_discover Discover field schema for a data source via V1 query
  *   powerquery_enumerate_sources List all data sources active in SDL (session init)
+ *   powerquery_lint           Check a PowerQuery with the pre-flight lint, without running it
  */
 
 import { lrqRun } from '../lib/s1.js';
 import { v1Query } from '../lib/sdl.js';
 import { slicedRun, MAX_SLICES } from '../lib/slicing.js';
 import { writeOutput, serialiseRows, resolveOutputPath } from '../lib/output.js';
-import { lintPowerQuery, lintRefusal } from '../lib/pq-lint.js';
+import { lintPowerQuery, lintRefusal, PQ_LINT_VERSION } from '../lib/pq-lint.js';
+import { summarizeRows, summaryOptions, SUMMARY_DEFAULTS } from '../lib/result-summary.js';
 
 // Issue #111: shared by every LRQ-backed tool so the scope contract is stated once.
 const LRQ_SCOPE_DESC = 'Scope: "<accountId>", "<accountId>:<siteId>", a comma-separated list of account ids, or "all". On a token that reaches more than one account a query with no scope (and no S1_SCOPE default) is refused before it runs (scope_required, with the reachable accounts); ask the user which account or site, never pick one yourself. "all" runs across every account and is only for an explicit user request; above S1_MAX_TENANT_ACCOUNTS (default 100) it is refused unless the operator set S1_ALLOW_TENANT_WIDE=true. An account or list is sent as tenant:false + accountIds; a site adds a site.id=\'<siteId>\' term to the initial filter (the LRQ API has no site field), shown in effectiveQuery: for a leading | join or | union the term goes into every subquery, and | datasource vulnerabilities / misconfigurations get | filter siteId=\'<siteId>\'. scopeApplied in the response reports what was applied and how many accounts it covers. Lookup tables (| dataset, | lookup) are per scope, and the S1-Scope header, sent for one account or site, picks that copy. A site scope is refused only for | datasource alerts, which has no site column (use uam_list_alerts with scopeType SITE). Omit to use the configured S1_SCOPE.';
@@ -78,6 +80,15 @@ function logClockBounds(rows) {
   return { observedStart, observedEnd, undatedRows };
 }
 
+/** Rows as flat objects for a column summary: a LOG match becomes {timestamp, ...its fields}. */
+function summaryRows(rows, queryType) {
+  if (queryType !== 'LOG') return rows;
+  return rows.map(r => {
+    const e = toLogEvent(r);
+    return e && typeof e.values === 'object' && e.values ? { timestamp: e.timestamp, ...e.values } : r;
+  });
+}
+
 /** Write a result to outputFile and return a compact summary instead of the rows. */
 function persist(result, rows, outputFile, overwrite, previewRows) {
   const out = writeOutput(outputFile, serialiseRows(outputFile, rows, result), { overwrite: overwrite === true });
@@ -90,7 +101,7 @@ function persist(result, rows, outputFile, overwrite, previewRows) {
     bytesWritten: out.bytes,
     sha256: out.sha256,
     rowsWritten: rows.length,
-    preview: rows.slice(0, previewRows),
+    ...(previewRows === null ? {} : { preview: rows.slice(0, previewRows) }),
   };
 }
 
@@ -135,7 +146,7 @@ export const tools = [
   // ─── powerquery_run ────────────────────────────────────────────────────────
   {
     name: 'powerquery_run',
-    description: `Run a SentinelOne PowerQuery against the Singularity Data Lake using the LRQ API. The LRQ API is async; this tool handles the full launch-poll-cancel lifecycle and returns results. Use for threat hunting, telemetry analysis, dashboard panel validation, and STAR rule testing. Auth: Bearer <jwt> (same token as mgmt API). Time range defaults to last 24 hours if startTime/endTime are omitted. SDL INGEST-METERING ROWS ARE EXCLUDED BY DEFAULT: every ingest writes receive-time accounting rows (tag='logVolume', fields metric/value/path1) under the source's own dataSource.name, which inflate per-source counts and make a silent source look live. The tool ANDs \`tag != 'logVolume'\` into the initial filter (rows with no tag are kept) and returns effectiveQuery. It is not added when the query mentions logVolume, or opens with | datasource, | dataset, | join (any type: left, inner, outer, sql) or | union. Set includeMetering true to send the query unchanged, e.g. for ingest-volume or licence analysis. The console's XDR view already hides these rows; All Data does not. NUMBERS: integers beyond 2^53 (17-19 digit ids, nanosecond timestamps) are returned as exact strings, not rounded numbers; aggregates such as sum(), min() and max() come back from SDL as floats and stay numbers. PRE-FLIGHT LINT: a PQ query is checked before it is sent. A query with a known fault (one that SDL rejects, such as sort n desc or | head, or one that returns wrong rows without an error, such as a single backslash in a matches regex or x not in (...)) is refused with each rule, what it does and the fix, and nothing runs. Fix the query, or pass skipLint true to send it unchanged. Warnings (valid queries that are usually not what was meant) come back in lint.findings alongside the result. LOG queries are not linted.`,
+    description: `Run a SentinelOne PowerQuery against the Singularity Data Lake using the LRQ API. The LRQ API is async; this tool handles the full launch-poll-cancel lifecycle and returns results. Use for threat hunting, telemetry analysis, dashboard panel validation, and STAR rule testing. Auth: Bearer <jwt> (same token as mgmt API). Time range defaults to last 24 hours if startTime/endTime are omitted. SDL INGEST-METERING ROWS ARE EXCLUDED BY DEFAULT: every ingest writes receive-time accounting rows (tag='logVolume', fields metric/value/path1) under the source's own dataSource.name, which inflate per-source counts and make a silent source look live. The tool ANDs \`tag != 'logVolume'\` into the initial filter (rows with no tag are kept) and returns effectiveQuery. It is not added when the query mentions logVolume, or opens with | datasource, | dataset, | join (any type: left, inner, outer, sql) or | union. Set includeMetering true to send the query unchanged, e.g. for ingest-volume or licence analysis. The console's XDR view already hides these rows; All Data does not. NUMBERS: integers beyond 2^53 (17-19 digit ids, nanosecond timestamps) are returned as exact strings, not rounded numbers; aggregates such as sum(), min() and max() come back from SDL as floats and stay numbers. PRE-FLIGHT LINT: a PQ query is checked before it is sent. A query with a known fault (one that SDL rejects, such as sort n desc or | head, or one that returns wrong rows without an error, such as a single backslash in a matches regex or x not in (...)) is refused with each rule, what it does and the fix, and nothing runs. Fix the query, or pass skipLint true to send it unchanged. Warnings (valid queries that are usually not what was meant) come back in lint.findings alongside the result. LOG queries are not linted. SUMMARY: set summary true to keep raw rows out of the response: it returns the row count, the column list, per-column stats (type, null count, distinct count up to summaryDistinctCap, the summaryTopN most frequent values with counts, min and max for numeric columns, where numeric strings count as numbers) and a sample of summarySampleRows rows (default ${SUMMARY_DEFAULTS.sampleRows}, at most ${SUMMARY_DEFAULTS.maxSampleRows}). With outputFile the full rows go to the file and only the summary comes back. Works with slices and merge (the merged rows are summarised) and with LOG (each event's fields are the columns).`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -206,6 +217,22 @@ export const tools = [
           type: 'boolean',
           description: 'Send a PQ query even when the pre-flight lint finds an error. Leave unset normally: a refusal names the rule and the fix, and every error rule is a measured rejection or wrong result. Use it only when the user wants the query run as written (for example to reproduce an error); the findings are still returned in lint.findings.',
         },
+        summary: {
+          type: 'boolean',
+          description: `Return a column summary instead of the rows: rowCount, columns, columnStats (per column: type number, string, boolean, object, mixed or empty; nullCount, counting null, absent and empty string; distinct, counted up to summaryDistinctCap with distinctCapped true past it; top, the most frequent values with counts; min and max for number columns, exact for integers, with numericStrings true when some values were numeric strings) and sample (the first summarySampleRows rows). Every row the engine returned is summarised, not only maxRows. With outputFile the full rows are written to the file and the response carries the summary in place of the preview. Default false.`,
+        },
+        summarySampleRows: {
+          type: 'number',
+          description: `With summary: how many rows to include as a sample. Default ${SUMMARY_DEFAULTS.sampleRows}, 0 to ${SUMMARY_DEFAULTS.maxSampleRows}.`,
+        },
+        summaryTopN: {
+          type: 'number',
+          description: `With summary: how many most frequent values to list per column. Default ${SUMMARY_DEFAULTS.topN}, 1 to ${SUMMARY_DEFAULTS.maxTopN}.`,
+        },
+        summaryDistinctCap: {
+          type: 'number',
+          description: `With summary: stop counting new distinct values per column at this number (distinctCapped is then true, distinct is a lower bound and top is approximate). Default ${SUMMARY_DEFAULTS.distinctCap}.`,
+        },
         edrStrict: {
           type: 'boolean',
           description: 'For SentinelOne EDR queries: send scheme=edr so an unknown or wrongly cased field (e.g. Endpoint.name) fails with HTTP 400 "Unknown EDR field" instead of silently returning 0 rows. Correct fields return the same rows. A 400 here means fix the field name, not retry. Leave unset for non-EDR sources.',
@@ -213,13 +240,19 @@ export const tools = [
       },
       required: ['query'],
     },
-    async handler({ query, startTime, endTime, hours = 24, maxRows = 1000, scope, includeMetering, edrStrict, queryType = 'PQ', logLimit, slices, merge, outputFile, overwrite, previewRows, logRowFormat, skipLint }) {
+    async handler({ query, startTime, endTime, hours = 24, maxRows = 1000, scope, includeMetering, edrStrict, queryType = 'PQ', logLimit, slices, merge, outputFile, overwrite, previewRows, logRowFormat, skipLint, summary, summarySampleRows, summaryTopN, summaryDistinctCap }) {
       const common = { startTime, endTime, hours, scope, includeMetering: includeMetering === true, edrStrict: edrStrict === true, queryType, logLimit };
       const n = slices === undefined || slices === null ? 1 : Number(slices);
       if (!Number.isInteger(n) || n < 1 || n > MAX_SLICES) throw new Error(`slices must be a whole number between 1 and ${MAX_SLICES}`);
       if (merge && n < 2) throw new Error('merge only applies with slices >= 2');
       if (previewRows != null && !outputFile) throw new Error('previewRows only applies with outputFile');
       if (previewRows != null && !Number.isFinite(previewRows)) throw new Error('previewRows must be a finite number');
+      const wantSummary = summary === true;
+      if (!wantSummary && (summarySampleRows != null || summaryTopN != null || summaryDistinctCap != null)) {
+        throw new Error('summarySampleRows, summaryTopN and summaryDistinctCap only apply with summary: true');
+      }
+      if (wantSummary && previewRows != null) throw new Error('previewRows does not apply with summary: the summary carries its own sample (summarySampleRows)');
+      const sumOpts = wantSummary ? summaryOptions({ sampleRows: summarySampleRows, topN: summaryTopN, distinctCap: summaryDistinctCap }) : null;
       if (logRowFormat != null) {
         if (queryType !== 'LOG') throw new Error('logRowFormat only applies with queryType "LOG"');
         if (!['lrq', 'event'].includes(logRowFormat)) throw new Error('logRowFormat must be "lrq" or "event"');
@@ -242,18 +275,32 @@ export const tools = [
         result = await slicedRun(query, { ...common, slices: n, merge });
         rows = result.rows;
       } else {
-        // With outputFile, keep every row the engine returned; maxRows caps the inline response only.
-        result = await lrqRun(query, { ...common, maxRows: outputFile ? Number.MAX_SAFE_INTEGER : maxRows });
+        // With outputFile or summary, keep every row the engine returned; maxRows caps the inline response only.
+        result = await lrqRun(query, { ...common, maxRows: outputFile || wantSummary ? Number.MAX_SAFE_INTEGER : maxRows });
         rows = queryType === 'LOG' ? result.matches : result.rows;
       }
+
+      // Summary: describe every row with column stats and a small sample; the rows stay out of
+      // the response (and go to outputFile when one is given).
+      const columnSummary = () => summarizeRows(summaryRows(rows, queryType), { columns: queryType === 'LOG' ? undefined : result.columns, ...sumOpts });
 
       if (outputFile) {
         if (logRowFormat === 'event') {
           rows = rows.map(toLogEvent);
           result = { ...result, [n > 1 ? 'rows' : 'matches']: rows, logRowFormat };
         }
+        if (wantSummary) {
+          const sum = columnSummary();
+          return JSON.stringify(withLint({ ...persist(result, rows, outputFile, overwrite, null), summary: sum }), null, 2);
+        }
         const preview = Math.max(0, Math.min(MAX_PREVIEW_ROWS, Math.floor(previewRows ?? 5)));
         return JSON.stringify(withLint(persist(result, rows, outputFile, overwrite, preview)), null, 2);
+      }
+
+      if (wantSummary) {
+        const sum = columnSummary();
+        const { rows: _r, matches: _m, ...rest } = result;
+        return JSON.stringify(withLint({ ...rest, rowCount: rows.length, summary: sum, ...(logRowFormat ? { logRowFormat } : {}) }), null, 2);
       }
 
       // Inline response: apply the maxRows cap BEFORE event-shaping so sliced runs do not
@@ -274,6 +321,42 @@ export const tools = [
         result = { ...result, [n > 1 ? 'rows' : 'matches']: rows, logRowFormat };
       }
       return JSON.stringify(withLint(result), null, 2);
+    },
+  },
+
+  // ─── powerquery_lint ───────────────────────────────────────────────────────
+  {
+    name: 'powerquery_lint',
+    description: `Check a PowerQuery with the same pre-flight lint that powerquery_run applies, without running it and without any call to the tenant. Returns every finding (rule, severity, message, fix) and wouldRefuse: true when powerquery_run would refuse the query (an error-severity finding: a query SDL rejects, such as sort n desc or | head, or one that returns wrong rows without an error, such as x not in (...) or a single backslash in a matches regex). Other severities (warning, info) are valid queries that are usually not what was meant, or hints; counts gives the number per severity. Use it while writing a hunt, a Custom Detection rule body or a dashboard panel: the same lint runs when a rule is created or updated through s1_api_post / s1_api_put and when a dashboard is saved through sdl_create_dashboard / sdl_put_file. Clean is not proof the query is right: the lint knows only measured faults, so run the query to confirm it returns what you expect. LOG filters are not linted, as on powerquery_run.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The PowerQuery to check, as you would pass it to powerquery_run.' },
+        queryType: {
+          type: 'string',
+          enum: ['PQ', 'LOG'],
+          description: 'PQ (default) lints the query. LOG returns no findings, because powerquery_run does not lint LOG filters.',
+        },
+      },
+      required: ['query'],
+    },
+    async handler({ query, queryType = 'PQ' } = {}) {
+      if (typeof query !== 'string') throw new Error('query must be a string');
+      if (!['PQ', 'LOG'].includes(queryType)) throw new Error('queryType must be "PQ" or "LOG"');
+      const findings = queryType === 'PQ' ? lintPowerQuery(query) : [];
+      const refusal = lintRefusal(findings);
+      const counts = {};
+      for (const f of findings) counts[f.severity] = (counts[f.severity] || 0) + 1;
+      return JSON.stringify({
+        lintVersion: PQ_LINT_VERSION,
+        queryType,
+        linted: queryType === 'PQ',
+        wouldRefuse: refusal !== null,
+        counts,
+        findings,
+        ...(refusal ? { refusal } : {}),
+        ...(queryType === 'LOG' ? { note: 'LOG filters are not linted: every lint rule was measured on PowerQuery.' } : {}),
+      }, null, 2);
     },
   },
 

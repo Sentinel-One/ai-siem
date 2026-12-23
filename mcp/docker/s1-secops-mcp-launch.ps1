@@ -25,16 +25,27 @@
     s1-secops-mcp-launch.ps1 config  [options]   print the mcpServers JSON with this
                                                  script's absolute path (other clients)
       options: -Image IMG  -Profile P  -OutputDir DIR  -ClaudeMd FILE
+               -DefaultOutputDir (share $HOME\s1-secops-mcp\output with the
+                           container, at /output, so outputFile works; -OutputDir wins)
                -ReadWrite (allow s1-secops-mcp tools that change the tenant;
                            read-only is the default, see docs/read-only.md)
-               -ConfigPath FILE (install only; default %APPDATA%\Claude\claude_desktop_config.json)
+               -ConfigPath FILE (install only; the file the chosen client reads)
+      install targets (one at a time; default is Claude Desktop):
+               -Copilot  GitHub Copilot CLI: $env:COPILOT_HOME or $HOME\.copilot, mcp-config.json
+               -VSCode   VS Code agent mode: mcp.json in the VS Code user folder
+                         (%APPDATA%\Code\User\mcp.json)
+               -Quick    AWS Quick desktop app: writes $HOME\s1-secops-mcp\aws-quick\mcp.json
+                         to import as a local connector
+               The Copilot, VS Code and Quick targets never replace an
+               s1-secops-mcp entry that does not run this launcher.
 
   From 1.6.0 the image runs one server, s1-secops-mcp. Purple AI, VirusTotal and
   Shodan are built-in tools: the VirusTotal and Shodan tools appear when
   VIRUSTOTAL_API_KEY / SHODAN_API_KEY are stored (setup). install removes older
   purple-mcp, virustotal and shodan entries that ran this launcher.
 
-  Environment: S1_MCP_IMAGE, S1_PROFILE, S1_OUTPUT_DIR (mounted at /output),
+  Environment: S1_MCP_IMAGE, S1_PROFILE, S1_OUTPUT_DIR (mounted at /output; off
+  unless set, which install -OutputDir or -DefaultOutputDir does),
   S1_CLAUDE_MD_PATH (host CLAUDE.md, mounted read-only), S1_READ_ONLY (passed
   to s1-secops-mcp when set; default inside is true), S1_MAX_TENANT_ACCOUNTS
   and S1_ALLOW_TENANT_WIDE (scope guard, passed when set). S1_SCOPE is
@@ -49,13 +60,17 @@
   language mode, use the native server with `s1-secops-mcp setup` instead.
 #>
 param(
-  [string]$Image = $(if ($env:S1_MCP_IMAGE) { $env:S1_MCP_IMAGE } else { 'sentinelone/secops-mcps:1.7.3' }),
+  [string]$Image = $(if ($env:S1_MCP_IMAGE) { $env:S1_MCP_IMAGE } else { 'sentinelone/secops-mcps:1.7.4' }),
   [Alias('Profile')][string]$KeyProfile = $(if ($env:S1_PROFILE) { $env:S1_PROFILE } else { 'default' }),
   [string]$OutputDir,
   [string]$ClaudeMd,
   [string]$ConfigPath,
   [switch]$WithShodan,   # accepted for old scripts; no effect from 1.6.0 (Shodan is built in)
   [switch]$ReadWrite,
+  [switch]$DefaultOutputDir,
+  [switch]$Copilot,
+  [switch]$VSCode,
+  [switch]$Quick,
   [Parameter(Position = 0, Mandatory = $true)][string]$Command,
   [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$ServerArgs
 )
@@ -153,19 +168,24 @@ function ConvertTo-WinArg([string]$a) {
   '"' + ([regex]::Replace($a, '(\\*)"', { param($m) $m.Groups[1].Value * 2 + '\"' }) -replace '(\\+)$', '$1$1') + '"'
 }
 
-# The Claude Desktop entry for launcher $Launcher. No secrets: paths and names only.
-# One server from 1.6.0; the merge below removes older purple-mcp, virustotal and
-# shodan entries that ran this launcher.
-function New-S1Entries([string]$Launcher) {
+# The client entry for launcher $Launcher. No secrets: paths and names only.
+# $Type adds a "type" value (local for Copilot CLI, stdio for VS Code) and
+# $Tools adds "tools": ["*"] (Copilot CLI). One server from 1.6.0; the Claude
+# Desktop merge below removes older purple-mcp, virustotal and shodan entries
+# that ran this launcher.
+function New-S1Entries([string]$Launcher, [string]$Type, [switch]$Tools) {
   $pre = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Launcher, '-Image', $Image)
   if ($KeyProfile -ne 'default') { $pre += @('-Profile', $KeyProfile) }
-  $s1 = [ordered]@{ command = 'powershell.exe'; args = @($pre + 's1-secops-mcp') }
+  $s1 = [ordered]@{}
+  if ($Type) { $s1['type'] = $Type }
+  $s1['command'] = 'powershell.exe'; $s1['args'] = @($pre + 's1-secops-mcp')
   $envMap = [ordered]@{}
   if ($OutputDir) { $envMap['S1_OUTPUT_DIR'] = $OutputDir }
   if ($ClaudeMd) { $envMap['S1_CLAUDE_MD_PATH'] = $ClaudeMd }
   # Read-only is the default; only -ReadWrite writes the opt-out.
   if ($ReadWrite) { $envMap['S1_READ_ONLY'] = 'false' }
   if ($envMap.Count) { $s1['env'] = $envMap }
+  if ($Tools) { $s1['tools'] = @('*') }
   [ordered]@{ 's1-secops-mcp' = $s1 }
 }
 
@@ -173,6 +193,11 @@ if ($Command -in 'install', 'config') {
   if ($WithShodan) { Write-Err 's1-secops-mcp-launch: -WithShodan is no longer needed: Shodan is built into s1-secops-mcp and is on when SHODAN_API_KEY is stored (setup).' }
   if (-not $PSCommandPath) { throw "cannot find this script on disk. Save it to a file first, then run: powershell -NoProfile -ExecutionPolicy Bypass -File <file> $Command" }
   if ($ConfigPath -and $Command -ne 'install') { throw '-ConfigPath is for install only' }
+  $picked = @(@('Copilot', 'VSCode', 'Quick') | Where-Object { (Get-Variable $_ -ValueOnly).IsPresent })
+  if ($picked.Count -and $Command -ne 'install') { throw "-$($picked[0]) is for install only" }
+  if ($picked.Count -gt 1) { throw 'choose one install target: -Copilot, -VSCode or -Quick' }
+  # An explicit -OutputDir wins over the default folder.
+  if ($DefaultOutputDir -and -not $OutputDir) { $OutputDir = Join-Path (Join-Path $HOME 's1-secops-mcp') 'output' }
   if ($OutputDir) {
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $OutputDir = (Resolve-Path -LiteralPath $OutputDir).ProviderPath
@@ -204,8 +229,36 @@ if ($Command -in 'install', 'config') {
   # Write every location that applies; each is merged on its own. Directories are
   # listed one level at a time (no wildcard mid-path) so Windows PowerShell 5.1
   # finds them too.
+  # Every target goes through the same merge: what differs is the file, the
+  # top-level key, the entry's "type" and "tools", and whether an existing entry
+  # with our name may be replaced (strict = only when it runs this launcher).
+  $target = if ($Copilot) { 'copilot' } elseif ($VSCode) { 'vscode' } elseif ($Quick) { 'quick' } else { 'desktop' }
+  $key = 'mcpServers'; $strict = $true
+  switch ($target) {
+    'copilot' { $label = 'GitHub Copilot CLI config'; $client = 'GitHub Copilot CLI' }
+    'vscode' { $label = 'VS Code user MCP config'; $client = 'VS Code'; $key = 'servers' }
+    'quick' { $label = 'AWS Quick import file'; $client = 'the AWS Quick desktop app' }
+    default { $label = 'Claude Desktop config'; $client = 'Claude Desktop'; $strict = $false }
+  }
   $existed = 0
-  if ($ConfigPath) { $targets = @($ConfigPath) } else {
+  if ($ConfigPath) { $targets = @($ConfigPath) }
+  elseif ($target -eq 'copilot') {
+    # GitHub Copilot CLI user config; COPILOT_HOME moves the .copilot folder.
+    $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
+    $targets = @(Join-Path $copilotHome 'mcp-config.json')
+  }
+  elseif ($target -eq 'vscode') {
+    # The default profile's mcp.json sits next to the user settings.json.
+    if ($IsMacOS) { $vsUser = Join-Path $HOME 'Library/Application Support/Code/User' }
+    elseif ($IsLinux) { $vsUser = Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }) 'Code/User' }
+    else {
+      if (-not $env:APPDATA) { throw 'APPDATA is not set; pass -ConfigPath <path to mcp.json>' }
+      $vsUser = Join-Path (Join-Path $env:APPDATA 'Code') 'User'
+    }
+    $targets = @(Join-Path $vsUser 'mcp.json')
+  }
+  elseif ($target -eq 'quick') { $targets = @(Join-Path (Join-Path (Join-Path $HOME 's1-secops-mcp') 'aws-quick') 'mcp.json') }
+  else {
     if (-not $env:APPDATA) { throw 'APPDATA is not set; pass -ConfigPath <path to claude_desktop_config.json>' }
     $targets = @(Join-Path (Join-Path $env:APPDATA 'Claude') 'claude_desktop_config.json')
     if ($env:LOCALAPPDATA) {
@@ -222,30 +275,56 @@ if ($Command -in 'install', 'config') {
     }
     foreach ($t in $targets) { if (Test-Path -LiteralPath $t -PathType Leaf) { $existed++ } }
   }
-  $new = New-S1Entries $dest
+  $new = switch ($target) {
+    'copilot' { New-S1Entries $dest -Type 'local' -Tools }
+    'vscode' { New-S1Entries $dest -Type 'stdio' }
+    default { New-S1Entries $dest }
+  }
   # Merge every target first, so one invalid file stops the run before any file is written.
   $merged = @()
   foreach ($t in $targets) {
     $cfg = [pscustomobject]@{}
     if (Test-Path -LiteralPath $t -PathType Leaf) {
       $raw = [IO.File]::ReadAllText($t)
+      # PowerShell 7 reads // and /* */ comments (and trailing commas) and would drop
+      # them on write; Windows PowerShell 5.1 and the sh launcher refuse such a file
+      # outright. Strict targets check with a strict JSON parser where one exists.
+      if ($strict -and $raw.Trim()) {
+        $strictType = 'System.Text.Json.JsonDocument' -as [type]
+        if ($strictType) {
+          try { $strictType::Parse($raw).Dispose() } catch { throw "config not changed: $t is not plain JSON (comments or trailing commas), which install cannot keep. Remove them, or add the entry by hand (config prints it)." }
+        } elseif ($raw -match '(?m)(^|[,{\[]\s*)(//|/\*)') {
+          throw "config not changed: $t contains comments, which install cannot keep. Remove them, or add the entry by hand (config prints it)."
+        }
+      }
       if ($raw.Trim()) {
         try { $cfg = $raw | ConvertFrom-Json } catch { throw "config not changed: invalid JSON in ${t}: $($_.Exception.Message)" }
       }
     }
     if ($cfg -isnot [System.Management.Automation.PSCustomObject]) { throw "config not changed: $t is not a JSON object" }
-    $servers = $cfg.mcpServers
+    $servers = $cfg.$key
     if ($servers -isnot [System.Management.Automation.PSCustomObject]) { $servers = [pscustomobject]@{} }
-    # Keep every other server and setting, replace our entry, and drop older
-    # entries that ran this launcher under another name (purple-mcp, virustotal,
-    # shodan before 1.6.0; virustotal-mcp earlier still).
-    foreach ($p in @($servers.PSObject.Properties)) {
-      if (-not $new.Contains($p.Name) -and (($p.Value | ConvertTo-Json -Depth 20 -Compress) -match 's1-secops-mcp-launch')) {
-        $servers.PSObject.Properties.Remove($p.Name); Write-Err "removed old entry $($p.Name) from $t"
+    if ($strict) {
+      # Copilot, VS Code and Quick: replace an entry with our name only when it
+      # runs this launcher; remove nothing else.
+      foreach ($k in $new.Keys) {
+        $cur = $servers.PSObject.Properties[$k]
+        if ($cur -and (($cur.Value | ConvertTo-Json -Depth 20 -Compress) -notmatch 's1-secops-mcp-launch')) {
+          throw "config not changed: $t already has an entry named $k that this launcher did not write. Rename or remove it, then run install again."
+        }
+      }
+    } else {
+      # Claude Desktop: keep every other server and setting, replace our entry, and
+      # drop older entries that ran this launcher under another name (purple-mcp,
+      # virustotal, shodan before 1.6.0; virustotal-mcp earlier still).
+      foreach ($p in @($servers.PSObject.Properties)) {
+        if (-not $new.Contains($p.Name) -and (($p.Value | ConvertTo-Json -Depth 20 -Compress) -match 's1-secops-mcp-launch')) {
+          $servers.PSObject.Properties.Remove($p.Name); Write-Err "removed old entry $($p.Name) from $t"
+        }
       }
     }
     foreach ($k in $new.Keys) { $servers | Add-Member -NotePropertyName $k -NotePropertyValue $new[$k] -Force }
-    $cfg | Add-Member -NotePropertyName mcpServers -NotePropertyValue $servers -Force
+    $cfg | Add-Member -NotePropertyName $key -NotePropertyValue $servers -Force
     $merged += , @($t, ($cfg | ConvertTo-Json -Depth 20))
   }
   foreach ($m in $merged) {
@@ -258,11 +337,11 @@ if ($Command -in 'install', 'config') {
     }
     [IO.File]::WriteAllText($t, $m[1] + "`n", (New-Object System.Text.UTF8Encoding($false)))
     $kind = if ($t -match '[\\/]Packages[\\/]Claude_') { ' (MSIX package copy)' } elseif ($t -match '[\\/]Claude-Data[\\/]') { ' (Claude-Data per-account folder)' } else { '' }
-    Write-Err "Claude Desktop config updated: $t$kind"
+    Write-Err "$label updated: $t$kind"
     if ($ReadWrite) { Write-Err 'NOTICE: s1-secops-mcp is configured with write enabled (S1_READ_ONLY=false). Its tools can change your SentinelOne tenant; every change runs as the user that owns the API token and is written to the server audit log. Use a least-privilege service user. See docs/read-only.md.' }
     else { Write-Err 's1-secops-mcp is configured read-only (the default): tools that change the tenant are refused. To allow them, run install again with -ReadWrite.' }
   }
-  if (-not $ConfigPath -and $existed -eq 0) {
+  if ($target -eq 'desktop' -and -not $ConfigPath -and $existed -eq 0) {
     Write-Err 'warning: no existing Claude Desktop config was found, so new ones were created. If s1-secops-mcp does not appear under Settings > Developer after a restart, open Settings > Developer > Edit Config, note the path of the file it opens, and run install again with -ConfigPath "<that path>".'
   }
 
@@ -283,7 +362,7 @@ if ($Command -in 'install', 'config') {
       }
     } catch { $dockerUp = $false } finally { $ErrorActionPreference = $eap }
   }
-  if (-not $dockerUp) { Write-Err 's1-secops-mcp-launch: warning: Docker is not running. Start Docker Desktop before you open Claude Desktop.' }
+  if (-not $dockerUp) { Write-Err "s1-secops-mcp-launch: warning: Docker is not running. Start Docker Desktop before you open $client." }
   elseif ($pullRc -ne 0) {
     # A locally built tag (e.g. a release candidate) is not on the registry; that is fine.
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -306,9 +385,19 @@ if ($Command -in 'install', 'config') {
   try {
     $vt = if (Get-Kc 'VIRUSTOTAL_API_KEY') { 'on' } else { 'off (no VIRUSTOTAL_API_KEY)' }
     $sh = if (Get-Kc 'SHODAN_API_KEY') { 'on' } else { 'off (no SHODAN_API_KEY)' }
-    Write-Err "Built-in tools: Purple AI on, VirusTotal $vt, Shodan $sh. To add a key: run setup, then restart Claude Desktop."
+    Write-Err "Built-in tools: Purple AI on, VirusTotal $vt, Shodan $sh. To add a key: run setup, then restart $client."
   } catch { Write-Err 'Built-in tools: Purple AI on; the VirusTotal and Shodan tools appear once their keys are stored (run setup).' }
-  Write-Err 'Done. Quit Claude Desktop completely (also from the system tray) and open it again: it starts s1-secops-mcp itself. Nothing needs starting in Docker Desktop.'
+  if ($OutputDir) { Write-Err "Output folder shared with the container: $OutputDir (mounted at /output: pass outputFile paths under /output/)." }
+  switch ($target) {
+    'copilot' { Write-Err 'Done. Start a new GitHub Copilot CLI session to load s1-secops-mcp. Nothing needs starting in Docker Desktop.' }
+    'vscode' { Write-Err 'Done. In VS Code, reload the window (or run MCP: List Servers and start s1-secops-mcp). Nothing needs starting in Docker Desktop.' }
+    'quick' {
+      Write-Err 'Done. In the AWS Quick desktop app: Customize > Connectors > Create > Local connector > Import, and enter this path:'
+      Write-Err "  $($targets[0])"
+      Write-Err 'If the first start times out, edit the connector and raise Timeout (seconds) to 120. Nothing needs starting in Docker Desktop.'
+    }
+    default { Write-Err 'Done. Quit Claude Desktop completely (also from the system tray) and open it again: it starts s1-secops-mcp itself. Nothing needs starting in Docker Desktop.' }
+  }
   exit 0
 }
 

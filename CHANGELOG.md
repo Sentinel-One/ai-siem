@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.7.4 and s1-secops-skills plugin 1.4.14: checks before a save, detection_prove, GitHub Copilot and AWS Quick
+
+- s1-secops-mcp: saving a detection rule lints its PowerQuery bodies and checks the payload; saving a dashboard lints every panel and runs the dashboard checks; saving a parser runs the parser linter. A save that would break is refused with the fix, and nothing is rewritten. SDL config errors carry the server's reason, line and column.
+- s1-secops-mcp: new tools `powerquery_lint`, `sdl_parser_lint`, `sdl_dashboard_validate` and `detection_prove` (detection-lab's alert proof in one call, cleanup enforced in code), and a `summary` option on `powerquery_run`. 77 tools.
+- Launcher: `install --copilot`, `--vscode` and `--quick` for GitHub Copilot CLI, VS Code and AWS Quick.
+- Skills: client-neutral and self-contained; the plugin `dist/` carries `dist/copilot` and `dist/quick`. Install steps: [installation.md](plugins/s1-secops-skills/docs/installation.md#other-clients-github-copilot-and-aws-quick).
+- Image: base unchanged; no critical, high or medium finding in Docker Scout.
+- Release notes: [s1-secops-skills 1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md).
+
 ### Added - community OCSF transforms for Zeek and Suricata
 
 - pipelines/community/transform_ocsf: `zeek_conn` (Network Activity 4001), `zeek_dns` (DNS Activity 4003) and `suricata_eve` (alert to Detection Finding 2004, flow to Network Activity 4001) Lua serializers, OCSF 1.3.0.

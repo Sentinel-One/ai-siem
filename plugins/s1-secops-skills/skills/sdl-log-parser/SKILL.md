@@ -14,18 +14,18 @@ description: Use whenever the user wants to author, edit, debug, validate, or ex
 > A name-addressed `addConfigFile` to `/dashboards/` **creates a duplicate** instead of updating;
 > address dashboards by `udoId` with `expectedVersion`. `content` is HJSON, not JSON. `S1-Scope`
 > changes which files exist as far as the caller can tell.
-> Full detail: [`sdl-api/references/config-file-graphql.md`](../sdl-api/references/config-file-graphql.md)
+> Full detail: `sdl-api/references/config-file-graphql.md`, in the sdl-api skill.
 
 This skill turns raw log samples into deployed, validated SDL parser definitions. A parser is an *augmented-JSON* file at `/logParsers/<name>` on the SDL tenant that extracts fields from each ingested line. The parser editor and the `Test Parser` button in the console run the parser client-side in JavaScript; this skill mirrors that workflow programmatically and finishes by ingesting a sample through the deployed parser to confirm the actual ingest path works.
 
-> **Deploy and validate through the `s1-secops-mcp` MCP tools.** `sdl_get_file` / `sdl_put_file` read and deploy the parser, `powerquery_run` validates on the live stream, and `hec_ingest` runs the synthetic-ingest fallback. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+> **Deploy and validate through the `s1-secops-mcp` MCP tools.** `sdl_parser_lint` lints the parser text with no tenant call, `sdl_get_file` / `sdl_put_file` read and deploy the parser (a save to `/logParsers/` is linted first), `powerquery_run` validates on the live stream, and `hec_ingest` runs the synthetic-ingest fallback. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
 ## First step: token scope
 
 Before the first query or console call:
 
 - Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
-- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- If it reaches more than one account, ask the user which account or site to use (with a question tool if your client has one). Never pick one yourself.
 - Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
 - `S1_SCOPE` sets the default scope.
 
@@ -116,7 +116,7 @@ Follow this loop. Skipping steps 1 (catalog check) and 5 (end-to-end validation)
 2. **Inspect the sample.** Read every line the user pasted. Look for: leading priority/timestamp/host (syslog framing), the body shape (CEF | JSON | key=value | positional CSV | freeform), any obvious sub-structures (`uri=...`, embedded JSON, base64), and whether multiple physical lines belong to one logical event (stack traces, MySQL slow queries, Postgres SQL).
 3. **Decide on strategy.** See *Strategy decision tree* below. Most logs are one of: alias an existing built-in, single line format with `$field$` markers, repeating key/value catch-all, JSON parser with `discardAttributes`, line-grouper for multi-line, or a mapper for OCSF-style restructuring.
 4. **Draft the parser.** Use the templates in `examples/` as starting points, or (from step 1) a catalog parser as a base. Always start minimal, extract the *outer* frame first (timestamp + host + body), then add fragment formats or `{parse=...}` directives to crack the body open.
-4a. **Lint offline before you deploy.** Run `python3 scripts/lint_parser.py --new <parser-file>` (standard library only, no tenant, no credentials). It checks the parser against the known errors in this file (key=value catch-all without its leading `.*` or `repeat: true`, a v0 constant keyed `output`, `severity` plus `severity_id`, same-name v1 renames, a catch-all mapping that is not last, stripped `.*` at either end of a regex, an anchorless lazy prefix, alternation order, root-only scratch discards, escaped dots, the mandatory attributes, `claude_test_*` names, and four shapes `putFile` rejects outright: a transformation entry with a second key such as `_comment`, an unsupported op such as `regex`, a `{name=...}` matcher option, and `[]` in a predicate; each rule was validated on a live tenant) and exits non-zero on any ERROR. Fix every ERROR before `sdl_put_file`. `--rules` lists the rules with the section each comes from. A clean lint means none of the KNOWN errors are present; it does not prove the parser parses, so step 5 is still the definition of done. Drop `--new` to audit an inherited catalog parser, where the hard rules report as findings instead of errors.
+4a. **Lint offline before you deploy.** Call the MCP tool `sdl_parser_lint` with the parser text and `new: true`: it works from any MCP client, needs no Python and makes no tenant call, and returns each finding with its rule, line and fix, plus `wouldRefuseSave`. Without the MCP server, run `python3 scripts/lint_parser.py --new <parser-file>` (standard library only, no tenant, no credentials), which applies the same rules and messages from `scripts/parser_rules.py`. The lint checks the parser against the known errors in this file (key=value catch-all without its leading `.*` or `repeat: true`, a v0 constant keyed `output`, `severity` plus `severity_id`, same-name v1 renames, a catch-all mapping that is not last, stripped `.*` at either end of a regex, an anchorless lazy prefix, alternation order, root-only scratch discards, escaped dots, the mandatory attributes, `claude_test_*` names, and four shapes `putFile` rejects outright: a transformation entry with a second key such as `_comment`, an unsupported op such as `regex`, a `{name=...}` matcher option, and `[]` in a predicate; each rule was validated on a live tenant). The script exits non-zero on any ERROR. Fix every ERROR before `sdl_put_file`. `sdl_put_file` to a `/logParsers/` path runs the same lint on save and refuses a parser with an ERROR, naming the rule, line and fix (`skipLint: true` saves it unchanged). The save check treats the parser as inherited, so the mandatory-attribute, category and version rules (R14 to R16) never refuse a save: lint with `new: true` first to catch them. If SDL itself rejects the file, the error carries the server's reason, line and column (for example `Content is invalid json [content=Unknown pattern "ts", lineNumber=1, columnNumber=60]`). `--rules` lists the rules with the section each comes from. A clean lint means none of the KNOWN errors are present; it does not prove the parser parses, so step 5 is still the definition of done. Leave out `new` (or drop `--new`) to audit an inherited catalog parser, where the hard rules report as findings instead of errors.
 5. **Deploy in place and validate on the live stream (DEFAULT).** Update the SAME parser name the source already uses (`/logParsers/<name>`) via `sdl_put_file` with the current `expectedVersion` from `sdl_get_file`, bumping `metadata.version` on every deploy. Then validate against events the source is already sending: after ~3-5 min propagation, query `dataSource.name='<Name>' metadata.version='<new>'` and confirm the expected fields are populated and not null. Do NOT stand up a `claude_test_*` parser and do NOT synthetically HEC-ingest samples when the source is live, saved parser edits are non-destructive (they apply only to newly ingested events and never re-parse history), so editing the real parser is safe and the live feed is the authoritative test. The synthetic-ingest recipe in *Validation* is a FALLBACK, only for a source that is not currently ingesting. Before you deploy, commit the current live definition as a baseline, and after you deploy commit the new version, both to git in the **local project folder only** (see *Validation → Version control & rollback*). See *Validation* below. **Do not call this skill done before the live query shows the fields populated.**
 6. **Iterate.** If a field is missing or wrong, identify which format/rewrite/mapping was responsible, edit, bump `metadata.version`, redeploy the same parser, wait for propagation, and re-query the live stream filtering on the new `metadata.version`. (Only for a non-live source: re-ingest the sample with a fresh nonce.)
 7. **Hand off.** Show the user the final parser file (path + version), the sample they gave, and the parsed fields the query returned.
@@ -393,8 +393,8 @@ Always validate against the live tenant, the only authoritative test is "did the
 **Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file` and `hec_ingest` are refused in that mode, so live validation needs write; `sdl_get_file`, `sdl_list_files` and every validation query still run. Check the mode before you start a put-ingest-query loop: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
 
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
-- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
-- Offer the parser (and the sample log lines) as local files via the Write tool, and state plainly that the parser is unvalidated until it runs on the tenant.
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Offer the parser (and the sample log lines) as local files via your client's file-write tool, and state plainly that the parser is unvalidated until it runs on the tenant.
 - Never enable write on the user's behalf by editing their MCP client config.
 
 ### Default: update the real parser in place, validate on the live stream
@@ -409,6 +409,7 @@ MCP tool calls (s1-secops-mcp), in order:
 
 2. sdl_put_file   {path: "/logParsers/<name>", content: <parser body>, expectedVersion: <version>}
    -> deploy the edit to the SAME path; bump metadata.version in the file first
+   -> the save is linted first; a lint ERROR refuses it with the rule, line and fix
 
 3. Wait ~3-5 min for propagation (activation is NOT instant).
 
@@ -424,7 +425,7 @@ If a field is missing, do NOT just retry, diagnose. Common causes: wrong escape 
 
 ### Version control & rollback (local project folder ONLY)
 
-Keep every parser you touch under git in the **local project folder**, the user's Cowork project folder, and nowhere else. Do NOT commit parser definitions into the skill repo, an `ai-siem` checkout, the scratch/outputs dir, or any other location. The local project folder is the single source of truth for rollback.
+Keep every parser you touch under git in the **local project folder**, the user's working folder for the session, and nowhere else. Do NOT commit parser definitions into the skill repo, an `ai-siem` checkout, the scratch/outputs dir, or any other location. The local project folder is the single source of truth for rollback.
 
 On every deploy:
 
@@ -467,8 +468,8 @@ When a question goes deeper than this file, read the relevant reference. Each is
 
 ## Bundled scripts
 
-- `scripts/lint_parser.py`: offline parser lint (workflow step 4a). `--new` for a parser you are authoring, `--json` / `--csv` for a report over a directory, `--rules` to list the checks.
-- `scripts/parser_rules.py`: the rules themselves and a tolerant augmented-JSON reader. Single source of truth: the eval grader's `lint_clean` assertion imports it. Add a rule here only for an error this file already records as tenant-validated, and give it a known-bad and known-good case in `tests/test_lint_parser.py`.
+- `scripts/lint_parser.py`: offline parser lint (workflow step 4a), the route when the MCP tool `sdl_parser_lint` is not available. `--new` for a parser you are authoring, `--json` / `--csv` for a report over a directory, `--rules` to list the checks.
+- `scripts/parser_rules.py`: the rules themselves and a tolerant augmented-JSON reader. Single source of truth: the eval grader's `lint_clean` assertion imports it, and the s1-secops-mcp linter (`sdl_parser_lint` and the `sdl_put_file` save check) is a port of it whose tests require identical findings. Add a rule here only for an error this file already records as tenant-validated, give it a known-bad and known-good case in `tests/test_lint_parser.py`, and port it to the server linter in the same change.
 
 ## Bundled examples
 
@@ -492,8 +493,8 @@ When a user pastes a log and asks you to parse it, you owe them: (1) a parser fi
 ## Parser deployment via s1-secops-mcp
 
 Parser deployment and validation use the `s1-secops-mcp` MCP tools, which run on the
-user's machine and reach `*.sentinelone.net` where the Cowork sandbox cannot. Use
-`sdl_put_file`, `sdl_get_file`, `sdl_list_files`, `hec_ingest` and `powerquery_run`
+user's machine and reach `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot. Use
+`sdl_parser_lint`, `sdl_put_file`, `sdl_get_file`, `sdl_list_files`, `hec_ingest` and `powerquery_run`
 directly; the `sdl-api` skill's Python scripts are host-only. If a tool reports a missing
 credential, ask the user to run `s1-secops-mcp setup` on their machine.
 

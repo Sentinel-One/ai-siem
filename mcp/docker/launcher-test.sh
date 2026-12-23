@@ -11,6 +11,9 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 LAUNCHER="$HERE/s1-secops-mcp-launch.sh"
 [ -f "$LAUNCHER" ] || { echo "launcher not found: $LAUNCHER" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is needed to check the JSON" >&2; exit 2; }
+# Run from inside Claude Code, CLAUDECODE would switch every install to the
+# Claude Code target. The case that tests that switch sets it explicitly.
+unset CLAUDECODE COPILOT_HOME
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); echo "  ok   $1"; }
@@ -204,6 +207,89 @@ assert v["env"]=={"S1_READ_ONLY":"false"}' "$T/cc.adds" 2>/dev/null; then
   if [ "$(grep -c '^mcp add-json' "$T/cc.log")" = 1 ] && grep -q "The Claude Desktop config is not changed" "$T/cc2.err" && [ ! -e "$CFG" ]; then
     ok "install inside Claude Code: registers with Claude Code and reports the Desktop config was skipped"; else bad "install inside Claude Code" "$T/cc2.err"; fi
 
+  # File-based targets: GitHub Copilot CLI, VS Code and AWS Quick. Each writes the
+  # same launcher entry in its client's shape, keeps everything else in the file,
+  # and never replaces an s1-secops-mcp entry that does not run this launcher.
+  if [ "$(uname -s)" = Darwin ]; then VSC="$H/Library/Application Support/Code/User/mcp.json"
+  else VSC="$H/.config/Code/User/mcp.json"; fi
+  COP="$H/.copilot/mcp-config.json"
+  QCK="$H/s1-secops-mcp/aws-quick/mcp.json"
+  rm -f "$CFG"; rm -rf "$H/.copilot" "$H/s1-secops-mcp" "$(dirname "$VSC")"
+  E="j['mcpServers']['s1-secops-mcp']"
+  run "$SRC" install --copilot > /dev/null 2> "$T/t1.err"; rc=$?
+  if [ "$rc" = 0 ] && py "$COP" "sorted(j)==['mcpServers'] and ${E}['type']=='local' and ${E}['tools']==['*'] and ${E}['command']=='$DEST' and ${E}['args'][-1]=='s1-secops-mcp' and 'env' not in $E" \
+     && [ ! -e "$CFG" ] && grep -q "GitHub Copilot CLI config updated: $COP" "$T/t1.err" && grep -q "Start a new GitHub Copilot CLI session" "$T/t1.err"; then
+    ok "install --copilot: ~/.copilot/mcp-config.json, type local, tools *, Claude Desktop untouched"; else bad "install --copilot (rc=$rc)" "$T/t1.err"; fi
+  run "$SRC" install --vscode --read-write > /dev/null 2> "$T/t2.err"; rc=$?
+  if [ "$rc" = 0 ] && py "$VSC" "sorted(j)==['servers'] and j['servers']['s1-secops-mcp']['type']=='stdio' and j['servers']['s1-secops-mcp']['command']=='$DEST' and j['servers']['s1-secops-mcp']['env']=={'S1_READ_ONLY':'false'} and 'tools' not in j['servers']['s1-secops-mcp']" \
+     && grep -q "NOTICE: s1-secops-mcp is configured with write enabled" "$T/t2.err" && grep -q "MCP: List Servers" "$T/t2.err"; then
+    ok "install --vscode --read-write: user mcp.json, servers key, type stdio, write opt-out"; else bad "install --vscode (rc=$rc)" "$T/t2.err"; fi
+  run "$SRC" install --quick > /dev/null 2> "$T/t3.err"; rc=$?
+  if [ "$rc" = 0 ] && py "$QCK" "sorted(j)==['mcpServers'] and sorted($E)==['args','command'] and ${E}['command']=='$DEST'" \
+     && grep -q "Local connector > Import" "$T/t3.err" && grep -qF "  $QCK" "$T/t3.err"; then
+    ok "install --quick: writes an importable mcpServers file and prints its path"; else bad "install --quick (rc=$rc)" "$T/t3.err"; fi
+
+  # Merge into existing files: other servers and top-level keys stay, a backup is
+  # kept, our own entry is replaced in place, and re-running changes nothing.
+  printf '{"inputs":[{"id":"k","type":"promptString"}],"servers":{"other":{"type":"stdio","command":"node"},"s1-secops-mcp":{"type":"stdio","command":"/old/.local/bin/s1-secops-mcp-launch.sh","args":["s1-secops-mcp"]}}}\n' > "$VSC"
+  cp "$VSC" "$T/vsc.orig"
+  run "$SRC" install --vscode > /dev/null 2> "$T/t4.err"
+  B=$(find "$(dirname "$VSC")" -name 'mcp.json.bak-*' | head -n 1)
+  if py "$VSC" "j['inputs'][0]['id']=='k' and sorted(j['servers'])==['other','s1-secops-mcp'] and j['servers']['other']['command']=='node' and j['servers']['s1-secops-mcp']['command']=='$DEST' and 'env' not in j['servers']['s1-secops-mcp']" \
+     && [ -n "$B" ] && cmp -s "$B" "$T/vsc.orig"; then
+    ok "install --vscode: merge keeps inputs and other servers, replaces its own entry, keeps a backup"; else bad "install --vscode merge" "$T/t4.err"; fi
+  rm -f "$VSC".bak-*; cp "$COP" "$T/cop.before"
+  run "$DEST" install --copilot > /dev/null 2>&1
+  if cmp -s "$T/cop.before" "$COP"; then ok "install --copilot: idempotent from the installed copy"; else bad "install --copilot idempotent"; fi
+  rm -f "$COP".bak-*
+
+  # An s1-secops-mcp entry the launcher did not write: refused, file untouched, no backup.
+  for tgt in copilot vscode quick; do
+    case $tgt in copilot) f=$COP; k=mcpServers ;; vscode) f=$VSC; k=servers ;; quick) f=$QCK; k=mcpServers ;; esac
+    printf '{"%s":{"s1-secops-mcp":{"command":"docker","args":["run","-i","--rm","my/own-image"]}}}\n' "$k" > "$f"
+    cp "$f" "$T/foreign.orig"
+    run "$SRC" install --$tgt > /dev/null 2> "$T/t5.err"; rc=$?
+    if [ "$rc" != 0 ] && cmp -s "$f" "$T/foreign.orig" && ! ls "$f".bak-* >/dev/null 2>&1 \
+       && grep -q "config not changed" "$T/t5.err" && grep -q "did not write" "$T/t5.err"; then
+      ok "install --$tgt: an s1-secops-mcp entry it did not write is left alone (rc=$rc)"; else bad "install --$tgt foreign entry (rc=$rc)" "$T/t5.err"; fi
+  done
+  # Invalid JSON (VS Code files often carry comments): refused, file untouched.
+  printf '{\n  // my servers\n  "servers": {}\n}\n' > "$VSC"; cp "$VSC" "$T/jsonc.orig"
+  run "$SRC" install --vscode > /dev/null 2> "$T/t6.err"; rc=$?
+  if [ "$rc" != 0 ] && cmp -s "$VSC" "$T/jsonc.orig" && grep -q "config not changed" "$T/t6.err"; then
+    ok "install --vscode: a file it cannot parse is left untouched (rc=$rc)"; else bad "install --vscode invalid JSON (rc=$rc)" "$T/t6.err"; fi
+
+  # COPILOT_HOME moves the Copilot config; --config-path overrides any target's file.
+  rm -f "$COP"
+  (cd "$T" && HOME="$H" XDG_CONFIG_HOME='' COPILOT_HOME="$T/cophome" S1_PROFILE=s1lt-nokey PATH="$ROOT/fakebin:$PATH" "$SHELL_BIN" "$SRC" install --copilot </dev/null) > /dev/null 2>&1
+  run "$SRC" install --quick --config-path "$T/q alt/mcp.json" > /dev/null 2>&1
+  if py "$T/cophome/mcp-config.json" "j['mcpServers']['s1-secops-mcp']['type']=='local'" && [ ! -e "$COP" ] && py "$T/q alt/mcp.json" "'s1-secops-mcp' in j['mcpServers']"; then
+    ok "install --copilot honours COPILOT_HOME; --config-path works with --quick"; else bad "install COPILOT_HOME / --config-path"; fi
+
+  # Option errors: one target at a time, targets are install-only.
+  if ! run "$SRC" install --copilot --vscode >/dev/null 2>&1 && ! run "$SRC" install --quick --claude-code >/dev/null 2>&1 && ! run "$SRC" config --vscode >/dev/null 2>&1; then
+    ok "install: rejects two targets at once; config rejects a target"; else bad "install target option errors"; fi
+
+  # Output folder: off by default; --default-output-dir shares ~/s1-secops-mcp/output
+  # (created); an explicit --output-dir wins over it.
+  rm -rf "$H/s1-secops-mcp/output"
+  run "$SRC" config --default-output-dir > "$T/d1.json" 2>/dev/null
+  run "$SRC" config --default-output-dir --output-dir "$T/mine" > "$T/d2.json" 2>/dev/null
+  if py "$T/d1.json" "${E}['env']=={'S1_OUTPUT_DIR':'$H/s1-secops-mcp/output'}" && [ -d "$H/s1-secops-mcp/output" ] \
+     && py "$T/d2.json" "${E}['env']=={'S1_OUTPUT_DIR':'$T/mine'}" && py "$T/c.json" "'env' not in $E"; then
+    ok "config: output folder off by default, --default-output-dir under HOME, --output-dir overrides"; else bad "config --default-output-dir"; fi
+  run "$SRC" install --vscode --default-output-dir --config-path "$T/vo/mcp.json" > /dev/null 2> "$T/t7.err"
+  if py "$T/vo/mcp.json" "j['servers']['s1-secops-mcp']['env']=={'S1_OUTPUT_DIR':'$H/s1-secops-mcp/output'}" && grep -q "Output folder shared with the container: $H/s1-secops-mcp/output" "$T/t7.err"; then
+    ok "install --vscode --default-output-dir: S1_OUTPUT_DIR in the entry and reported"; else bad "install --default-output-dir" "$T/t7.err"; fi
+  # Runtime: S1_OUTPUT_DIR mounts the folder at the same path and allows it as the output root.
+  (cd "$T" && HOME="$H" S1_PROFILE=s1lt-nokey S1_KEYCHAIN_TIMEOUT=3 S1_OUTPUT_DIR="$T/mine" PATH="$T/recbin:$PATH" "$SHELL_BIN" "$SRC" s1-secops-mcp </dev/null) >/dev/null 2>&1
+  if grep -qxF "$T/mine:$T/mine" "$T/argv" && grep -qxF "S1_OUTPUT_DIRS=$T/mine" "$T/argv"; then
+    ok "runtime: S1_OUTPUT_DIR is mounted at the same path and set as S1_OUTPUT_DIRS"; else bad "runtime output mount" "$T/argv"; fi
+  (cd "$T" && env -u S1_OUTPUT_DIR HOME="$H" S1_PROFILE=s1lt-nokey S1_KEYCHAIN_TIMEOUT=3 PATH="$T/recbin:$PATH" "$SHELL_BIN" "$SRC" s1-secops-mcp </dev/null) >/dev/null 2>&1
+  if ! grep -q 'S1_OUTPUT_DIRS' "$T/argv" && ! grep -qx -- '-v' "$T/argv"; then
+    ok "runtime: no output mount unless S1_OUTPUT_DIR is set"; else bad "runtime output mount default" "$T/argv"; fi
+  rm -f "$CFG"
+
   # Linux without python3: print the entries, do not write
   if [ "$(uname -s)" != Darwin ]; then
     mkdir -p "$T/nopy"
@@ -215,6 +301,10 @@ assert v["env"]=={"S1_READ_ONLY":"false"}' "$T/cc.adds" 2>/dev/null; then
     (cd "$T" && HOME="$H" PATH="$T/nopy" "$SHELL_BIN" "$SRC" install </dev/null) > "$T/i5.out" 2> "$T/i5.err"; rc=$?
     if [ "$rc" = 0 ] && [ ! -e "$CFG" ] && py "$T/i5.out" "sorted(j['mcpServers'])==['s1-secops-mcp']" && grep -q "No JSON tool found" "$T/i5.err"; then
       ok "install: no JSON tool prints the entries instead"; else bad "install without python3 (rc=$rc)" "$T/i5.err"; fi
+    rm -f "$VSC"
+    (cd "$T" && HOME="$H" XDG_CONFIG_HOME='' PATH="$T/nopy" "$SHELL_BIN" "$SRC" install --vscode </dev/null) > "$T/i7.out" 2> "$T/i7.err"; rc=$?
+    if [ "$rc" = 0 ] && [ ! -e "$VSC" ] && py "$T/i7.out" "j['servers']['s1-secops-mcp']['type']=='stdio'" && grep -q "was not edited. Add this entry to it" "$T/i7.err"; then
+      ok "install --vscode: no JSON tool prints the VS Code entry instead"; else bad "install --vscode without python3 (rc=$rc)" "$T/i7.err"; fi
   fi
 done
 
@@ -264,7 +354,7 @@ fi
 # Live stdio check (Docker running and the image present): an MCP client keeps
 # stdin open, so the initialize reply must arrive before stdin closes. Piping
 # one line and closing stdin would hide a relay that buffers input.
-IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.7.3}
+IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.7.4}
 if command -v docker >/dev/null 2>&1 && docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "== live stdio"
   L="$ROOT/live"; mkdir -p "$L"; mkfifo "$L/in"

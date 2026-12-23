@@ -13,7 +13,7 @@ The base is `gcr.io/distroless/nodejs24-debian13`, pinned by digest (Node v24.24
 - **Four unused base packages are removed at build time:** `libssl3t64`, `zlib1g`, `libzstd1` and `libgomp1`. The official Node binary compiles in its own OpenSSL and zlib, so nothing loads them, and they carried the base image's only scanner findings. The build step deletes their files and dpkg records, then `__image_verify` proves crypto, TLS and zlib still work and that none of the removed libraries is mapped.
 - **Runs as `nonroot`** (uid/gid 65532, home `/home/nonroot`). Nothing writes inside the container; the server reads its code from `/opt` and speaks JSON-RPC over stdio. Node handles SIGINT and SIGTERM itself, so no init is needed.
 
-Docker Scout, 2026-12-18 (image 1.7.3): 12 packages, 0 critical, 0 high, 0 medium, 7 low, all older disputed glibc entries with no fix. Trivy additionally lists medium advisories against the GCC 14 runtime libraries (`libgcc-s1`, `libstdc++6`, `gcc-14-base`) and `libc6`, none with a fix available. No fixable finding at any severity. Image size: 223 MB.
+Docker Scout, 2026-12-24 (image 1.7.4): 12 packages, 0 critical, 0 high, 0 medium, 7 low, all older disputed glibc entries with no fix. Trivy finds no fixable HIGH or CRITICAL. Image size: 224 MB.
 
 [`docker/vex/secops-mcps.openvex.json`](vex/secops-mcps.openvex.json) holds the VEX statements for earlier 1.5.x images; pass it with `docker scout cves --vex-location docker/vex` or `trivy image --vex docker/vex/secops-mcps.openvex.json` when scanning those tags.
 
@@ -52,15 +52,61 @@ When `S1_SECRETS_STDIN=1`, the server itself (`s1-secops-mcp/lib/stdio-transport
 
 The host launchers write exactly this preamble, so secrets never appear on a command line, in the MCP client config, or in `docker inspect`.
 
+## Launcher install targets
+
+`install` copies the launcher to `~/.local/bin` (Windows: `$HOME\bin`), pulls the image, offers credential setup, and registers one stdio entry, `s1-secops-mcp`, that runs the launcher. The entry carries paths and flags only, never a secret. One target per run; the credential, read-only, profile, image and CLAUDE.md options apply to all of them.
+
+| Target | sh flag | ps1 switch | File written | Shape |
+|---|---|---|---|---|
+| Claude Desktop (default) | none | none | `claude_desktop_config.json` (every location Claude Desktop reads on Windows) | `mcpServers.<name>`: `command`, `args`, `env` |
+| Claude Code | `--claude-code` | not available | `claude mcp add-json --scope user`, plus `MCP_TIMEOUT` in `~/.claude/settings.json` | `type: "stdio"` |
+| GitHub Copilot CLI | `--copilot` | `-Copilot` | `$COPILOT_HOME/mcp-config.json`, default `~/.copilot/mcp-config.json` | `mcpServers.<name>` with `type: "local"` and `tools: ["*"]` |
+| VS Code agent mode | `--vscode` | `-VSCode` | the default profile's `mcp.json` next to the user `settings.json`: `~/Library/Application Support/Code/User/` (macOS), `$XDG_CONFIG_HOME` or `~/.config/Code/User/` (Linux), `%APPDATA%\Code\User\` (Windows) | `servers.<name>` with `type: "stdio"` |
+| AWS Quick desktop app | `--quick` | `-Quick` | `~/s1-secops-mcp/aws-quick/mcp.json`, a file of its own that the user imports | `mcpServers.<name>`: `command`, `args`, `env` |
+
+`--config-path FILE` (`-ConfigPath`) replaces the default file for any file-based target, for example a VS Code Insiders or non-default profile `mcp.json`.
+
+How the merge treats an existing file:
+
+- Every other server and every other top-level key (VS Code `inputs`, Claude Desktop preferences) is kept, and the previous file is copied to `<file>.bak-<timestamp>` before the write.
+- Claude Desktop always replaces its `s1-secops-mcp` entry and removes older entries that ran this launcher under the retired server names.
+- Copilot, VS Code and Quick replace an `s1-secops-mcp` entry only when it runs this launcher (its JSON contains `s1-secops-mcp-launch`, the same marker the Claude Desktop cleanup uses). Any other entry with that name stops the install with `config not changed` and the file is left as it was. They remove nothing else.
+- A file that is not plain JSON, including a VS Code `mcp.json` with comments, is refused and left untouched. `config` prints the entry for adding it by hand.
+
+The macOS launcher merges with `osascript` (JavaScript for Automation), so it needs no Python there; Linux and WSL use `python3`. Without either, the launcher prints the entry instead of editing the file.
+
+Client notes:
+
+- **Copilot CLI** picks the server up in a new session. `tools: ["*"]` exposes every tool, which is also the documented default.
+- **VS Code** may also list servers from the Copilot CLI file, so installing both targets can show the server twice. Pick one.
+- **AWS Quick** has no file it reads on its own. In the desktop app the user chooses **Customize**, **Connectors**, **Create**, **Local connector**, **Import** and enters the printed path. Quick's documentation describes the Import dialog and gives a Kiro `mcp.json` as its example, but does not publish a schema, so the launcher writes the standard `mcpServers` shape that Kiro and Claude Desktop use. Quick allows 30 seconds for a local server to start by default; a cold Docker start can need more, so raise the connector's Timeout to 120 seconds if the first start fails.
+
+There is no uninstall command for any target. To remove the server, delete the `s1-secops-mcp` entry from the client's file (Claude Code: `claude mcp remove --scope user s1-secops-mcp`; Quick: delete the connector in the app).
+
+## Output folder for `outputFile`
+
+Tools that take `outputFile` write on the machine running the server. Inside the container that is the container's own filesystem, which disappears when it exits, so the server refuses every `outputFile` path unless a host folder is shared with it (`S1_IN_CONTAINER=1` turns off the home and temp defaults; see `s1-secops-mcp/lib/output.js`).
+
+Sharing is off by default and opt-in at install time:
+
+- `--output-dir DIR` (`-OutputDir DIR`) creates `DIR` and writes `S1_OUTPUT_DIR` into the client entry.
+- `--default-output-dir` (`-DefaultOutputDir`) does the same with `~/s1-secops-mcp/output` (Windows: `$HOME\s1-secops-mcp\output`). An explicit `--output-dir` wins when both are given.
+
+At start-up the launcher mounts `S1_OUTPUT_DIR` read-write and sets `S1_OUTPUT_DIRS` inside the container. The sh launcher mounts it at the same path, so an `outputFile` path means the same file on both sides. The Windows launcher mounts it at `/output`, because a Windows path cannot exist inside a Linux container, so `outputFile` paths start with `/output/` there. With no `S1_OUTPUT_DIR`, nothing is mounted.
+
+It stays off by default because a mount gives the server, and any tenant content it downloads, write access to a host folder. The user should choose to grant that. The server's own path rules still apply inside the shared folder: no dot paths, no autostart locations, no overwrite without `overwrite: true`, files created 0600.
+
+The container runs as uid 65532. On Docker Desktop for macOS a folder owned by the host user is writable from the container, and files land owned by the host user. With Docker Engine on native Linux the folder must be writable by uid 65532, or writes fail with a permission error.
+
 ## Publishing rules
 
 The image is published to `sentinelone/secops-mcps`. Tags are semver only. There is deliberately no `:latest`: the tag was deleted and the repository has immutable tags enabled, so a published tag can never be repointed at different bytes. Images are built and published by the maintainers' release pipeline. Pushes made with `PUSH=true docker/build.sh` also attach BuildKit provenance and an SBOM to the image index.
 
 ## Verify before you run
 
-- **Pull by digest, not just by tag.** Tags are immutable, but a digest is the strongest pin: `docker pull sentinelone/secops-mcps@sha256:<digest>`. Find the digest with `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.3`.
-- **Check where it came from.** The image labels record the source repository and commit: `docker inspect --format '{{json .Config.Labels}}' sentinelone/secops-mcps:1.7.3` (see `org.opencontainers.image.source` and `org.opencontainers.image.revision`).
-- **Inspect the provenance and SBOM** attached to the index: `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.3 --format '{{ json .Provenance }}'` and `--format '{{ json .SBOM }}'`. Images published before this was enabled do not carry them.
+- **Pull by digest, not just by tag.** Tags are immutable, but a digest is the strongest pin: `docker pull sentinelone/secops-mcps@sha256:<digest>`. Find the digest with `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4`.
+- **Check where it came from.** The image labels record the source repository and commit: `docker inspect --format '{{json .Config.Labels}}' sentinelone/secops-mcps:1.7.4` (see `org.opencontainers.image.source` and `org.opencontainers.image.revision`).
+- **Inspect the provenance and SBOM** attached to the index: `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .Provenance }}'` and `--format '{{ json .SBOM }}'`. Images published before this was enabled do not carry them.
 - **Report a problem privately.** See [SECURITY.md](../../SECURITY.md); do not open a public issue for a vulnerability.
 
 ## Pins
@@ -69,7 +115,7 @@ Two values are pinned: the image version and the base image digest. Both live in
 
 | What | Source | Current pin |
 |---|---|---|
-| Image version (`IMAGE_VERSION`) | this repo | `1.7.3` |
+| Image version (`IMAGE_VERSION`) | this repo | `1.7.4` |
 | Base image (`BASE_IMAGE`) | `gcr.io/distroless/nodejs24-debian13` | pinned by index digest; `build.sh` rejects anything that is not `gcr.io/distroless/nodejs24-*@sha256:...`, and the setup step asserts Node major 24 |
 | `s1-secops-mcp` | local `COPY` from this repo | whatever commit you build |
 
@@ -85,7 +131,7 @@ The package directory can also contain a git-ignored `data/` tree that holds onl
 Because the number does not encode what is inside, verify rather than infer:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.3 versions
+docker run --rm sentinelone/secops-mcps:1.7.4 versions
 ```
 
 `versions.json` records `image_version`, `node`, `base`, the one entry under `servers`, the `builtin_tools`, the `removed_base_packages`, and `shell: false`, `npm: false`.
@@ -99,21 +145,21 @@ docker/build.sh
 # Full smoke suite, exit code is the failure count. T17 checks the registry
 # manifest: it skips on a local reference (no slash) and fails on a Docker Hub
 # reference that is not pushed yet. Before the push, test a local tag:
-#   docker tag sentinelone/secops-mcps:1.7.3 secops-mcps:1.7.3-local
-docker/smoke-test.sh secops-mcps:1.7.3-local --expect-version 1.7.3   # T17 skipped
+#   docker tag sentinelone/secops-mcps:1.7.4 secops-mcps:1.7.4-local
+docker/smoke-test.sh secops-mcps:1.7.4-local --expect-version 1.7.4   # T17 skipped
 # After the push, the registry reference runs T17 too:
-docker/smoke-test.sh sentinelone/secops-mcps:1.7.3 --expect-version 1.7.3
+docker/smoke-test.sh sentinelone/secops-mcps:1.7.4 --expect-version 1.7.4
 
 # Or spot-check by hand:
-docker run -i --rm sentinelone/secops-mcps:1.7.3 help      # the server and its built-in tools
-docker run -i --rm sentinelone/secops-mcps:1.7.3 versions
-docker run --rm sentinelone/secops-mcps:1.7.3 notices      # third-party notices and licenses
+docker run -i --rm sentinelone/secops-mcps:1.7.4 help      # the server and its built-in tools
+docker run -i --rm sentinelone/secops-mcps:1.7.4 versions
+docker run --rm sentinelone/secops-mcps:1.7.4 notices      # third-party notices and licenses
 ```
 
 There is no shell to debug with. Run Node instead:
 
 ```bash
-docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.3 \
+docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.4 \
   -e 'console.log(process.version, require("fs").readdirSync("/opt/s1-secops-mcp"))'
 ```
 
@@ -122,7 +168,7 @@ What the smoke suite asserts, by group:
 - T02 to T06: `help` describes the server and its built-in tools; an unknown command exits 64; the image has no shell, no npm, npx or corepack, and no package manager, Python or git.
 - T07 to T09: `versions.json` carries the expected `image_version`, one server, no shell or npm, Node 24; no `data/` tree and no removed server ships.
 - T10 and T11: runs as non-root, and every shipped file is readable by that user.
-- T12 to T14: `tools/list` returns 69 tools with no threat-intel keys and 73 with both keys, and works with `--network none`.
+- T12 to T14: `tools/list` returns 73 tools with no threat-intel keys and 77 with both keys, and works with `--network none`.
 - T15 and T16: CLAUDE.md ships and is served as an MCP resource.
 - T18 to T21: the stdin preamble configures the server and never appears in `docker inspect` or on stdout; JSON-RPC first is refused with exit 64; `--transport http` is refused; `S1_KEYCHAIN=off` is baked in.
 - T22 and T23: removed server names exit 78 with the update instruction; SIGTERM stops the container promptly.
@@ -135,8 +181,8 @@ What the smoke suite asserts, by group:
 - `docker/build.sh` and the CI workflow build with `--provenance=mode=max --sbom=true`, so a pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists the attestation manifests as an extra `unknown/unknown` platform; pulls ignore it. Build arguments appear in the provenance, which is public, so never pass a secret as a `--build-arg`.
 
 ```bash
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.3 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.3 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .Provenance }}'
 ```
 
 ## Push manually

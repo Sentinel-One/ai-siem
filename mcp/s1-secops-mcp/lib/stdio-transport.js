@@ -15,7 +15,10 @@
  */
 
 import { createInterface } from 'readline';
-import { err as makeErr } from './server-core.js';
+import { err as makeErr, setNotificationSink, abortInFlight, inFlightCount } from './server-core.js';
+
+/** How long a SIGINT / SIGTERM waits for in-flight calls to clean up (detection_prove deletes its rule). */
+export const SHUTDOWN_GRACE_MS = 60000;
 
 function log(...args) {
   process.stderr.write('[s1-secops-mcp] ' + args.join(' ') + '\n');
@@ -60,6 +63,8 @@ export function applyPreambleLine(line, env = process.env, { first = false } = {
  */
 export async function startStdio(dispatch, { secretsPreamble = false, onReady } = {}) {
   log('Transport: stdio');
+  // Long tool calls send notifications/progress through the same stdout stream.
+  setNotificationSink(send);
 
   const rl = createInterface({ input: process.stdin, terminal: false });
 
@@ -126,14 +131,26 @@ export async function startStdio(dispatch, { secretsPreamble = false, onReady } 
   rl.on('close', () => {
     log('stdin closed, waiting for in-flight requests...');
     stdinClosed = true;
+    // The client is gone, so no answer can reach it: abort long calls now so detection_prove
+    // deletes its temporary rule instead of running on for its full deadline.
+    if (inFlightCount()) abortInFlight('stdin closed', SHUTDOWN_GRACE_MS).catch(() => {});
     maybeExit();
   });
 
   // Node running as PID 1 (the 1.6.0 image has no init) ignores signals that have no
   // handler, so handle both explicitly: the MCP client and `docker stop` send these.
+  // In-flight calls are aborted first and get SHUTDOWN_GRACE_MS to clean up (detection_prove
+  // disables and deletes its temporary rule); a second signal exits at once.
+  let stopping = false;
   for (const sig of ['SIGINT', 'SIGTERM']) {
-    process.on(sig, () => {
-      log(`${sig} received, exiting.`);
+    process.on(sig, async () => {
+      if (stopping) { log(`${sig} received again, exiting now.`); process.exit(0); }
+      stopping = true;
+      const n = inFlightCount();
+      if (!n) { log(`${sig} received, exiting.`); process.exit(0); }
+      log(`${sig} received: aborting ${n} in-flight call(s); cleanup has up to ${SHUTDOWN_GRACE_MS / 1000} s.`);
+      const r = await abortInFlight(sig, SHUTDOWN_GRACE_MS);
+      log(r.settled ? 'In-flight calls finished their cleanup, exiting.' : 'Grace period over with calls still running, exiting.');
       process.exit(0);
     });
   }

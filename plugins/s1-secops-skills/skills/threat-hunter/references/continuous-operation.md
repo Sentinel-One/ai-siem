@@ -8,7 +8,7 @@ the state and stops.
 
 | Where | How |
 |---|---|
-| Claude Code or Cowork scheduled task | a task that runs this skill in standard mode every 15 minutes; it calls `hunt_state.py due` first and stops at once when the run is not due |
+| Scheduled task in your agent client | a task that runs this skill in standard mode every 15 minutes; it calls `hunt_state.py due` first and stops at once when the run is not due |
 | Manual | "run the hunt" in a session; the same steps |
 
 `hunt_state.py due` exits 0 when a run is due. The interval starts at the `init` value (15 minutes by

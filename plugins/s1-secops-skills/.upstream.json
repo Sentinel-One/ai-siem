@@ -1,6 +1,6 @@
 {
   "source": "s1-secops-skills",
-  "commit": "f0f68b997f79bd7403d19c6285e8f9e2ea8842b5",
-  "mcp_version": "1.7.3",
-  "plugin_version": "1.4.13"
+  "commit": "1667adc67f5cedf2d27c88c8ff25538ad2a80168",
+  "mcp_version": "1.7.4",
+  "plugin_version": "1.4.14"
 }

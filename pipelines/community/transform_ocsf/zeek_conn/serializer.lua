@@ -47,6 +47,9 @@ local ACTIVITY_NAMES = {
     [5] = "Refuse", [6] = "Traffic", [7] = "Listen", [99] = "Other",
 }
 
+-- Zeek writes proto "icmp" for both ICMP and ICMPv6 (transport_proto has no
+-- separate ICMPv6 value), so ICMPv6 is told apart by the address family below.
+-- The ipv6_icmp keys only match input from other tools.
 local PROTOCOL_NUMS = { icmp = 1, tcp = 6, udp = 17, ipv6_icmp = 58, ["ipv6-icmp"] = 58, sctp = 132 }
 
 -- Field lookup: try the literal (possibly dotted) key first, then a nested path.
@@ -227,11 +230,21 @@ function processEvent(event)
     if innerVlan ~= nil then setNestedField(result, "unmapped.inner_vlan", innerVlan) end
 
     -- Connection info
+    local origH = getField(event, "id.orig_h")
+    local ipVersion = nil
+    if type(origH) == "string" and origH ~= "" then
+        if string.find(origH, ":", 1, true) then ipVersion = 6 else ipVersion = 4 end
+        setNestedField(result, "connection_info.protocol_ver_id", ipVersion)
+        setNestedField(result, "connection_info.protocol_ver",
+            ipVersion == 6 and "Internet Protocol version 6 (IPv6)" or "Internet Protocol version 4 (IPv4)")
+    end
     local proto = getField(event, "proto")
     if type(proto) == "string" then
         local p = string.lower(proto)
+        local protoNum = PROTOCOL_NUMS[p]
+        if p == "icmp" and ipVersion == 6 then protoNum = 58 end
         setNestedField(result, "connection_info.protocol_name", p)
-        setNestedField(result, "connection_info.protocol_num", PROTOCOL_NUMS[p])
+        setNestedField(result, "connection_info.protocol_num", protoNum)
     end
     local localOrig = toBool(getField(event, "local_orig"))
     local localResp = toBool(getField(event, "local_resp"))

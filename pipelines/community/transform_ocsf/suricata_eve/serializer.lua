@@ -205,7 +205,8 @@ function processAlert(event)
 
     local src, dst, conn = buildCommon(event, result, "eve")
 
-    -- What the engine did with the matching packet
+    -- What the engine did with the matching packet. action and disposition
+    -- belong to the security_control profile, so the event declares it.
     local action = alert.action
     if action == "blocked" then
         result.action_id, result.action = 2, "Denied"
@@ -213,6 +214,9 @@ function processAlert(event)
     elseif action == "allowed" then
         result.action_id, result.action = 1, "Allowed"
         result.disposition_id, result.disposition = 1, "Allowed"
+    end
+    if result.action_id ~= nil then
+        setNestedField(result, "metadata.profiles", {"security_control"})
     end
 
     -- Finding and the rule that produced it

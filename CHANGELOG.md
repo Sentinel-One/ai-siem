@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - pipelines/community/transform_ocsf: `zeek_conn` (Network Activity 4001), `zeek_dns` (DNS Activity 4003) and `suricata_eve` (alert to Detection Finding 2004, flow to Network Activity 4001) Lua serializers, OCSF 1.3.0.
 
+### Fixed - community detection: Competing Cryptominer Purge on Linux
+
+- `detections/community/linux_competing_cryptominer_purge-latest/`: also matches a BusyBox `killall` applet (`busybox` image with a `killall ...` command line). The testing note says this came after the lab tenant test.
+
+### Added - community detection: Windows XMRig-Style Miner Execution
+
+- `detections/community/win_xmrig_style_miner_execution-latest/`: STAR rule for SentinelOne EDR process events (T1496.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Linux XMRig-Style Miner Execution
+
+- `detections/community/linux_xmrig_style_miner_execution-latest/`: STAR rule for SentinelOne EDR process events (T1496.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Python Running an Extensionless Hidden Script From a Home Directory
+
+- `detections/community/linux_python_hidden_extensionless_script-latest/`: STAR rule for SentinelOne EDR process events (T1059.006). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Added - community detection: Competing Cryptominer Purge on Linux
 
 - `detections/community/linux_competing_cryptominer_purge-latest/`: STAR rule for SentinelOne EDR process events (T1496.001, T1489). Converted from a Sigma rule that is tested against recorded attack and benign data.

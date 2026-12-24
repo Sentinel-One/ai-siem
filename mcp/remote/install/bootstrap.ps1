@@ -37,11 +37,14 @@ function Test-Replaceable {
   if (Test-Path $Installer) { return $true }
   return -not (Get-ChildItem -Force $Dir | Select-Object -First 1)
 }
-# The download goes beside the destination, so the final move stays on one drive.
+# The download goes beside the destination, so the final move stays on one drive. The name is
+# short because Windows PowerShell 5.1 limits paths to 260 characters, and the deepest file in
+# the repository sits about 150 characters below it.
 function New-TempDir {
   $parent = Split-Path -Parent $Dir
-  New-Item -ItemType Directory -Force -Path $parent | Out-Null
-  $t = Join-Path $parent ('.ai-siem-' + [guid]::NewGuid().ToString('N'))
+  # Only when missing: creating a drive root such as C:\ fails.
+  if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+  $t = Join-Path $parent ('.ai-siem-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   New-Item -ItemType Directory -Path $t | Out-Null
   $t
 }
@@ -67,23 +70,31 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     if (-not (Test-Replaceable)) { throw "$Dir exists and is not a copy of the repository. Set S1_AI_SIEM_DIR to another folder." }
     Write-Host "[s1-secops] Cloning $RepoUrl into $Dir"
     $tmp = New-TempDir
-    Invoke-Native git clone --depth 1 --quiet "$RepoUrl.git" (Join-Path $tmp 'ai-siem')
-    if ($LASTEXITCODE -ne 0) { throw "git clone of $RepoUrl failed." }
-    Set-Copy (Join-Path $tmp 'ai-siem')
-    Remove-Item -Recurse -Force $tmp
+    # A failed clone removes its temporary folder instead of leaving it beside the copy.
+    try {
+      Invoke-Native git clone --depth 1 --quiet "$RepoUrl.git" (Join-Path $tmp 'ai-siem')
+      if ($LASTEXITCODE -ne 0) { throw "git clone of $RepoUrl failed." }
+      Set-Copy (Join-Path $tmp 'ai-siem')
+    } finally { if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp } }
   }
 } else {
   if (-not (Test-Replaceable)) { throw "$Dir exists and is not a copy of the repository. Set S1_AI_SIEM_DIR to another folder." }
   Write-Host "[s1-secops] Downloading the repository into $Dir"
   $tmp = New-TempDir
-  $zip = Join-Path $tmp 'ai-siem.zip'
-  $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
-  try { Invoke-WebRequest -UseBasicParsing -Uri $ZipUrl -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $tmp }
-  finally { $ProgressPreference = $pp }
-  $extracted = Join-Path $tmp 'ai-siem-main'
-  if (-not (Test-Path ([System.IO.Path]::Combine($extracted, 'mcp', 'remote', 'install', 'install.ps1')))) { throw 'The download does not contain mcp\remote\install\install.ps1.' }
-  Set-Copy $extracted
-  Remove-Item -Recurse -Force $tmp
+  # A failed download removes its temporary folder instead of leaving it beside the copy.
+  try {
+    $zip = Join-Path $tmp 'ai-siem.zip'
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $ZipUrl -OutFile $zip }
+    finally { $ProgressPreference = $pp }
+    # .NET's extractor, not Expand-Archive: in Windows PowerShell 5.1 Expand-Archive is slow, and
+    # when one entry fails it reports a cleanup error instead of the cause.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
+    $extracted = Join-Path $tmp 'ai-siem-main'
+    if (-not (Test-Path ([System.IO.Path]::Combine($extracted, 'mcp', 'remote', 'install', 'install.ps1')))) { throw 'The download does not contain mcp\remote\install\install.ps1.' }
+    Set-Copy $extracted
+  } finally { if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp } }
 }
 
 # Run the installer in a new PowerShell with the execution policy relaxed for that process only,

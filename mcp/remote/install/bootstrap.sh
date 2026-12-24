@@ -27,6 +27,9 @@ url_key() {
 
 # A folder is replaced only when it is empty or holds a copy of this repository.
 replaceable() { [ ! -e "$1" ] || [ -f "$1/$INSTALLER" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
+# A failed clone or download removes its temporary folder instead of leaving it beside the copy.
+tmp=""
+trap '[ -n "$tmp" ] && [ -d "$tmp" ] && find "$tmp" -depth -delete' EXIT
 
 if command -v git >/dev/null; then
   if [ -d "$DIR/.git" ]; then

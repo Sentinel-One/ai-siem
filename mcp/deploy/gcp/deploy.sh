@@ -229,6 +229,39 @@ probe() {
   die "could not look up a resource (gcloud ${*:2:4}); stopping, because a failed lookup is not proof that it is absent"
 }
 
+# probe_sa EMAIL: probe for a service account, with its description in PROBE_OUT. A deleted
+# account stays recoverable for 30 days, and during that time describing it returns
+# PERMISSION_DENIED "(or it may not exist)" instead of NOT_FOUND, even to a project owner. So
+# when describe is denied that way, the project's account list decides: an account missing from
+# a list that succeeds does not exist, and 'up' can create it again under the same name. An
+# account that is listed but cannot be described is a real permission problem and still stops.
+probe_sa() {
+  local email=$1 rc=0 listed
+  PROBE_OUT=""
+  if $DRY_RUN; then
+    trace '? (exists)' gcloud iam service-accounts describe "$email"
+    return 1
+  fi
+  gcloud iam service-accounts describe "$email" --format='value(description)' "${G[@]}" \
+    >"$TMP/probe.out" 2>"$TMP/probe.err" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    PROBE_OUT=$(cat "$TMP/probe.out")
+    : >"$TMP/probe.out"
+    return 0
+  fi
+  if not_found "$TMP/probe.err"; then
+    return 1
+  fi
+  if grep -q 'PERMISSION_DENIED' "$TMP/probe.err" && grep -q 'may not exist' "$TMP/probe.err" &&
+    listed=$(gcloud iam service-accounts list --filter="email=$email" --format='value(email)' "${G[@]}" 2>"$TMP/probe.list.err"); then
+    if [ -z "$listed" ]; then
+      return 1
+    fi
+  fi
+  head -n 20 "$TMP/probe.err" >&2
+  die "could not look up service account $email; stopping, because a failed lookup is not proof that it is absent"
+}
+
 # retry TRIES DELAY CMD...: for the first calls after new service accounts and grants, which
 # take a little while to apply everywhere.
 retry() {
@@ -807,7 +840,7 @@ revoke_hec_key_access() {
 
 ensure_service_account() {
   local id=$1 email=$2 desc=$3
-  if probe gcloud iam service-accounts describe "$email" --format='value(description)' "${G[@]}"; then
+  if probe_sa "$email"; then
     sa_owned "$PROBE_OUT" || not_ours "Service account $email"
     return 0
   fi
@@ -842,7 +875,7 @@ check_ownership() {
     labels_owned "$PROBE_OUT" || not_ours "Bucket gs://$BUCKET"
   fi
   for s in "$RUN_SA" "$BUILD_SA"; do
-    if probe gcloud iam service-accounts describe "$s" --format='value(description)' "${G[@]}"; then
+    if probe_sa "$s"; then
       sa_owned "$PROBE_OUT" || not_ours "Service account $s"
     fi
   done
@@ -1505,10 +1538,31 @@ check_url() {
     printf 'Authorization: Bearer %s\n' "$key" >"$hdr"
     chmod 600 "$hdr"
     key=""
-    body=$(curl -sS --max-time 90 -X POST "$url/mcp" -H @"$hdr" -H "$ct" -H "$acc" \
-      -d "$list" 2>/dev/null | head -c 2000 || true)
-    if [[ $body == *'"tools"'* ]]; then
-      report pass "3. a call with the key lists the tools"
+    # For a few minutes after a deploy, some of Google's front ends have not yet received the
+    # allUsers grant and answer a call that carries the key with their own 401 page instead of
+    # passing it on, so one good call proves little. Wait until 10 calls in a row list the tools
+    # (at most 5 minutes). Only the front end's HTML refusal is retried: a refusal from the
+    # server itself, or anything else, fails at once.
+    local streak=0 refused=0 deadline=$((SECONDS + 300))
+    while [ "$streak" -lt 10 ]; do
+      body=$(curl -sS --max-time 90 -X POST "$url/mcp" -H @"$hdr" -H "$ct" -H "$acc" \
+        -d "$list" 2>/dev/null | head -c 2000 || true)
+      if [[ $body == *'"tools"'* ]]; then
+        streak=$((streak + 1))
+      elif [[ $body == *'<html'* ]] && [ "$SECONDS" -lt "$deadline" ]; then
+        streak=0
+        refused=$((refused + 1))
+        sleep 3
+      else
+        break
+      fi
+    done
+    if [ "$streak" -ge 10 ] && [ "$refused" -eq 0 ]; then
+      report pass "3. a call with the key lists the tools (10 calls in a row)"
+    elif [ "$streak" -ge 10 ]; then
+      report pass "3. a call with the key lists the tools (10 calls in a row, after Google's front end refused $refused while the new grant reached it)"
+    elif [[ $body == *'<html'* ]]; then
+      report fail "3. Google's front end still refuses calls with the key after 5 minutes ($refused refused): run 'status' in a few minutes"
     else
       report fail "3. a call with the key did not list the tools: '${body:0:120}'"
     fi
@@ -1753,7 +1807,7 @@ cmd_down() {
   esac
 
   for s in "$RUN_SA" "$BUILD_SA"; do
-    if probe gcloud iam service-accounts describe "$s" --format='value(description)' "${G[@]}"; then
+    if probe_sa "$s"; then
       if sa_owned "$PROBE_OUT"; then
         say "Deleting service account $s"
         run gcloud iam service-accounts delete "$s" "${G[@]}" || die "could not delete service account $s"

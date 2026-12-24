@@ -14,13 +14,13 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { SKILLS_DIR } from './skills-dir.mjs';
 
 import { loadApiReference, searchEndpoints, describeEndpoint } from '../lib/api-reference.js';
 import { loadHaLibrary, findActions } from '../lib/ha-actions.js';
 
-const SKILLS = fileURLToPath(new URL('../..', import.meta.url));
+const SKILLS = SKILLS_DIR;
 const SEARCH_PY = join(SKILLS, 'mgmt-console-api', 'scripts', 'search_endpoints.py');
 const DESCRIBE_PY = join(SKILLS, 'mgmt-console-api', 'scripts', 'describe_endpoint.py');
 const FIND_PY = join(SKILLS, 'hyperautomation', 'scripts', 'find_action.py');

@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { SKILLS_DIR } from './skills-dir.mjs';
 
 process.env.S1_CONSOLE_URL ||= 'https://mgmt.example.invalid';
 process.env.S1_CONSOLE_API_TOKEN ||= 'test-token-not-a-jwt';
@@ -817,8 +817,7 @@ test('real ops: proof counts leave the probe out; the probe is counted with the 
 
 // ─── The score script accepts the evidence ───────────────────────────────────
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SCORE = join(HERE, '..', '..', 'detection-lab', 'scripts', 'dl_prove_plan.py');
+const SCORE = join(SKILLS_DIR, 'detection-lab', 'scripts', 'dl_prove_plan.py');
 const hasPython = spawnSync('python3', ['--version']).status === 0;
 
 test('dl_prove_plan.py score accepts the evidence record', { skip: !(hasPython && existsSync(SCORE)) && 'python3 or detection-lab/scripts not present' }, async () => {

@@ -21,9 +21,15 @@ import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-REPO = HERE.parents[3]
+PKG = HERE.parents[2]   # s1-secops-mcp
+# The skills beside s1-secops-mcp/ (this repository) or, in the ai-siem layout, under
+# plugins/s1-secops-skills/skills/. Only this repository's layout can rebuild the corpus (REPO).
+SKILLS = next((d for d in (PKG.parent, PKG.parent.parent / "plugins" / "s1-secops-skills" / "skills")
+               if (d / "powerquery" / "SKILL.md").is_file()), PKG.parent)
+SOURCE_LAYOUT = SKILLS == PKG.parent
+REPO = PKG.parent
 OUT = HERE / "expected.json"
-SCRIPTS = REPO / "sdl-dashboard" / "scripts"
+SCRIPTS = SKILLS / "sdl-dashboard" / "scripts"
 SKIP_DIRS = {".git", "node_modules", "dist", "__pycache__"}
 
 SITE_ID = "9876543210987654321"
@@ -211,7 +217,40 @@ def build() -> dict:
     }
 
 
+def _same(a, b) -> bool:
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def check_cases(data: dict) -> list[str]:
+    """Recompute every recorded case from its stored dashboard and options (any layout)."""
+    bad = []
+    for c in data["cases"]:
+        if not _same(walk(c["dashboard"]), c["panels"]):
+            bad.append(f"{c['id']}: panels")
+        for r in c["runs"]:
+            if not _same(check(c["dashboard"], r["opts"]), r["issues"]):
+                bad.append(f"{c['id']}: issues for {r['opts']}")
+    for v in data["verdicts"]:
+        p = {} if v["graphStyle"] is None else {"graphStyle": v["graphStyle"]}
+        res = {"ok": v["ok"], "row_count": v["rowCount"], "columns": [f"c{i}" for i in range(v["columns"])]}
+        if not _same(vd._verdict(p, res), v["verdict"]):
+            bad.append(f"verdict {v['graphStyle']}/{v['ok']}/{v['rowCount']}/{v['columns']}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
+    if "--check-cases" in argv:
+        bad = check_cases(json.loads(OUT.read_text(encoding="utf-8")))
+        for b in bad[:20]:
+            print(f"differs: {b}", file=sys.stderr)
+        if bad:
+            print(f"expected.json disagrees with the Python scripts in {len(bad)} place(s)", file=sys.stderr)
+            return 1
+        print("expected.json matches the Python scripts on every recorded case")
+        return 0
+    if not SOURCE_LAYOUT:
+        print("rebuilding the corpus needs this repository's layout; use --check-cases here", file=sys.stderr)
+        return 2
     data = build()
     text = json.dumps(data, indent=1) + "\n"
     if "--stdout" in argv:

@@ -26,7 +26,8 @@
     "test:lifecycle-live": "node tests/lifecycle-live.mjs",
     "regen:readme": "node scripts/regen-readme-tools-table.mjs",
     "start:http": "node http/index.js",
-    "check:allowlist": "python3 scripts/audit_scripts.py --check-allowlist"
+    "check:allowlist": "python3 scripts/audit_scripts.py --check-allowlist",
+    "check:pq-lint": "python3 scripts/sync_pq_lint_rules.py --check"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.1.0"

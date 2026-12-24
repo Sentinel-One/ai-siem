@@ -30,9 +30,15 @@ import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-REPO = HERE.parents[3]
+PKG = HERE.parents[2]   # s1-secops-mcp
+# The skills beside s1-secops-mcp/ (this repository) or, in the ai-siem layout, under
+# plugins/s1-secops-skills/skills/. Only this repository's layout can rebuild the corpus (REPO).
+SKILLS = next((d for d in (PKG.parent, PKG.parent.parent / "plugins" / "s1-secops-skills" / "skills")
+               if (d / "powerquery" / "SKILL.md").is_file()), PKG.parent)
+SOURCE_LAYOUT = SKILLS == PKG.parent
+REPO = PKG.parent
 OUT = HERE / "expected.json"
-SKILL = REPO / "sdl-log-parser"
+SKILL = SKILLS / "sdl-log-parser"
 
 EXTS = {".conf", ".json", ".json5", ".parser", ".hjson"}
 PARSER_KEYS = {"formats", "aliasTo", "patterns", "lineGroupers", "mappings"}
@@ -251,7 +257,38 @@ def build() -> dict:
     }
 
 
+def _same(a, b) -> bool:
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def check_cases(data: dict) -> list[str]:
+    """Recompute every recorded case from its stored text and options (any layout)."""
+    bad = []
+    rules = [{"id": r.id, "severity": r.severity, "title": r.title, "ref": r.ref} for r in pr.RULES]
+    if not _same(rules, data["rules"]):
+        bad.append("rules")
+    if data.get("disclaimer") != pr.OFFLINE_DISCLAIMER:
+        bad.append("disclaimer")
+    for c in data["cases"]:
+        for r in c["runs"]:
+            if not _same(run(c["text"], r["opts"]), r):
+                bad.append(f"{c['id']}: {r['opts']}")
+    return bad
+
+
 def main(argv: list[str]) -> int:
+    if "--check-cases" in argv:
+        bad = check_cases(json.loads(OUT.read_text(encoding="utf-8")))
+        for b in bad[:20]:
+            print(f"differs: {b}", file=sys.stderr)
+        if bad:
+            print(f"expected.json disagrees with the Python scripts in {len(bad)} place(s)", file=sys.stderr)
+            return 1
+        print("expected.json matches the Python scripts on every recorded case")
+        return 0
+    if not SOURCE_LAYOUT:
+        print("rebuilding the corpus needs this repository's layout; use --check-cases here", file=sys.stderr)
+        return 2
     data = build()
     text = json.dumps(data, indent=1) + "\n"
     if "--stdout" in argv:

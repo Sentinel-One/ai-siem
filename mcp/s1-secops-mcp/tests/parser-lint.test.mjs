@@ -11,7 +11,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SKILLS_DIR, SOURCE_LAYOUT } from './skills-dir.mjs';
 import {
   lintParser, lintParserObject, loadAugmentedJson, ParserParseError, PARSER_RULES,
   PARSER_LINT_DISCLAIMER, parserLintRefusal, isParserPath, toPlain, pyRepr, PyFloat,
@@ -19,8 +21,7 @@ import {
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/parser-lint/expected.json', import.meta.url));
 const GENERATOR = fileURLToPath(new URL('./fixtures/parser-lint/generate_expected.py', import.meta.url));
-const REPO = fileURLToPath(new URL('../../', import.meta.url));
-const PY_RULES = `${REPO}sdl-log-parser/scripts/parser_rules.py`;
+const PY_RULES = join(SKILLS_DIR, 'sdl-log-parser', 'scripts', 'parser_rules.py');
 const DATA = JSON.parse(readFileSync(FIXTURE, 'utf8'));
 const SEV = { ERROR: 'error', WARN: 'warning', INFO: 'info' };
 
@@ -71,7 +72,8 @@ test('findings are identical to parser_rules.py, field for field and in order, f
 });
 
 test('expected.json is current with the Python linter', { skip: python ? false : 'python3 or sdl-log-parser/scripts/parser_rules.py not available' }, () => {
-  const r = spawnSync(python, ['-I', GENERATOR, '--check'], { encoding: 'utf8' });
+  // In the ai-siem layout the repo holds other parsers, so only the recorded cases are recomputed.
+  const r = spawnSync(python, ['-I', GENERATOR, SOURCE_LAYOUT ? '--check' : '--check-cases'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });
 

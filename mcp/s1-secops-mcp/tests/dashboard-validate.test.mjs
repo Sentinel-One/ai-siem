@@ -10,7 +10,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SKILLS_DIR, SOURCE_LAYOUT } from './skills-dir.mjs';
 import {
   staticCheckDashboard, validateDashboard, dashboardPanelList, isRunnablePanel, panelVerdict,
   dashboardCheckRefusal, parseSpan, windowMs, DASHBOARD_THRESHOLDS,
@@ -18,12 +20,11 @@ import {
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/dashboard-validate/expected.json', import.meta.url));
 const GENERATOR = fileURLToPath(new URL('./fixtures/dashboard-validate/generate_expected.py', import.meta.url));
-const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const DATA = JSON.parse(readFileSync(FIXTURE, 'utf8'));
 
 const python = (() => {
   const r = spawnSync('python3', ['--version'], { encoding: 'utf8' });
-  return r.status === 0 && existsSync(`${REPO}sdl-dashboard/scripts/panel_safety_check.py`) && existsSync(`${REPO}powerquery/scripts/pq_lint.py`) ? 'python3' : null;
+  return r.status === 0 && existsSync(join(SKILLS_DIR, 'sdl-dashboard', 'scripts', 'panel_safety_check.py')) && existsSync(join(SKILLS_DIR, 'powerquery', 'scripts', 'pq_lint.py')) ? 'python3' : null;
 })();
 
 const SITE_ID = '9876543210987654321';
@@ -70,7 +71,8 @@ test('verdicts match validate_dashboard._verdict', () => {
 });
 
 test('expected.json is current with the Python scripts', { skip: python ? false : 'python3 or the sdl-dashboard scripts are not available' }, () => {
-  const r = spawnSync(python, ['-I', GENERATOR, '--check'], { encoding: 'utf8' });
+  // In the ai-siem layout the repo holds other dashboards, so only the recorded cases are recomputed.
+  const r = spawnSync(python, ['-I', GENERATOR, SOURCE_LAYOUT ? '--check' : '--check-cases'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });
 

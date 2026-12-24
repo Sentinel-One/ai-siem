@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `detections/community/linux_selinux_context_change_on_temp_path-latest/`: STAR rule for SentinelOne EDR process events (T1222.002, T1562.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
 
+### Added - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
+
+- `detections/community/linux_shell_vmware_esxi_version_check-latest/`: STAR rule for SentinelOne EDR process events (T1082). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Added - grades and a Suricata flow sample for the Zeek and Suricata OCSF transforms
 
 - pipelines/community/transform_ocsf: `grade` blocks for `zeek_conn`, `zeek_dns` and `suricata_eve` (in `<transform>.json` and `metadata.yaml`), from the Purple-Pipeline-Parser-Eater harness (no parser config; Orion review not run), and their rows in `GRADES.md`. `suricata_eve/sample_flow.json` adds a flow event next to the alert in `sample.json`.

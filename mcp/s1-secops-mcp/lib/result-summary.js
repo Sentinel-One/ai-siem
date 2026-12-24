@@ -1,5 +1,5 @@
 /**
- * Column summary of a query result (1.7.4), so a large result can be described to the model
+ * Column summary of a query result, so a large result can be described to the model
  * without its rows: row count, columns, per-column stats and a small sample.
  *
  * Per column:

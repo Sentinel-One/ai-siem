@@ -1,5 +1,5 @@
 /**
- * Checks that run before a detection rule or a dashboard is saved (1.7.4).
+ * Checks that run before a detection rule or a dashboard is saved.
  *
  * The same PowerQuery lint that powerquery_run applies before a query runs (lib/pq-lint.js) is
  * applied to the queries a write would store, so a query that SDL rejects, or that returns wrong

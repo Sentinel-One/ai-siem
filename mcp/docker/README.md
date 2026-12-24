@@ -29,6 +29,7 @@ docker/
 ├── launcher-test.ps1          # the same for the Windows launcher (pwsh or Windows PowerShell)
 ├── build.sh                   # local + push build wrapper; owns BASE_IMAGE and IMAGE_VERSION
 ├── smoke-test.sh              # image smoke test (33 checks; probes with --entrypoint /nodejs/bin/node)
+├── smoke-test-http.sh         # remote edition smoke test (17 checks over HTTP; --reports for the reports image)
 ├── Dockerfile.dockerignore    # build-context exclusions; BuildKit reads <Dockerfile>.dockerignore, patterns are repo-root relative
 ├── vex/                       # OpenVEX statements for earlier images
 └── README.md                  # this file
@@ -149,6 +150,8 @@ docker/build.sh
 docker/smoke-test.sh secops-mcps:1.7.5-local --expect-version 1.7.5   # T17 skipped
 # After the push, the registry reference runs T17 too:
 docker/smoke-test.sh sentinelone/secops-mcps:1.7.5 --expect-version 1.7.5
+# The remote edition images, over HTTP (add --reports for the reports image):
+docker/smoke-test-http.sh sentinelone/secops-mcps:1.7.5-http --expect-version 1.7.5
 
 # Or spot-check by hand:
 docker run -i --rm sentinelone/secops-mcps:1.7.5 help      # the server and its built-in tools

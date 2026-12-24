@@ -111,7 +111,7 @@ const TOOL_SKILL = {
   ti_vt_relationship:            'soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY)',
   ti_shodan_host:                'soc-investigator (SHODAN_API_KEY)',
   ti_shodan_dns:                 'soc-investigator (SHODAN_API_KEY)',
-  // Detection Lab (1.7.4)
+  // Detection Lab
   detection_prove:               'detection-lab',
 };
 

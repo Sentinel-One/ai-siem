@@ -182,6 +182,9 @@ test('the linter stays fast on a 100 KB dotted name and 500 KB of field pins', (
   for (const q of ['a=* | filter ' + 'a.'.repeat(50000), 'a=* ' + Array.from({ length: 50000 }, (_, i) => `f${i}='v'`).join(' ')]) {
     const t = Date.now();
     lintPowerQuery(q);
-    assert.ok(Date.now() - t < 3000, `lint took ${Date.now() - t} ms on ${q.length} chars`);
+    // A guard against super-linear blowup, not a benchmark: about 0.3 s on a laptop, and over
+    // 3 s on a shared CI runner while the other suites run in parallel. Quadratic behaviour on
+    // inputs this size takes minutes, so the margin still catches it.
+    assert.ok(Date.now() - t < 15000, `lint took ${Date.now() - t} ms on ${q.length} chars`);
   }
 });

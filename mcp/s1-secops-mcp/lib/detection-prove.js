@@ -1,5 +1,5 @@
 /**
- * detection_prove (1.7.4): detection-lab's L9 alert proof as one tool call.
+ * detection_prove: detection-lab's L9 alert proof as one tool call.
  *
  * The protocol is detection-lab/references/prove-it-fires.md, with the timings in
  * detection-lab/references/platform-facts.md and the constants in

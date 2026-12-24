@@ -300,6 +300,12 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 
   The full list is in [`docker/README.md`](../../../mcp/docker/README.md#build-locally).
 
+- **Remote edition image smoke tests:** `mcp/docker/smoke-test-http.sh <image> --expect-version 1.7.5 [--reports]` starts the `-http` or `-http-reports` image and runs 17 checks over HTTP, with no tenant:
+  - H01 to H05: non-root user and version label, `/healthz`, 401 with no key or a wrong key, the server version on `initialize`;
+  - H06 to H09: a read key lists 43 tools and a write key 77 (no threat-intel keys), and a write tool is refused for the read key;
+  - H10 to H12, H14: the 50 allowlisted skill scripts are listed, one runs in the sandbox, the endpoint search works, and the four report scripts are available only on the reports image;
+  - H13 and H15: a body over 1 MiB gets 413, and the container stops promptly.
+
 
 ### Remote edition
 

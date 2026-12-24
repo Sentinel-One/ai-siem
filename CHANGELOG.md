@@ -7,24 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added - s1-secops-mcp 1.7.5: remote edition and self-hosting kits
+
+### Added - s1-secops-mcp 1.7.5 and s1-secops-skills plugin 1.4.14: remote edition, checks before a save, GitHub Copilot and AWS Quick
 
 - s1-secops-mcp: a remote edition over Streamable HTTP for MCP clients that connect over the network, such as Microsoft Copilot Studio and VS Code. Bearer or Microsoft Entra ID sign-in, read-only by default, a write tier for the callers you name, results returned in the response, and a hash-chained OCSF audit trail to the Data Lake. Images `sentinelone/secops-mcps:1.7.5-http` and `1.7.5-http-reports`.
 - Remote-only tools for clients that cannot run the skills' Python: `skill_script_run` (50 allowlisted offline scripts in a sandbox), `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action` and `sdl_dashboard_check`.
 - Self-hosting: `mcp/deploy` kits for AWS, Azure and Google Cloud (deploy, check, remove), `mcp/remote` installers for macOS, Linux and Windows, and a reverse proxy guide.
-- Supported clients: [clients.md](plugins/s1-secops-skills/docs/clients.md) gives a quick start for Claude, GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick; the README and guides cover every client.
-- Guides: [remote-server.md](plugins/s1-secops-skills/docs/remote-server.md), [self-hosting-cloud.md](plugins/s1-secops-skills/docs/self-hosting-cloud.md), [copilot.md](plugins/s1-secops-skills/docs/copilot.md).
-- Images: the local `1.7.5` image is unchanged in behaviour (77 tools); the remote images run on Chainguard Python 3.15 with no critical or high scanner finding.
-- Release notes: [s1-secops-skills 1.7.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.5.md).
-
-### Added - s1-secops-mcp 1.7.4 and s1-secops-skills plugin 1.4.14: checks before a save, detection_prove, GitHub Copilot and AWS Quick
-
 - s1-secops-mcp: saving a detection rule lints its PowerQuery bodies and checks the payload; saving a dashboard lints every panel and runs the dashboard checks; saving a parser runs the parser linter. A save that would break is refused with the fix, and nothing is rewritten. SDL config errors carry the server's reason, line and column.
-- s1-secops-mcp: new tools `powerquery_lint`, `sdl_parser_lint`, `sdl_dashboard_validate` and `detection_prove` (detection-lab's alert proof in one call, cleanup enforced in code), and a `summary` option on `powerquery_run`. 77 tools.
-- Launcher: `install --copilot`, `--vscode` and `--quick` for GitHub Copilot CLI, VS Code and AWS Quick.
-- Skills: client-neutral and self-contained; the plugin `dist/` carries `dist/copilot` and `dist/quick`. Install steps: [installation.md](plugins/s1-secops-skills/docs/installation.md#other-clients-github-copilot-and-aws-quick).
-- Image: base unchanged; no critical, high or medium finding in Docker Scout.
-- Release notes: [s1-secops-skills 1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md).
+- s1-secops-mcp: tools `powerquery_lint`, `sdl_parser_lint`, `sdl_dashboard_validate` and `detection_prove` (detection-lab's alert proof in one call, cleanup enforced in code), and a `summary` option on `powerquery_run`. 77 tools in the local image.
+- Clients: [clients.md](plugins/s1-secops-skills/docs/clients.md) gives a quick start for Claude, GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick. The launcher's `install --copilot`, `--vscode` and `--quick` write the server entry for each. The plugin `dist/` carries self-contained skill builds for Claude, Copilot (`dist/copilot`) and AWS Quick (`dist/quick`).
+- Guides: [remote-server.md](plugins/s1-secops-skills/docs/remote-server.md), [self-hosting-cloud.md](plugins/s1-secops-skills/docs/self-hosting-cloud.md), [copilot.md](plugins/s1-secops-skills/docs/copilot.md), [aws-quick.md](plugins/s1-secops-skills/docs/aws-quick.md).
+- Images: `1.7.5`, `1.7.5-http` and `1.7.5-http-reports` for linux/amd64 and linux/arm64, with no fixable critical or high scanner finding.
+- Release notes: [s1-secops-skills 1.7.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.5.md) and [1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md).
 
 ### Added - grades and a Suricata flow sample for the Zeek and Suricata OCSF transforms
 

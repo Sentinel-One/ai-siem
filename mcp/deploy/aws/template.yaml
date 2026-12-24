@@ -35,8 +35,8 @@ Parameters:
   ImageVariant:
     Type: String
     Default: default
-    AllowedValues: [default, reports, external]
-    Description: Which image deploy.sh built (default or reports), or external for an image given by --image. Recorded so a later run keeps it.
+    AllowedValues: [default, external]
+    Description: default for an image deploy.sh built, or external for an image given by --image. Recorded so a later run keeps it.
   CpuArchitecture:
     Type: String
     Default: X86_64
@@ -46,7 +46,7 @@ Parameters:
     Type: String
     Default: small
     AllowedValues: [small, medium]
-    Description: small is 0.5 vCPU and 1 GiB; medium is 1 vCPU and 2 GiB, for the reports image.
+    Description: small is 0.5 vCPU and 1 GiB; medium is 1 vCPU and 2 GiB.
   MaxReplicas:
     Type: Number
     Default: 3
@@ -281,6 +281,7 @@ Conditions:
   HasAuditWorm: !Not [!Equals [!Ref AuditWorm, none]]
   ExplicitBlockPublicAccess: !Equals [!Ref AuditWormBlockPublicAccess, 'true']
   AuditFailOpen: !Equals [!Ref AuditFailMode, open]
+  WriteOn: !Equals [!Ref ReadOnly, 'false']
 
 Resources:
   # Network: two public subnets in two zones. Tasks get a public IP to reach ECR, Secrets Manager
@@ -584,6 +585,8 @@ Resources:
       ContainerDefinitions:
         - Name: mcp
           Image: !Ref Image
+          # The image runs the stdio server by default; `serve` runs MCP over HTTP.
+          Command: [serve]
           Essential: true
           User: '65532:65532'
           ReadonlyRootFilesystem: !If [ReadonlyRoot, true, false]
@@ -618,6 +621,8 @@ Resources:
             - { Name: MCP_TRUST_PROXY, Value: 'true' }
             - { Name: MCP_AUTH, Value: !Ref AuthMode }
             - { Name: S1_READ_ONLY, Value: !Ref ReadOnly }
+            # The kit's write mode lets every accepted caller write (it sets no write keys or roles).
+            - !If [WriteOn, { Name: MCP_ALLOW_ALL_CALLERS_WRITE, Value: 'true' }, !Ref AWS::NoValue]
             - { Name: MCP_SKILL_SCRIPTS, Value: !Ref SkillScripts }
             - !If [HasScope, { Name: S1_SCOPE, Value: !Ref S1Scope }, !Ref AWS::NoValue]
             - !If [HasToolAllowlist, { Name: MCP_TOOLS, Value: !Ref ToolAllowlist }, !Ref AWS::NoValue]

@@ -35,13 +35,13 @@ find_source_root() {
   while :; do
     # Checked by the files the image copies from the root, so the mcp/ folder of an ai-siem
     # checkout (which has docker/ and s1-secops-mcp/ but no CLAUDE.md) is never taken for a root.
-    if [ -f "$d/docker/Dockerfile.http" ] && [ -f "$d/s1-secops-mcp/package.json" ] \
+    if [ -f "$d/docker/Dockerfile" ] && [ -f "$d/s1-secops-mcp/package.json" ] \
       && [ -f "$d/CLAUDE.md" ] && [ -f "$d/LICENSE" ]; then
       SRC_ROOT="$d"; SRC_LAYOUT=s1-secops-skills
       DOCKER_DIR=docker; MCP_DIR=s1-secops-mcp; SKILLS_DIR=.; PLUGIN_DIR=.
       return 0
     fi
-    if [ -f "$d/mcp/docker/Dockerfile.http" ] && [ -f "$d/mcp/s1-secops-mcp/package.json" ] \
+    if [ -f "$d/mcp/docker/Dockerfile" ] && [ -f "$d/mcp/s1-secops-mcp/package.json" ] \
       && [ -f "$d/plugins/s1-secops-skills/CLAUDE.md" ] && [ -f "$d/LICENSE" ]; then
       SRC_ROOT="$d"; SRC_LAYOUT=ai-siem
       DOCKER_DIR=mcp/docker; MCP_DIR=mcp/s1-secops-mcp
@@ -51,7 +51,7 @@ find_source_root() {
     [ "$d" != / ] || break
     d=$(dirname "$d")
   done
-  die "could not find the checkout to build from: no folder above $SCRIPT_DIR holds docker/Dockerfile.http (s1-secops-skills) or mcp/docker/Dockerfile.http (ai-siem)"
+  die "could not find the checkout to build from: no folder above $SCRIPT_DIR holds docker/Dockerfile (s1-secops-skills) or mcp/docker/Dockerfile (ai-siem)"
 }
 
 # The server version, from the MCP package's package.json. Call find_source_root first in the
@@ -68,26 +68,26 @@ source_version() {
 
 # The build arguments for the layout, the same on every build route.
 build_args() { # <version> <vcs-ref>
-  printf '%s\n' "MCP_DIR=$MCP_DIR" "SKILLS_DIR=$SKILLS_DIR" "PLUGIN_DIR=$PLUGIN_DIR" \
-    "DOCKER_DIR=$DOCKER_DIR" "IMAGE_VERSION=$1" "VCS_REF=$2"
+  printf '%s\n' "MCP_DIR=$MCP_DIR" "DOCKER_DIR=$DOCKER_DIR" "SKILLS_DIR=$SKILLS_DIR" "PLUGIN_DIR=$PLUGIN_DIR" \
+    "IMAGE_VERSION=$1" "VCS_REF=$2"
 }
 
 # What the build context may hold, and nothing else. Uploads (Cloud Build, az acr build) and local
-# builds alike get a copy of the checkout with only the paths Dockerfile.http copies, read from its
+# builds alike get a copy of the checkout with only the paths Dockerfile copies, read from its
 # COPY lines, minus tests, evals, build output, caches, version control and anything that looks
 # like a certificate, a key or a local secret. Cloud uploads do not read the repository's
-# Dockerfile.http.dockerignore, so this copy is their allow-list.
+# Dockerfile.dockerignore, so this copy is their allow-list.
 STAGE_PRUNE_DIRS=(tests evals dist node_modules __pycache__ .git .github .venv .pytest_cache certs .certs)
 STAGE_SKIP_FILES=(.DS_Store '*.pem' '*.key' '*.crt' '*.csr' '*.p12' '*.pfx' '*.jks' .env '.env.*' '*.env'
   '*.tfvars' '*.tfstate' '*credentials*.json' 'service-account*.json' '*.log' '*.swp')
 
 stage_build_context() { # <empty folder>
   local dest="$1" dockerfile line p rel n=0 words
-  # The COPY sources as they are written in Dockerfile.http.
+  # The COPY sources as they are written in Dockerfile.
   # shellcheck disable=SC2016  # literal text from the Dockerfile, not expansions
   local t_mcp='${MCP_DIR}/' t_skills='${SKILLS_DIR}/' t_plugin='${PLUGIN_DIR}/' t_docker='${DOCKER_DIR}/'
   find_source_root
-  dockerfile="$DOCKER_DIR/Dockerfile.http"
+  dockerfile="$DOCKER_DIR/Dockerfile"
   local paths=("$dockerfile" LICENSE)
   while IFS= read -r line; do
     case "$line" in COPY\ *) ;; *) continue ;; esac
@@ -102,7 +102,7 @@ stage_build_context() { # <empty folder>
         *) continue ;;
       esac
       rel="${rel#./}"; rel="${rel%/}"
-      [ -e "$SRC_ROOT/$rel" ] || die "Dockerfile.http copies $rel, which is not in $SRC_ROOT"
+      [ -e "$SRC_ROOT/$rel" ] || die "Dockerfile copies $rel, which is not in $SRC_ROOT"
       paths+=("$rel")
       n=$((n + 1))
     done
@@ -120,7 +120,7 @@ stage_build_context() { # <empty folder>
 
   # The same exclusions for the builder, should anything have slipped through.
   {
-    printf '# Written by deploy.sh: the build context holds only what Dockerfile.http copies.\n'
+    printf '# Written by deploy.sh: the build context holds only what Dockerfile copies.\n'
     for w in "${STAGE_PRUNE_DIRS[@]}" "${STAGE_SKIP_FILES[@]}"; do printf '**/%s\n' "$w"; done
   } >"$dest/.dockerignore"
   printf 'Build context (%s layout): %s files from %s\n' "$SRC_LAYOUT" \
@@ -154,7 +154,6 @@ Options:
   --allowed-cidr CIDR       IPv4 range allowed to reach the load balancer (default 0.0.0.0/0)
   --size SIZE               small (0.5 vCPU, 1 GiB; default) or medium (1 vCPU, 2 GiB)
   --max-replicas N          Scale out on CPU up to N tasks (default 3; 1 turns scaling off)
-  --reports | --no-reports  Build the reports image (document libraries); size defaults to medium
   --image URI@sha256:...    Deploy this image instead of building one; later runs keep it
   --build                   Build from this checkout even if the stack runs an image given by --image
   --auth MODE               bearer (default) or entra
@@ -223,7 +222,6 @@ SCHEME=""
 ALLOWED_CIDR=""
 SIZE=""
 MAX_REPLICAS=""
-REPORTS=""
 IMAGE=""
 BUILD=false
 AUTH=""
@@ -287,8 +285,6 @@ while [ "$#" -gt 0 ]; do
     --allowed-cidr) need_value "$@"; ALLOWED_CIDR="$2"; mark cidr; shift ;;
     --size) need_value "$@"; SIZE="$2"; mark size; shift ;;
     --max-replicas) need_value "$@"; MAX_REPLICAS="$2"; mark replicas; shift ;;
-    --reports) REPORTS=true; mark reports ;;
-    --no-reports) REPORTS=false; mark reports ;;
     --image) need_value "$@"; IMAGE="$2"; mark image; shift ;;
     --build) BUILD=true ;;
     --auth) need_value "$@"; AUTH="$2"; mark auth; shift ;;
@@ -752,21 +748,10 @@ resolve_settings() {
 
   local variant
   variant="$(prev ImageVariant)"
-  if ! given reports; then
-    if [ "$variant" = reports ]; then REPORTS=true; else REPORTS=false; fi
-  fi
   if ! given size; then
-    if has_prev ContainerSize; then
-      SIZE="$(prev ContainerSize)"
-      if $REPORTS && [ "$SIZE" = small ] && given reports; then
-        SIZE=medium
-        note "The reports image needs more memory: size medium (pass --size small to keep small)."
-      fi
-    elif $REPORTS; then SIZE=medium; else SIZE=small; fi
+    if has_prev ContainerSize; then SIZE="$(prev ContainerSize)"; else SIZE=small; fi
   fi
   if ! given image && ! $BUILD && [ "$variant" = external ]; then
-    ! given reports || ! $REPORTS \
-      || die "the stack runs an image given with --image, so --reports has no effect. Add --build to build the reports image from this checkout"
     IMAGE="$(prev Image)"
     note "Keeping the image the stack runs ($IMAGE). Pass --build to build from this checkout instead."
   fi
@@ -1039,12 +1024,11 @@ cmd_up() {
       --lifecycle-policy-text "file://$policy" --query repositoryName --output text >/dev/null \
       || die "could not set the lifecycle policy on the ECR repository $NAME"
 
-    local version tag target digest vcs_ref arg bargs=()
+    local version tag digest vcs_ref arg bargs=()
     find_source_root
     version="$(source_version)"
-    target=default; tag="$version"
-    if $REPORTS; then target=reports; tag="$version-reports"; fi
-    variant="$target"
+    tag="$version"
+    variant=default
     vcs_ref="$(git -C "$SRC_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
     while IFS= read -r arg; do bargs+=(--build-arg "$arg"); done <<EOF
 $(build_args "$version" "$vcs_ref")
@@ -1053,7 +1037,7 @@ EOF
     mkdir "$STAGE"
     stage_build_context "$STAGE"
     ecr_login "${repo_uri%%/*}"
-    run docker buildx build --platform linux/amd64 -f "$STAGE/$DOCKER_DIR/Dockerfile.http" --target "$target" \
+    run docker buildx build --platform linux/amd64 -f "$STAGE/$DOCKER_DIR/Dockerfile" \
       "${bargs[@]}" --provenance=false -t "$repo_uri:$tag" --push "$STAGE" \
       || die "the image build or push failed (see the error above)"
     digest="$(read_cmd "sha256:<digest>" aws "${R[@]}" ecr describe-images --repository-name "$NAME" \
@@ -1379,6 +1363,9 @@ named_worm_buckets() {
     case "$b" in None|null|'') continue ;; esac
     loc="$(read_checked "$REGION" aws "${R[@]}" s3api get-bucket-location --bucket "$b" \
       --query LocationConstraint --output text)" || return 1
+    # No answer means the bucket is already deleted: S3 lists a deleted bucket for a short while.
+    # us-east-1 answers "None", so an empty answer is never that region.
+    [ -n "$loc" ] || { note "s3://$b no longer exists, skipping it."; continue; }
     loc="$(empty_none "$loc")"
     [ -n "$loc" ] || loc=us-east-1
     [ "$loc" = EU ] && loc=eu-west-1
@@ -1423,6 +1410,8 @@ handle_audit_worm() {
       continue
     fi
     counts="$(bucket_counts "$b")" || { note "Could not read the contents of s3://$b, so it is kept."; rc=1; continue; }
+    # No answer means the bucket was deleted since it was listed.
+    [ -n "$counts" ] || { note "s3://$b no longer exists, skipping it."; continue; }
     if [ "$counts" != "0 0" ]; then
       note "Keeping s3://$b: a write-once bucket from a stack that is gone (for example one that rolled back) that still holds"
       note "  object versions or delete markers. It is not deleted by name; check it with: aws s3api list-object-versions --bucket $b --region $REGION --max-items 5"

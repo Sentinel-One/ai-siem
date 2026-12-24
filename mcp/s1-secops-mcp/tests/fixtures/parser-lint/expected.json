@@ -134,6 +134,12 @@
    "severity": "ERROR",
    "title": "[] in a mapping predicate",
    "ref": "SKILL.md: mappings block rules"
+  },
+  {
+   "id": "R23",
+   "severity": "ERROR",
+   "title": "unknown pattern name in a field matcher",
+   "ref": "references/syntax.md: Field-matcher syntax"
   }
  ],
  "cases": [
@@ -1964,6 +1970,62 @@
    "id": "test_lint_parser.CASES.R22.good",
    "source": "sdl-log-parser/tests/test_lint_parser.py",
    "text": "{ attributes: { \"dataSource.name\": \"X\", \"dataSource.vendor\": \"V\", \"dataSource.category\": \"security\", \"metadata.version\": \"1.0.0\" }, mappings: { version: 1, mappings: [{ predicate: \"rules[0].action = *\", transformations: [] }] } }",
+   "runs": [
+    {
+     "opts": {
+      "new": false
+     },
+     "findings": []
+    },
+    {
+     "opts": {
+      "new": true
+     },
+     "findings": []
+    }
+   ]
+  },
+  {
+   "id": "test_lint_parser.CASES.R23.bad",
+   "source": "sdl-log-parser/tests/test_lint_parser.py",
+   "text": "{ attributes: { \"dataSource.name\": \"X\", \"dataSource.vendor\": \"V\", \"dataSource.category\": \"security\", \"metadata.version\": \"1.0.0\" }, formats: [{ format: \"$timestamp=timestamp$ $msg=quotable$\" }] }",
+   "runs": [
+    {
+     "opts": {
+      "new": false
+     },
+     "findings": [
+      {
+       "rule": "R23",
+       "severity": "ERROR",
+       "path": "formats[0].format",
+       "line": 1,
+       "message": "unknown pattern `timestamp` in `$timestamp=timestamp$`. Define it under `patterns:` or use a predefined pattern (digits, number, alphanumeric, identifier, quotable, quotableNoEscape, quoteOrSpace, quoteOrSpaceNoEscape, json).",
+       "ref": "references/syntax.md: Field-matcher syntax"
+      }
+     ]
+    },
+    {
+     "opts": {
+      "new": true
+     },
+     "findings": [
+      {
+       "rule": "R23",
+       "severity": "ERROR",
+       "path": "formats[0].format",
+       "line": 1,
+       "message": "unknown pattern `timestamp` in `$timestamp=timestamp$`. Define it under `patterns:` or use a predefined pattern (digits, number, alphanumeric, identifier, quotable, quotableNoEscape, quoteOrSpace, quoteOrSpaceNoEscape, json).",
+       "ref": "references/syntax.md: Field-matcher syntax"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_lint_parser.CASES.R23.good",
+   "source": "sdl-log-parser/tests/test_lint_parser.py",
+   "text": "{ attributes: { \"dataSource.name\": \"X\", \"dataSource.vendor\": \"V\", \"dataSource.category\": \"security\", \"metadata.version\": \"1.0.0\" }, patterns: { timestamp: \"\\\\S+\" }, formats: [{ format: \"$timestamp=timestamp$ $msg=quotable$\" }] }",
    "runs": [
     {
      "opts": {

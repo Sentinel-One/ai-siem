@@ -20,7 +20,6 @@ import { hasS1Creds } from '../../lib/credentials.js';
 import { redact } from '../../lib/redact.js';
 import { AuthError, createAuthenticator, protectedResourceMetadata, subjectLabel } from './auth.js';
 import { REFUSAL_TEXT } from './audit.js';
-import { callExtraTool, EXTRA_TOOL_NAMES, extraTools } from './skill-tools.js';
 import {
   remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HIDDEN, REMOTE_INSTRUCTIONS_READONLY, REMOTE_INSTRUCTIONS_WRITE,
 } from './remote-policy.js';
@@ -61,13 +60,6 @@ export function createToolFilter(cfg) {
   };
 }
 
-/** The tools this front end adds (skill scripts), as this config lists them. */
-export function listedExtraTools(cfg, env = process.env) {
-  if (!cfg.skillScripts) return [];
-  const allow = new Set(cfg.toolAllowlist);
-  return extraTools(env).filter(t => !allow.size || allow.has(t.name));
-}
-
 /**
  * How a JSON-RPC message is recorded in the audit trail: the tool, whether the server offers it,
  * its access class and whether this call writes. Exported for tests.
@@ -78,9 +70,6 @@ export function classifyCall(cfg, method, params, env = process.env, { canWrite 
   }
   const tool = typeof params?.name === 'string' ? params.name : '';
   const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-  if (EXTRA_TOOL_NAMES.has(tool)) {
-    return { tool, visible: listedExtraTools(cfg, env).some(t => t.name === tool), access: 'offline', writes: false, args: params?.arguments };
-  }
   const visible = Boolean(tool) && createToolFilter(cfg)(tool, { canWrite: true }) && accessOf(tool) !== 'unclassified';
   // A caller without write is refused before the call runs (write_refused), so no intent to write
   // is recorded for it and it never waits on the audit acknowledgement.
@@ -113,22 +102,10 @@ export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env 
       const res = await inner(method, params, id);
       if (res?.result?.tools) {
         res.result.tools = res.result.tools
-          .filter(t => visible(t.name, { canWrite }) && !EXTRA_TOOL_NAMES.has(t.name))
-          .map(t => ({ ...t, inputSchema: remoteSchema(t.name, t.inputSchema) }))
-          .concat(listedExtraTools(cfg, env));
+          .filter(t => visible(t.name, { canWrite }))
+          .map(t => ({ ...t, inputSchema: remoteSchema(t.name, t.inputSchema) }));
       }
       return res;
-    }
-    if (method === 'tools/call' && typeof params?.name === 'string' && EXTRA_TOOL_NAMES.has(params.name)) {
-      // Skill scripts: offline and sandboxed, so not subject to the read-only gate.
-      const name = params.name;
-      if (!listedExtraTools(cfg, env).some(t => t.name === name)) { ctx.outcome = 'tool_not_found'; return rpcError(id, -32602, `Tool not found: ${name}`); }
-      const result = await callExtraTool(name, params?.arguments || {}, { env });
-      for (const c of result.content) {
-        if (c.type === 'text') c.text = redact(c.text);
-        else if (c.type === 'resource' && typeof c.resource?.text === 'string') c.resource.text = redact(c.resource.text);
-      }
-      return { jsonrpc: '2.0', id, result };
     }
     if (method === 'tools/call') {
       const name = params?.name;

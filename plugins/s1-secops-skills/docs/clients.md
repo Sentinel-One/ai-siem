@@ -126,7 +126,7 @@ Microsoft Entra ID sign-in, read-only by default, and an audit record for every 
 | Where | How | Guide |
 |---|---|---|
 | AWS, Azure or Google Cloud | `deploy/<cloud>/deploy.sh up` | [Cloud self-hosting](self-hosting-cloud.md) |
-| Your own reverse proxy | `sentinelone/secops-mcps:1.7.5-http` behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
+| Your own reverse proxy | `sentinelone/secops-mcps:1.7.7` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
 | Your machine (macOS, Linux, Windows) | One-line or double-click installer | [Local install](remote-install.md) |
 
 Overview, configuration and security: [Remote edition](remote-server.md).
@@ -137,3 +137,9 @@ The plugin's `dist/` folder carries a build for each client
 ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)):
 the Claude `.plugin` and `.skill` files, `dist/copilot/` for GitHub Copilot and Copilot Studio, and
 `dist/quick/` for AWS Quick. Every skill is self-contained, so each one installs on its own.
+
+## Trademarks
+
+Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, GitHub and the names of the clients on this
+page are trademarks of their respective owners. They are used only to identify the clients these
+tools work with; no affiliation with or endorsement by those owners is implied.

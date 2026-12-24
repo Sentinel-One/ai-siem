@@ -101,6 +101,9 @@ CASES: dict[str, tuple[str, str]] = {
               'transformations: [] }] }'),
             P('mappings: { version: 1, mappings: [{ predicate: "rules[0].action = *", '
               'transformations: [] }] }')),
+    # R23: putFile 400 'Unknown pattern "timestamp"' when the name is not defined.
+    "R23": (P('formats: [{ format: "$timestamp=timestamp$ $msg=quotable$" }]'),
+            P('patterns: { timestamp: "\\\\S+" }, formats: [{ format: "$timestamp=timestamp$ $msg=quotable$" }]')),
 }
 
 

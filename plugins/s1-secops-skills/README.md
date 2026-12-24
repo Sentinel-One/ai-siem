@@ -23,7 +23,7 @@ senior analyst's method to every request.
 >   wrong. Review them before you act on them or deploy them.
 > - **Your data goes to your AI client.** Tool results, including tenant data, are sent to the
 >   AI client and model you use. Your organisation's AI policy applies.
-> - **Credentials stay in the OS keychain**, never in a file or an MCP client config. See
+> - **Credentials stay in the OS keychain** on your machine, never in a file or an MCP client config. A self-hosted remote server reads them from its secret store. See
 >   [docs/credentials.md](./docs/credentials.md).
 > - **Licence and third-party terms.** AGPL-3.0 ([LICENSE](../../LICENSE)). VirusTotal and Shodan
 >   lookups follow those services' terms ([THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)).
@@ -120,3 +120,10 @@ More prompts by use case: [docs/example-prompts.md](./docs/example-prompts.md).
 ## Contributing
 
 See [CONTRIBUTING.md](../../CONTRIBUTING.md) for how to open issues and pull requests.
+
+## Trademarks
+
+Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, GitHub and other product names are
+trademarks of their respective owners. They are used here only to identify the platforms these
+tools work with; no affiliation with or endorsement by those owners is implied. See
+[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

@@ -52,11 +52,12 @@ What the image you are running contains is printed by `docker run --rm sentinelo
 
 | Component | Version / source | License | Copyright | Location in the image |
 |---|---|---|---|---|
-| s1-secops-mcp | This repository, `s1-secops-mcp/`. No runtime dependencies. | GNU AGPL-3.0 | SentinelOne, Inc. and contributors | `/opt/s1-secops-mcp/` (license: `/opt/s1-secops-mcp/LICENSE`) |
-| Node.js runtime | `gcr.io/distroless/nodejs24-debian13` base image, pinned digest | MIT and bundled third-party licenses (<https://github.com/nodejs/node/blob/v24.x/LICENSE>) | Node.js contributors | `/nodejs/` |
-| Debian packages | From the distroless base: base-files, ca-certificates, glibc (libc6), libgcc, libstdc++, media-types, netbase, tzdata | Various (GPL, LGPL, MIT, MPL-2.0 for the CA bundle, public domain for tzdata, and others) | Their respective authors | `/usr/share/doc/<package>/copyright` |
+| s1-secops-mcp | This repository, `s1-secops-mcp/`. No runtime dependencies. | GNU AGPL-3.0 | SentinelOne, Inc. and contributors | `/app/s1-secops-mcp/` (license: `/usr/share/doc/secops-mcps/LICENSE`) |
+| Node.js runtime | Copied from the `gcr.io/distroless/nodejs24-debian13` image, pinned digest | MIT and bundled third-party licenses (<https://github.com/nodejs/node/blob/v24.x/LICENSE>) | Node.js contributors | `/nodejs/` |
+| Python runtime | `cgr.dev/chainguard/python` base image, pinned digest | PSF-2.0 | Python Software Foundation | `/usr/bin/python3` and its standard library |
+| Wolfi packages | From the Chainguard base: glibc, libgcc, libstdc++, OpenSSL, zlib, the CA certificate bundle, and the libraries Python uses (among them expat, libffi, mpdecimal, sqlite, xz, bzip2, readline, ncurses, gdbm) | Various (LGPL-2.1-or-later for glibc, GPL-3.0-or-later with the GCC runtime exception for libgcc and libstdc++, Apache-2.0 for OpenSSL, MPL-2.0 and MIT for the CA bundle and zlib, and others) | Their respective authors | Recorded per package in the SBOM below |
 
-The image is distroless: it has no shell and no package manager. Four base packages that Node never loads (libssl3t64, zlib1g, libzstd1, libgomp1) are removed at build time, because Node compiles in its own OpenSSL and zlib.
+The image has no shell and no package manager. Node runs the server; Python runs the skills' audited offline scripts in a sandbox.
 
 A complete, machine-readable inventory of every package in the image, with its version and declared license, is attached to each published image as an SPDX SBOM attestation:
 
@@ -66,7 +67,7 @@ docker buildx imagetools inspect sentinelone/secops-mcps:<version> --format '{{ 
 
 ### 2.1 Source code availability (AGPL-3.0)
 
-s1-secops-mcp is licensed under the GNU Affero General Public License v3.0. Its complete corresponding source is published in the public SentinelOne AI SIEM repository at <https://github.com/Sentinel-One/ai-siem/tree/main/mcp/s1-secops-mcp>, with the release matching the version printed by the image's `versions` command. The full license text is in `LICENSE` at the root of that repository and at `/opt/s1-secops-mcp/LICENSE` in the image.
+s1-secops-mcp is licensed under the GNU Affero General Public License v3.0. Its complete corresponding source is published in the public SentinelOne AI SIEM repository at <https://github.com/Sentinel-One/ai-siem/tree/main/mcp/s1-secops-mcp>, with the release matching the version printed by the image's `versions` command. The full license text is in `LICENSE` at the root of that repository and at `/usr/share/doc/secops-mcps/LICENSE` in the image.
 
 ### 2.2 Content in the s1-secops-skills plugin
 
@@ -80,7 +81,7 @@ s1-secops-mcp is licensed under the GNU Affero General Public License v3.0. Its 
 
 ### 3.1 s1-secops-mcp
 
-GNU Affero General Public License, version 3. See `LICENSE` at the repository root or `/opt/s1-secops-mcp/LICENSE` in the image.
+GNU Affero General Public License, version 3. See `LICENSE` at the repository root or `/usr/share/doc/secops-mcps/LICENSE` in the image.
 
 ### 3.2 Node.js and Debian packages
 

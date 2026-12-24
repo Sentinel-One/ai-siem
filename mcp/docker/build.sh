@@ -6,15 +6,13 @@
 #   docker/build.sh                   # local single-arch build, tag secops-mcps:<version>
 #   PUSH=true docker/build.sh         # multi-arch build + push to Docker Hub
 #   TAG=dev docker/build.sh           # override tag
-#   BASE_IMAGE=<ref@digest> docker/build.sh  # override the base image pin
-#   EDITION=http docker/build.sh      # remote edition (Streamable HTTP), tag <version>-http
-#   EDITION=http-reports docker/build.sh  # remote edition with document libraries, tag <version>-http-reports
-#   EDITION=all docker/build.sh       # all three images
+#   PLATFORM=linux/amd64 docker/build.sh   # local build for another platform (emulated)
+#   PYTHON_IMAGE=<ref@digest> NODE_IMAGE=<ref@digest> docker/build.sh  # override the base pins
 #
-# From 1.6.0 the image carries one server, s1-secops-mcp, COPYed from this working
-# tree, on a distroless Node 24 base. Purple AI, VirusTotal and Shodan are built-in
-# tools of that server; there are no third-party MCP sources to pin. The image has
-# no shell, no package manager and no npm.
+# One image: s1-secops-mcp, COPYed from this working tree with the skills, on Chainguard
+# Python with the Node 24 runtime copied in. It runs the server on stdio by default and over
+# MCP Streamable HTTP with the `serve` command. Purple AI, VirusTotal and Shodan are built-in
+# tools of that server. The image has no shell, no package manager and no npm.
 #
 set -euo pipefail
 
@@ -22,25 +20,26 @@ set -euo pipefail
 # commit you are building. S1_MCP_VERSION below is therefore a LABEL, not an
 # install target: keep it equal to the version in s1-secops-mcp/package.json so
 # the image label does not lie about what it carries.
-S1_MCP_VERSION="${S1_MCP_VERSION:-1.7.5}"
+S1_MCP_VERSION="${S1_MCP_VERSION:-1.7.7}"
 
-# ── Base image ───────────────────────────────────────────────────────────────
-# Distroless Node 24 (Debian 13), pinned by index digest so a rebuild cannot
-# silently pick up different bytes. Chosen in 1.6.0 for the smallest attack
-# surface. With the four base packages Node never loads removed at build time
-# (see the Dockerfile), the 1.6.0 image scanned at 12 packages, 0 critical,
-# 0 high, 0 medium and 7 low (disputed glibc entries with no fix) in Docker Scout
-# on 2026-11-05, against 397 packages and 4 high / 3 medium / 23 low for the
-# 1.5.7 image on node:24-trixie-slim. The image's setup step asserts Node 24.
-# To move to a newer build: `docker buildx imagetools inspect
-# gcr.io/distroless/nodejs24-debian13:latest`, copy the index digest here and
-# into any release pipeline that keeps its own copy.
-# Resolved 2026-12-11: Node v24.24.0.
-BASE_IMAGE="${BASE_IMAGE:-gcr.io/distroless/nodejs24-debian13@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55}"
+# ── Base images ──────────────────────────────────────────────────────────────
+# Both pinned by index digest so a rebuild cannot silently pick up different bytes.
+# Chainguard Python is the runtime base (no shell, no package manager, packages patched
+# ahead of Debian's); the Node 24 runtime is copied in from distroless Node, and the
+# image's setup step asserts Node 24. To move to newer builds:
+#   docker buildx imagetools inspect cgr.dev/chainguard/python:latest
+#   docker buildx imagetools inspect gcr.io/distroless/nodejs24-debian13:latest
+# copy each index digest here and into any release pipeline that keeps its own copy.
+PYTHON_IMAGE="${PYTHON_IMAGE:-cgr.dev/chainguard/python@sha256:e4f5806c31dcca9ad007ed4a938c2631db164e0e8947a20e086607ca772c668f}"
+NODE_IMAGE="${NODE_IMAGE:-gcr.io/distroless/nodejs24-debian13@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55}"
 
-case "${BASE_IMAGE}" in
+case "${PYTHON_IMAGE}" in
+  cgr.dev/chainguard/python*@sha256:*) ;;
+  *) echo "error: PYTHON_IMAGE must be cgr.dev/chainguard/python pinned by digest, got '${PYTHON_IMAGE}'." >&2; exit 1 ;;
+esac
+case "${NODE_IMAGE}" in
   gcr.io/distroless/nodejs24-*@sha256:*) ;;
-  *) echo "error: BASE_IMAGE must be gcr.io/distroless/nodejs24-* pinned by digest, got '${BASE_IMAGE}'." >&2; exit 1 ;;
+  *) echo "error: NODE_IMAGE must be gcr.io/distroless/nodejs24-* pinned by digest, got '${NODE_IMAGE}'." >&2; exit 1 ;;
 esac
 
 # ── Image version ────────────────────────────────────────────────────────────
@@ -55,23 +54,12 @@ esac
 #   docker run --rm <image> versions
 # (That replaces the old `--entrypoint npm <image> ls -g --depth=0`. There is
 # no npm in the image any more, so that command now fails with "not found".)
-IMAGE_VERSION="${IMAGE_VERSION:-1.7.5}"
+IMAGE_VERSION="${IMAGE_VERSION:-1.7.7}"
 
 # ── Image identity ───────────────────────────────────────────────────────────
 REGISTRY="${REGISTRY:-docker.io/sentinelone}"
 IMAGE_NAME="${IMAGE_NAME:-secops-mcps}"
 TAG="${TAG:-${IMAGE_VERSION}}"
-
-# ── Edition ──────────────────────────────────────────────────────────────────
-# stdio (default): docker/Dockerfile, tag <TAG>.
-# http: docker/Dockerfile.http target default, tag <TAG>-http.
-# http-reports: docker/Dockerfile.http target reports, tag <TAG>-http-reports.
-# all: the three above, in that order.
-EDITION="${EDITION:-stdio}"
-case "${EDITION}" in
-  stdio|http|http-reports|all) ;;
-  *) echo "error: EDITION must be stdio, http, http-reports or all, got '${EDITION}'." >&2; exit 1 ;;
-esac
 
 # ── Build options ────────────────────────────────────────────────────────────
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
@@ -84,11 +72,12 @@ cd "$REPO_ROOT"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 VCS_REF="$(git rev-parse --short HEAD)"
 
-echo "Image:         ${REGISTRY}/${IMAGE_NAME}:${TAG} (edition: ${EDITION})"
+echo "Image:         ${REGISTRY}/${IMAGE_NAME}:${TAG}"
 echo "Image version: ${IMAGE_VERSION}"
 echo "Platforms:     ${PLATFORMS}"
 echo "Server:        s1-secops-mcp, local source @ ${VCS_REF} (labelled ${S1_MCP_VERSION}); no npm registry"
-echo "Base image:    ${BASE_IMAGE}"
+echo "Base images:   ${PYTHON_IMAGE}
+               ${NODE_IMAGE} (Node runtime)"
 echo "Build date: ${BUILD_DATE}"
 echo "VCS ref:    ${VCS_REF}"
 echo
@@ -134,32 +123,18 @@ build_one() {
   if [ "${PUSH}" = "true" ]; then
     docker buildx build "${COMMON_ARGS[@]}" "$@" --tag "${ref}" --platform "${PLATFORMS}" --push .
   else
-    docker buildx build "${COMMON_ARGS[@]}" "$@" --tag "${ref}" --load .
+    docker buildx build "${COMMON_ARGS[@]}" "$@" ${PLATFORM:+--platform "$PLATFORM"} --tag "${ref}" --load .
   fi
 }
 
-BUILT=()
-if [ "${EDITION}" = "stdio" ] || [ "${EDITION}" = "all" ]; then
-  build_one "${REGISTRY}/${IMAGE_NAME}:${TAG}" --file docker/Dockerfile \
-    --build-arg "S1_MCP_VERSION=${S1_MCP_VERSION}" --build-arg "BASE_IMAGE=${BASE_IMAGE}"
-  BUILT+=("${REGISTRY}/${IMAGE_NAME}:${TAG}")
-fi
-if [ "${EDITION}" = "http" ] || [ "${EDITION}" = "all" ]; then
-  build_one "${REGISTRY}/${IMAGE_NAME}:${TAG}-http" --file docker/Dockerfile.http --target default
-  BUILT+=("${REGISTRY}/${IMAGE_NAME}:${TAG}-http")
-fi
-if [ "${EDITION}" = "http-reports" ] || [ "${EDITION}" = "all" ]; then
-  build_one "${REGISTRY}/${IMAGE_NAME}:${TAG}-http-reports" --file docker/Dockerfile.http --target reports
-  BUILT+=("${REGISTRY}/${IMAGE_NAME}:${TAG}-http-reports")
-fi
+REF="${REGISTRY}/${IMAGE_NAME}:${TAG}"
+build_one "${REF}" --file docker/Dockerfile \
+  --build-arg "S1_MCP_VERSION=${S1_MCP_VERSION}" \
+  --build-arg "PYTHON_IMAGE=${PYTHON_IMAGE}" --build-arg "NODE_IMAGE=${NODE_IMAGE}"
 
 if [ "${PUSH}" != "true" ]; then
   echo
-  echo "Smoke test:"
-  for ref in "${BUILT[@]}"; do
-    case "${ref}" in
-      *-http|*-http-reports) echo "  docker run --rm -p 8080:8080 ${ref}   # then GET http://localhost:8080/healthz" ;;
-      *) echo "  docker run -i --rm ${ref} help"; echo "  docker run -i --rm ${ref} versions" ;;
-    esac
-  done
+  echo "Smoke test:  docker/smoke-test.sh ${REF}"
+  echo "  docker run -i --rm ${REF} help"
+  echo "  docker run --rm -p 127.0.0.1:8080:8080 -e MCP_AUTH=none -e MCP_HOST=0.0.0.0 ${REF} serve   # then GET http://127.0.0.1:8080/healthz"
 fi

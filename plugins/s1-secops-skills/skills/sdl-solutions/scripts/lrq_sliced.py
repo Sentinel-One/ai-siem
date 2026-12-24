@@ -57,7 +57,7 @@ import urllib.request
 
 # Identifies requests from the s1-secops-skills plugin to the SentinelOne and SDL APIs.
 # tools/check_user_agent.py keeps the version equal to the plugin version.
-USER_AGENT = "s1-secops-skills/1.4.14"
+USER_AGENT = "s1-secops-skills/1.4.16"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scope_guard import (ScopeError, add_scope_argument, add_site_filter, resolve_scope,  # noqa: E402
                          is_account_access_refusal, site_token_fallback)

@@ -24,7 +24,6 @@ import { argsHmac, assertAuditValue, canonical, sha256hex, ZERO_HASH } from './a
 import { createHecSink } from './audit-hec.js';
 import { redact as vendorRedact } from '../../lib/redact.js';
 import { ALL_TOOLS } from '../../lib/server-core.js';
-import { TOOL_DEFS as SKILL_TOOL_DEFS } from './skill-tools.js';
 
 export const OCSF_VERSION = '1.10.0';
 const STDOUT_CAP = 32 * 1024 * 1024;
@@ -58,7 +57,7 @@ let schemaNames = null;
 function schemaArgNames(tool) {
   if (!schemaNames) {
     schemaNames = new Map();
-    for (const t of [...ALL_TOOLS, ...SKILL_TOOL_DEFS]) schemaNames.set(t.name, new Set(Object.keys(t.inputSchema?.properties || {})));
+    for (const t of ALL_TOOLS) schemaNames.set(t.name, new Set(Object.keys(t.inputSchema?.properties || {})));
   }
   return schemaNames.get(tool) || null;
 }

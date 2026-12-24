@@ -12,7 +12,6 @@ behind your own reverse proxy. The local (stdio) server is unchanged.
 |---|---|
 | `1.7.5` | The local server over stdio, for Claude, GitHub Copilot CLI, VS Code and AWS Quick |
 | `1.7.5-http` | The remote edition, with the skills' offline Python scripts |
-| `1.7.5-http-reports` | The remote edition plus the document libraries the report scripts use |
 
 ### Remote edition
 
@@ -28,7 +27,7 @@ behind your own reverse proxy. The local (stdio) server is unchanged.
 - **Skill scripts for remote clients.** `skill_script_run` runs any of the 50 allowlisted offline
   skill scripts in a Python sandbox, and `s1_api_search_endpoints`, `s1_api_describe_endpoint`,
   `ha_find_action` and `sdl_dashboard_check` call one script each with typed arguments. A remote
-  caller with write access sees 81 tools.
+  caller with write access sees 77 tools, or 81 with both threat-intelligence keys stored.
 - **Audit trail.** Every tool call is an OCSF record on standard output and, with a HEC key, in the
   Singularity Data Lake as `dataSource.name='SelfHosted SecOps MCP Audit Logs'`. Records are
   hash-chained, and `http/tools/audit-verify.mjs` checks the chain against the Data Lake copy
@@ -73,9 +72,8 @@ No change to how the skills behave. One example screenshot was removed from the 
 
 - **Local image:** the same distroless Node 24 base as 1.7.4. Docker Scout: 12 packages, 0
   critical, 0 high, 0 medium and 7 low (older disputed glibc entries with no fix).
-- **Remote images:** Chainguard Python 3.15 with the Node 24 runtime, both pinned by digest, no
-  shell or package manager, non-root. Trivy finds no critical or high finding in either; the
-  reports image has one medium in Pillow with no fixed version yet.
+- **Remote image:** Chainguard Python 3.15 with the Node 24 runtime, both pinned by digest, no
+  shell or package manager, non-root. Trivy finds no critical or high finding.
 - Every image passes the release gate: no fixable HIGH or CRITICAL.
 
 ### Upgrade

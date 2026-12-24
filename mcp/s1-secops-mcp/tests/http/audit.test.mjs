@@ -131,9 +131,9 @@ test('schema: OCSF 6003 records for read, write, conditional, list, initialize a
     const intents = recs.filter(r => r.metadata.event_code === 'rpc_intent');
     assert.deepEqual(intents.map(r => r.api.request.uid).sort(), ['5', '6', '7', '8']);
     for (const i of intents) { assert.equal(i.status_id, 0); assert.ok(i.metadata.sequence < byId(i.api.request.uid).metadata.sequence); }
-    // Skill-script tools are offline and never write.
+    // Skill-script tools are read tools and never write.
     const sc = loadConfig({ MCP_PORT: '1', MCP_AUTH: 'none' });
-    assert.deepEqual(['access', 'writes'].map(k => classifyCall(sc, 'tools/call', { name: 'skill_script_run', arguments: {} })[k]), ['offline', false]);
+    assert.deepEqual(['access', 'writes'].map(k => classifyCall(sc, 'tools/call', { name: 'skill_script_run', arguments: {} })[k]), ['read', false]);
     assert.equal(activityFor('tools/call', { writes: true, tool: 'hec_ingest' }), 1);
     assert.ok(verify(recs).ok);
   });

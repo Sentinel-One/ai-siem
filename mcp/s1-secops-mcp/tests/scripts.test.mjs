@@ -7,14 +7,22 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 process.env.S1_KEYCHAIN = 'off';
-const { runScript, allScripts, pythonSupport, toMcpContent, VENDOR } = await import('../../http/lib/script-runner.js');
-const { callExtraTool, extraTools, EXTRA_TOOL_NAMES } = await import('../../http/lib/skill-tools.js');
-const { loadConfig } = await import('../../http/lib/config.js');
-const { createRemoteDispatch } = await import('../../http/lib/mcp-http.js');
+const { runScript, allScripts, pythonSupport, toMcpContent, VENDOR } = await import('../lib/script-runner.js');
+const { tools: skillTools, skillScriptsAvailable } = await import('../tools/skills.js');
+const { dispatch, toolDefs } = await import('../lib/server-core.js');
+const { loadConfig } = await import('../http/lib/config.js');
+const { createRemoteDispatch } = await import('../http/lib/mcp-http.js');
+
+let callId = 0;
+/** tools/call through the shared dispatcher, as every client reaches a tool. */
+async function callTool(name, args) {
+  const res = await dispatch('tools/call', { name, arguments: args }, ++callId);
+  return res.error ? { isError: true, content: [{ type: 'text', text: res.error.message }] } : res.result;
+}
 
 const py = pythonSupport();
 const skip = py.available ? false : 'python3 3.10+ not available';
-const ROOT = resolve(import.meta.dirname, '../..');  // s1-secops-mcp
+const ROOT = resolve(import.meta.dirname, '..');  // s1-secops-mcp
 
 test('allowlist matches the source audit', { skip }, () => {
   const r = spawnSync(py.python, [join(ROOT, 'scripts/audit_scripts.py'), '--check-allowlist'], { encoding: 'utf8' });
@@ -34,7 +42,6 @@ test('no allowlisted script needs the network, native code or an unreviewed prog
 
 test('every allowlisted script starts in the sandbox (--help)', { skip, timeout: 300000 }, async () => {
   for (const s of allScripts()) {
-    if (s.needs === 'reports' && !py.reports) continue;
     const run = await runScript({ script: s.id, args: ['--help'] });
     assert.equal(run.exitCode, 0, `${s.id}: ${run.stderr.slice(-400)}`);
   }
@@ -128,11 +135,11 @@ test('time limit stops a script', { skip }, async () => {
 
 test('input validation', { skip }, async () => {
   for (const name of ['../x', '/etc/x', 'a/../../b', 'a\\b', '', 'a/b/c/d/e/f']) {
-    const r = await callExtraTool('skill_script_run', { script: 'detection-lab/dl_lint.py', files: [{ name, content: 'x' }] });
+    const r = await callTool('skill_script_run', { script: 'detection-lab/dl_lint.py', files: [{ name, content: 'x' }] });
     assert.equal(r.isError, true, name);
   }
-  assert.equal((await callExtraTool('skill_script_run', { script: 'mgmt-console-api/s1_client.py' })).isError, true);
-  assert.equal((await callExtraTool('skill_script_run', { script: 'detection-lab/dl_lint.py', args: 'x' })).isError, true);
+  assert.equal((await callTool('skill_script_run', { script: 'mgmt-console-api/s1_client.py' })).isError, true);
+  assert.equal((await callTool('skill_script_run', { script: 'detection-lab/dl_lint.py', args: 'x' })).isError, true);
 });
 
 test('a run that cannot make its work folder gives its slot back', { skip }, async () => {
@@ -142,33 +149,49 @@ test('a run that cannot make its work folder gives its slot back', { skip }, asy
   assert.equal(ok.exitCode, 0);
 });
 
-test('the parser linter is the native tool, not a remote script wrapper', () => {
-  assert.equal(EXTRA_TOOL_NAMES.has('sdl_parser_lint'), false);
+test('no allowlisted script needs a document or chart library', () => {
+  for (const s of allScripts()) assert.equal(s.needs, undefined, s.id);
 });
 
-test('typed tools return the scripts\' results', { skip }, async () => {
+test('reference tools answer natively, with no Python', async () => {
   const text = (r) => r.content[0].text;
-  let r = await callExtraTool('s1_api_search_endpoints', { query: 'disconnect', method: 'POST', limit: 5 });
+  let r = await callTool('s1_api_search_endpoints', { query: 'disconnect', method: 'POST', limit: 5 });
   assert.equal(r.isError, false); assert.match(text(r), /\/web\/api\/v2\.1\/agents\/actions\/disconnect/);
-  r = await callExtraTool('s1_api_describe_endpoint', { method: 'post', path: '/web/api/v2.1/agents/actions/disconnect' });
+  r = await callTool('s1_api_describe_endpoint', { method: 'post', path: '/web/api/v2.1/agents/actions/disconnect' });
   assert.equal(r.isError, false); assert.match(text(r), /"bodyFields"|"body"|filter/);
-  r = await callExtraTool('ha_find_action', { terms: ['isolate'], limit: 1 });
+  r = await callTool('ha_find_action', { terms: ['isolate'], limit: 1 });
   assert.equal(r.isError, false); assert.match(text(r), /public_action_id/);
-  r = await callExtraTool('sdl_dashboard_check', { dashboard: '{"graphs":[{"graphStyle":"markdown","content":"x"}]}' });
-  assert.equal(r.isError, false, 'findings are a result, not an error'); assert.match(text(r), /M01/);
+  r = await callTool('s1_api_describe_endpoint', { method: 'GET', path: '/web/api/v2.1/no-such-thing' });
+  assert.equal(r.isError, true);
 });
 
-test('remote dispatch lists the skill tools in read-only mode, honours MCP_TOOLS and MCP_SKILL_SCRIPTS', { skip }, async () => {
-  const list = async (env) => {
-    const d = createRemoteDispatch(loadConfig({ MCP_AUTH: 'none', ...env }), { inner: async () => ({ jsonrpc: '2.0', id: 1, result: { tools: [] } }) });
+test('both editions list the same skill tools; MCP_TOOLS and MCP_SKILL_SCRIPTS apply', { skip }, async () => {
+  const names = skillTools.map(t => t.name).sort();
+  assert.deepEqual(names, ['ha_find_action', 's1_api_describe_endpoint', 's1_api_search_endpoints', 'skill_script_run']);
+  const local = toolDefs().map(t => t.name);
+  for (const n of names) assert.ok(local.includes(n), `${n} listed by the shared server`);
+  const remote = async (env) => {
+    const d = createRemoteDispatch(loadConfig({ MCP_AUTH: 'none', ...env }));
     return (await d('tools/list', {}, 1)).result.tools.map(t => t.name);
   };
-  assert.deepEqual((await list({})).sort(), extraTools().map(t => t.name).sort());
-  assert.equal(extraTools().length, 5);
-  assert.deepEqual(await list({ MCP_TOOLS: 'ha_find_action' }), ['ha_find_action']);
-  assert.deepEqual(await list({ MCP_SKILL_SCRIPTS: 'false' }), []);
-  const d = createRemoteDispatch(loadConfig({ MCP_AUTH: 'none', MCP_SKILL_SCRIPTS: 'false' }));
-  assert.equal((await d('tools/call', { name: 'ha_find_action', arguments: {} }, 2)).error.code, -32602);
+  const r = await remote({});
+  for (const n of names) assert.ok(r.includes(n), `${n} listed remotely`);
+  assert.deepEqual(await remote({ MCP_TOOLS: 'ha_find_action' }), ['ha_find_action']);
+  const prev = process.env.MCP_SKILL_SCRIPTS;
+  process.env.MCP_SKILL_SCRIPTS = 'false';
+  try {
+    assert.equal(skillScriptsAvailable(), false);
+    assert.equal(toolDefs().some(t => t.name === 'skill_script_run'), false);
+    assert.equal((await callTool('skill_script_run', { script: 'list' })).isError, true);
+    assert.equal(toolDefs().some(t => t.name === 'ha_find_action'), true, 'reference tools do not need Python');
+  } finally {
+    if (prev === undefined) delete process.env.MCP_SKILL_SCRIPTS; else process.env.MCP_SKILL_SCRIPTS = prev;
+  }
+});
+
+test('skill_script_run returns the files a script writes through the shared dispatcher', { skip }, async () => {
+  const r = await callTool('skill_script_run', { script: 'list' });
+  assert.equal(r.isError, false); assert.match(r.content[0].text, /Skill scripts on this server/);
 });
 
 test('script ids map to skill files', () => {

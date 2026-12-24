@@ -1,6 +1,6 @@
 """Run one allowlisted skill script inside a Python audit-hook sandbox.
 
-Started by s1-secops-mcp/http/lib/script-runner.js as:
+Started by s1-secops-mcp/lib/script-runner.js as:
 
     python3 -I -B -X utf8 sandbox_boot.py <script.py> [args...]
 

@@ -3,350 +3,276 @@
  "scripts": [
   {
    "id": "detection-lab/dl_alerts.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_alerts.py",
    "startsScripts": false,
    "summary": "Native-alert noise: population, unique alerts, exclusion evaluation and pre/post rates."
   },
   {
    "id": "detection-lab/dl_bulk.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_bulk.py",
    "startsScripts": false,
    "summary": "Triage a batch of existing PowerQueries: dedupe them, name each one's role, and draft specs for the detections."
   },
   {
    "id": "detection-lab/dl_capmap.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_capmap.py",
    "startsScripts": false,
    "summary": "Capability map: one link table between registries that already exist, plus the mobile data-loss overlap helpers."
   },
   {
    "id": "detection-lab/dl_classify.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_classify.py",
    "startsScripts": false,
    "summary": "Choose the rule type for a detection spec, with a reason an analyst can read."
   },
   {
    "id": "detection-lab/dl_compare.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_compare.py",
    "startsScripts": false,
    "summary": "Compare grouped counts from a baseline and a candidate query, at the aggregate level only."
   },
   {
    "id": "detection-lab/dl_console.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_console.py",
    "startsScripts": false,
    "summary": "Contract between a SOC console and the Detection Intelligence Lab selector (dl-console-contract/1)."
   },
   {
    "id": "detection-lab/dl_enrich.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_enrich.py",
    "startsScripts": false,
    "summary": "Validate reusable enrichment specs, classify native support, and plan enrichment for an investigation type."
   },
   {
    "id": "detection-lab/dl_enrich_gws.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_enrich_gws.py",
    "startsScripts": false,
    "summary": "Enrich a Google Workspace sensitive-download detection into one investigation record."
   },
   {
    "id": "detection-lab/dl_evidence.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_evidence.py",
    "startsScripts": false,
    "summary": "A local evidence store, so a later session reuses what an earlier one proved instead of redoing it."
   },
   {
    "id": "detection-lab/dl_evidence_index.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_evidence_index.py",
    "startsScripts": false,
    "summary": "Recover a previously accepted monitor assessment from a local, hashed index."
   },
   {
    "id": "detection-lab/dl_intake.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_intake.py",
    "startsScripts": false,
    "summary": "Turn an external detection (detections.ai record, Sigma rule, any library record) into a dl-spec/1 draft."
   },
   {
    "id": "detection-lab/dl_iocs.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_iocs.py",
    "startsScripts": false,
    "summary": "Turn detections.ai intel-report indicators into SentinelOne Threat Intelligence IOCs, and watch for matches."
   },
   {
    "id": "detection-lab/dl_library.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_library.py",
    "startsScripts": false,
    "summary": "Query Library Rationalization: evaluate a canonical query library offline, in batches, and resumably."
   },
   {
    "id": "detection-lab/dl_lint.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_lint.py",
    "startsScripts": false,
    "summary": "Offline lint for a detection spec (dl-spec/1) or a bare PowerQuery."
   },
   {
    "id": "detection-lab/dl_mitre.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_mitre.py",
    "startsScripts": false,
    "summary": "Validate the ATT&CK mapping of a detection spec."
   },
   {
    "id": "detection-lab/dl_monitors.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_monitors.py",
    "startsScripts": false,
    "summary": "Turn SDL PowerQuery monitors (the /monitors config file) into dl-spec/1 drafts."
   },
   {
    "id": "detection-lab/dl_packet.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_packet.py",
    "startsScripts": false,
    "summary": "Render the review packet for a detection: design card, evidence ledger, five-way volume, readiness and certification."
   },
   {
    "id": "detection-lab/dl_payload.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_payload.py",
    "startsScripts": false,
    "summary": "Build and validate the cloud-detection rule payload for a detection spec."
   },
   {
    "id": "detection-lab/dl_placement.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_placement.py",
    "startsScripts": false,
    "summary": "Recommend where a detection's logic belongs, from its measured backtest."
   },
   {
    "id": "detection-lab/dl_plan.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_plan.py",
    "startsScripts": false,
    "summary": "Operationalization Planner: where should each canonical query live, and how should it improve?"
   },
   {
    "id": "detection-lab/dl_profile.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_profile.py",
    "startsScripts": false,
    "summary": "Validate reusable source profiles and evaluate cross-source evidence offline."
   },
   {
    "id": "detection-lab/dl_prove_plan.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_prove_plan.py",
    "startsScripts": false,
    "summary": "Plan and score the end-to-end proof that a detection raises a real UAM alert."
   },
   {
    "id": "detection-lab/dl_registry.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_registry.py",
    "startsScripts": false,
    "summary": "Telemetry registry and source advisors, built from tenant evidence files (offline, stdlib only)."
   },
   {
    "id": "detection-lab/dl_replay.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_replay.py",
    "startsScripts": false,
    "summary": "Offline replay: test a rule body on cached or synthetic events before spending tenant queries."
   },
   {
    "id": "detection-lab/dl_seed.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_seed.py",
    "startsScripts": false,
    "summary": "Generate the synthetic proof events for a detection spec, with negative twins."
   },
   {
    "id": "detection-lab/dl_select.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_select.py",
    "startsScripts": false,
    "summary": "Offline investigation capability selector. Reads the capability registry (dl_capmap.py registry) and one investigation context, and returns a small, ordered plan: which capability variants to run, with which canonical query, which parameter"
   },
   {
    "id": "detection-lab/dl_sources.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_sources.py",
    "startsScripts": false,
    "summary": "Find every source on a tenant and measure whether it can carry a rule (L2 source readiness)."
   },
   {
    "id": "detection-lab/dl_tune_gate.py",
-   "needs": "python",
    "path": "detection-lab/scripts/dl_tune_gate.py",
    "startsScripts": false,
    "summary": "Gate a proposed tuning change before it is made: an exclusion, a lookback or schedule change, a threshold, or a promotion (a monitor to an alerting rule, or an SDL monitor to a native rule)."
   },
   {
    "id": "detection-lab/pq_lint.py",
-   "needs": "python",
    "path": "detection-lab/scripts/pq_lint.py",
    "startsScripts": false,
    "summary": "pq_lint.py: offline lint for SentinelOne PowerQuery."
   },
   {
    "id": "hyperautomation/find_action.py",
-   "needs": "python",
    "path": "hyperautomation/scripts/find_action.py",
    "startsScripts": false,
    "summary": "Search the Hyperautomation action library and marketplace templates shipped with this skill."
   },
   {
-   "id": "mgmt-console-api/build_docx.py",
-   "needs": "reports",
-   "path": "mgmt-console-api/scripts/build_docx.py",
-   "startsScripts": false,
-   "summary": "Build a CTO-facing DOCX report from a data.json artefact."
-  },
-  {
-   "id": "mgmt-console-api/build_pptx.py",
-   "needs": "reports",
-   "path": "mgmt-console-api/scripts/build_pptx.py",
-   "startsScripts": false,
-   "summary": "Build a CTO-facing PPTX deck from a data.json artefact."
-  },
-  {
    "id": "mgmt-console-api/describe_endpoint.py",
-   "needs": "python",
    "path": "mgmt-console-api/scripts/describe_endpoint.py",
    "startsScripts": false,
    "summary": "Describe one Management Console API operation from the bundled swagger."
   },
   {
-   "id": "mgmt-console-api/render_charts.py",
-   "needs": "reports",
-   "path": "mgmt-console-api/scripts/render_charts.py",
-   "startsScripts": false,
-   "summary": "Render all charts for a data-source CTO report as PNG images."
-  },
-  {
    "id": "mgmt-console-api/search_endpoints.py",
-   "needs": "python",
    "path": "mgmt-console-api/scripts/search_endpoints.py",
    "startsScripts": false,
    "summary": "Search the endpoint index for matching operations."
   },
   {
    "id": "powerquery/pq_lint.py",
-   "needs": "python",
    "path": "powerquery/scripts/pq_lint.py",
    "startsScripts": false,
    "summary": "pq_lint.py: offline lint for SentinelOne PowerQuery."
   },
   {
    "id": "sdl-dashboard/panel_safety_check.py",
-   "needs": "python",
    "path": "sdl-dashboard/scripts/panel_safety_check.py",
    "startsScripts": false,
    "summary": "panel_safety_check.py: scan an SDL dashboard JSON for known-bad panel patterns before deploy."
   },
   {
-   "id": "sdl-dashboard/render_validation_pdf.py",
-   "needs": "reports",
-   "path": "sdl-dashboard/scripts/render_validation_pdf.py",
-   "startsScripts": false,
-   "summary": "render_validation_pdf.py: render a per-panel evidence JSON (produced by validate_dashboard.py) into a PDF report suitable for leadership distribution."
-  },
-  {
    "id": "sdl-log-parser/lint_parser.py",
-   "needs": "python",
    "path": "sdl-log-parser/scripts/lint_parser.py",
    "startsScripts": false,
    "summary": "Lint SDL log parser files offline, before deploying them."
   },
   {
    "id": "sdl-solutions/nd_agent_crosscheck.py",
-   "needs": "python",
    "path": "sdl-solutions/scripts/nd_agent_crosscheck.py",
    "startsScripts": false,
    "summary": "Check Network Discovery \"Missing EPP\" devices against the SentinelOne agent list."
   },
   {
    "id": "sdl-solutions/postmortem/build_report.py",
-   "needs": "python",
    "path": "sdl-solutions/scripts/postmortem/build_report.py",
    "startsScripts": false,
    "summary": "Publish guarded, customer-authored incident reports from local evidence."
   },
   {
    "id": "sdl-solutions/postmortem/gen_query_annex.py",
-   "needs": "python",
    "path": "sdl-solutions/scripts/postmortem/gen_query_annex.py",
    "startsScripts": false,
    "summary": "Write report/src/annex_queries.md from a local query log. No credentials required."
   },
   {
    "id": "sdl-solutions/postmortem/storyline_case.py",
-   "needs": "python",
    "path": "sdl-solutions/scripts/postmortem/storyline_case.py",
    "startsScripts": false,
    "summary": "Manage a private local case. Plans describe calls for the community s1-secops-mcp."
   },
   {
    "id": "sdl-solutions/render_mitre_watchdog.py",
-   "needs": "python",
    "path": "sdl-solutions/scripts/render_mitre_watchdog.py",
    "startsScripts": false,
    "summary": "Render the \"custom detection with MITRE mapping\" Hyperautomation watchdog."
   },
   {
    "id": "threat-hunter/cve_rank.py",
-   "needs": "python",
    "path": "threat-hunter/scripts/cve_rank.py",
    "startsScripts": false,
    "summary": "Rank the tenant's exploitable CVEs and map each to hunts. Standard library only, offline."
   },
   {
    "id": "threat-hunter/dfir_select.py",
-   "needs": "python",
    "path": "threat-hunter/scripts/dfir_select.py",
    "startsScripts": true,
    "summary": "Choose the Tier 2 DFIR queries for the entities that earned a deep look. Standard library only."
   },
   {
    "id": "threat-hunter/hunt_compile.py",
-   "needs": "python",
    "path": "threat-hunter/scripts/hunt_compile.py",
    "startsScripts": false,
    "summary": "Compile the threat-hunter library into bounded, read-only PowerQuery plan items."
   },
   {
    "id": "threat-hunter/hunt_eval.py",
-   "needs": "python",
    "path": "threat-hunter/scripts/hunt_eval.py",
    "startsScripts": true,
    "summary": "Record and evaluate threat-hunter query results. Standard library only, offline."
   },
   {
    "id": "threat-hunter/hunt_report.py",
-   "needs": "python",
    "path": "threat-hunter/scripts/hunt_report.py",
    "startsScripts": true,
    "summary": "Write the hunt report annexes and check the report body's citations. Standard library only."
   },
   {
    "id": "threat-hunter/hunt_state.py",
-   "needs": "python",
    "path": "threat-hunter/scripts/hunt_state.py",
    "startsScripts": true,
    "summary": "Hunter state between runs. Standard library only, offline. One JSON file, owned by the hunter."

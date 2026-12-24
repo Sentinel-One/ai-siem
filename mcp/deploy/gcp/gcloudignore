@@ -1,6 +1,6 @@
 # What deploy.sh leaves out of the Cloud Build upload (gcloud builds submit --ignore-file).
 #
-# deploy.sh does not upload the checkout. It first copies only the paths that Dockerfile.http
+# deploy.sh does not upload the checkout. It first copies only the paths that docker/Dockerfile
 # copies (read from its COPY lines) into a temporary folder, in the s1-secops-skills layout or the
 # Sentinel-One/ai-siem layout, and uploads that folder with this file as its .gcloudignore. The
 # copy step already drops everything below; these patterns repeat it for the upload. None of them

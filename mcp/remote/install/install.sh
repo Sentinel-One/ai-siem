@@ -12,18 +12,16 @@
 #
 # Options: --port N (default 8080), --skip-build, --yes,
 #          --image NAME (run this image; a name with a registry path, such as the published
-#            sentinelone/secops-mcps:<version>-http or :<version>-http-reports, is used as it
-#            is and not built here),
+#            sentinelone/secops-mcps:<version>, is used as it is and not built here),
 #          --read-write (install with write access in one step),
-#          --public-url URL (serve behind a tunnel or proxy at this https URL, for Copilot Studio),
-#          --reports (the larger image with the document libraries, for the report scripts).
+#          --public-url URL (serve behind a tunnel or proxy at this https URL, for Copilot Studio).
 # A re-run keeps the port, image, read or write mode and public URL chosen before.
 # Non-interactive: set S1_CONSOLE_URL and S1_CONSOLE_API_TOKEN in the environment.
 # Needs Docker and python3 (used only to edit the Copilot JSON config).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PORT=""; IMAGE=""; REPORTS=0; BUILD=1; RECONF=0; RW=""; UNINSTALL=0; MODE_ONLY=""; YES=0
+PORT=""; IMAGE=""; BUILD=1; RECONF=0; RW=""; UNINSTALL=0; MODE_ONLY=""; YES=0
 UPGRADE=0; PULL=1; PUBLIC_URL=""; PUBLIC_SET=0
 ARGS=("$@")
 need_value() { [ -n "${2:-}" ] && [ "${2#--}" = "$2" ] || { echo "$1 needs a value" >&2; exit 2; }; }
@@ -35,7 +33,6 @@ while [ $# -gt 0 ]; do
     --port) PORT="$2"; shift 2 ;;
     --image) IMAGE="$2"; shift 2 ;;
     --skip-build) BUILD=0; shift ;;
-    --reports) REPORTS=1; shift ;;
     --reconfigure) RECONF=1; shift ;;
     --read-write) RW=1; shift ;;
     --upgrade) UPGRADE=1; shift ;;
@@ -59,11 +56,11 @@ say() { echo "[s1-secops] $*"; }
 ROOT=""; LAYOUT=""
 d="$SCRIPT_DIR"
 while [ "$d" != / ] && [ -n "$d" ]; do
-  if [ -f "$d/docker/Dockerfile.http" ] && [ -d "$d/s1-secops-skills-plugin" ]; then ROOT="$d"; LAYOUT=source; break; fi
-  if [ -f "$d/mcp/docker/Dockerfile.http" ] && [ -d "$d/plugins/s1-secops-skills" ]; then ROOT="$d"; LAYOUT=ai-siem; break; fi
+  if [ -f "$d/docker/Dockerfile" ] && [ -d "$d/s1-secops-skills-plugin" ]; then ROOT="$d"; LAYOUT=source; break; fi
+  if [ -f "$d/mcp/docker/Dockerfile" ] && [ -d "$d/plugins/s1-secops-skills" ]; then ROOT="$d"; LAYOUT=ai-siem; break; fi
   d="$(dirname "$d")"
 done
-[ -n "$ROOT" ] || { echo "Could not find docker/Dockerfile.http or mcp/docker/Dockerfile.http above $SCRIPT_DIR. Run this script from a full copy of the repository." >&2; exit 1; }
+[ -n "$ROOT" ] || { echo "Could not find docker/Dockerfile or mcp/docker/Dockerfile above $SCRIPT_DIR. Run this script from a full copy of the repository." >&2; exit 1; }
 if [ "$LAYOUT" = source ]; then
   DOCKER_DIR=docker; MCP_DIR=s1-secops-mcp; SKILLS_DIR=.; PLUGIN_DIR=.
   DIST_REL=s1-secops-skills-plugin/dist/copilot; GUIDE_REL=docs/remote-server.md
@@ -133,7 +130,7 @@ if [ -f "$STATE" ]; then
   elif [ -z "$(saved mode)" ] && docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" 2>/dev/null | grep -qx 'S1_READ_ONLY=false'; then WAS_WRITE=1
   fi
   PORT="${PORT:-$(saved port)}"
-  [ "$REPORTS" = 1 ] || IMAGE="${IMAGE:-$(saved image)}"
+  IMAGE="${IMAGE:-$(saved image)}"
   [ -n "$RW" ] || { [ "$WAS_WRITE" = 1 ] && RW=1; }
   [ "$PUBLIC_SET" = 1 ] || PUBLIC_URL="$(saved public_url)"
 fi
@@ -142,8 +139,7 @@ if [ -n "$PUBLIC_URL" ] && ! [[ "$PUBLIC_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+
   echo "--public-url must be an https origin such as https://mcp.example.com" >&2; exit 2
 fi
 PORT="${PORT:-8080}"
-if [ "$REPORTS" = 1 ]; then IMAGE="${IMAGE:-s1-secops-mcp-http:local-reports}"; else IMAGE="${IMAGE:-s1-secops-mcp-http:local}"; fi
-case "$IMAGE" in *-reports) TARGET=reports ;; *) TARGET=default ;; esac
+IMAGE="${IMAGE:-s1-secops-mcp-http:local}"
 # An image name with a registry path (a slash) is a published image: docker run pulls it, and it
 # is never built or tagged here.
 case "$IMAGE" in */*) BUILD=0 ;; esac
@@ -255,15 +251,20 @@ start_server() {   # $1 = true (read-only) | false
   # Docker Desktop (macOS) maps file access through the VM, so the image's own user works there.
   local user_args=()
   [ "$(uname -s)" = Linux ] && user_args=(--user "$(id -u):$(id -g)")
+  # One user and one access key: with write on, that key may write. The server refuses write with
+  # no key set apart for it unless this says every key may.
+  local write_args=()
+  [ "$1" = false ] && write_args=(-e MCP_ALLOW_ALL_CALLERS_WRITE=true)
   # The secrets file is mounted read-only, so the values never appear in `docker inspect`.
   docker run -d --name "$NAME" --restart unless-stopped ${user_args[@]+"${user_args[@]}"} \
     -p "127.0.0.1:$PORT:8080" \
     -v "$SECRETS:/run/secrets/s1.env:ro" \
     -e S1_SECRETS_FILE=/run/secrets/s1.env -e MCP_AUTH=bearer -e "S1_READ_ONLY=$1" \
+    ${write_args[@]+"${write_args[@]}"} \
     -e "MCP_ALLOWED_HOSTS=$hosts" ${public_args[@]+"${public_args[@]}"} \
     --read-only --tmpfs /tmp:rw,size=256m,mode=1777 \
     --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
-    "$IMAGE" >/dev/null
+    "$IMAGE" serve >/dev/null
   local ok=0
   for _ in $(seq 1 30); do
     if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/readyz")" = 200 ]; then ok=1; break; fi
@@ -313,8 +314,8 @@ fi
 
 if [ "$BUILD" = 1 ]; then
   say "Building $IMAGE (first build takes a minute)..."
-  docker build -q -f "$ROOT/$DOCKER_DIR/Dockerfile.http" --target "$TARGET" \
-    --build-arg "DOCKER_DIR=$DOCKER_DIR" --build-arg "MCP_DIR=$MCP_DIR" \
+  docker build -q -f "$ROOT/$DOCKER_DIR/Dockerfile" \
+    --build-arg "MCP_DIR=$MCP_DIR" --build-arg "DOCKER_DIR=$DOCKER_DIR" \
     --build-arg "SKILLS_DIR=$SKILLS_DIR" --build-arg "PLUGIN_DIR=$PLUGIN_DIR" \
     --build-arg "IMAGE_VERSION=$VERSION" --build-arg "VCS_REF=$VCS_REF" \
     -t "$IMAGE" "$ROOT" >/dev/null

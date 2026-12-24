@@ -39,7 +39,6 @@ DRY_RUN=false
 ASSUME_YES=false
 ROTATE_KEY=false
 GIVEN=" "
-REPORTS=""
 SIZE=""
 WARM=""
 MAX_INSTANCES=""
@@ -86,9 +85,6 @@ Common options:
 
 Options for up. When the service already exists, every setting you leave out keeps its
 current value; the defaults below apply to a new service.
-  --reports, --no-reports
-                        Build the reports image (document libraries); --reports implies
-                        --size medium. Default off
   --size small|medium   small: 1 vCPU, 1 GiB (default); medium: 1 vCPU, 2 GiB
   --warm, --no-warm     Keep one instance running (--min-instances 1). Default off
   --max-instances N     Most instances, 1 to 10 (default 3)
@@ -298,8 +294,6 @@ parse_args() {
       --scope) SCOPE=$2 && mark scope ;;
       --dry-run) DRY_RUN=true ;;
       --yes | -y) ASSUME_YES=true ;;
-      --reports) REPORTS=true && mark reports ;;
-      --no-reports) REPORTS=false && mark reports ;;
       --warm) WARM=true && mark warm ;;
       --no-warm) WARM=false && mark warm ;;
       --local-build) LOCAL_BUILD=true && mark local-build ;;
@@ -347,7 +341,7 @@ check_settings() {
       die "--audit-worm-days: expected 0 (off) or 1 to 36500 days"
   fi
   local v
-  for v in "$REPORTS" "$WARM" "$LOCAL_BUILD" "$SKILL_SCRIPTS" "$READ_ONLY" "$INVOKER_CHECK" "$AUDIT_SIEM"; do
+  for v in "$WARM" "$LOCAL_BUILD" "$SKILL_SCRIPTS" "$READ_ONLY" "$INVOKER_CHECK" "$AUDIT_SIEM"; do
     case "$v" in "" | true | false) ;; *) die "unexpected setting value '$v' (expected true or false)" ;; esac
   done
   for v in "$ENTRA_TENANT_ID" "$ENTRA_AUDIENCE" "$ENTRA_SCOPES" "$ENTRA_CLIENT_IDS" "$ENTRA_ROLES" "$TOOLS" "$SCOPE"; do
@@ -413,13 +407,13 @@ find_source_root() {
   while :; do
     # Checked by the files the image copies from the root, so the mcp/ folder of an ai-siem
     # checkout (which has docker/ and s1-secops-mcp/ but no CLAUDE.md) is never taken for a root.
-    if [ -f "$d/docker/Dockerfile.http" ] && [ -f "$d/s1-secops-mcp/package.json" ] \
+    if [ -f "$d/docker/Dockerfile" ] && [ -f "$d/s1-secops-mcp/package.json" ] \
       && [ -f "$d/CLAUDE.md" ] && [ -f "$d/LICENSE" ]; then
       SRC_ROOT="$d"; SRC_LAYOUT=s1-secops-skills
       DOCKER_DIR=docker; MCP_DIR=s1-secops-mcp; SKILLS_DIR=.; PLUGIN_DIR=.
       return 0
     fi
-    if [ -f "$d/mcp/docker/Dockerfile.http" ] && [ -f "$d/mcp/s1-secops-mcp/package.json" ] \
+    if [ -f "$d/mcp/docker/Dockerfile" ] && [ -f "$d/mcp/s1-secops-mcp/package.json" ] \
       && [ -f "$d/plugins/s1-secops-skills/CLAUDE.md" ] && [ -f "$d/LICENSE" ]; then
       SRC_ROOT="$d"; SRC_LAYOUT=ai-siem
       DOCKER_DIR=mcp/docker; MCP_DIR=mcp/s1-secops-mcp
@@ -429,7 +423,7 @@ find_source_root() {
     [ "$d" != / ] || break
     d=$(dirname "$d")
   done
-  die "could not find the checkout to build from: no folder above $SCRIPT_DIR holds docker/Dockerfile.http (s1-secops-skills) or mcp/docker/Dockerfile.http (ai-siem)"
+  die "could not find the checkout to build from: no folder above $SCRIPT_DIR holds docker/Dockerfile (s1-secops-skills) or mcp/docker/Dockerfile (ai-siem)"
 }
 
 # The server version, from the MCP package's package.json. Call find_source_root first in the
@@ -446,26 +440,26 @@ source_version() {
 
 # The build arguments for the layout, the same on every build route.
 build_args() { # <version> <vcs-ref>
-  printf '%s\n' "MCP_DIR=$MCP_DIR" "SKILLS_DIR=$SKILLS_DIR" "PLUGIN_DIR=$PLUGIN_DIR" \
-    "DOCKER_DIR=$DOCKER_DIR" "IMAGE_VERSION=$1" "VCS_REF=$2"
+  printf '%s\n' "MCP_DIR=$MCP_DIR" "DOCKER_DIR=$DOCKER_DIR" "SKILLS_DIR=$SKILLS_DIR" "PLUGIN_DIR=$PLUGIN_DIR" \
+    "IMAGE_VERSION=$1" "VCS_REF=$2"
 }
 
 # What the build context may hold, and nothing else. Uploads (Cloud Build, az acr build) and local
-# builds alike get a copy of the checkout with only the paths Dockerfile.http copies, read from its
+# builds alike get a copy of the checkout with only the paths Dockerfile copies, read from its
 # COPY lines, minus tests, evals, build output, caches, version control and anything that looks
 # like a certificate, a key or a local secret. Cloud uploads do not read the repository's
-# Dockerfile.http.dockerignore, so this copy is their allow-list.
+# Dockerfile.dockerignore, so this copy is their allow-list.
 STAGE_PRUNE_DIRS=(tests evals dist node_modules __pycache__ .git .github .venv .pytest_cache certs .certs)
 STAGE_SKIP_FILES=(.DS_Store '*.pem' '*.key' '*.crt' '*.csr' '*.p12' '*.pfx' '*.jks' .env '.env.*' '*.env'
   '*.tfvars' '*.tfstate' '*credentials*.json' 'service-account*.json' '*.log' '*.swp')
 
 stage_build_context() { # <empty folder>
   local dest="$1" dockerfile line p rel n=0 words
-  # The COPY sources as they are written in Dockerfile.http.
+  # The COPY sources as they are written in Dockerfile.
   # shellcheck disable=SC2016  # literal text from the Dockerfile, not expansions
   local t_mcp='${MCP_DIR}/' t_skills='${SKILLS_DIR}/' t_plugin='${PLUGIN_DIR}/' t_docker='${DOCKER_DIR}/'
   find_source_root
-  dockerfile="$DOCKER_DIR/Dockerfile.http"
+  dockerfile="$DOCKER_DIR/Dockerfile"
   local paths=("$dockerfile" LICENSE)
   while IFS= read -r line; do
     case "$line" in COPY\ *) ;; *) continue ;; esac
@@ -480,7 +474,7 @@ stage_build_context() { # <empty folder>
         *) continue ;;
       esac
       rel="${rel#./}"; rel="${rel%/}"
-      [ -e "$SRC_ROOT/$rel" ] || die "Dockerfile.http copies $rel, which is not in $SRC_ROOT"
+      [ -e "$SRC_ROOT/$rel" ] || die "Dockerfile copies $rel, which is not in $SRC_ROOT"
       paths+=("$rel")
       n=$((n + 1))
     done
@@ -498,7 +492,7 @@ stage_build_context() { # <empty folder>
 
   # The same exclusions for the builder, should anything have slipped through.
   {
-    printf '# Written by deploy.sh: the build context holds only what Dockerfile.http copies.\n'
+    printf '# Written by deploy.sh: the build context holds only what Dockerfile copies.\n'
     for w in "${STAGE_PRUNE_DIRS[@]}" "${STAGE_SKIP_FILES[@]}"; do printf '**/%s\n' "$w"; done
   } >"$dest/.dockerignore"
   printf 'Build context (%s layout): %s files from %s\n' "$SRC_LAYOUT" \
@@ -995,7 +989,6 @@ apply_settings() {
   setting SCOPE scope "$(svc_env S1_SCOPE)" ""
   setting READ_ONLY read-only "$(svc_env S1_READ_ONLY)" true
   setting SKILL_SCRIPTS skill-scripts "$(svc_env MCP_SKILL_SCRIPTS)" true
-  setting REPORTS reports "$(svc_get metadata.labels.s1_reports)" false
   setting WARM warm "$(svc_get metadata.labels.s1_warm)" false
   setting MAX_INSTANCES max-instances "$(svc_get metadata.labels.s1_max)" 3
   setting LOCAL_BUILD local-build "$(svc_get metadata.labels.s1_local_build)" false
@@ -1027,13 +1020,7 @@ apply_settings() {
   HEC_URL_FALLBACK=""
   [[ $PREV_WORM_DAYS =~ ^[0-9]{1,6}$ ]] || PREV_WORM_DAYS=0
   if ! given size; then
-    if given reports && $REPORTS; then
-      SIZE=medium
-    else
-      local size_default=small
-      if $REPORTS; then size_default=medium; fi
-      setting SIZE size "$(svc_get metadata.labels.s1_size)" "$size_default"
-    fi
+    setting SIZE size "$(svc_get metadata.labels.s1_size)" small
   fi
 
   if $SVC_FOUND && [ -n "$prev_auth" ] && [ "$prev_auth" != "$AUTH_MODE" ]; then
@@ -1081,16 +1068,10 @@ apply_settings() {
 }
 
 build_image() {
-  local version target tag vcs_ref arg bargs=() yargs=""
+  local version tag vcs_ref arg bargs=() yargs=""
   find_source_root
   version=$(source_version)
-  if $REPORTS; then
-    target=reports
-    tag="${version}-reports"
-  else
-    target=default
-    tag="$version"
-  fi
+  tag="$version"
   vcs_ref=$(git -C "$SRC_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
   IMAGE="${REGISTRY_HOST}/${PROJECT}/${REPO}/${IMAGE_NAME}:${tag}"
   while IFS= read -r arg; do
@@ -1107,8 +1088,8 @@ build_image() {
   if $LOCAL_BUILD; then
     say "Building $IMAGE locally for linux/amd64 and pushing it"
     run gcloud auth configure-docker "$REGISTRY_HOST" --quiet --no-log-http
-    run docker buildx build --platform=linux/amd64 -f "$STAGE/$DOCKER_DIR/Dockerfile.http" \
-      --target="$target" "${bargs[@]}" -t "$IMAGE" --push "$STAGE" ||
+    run docker buildx build --platform=linux/amd64 -f "$STAGE/$DOCKER_DIR/Dockerfile" \
+      "${bargs[@]}" -t "$IMAGE" --push "$STAGE" ||
       die "the local build or push failed"
   else
     say "Building $IMAGE with Cloud Build"
@@ -1117,7 +1098,7 @@ build_image() {
 steps:
   - name: gcr.io/cloud-builders/docker
     env: ['DOCKER_BUILDKIT=1']
-    args: ['build', '--platform=linux/amd64', '-f', '$DOCKER_DIR/Dockerfile.http', '--target', '$target',
+    args: ['build', '--platform=linux/amd64', '-f', '$DOCKER_DIR/Dockerfile',
           $yargs '-t', '$IMAGE', '.']
 images: ['$IMAGE']
 serviceAccount: 'projects/$PROJECT/serviceAccounts/$BUILD_SA'
@@ -1156,6 +1137,8 @@ write_env_file() {
     printf 'MCP_TRUST_PROXY: %s\n' "$(yaml_quote true)"
     printf 'MCP_AUTH: %s\n' "$(yaml_quote "$AUTH_MODE")"
     printf 'S1_READ_ONLY: %s\n' "$(yaml_quote "$READ_ONLY")"
+    # The kit's write mode lets every accepted caller write (it sets no write keys or roles).
+    [ "$READ_ONLY" = false ] && printf 'MCP_ALLOW_ALL_CALLERS_WRITE: %s\n' "$(yaml_quote true)"
     printf 'MCP_SKILL_SCRIPTS: %s\n' "$(yaml_quote "$SKILL_SCRIPTS")"
     # Audit trail. The Log Write Key comes from Secret Manager as MCP_AUDIT_HEC_TOKEN. Cloud Run
     # gives an instance CPU only while it handles a request, so each reply waits for AI SIEM to
@@ -1224,7 +1207,7 @@ cmd_up() {
   read_audit_sink
   if $LOCAL_BUILD && ! $DRY_RUN; then need_tools docker git; fi
   say "Project $PROJECT, region $REGION, name $NAME"
-  say "Settings: auth $AUTH_MODE, size $SIZE, reports $REPORTS, warm $WARM, max instances $MAX_INSTANCES," \
+  say "Settings: auth $AUTH_MODE, size $SIZE, warm $WARM, max instances $MAX_INSTANCES," \
     "read-only $READ_ONLY, skill scripts $SKILL_SCRIPTS, tools ${TOOLS:-all}, scope ${SCOPE:-none}," \
     "invoker IAM check $INVOKER_CHECK, local build $LOCAL_BUILD"
   local worm_text="off" siem_text="off"
@@ -1371,7 +1354,8 @@ cmd_up() {
   fi
 
   say "Deploying Cloud Run service $SERVICE"
-  retry 2 30 gcloud run deploy "$SERVICE" --image="$IMAGE_REF" --region="$REGION" \
+  # The image runs the stdio server by default; --args=serve runs MCP over HTTP.
+  retry 2 30 gcloud run deploy "$SERVICE" --image="$IMAGE_REF" --args=serve --region="$REGION" \
     --service-account="$RUN_SA" "${access_flags[@]}" --ingress=all --port=8080 \
     --cpu=1 --memory="$MEMORY" --concurrency=20 --timeout="$FRONT_DOOR_TIMEOUT" \
     --min-instances="$min_instances" --max-instances="$MAX_INSTANCES" \
@@ -1379,7 +1363,7 @@ cmd_up() {
     --startup-probe="httpGet.path=/healthz,httpGet.port=8080,periodSeconds=5,failureThreshold=24" \
     --liveness-probe="httpGet.path=/healthz,httpGet.port=8080,periodSeconds=30" \
     --env-vars-file="$ENV_FILE" --set-secrets="$secrets" \
-    --labels="${LABELS},s1_auth=${AUTH_MODE},s1_size=${SIZE},s1_reports=${REPORTS},s1_warm=${WARM},s1_max=${MAX_INSTANCES},s1_local_build=${LOCAL_BUILD},s1_iam_check=${INVOKER_CHECK},s1_audit_siem=${AUDIT_SIEM},s1_audit_worm=${AUDIT_WORM_DAYS},s1_audit_fail=${AUDIT_FAIL_MODE}" \
+    --labels="${LABELS},s1_auth=${AUTH_MODE},s1_size=${SIZE},s1_warm=${WARM},s1_max=${MAX_INSTANCES},s1_local_build=${LOCAL_BUILD},s1_iam_check=${INVOKER_CHECK},s1_audit_siem=${AUDIT_SIEM},s1_audit_worm=${AUDIT_WORM_DAYS},s1_audit_fail=${AUDIT_FAIL_MODE}" \
     "${G[@]}" || die "the Cloud Run deploy failed"
 
   local new_public new_hosts

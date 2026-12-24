@@ -562,7 +562,7 @@ PQ building blocks the script wraps live in the `powerquery` skill at `examples/
 
 A source-agnostic pipeline for producing CTO-grade Word + PowerPoint reports on any SDL data source. Three scripts, one JSON artefact. The collector calls the tenant, so it runs on the user's host (a local shell); the renderers make no tenant calls. In a client sandbox, collect the same aggregates with parallel `powerquery_run` calls and write them to `data.json` with your client's file-write tool, then run the renderers.
 
-1. `scripts/build_source_report.py --source "<vendor>" --window <7d|24h|...>`. Runs dimension probes, a unified per-principal query, and a timeline aggregate against the tenant via `scripts/pq.py`, then writes `reports/<slug>_<window>/data.json`. Probes which of `user`, `src.ip.address`, `src.hostname`, `action`, `event.type` actually carry values, so the renderer can skip sections that would otherwise be empty.
+1. `scripts/build_source_report.py --source "<vendor>" --days 7`. Runs dimension probes, a unified per-principal query, and a timeline aggregate against the tenant via `scripts/pq.py`, then writes `reports/<slug>_<window>/data.json`. Probes which of `user`, `src.ip.address`, `src.hostname`, `action`, `event.type` actually carry values, so the renderer can skip sections that would otherwise be empty.
 2. `scripts/render_charts.py <data.json>`. Emits PNG charts into `reports/<slug>_<window>/charts/`. Pure function of the JSON, no tenant calls.
 3. `scripts/build_docx.py <data.json>` and `scripts/build_pptx.py <data.json>`. Read the same JSON, emit `<Slug>_CTO_Report_<window>.docx` and `<Slug>_CTO_Deck_<window>.pptx` next to it. Every chart, section, stat card, and recommendation is gated on `data["dims"]` so a dimension-sparse source (e.g. Windows Event Logs has only `event.type`) produces a shorter but coherent report, not a broken one with empty tiles.
 
@@ -597,7 +597,7 @@ Order: `user`, then `src.hostname`, then `src.ip.address`, then none. The collec
 
 ```text
 # From the skill root on the user's host, with credentials in the environment or the OS keychain.
-python scripts/build_source_report.py --source "<vendor>" --window <7d|24h|...>
+python scripts/build_source_report.py --source "<vendor>" --days 7
 python scripts/render_charts.py reports/<slug>_<window>/data.json
 python scripts/build_docx.py    reports/<slug>_<window>/data.json
 python scripts/build_pptx.py    reports/<slug>_<window>/data.json
@@ -615,7 +615,7 @@ The collector creates `reports/<slug>_<window>/` on first run. The `reports/` di
 - **Site/Group inventory**: `/sites`, `/groups`, `/accounts` are the tenant-structure endpoints; many resources require filtering by `siteIds` / `accountIds`.
 - **Bulk action audit**: `/activities` is the system-wide audit log; filter by `activityTypes` and `createdAt__gte`.
 - **Push alerts INTO UAM** -- build one OCSF alert carrying its indicators inline in `finding_info.related_events[]`, then call `uam_post_alert` (host-only Python: `UAMAlertInterfaceClient.post_alerts([alert], scope=...)`) once per alert (loop for many). There is no separate indicator POST: `/v1/indicators` accepts neither the console token nor the Log Write Key. See "UAM Alert Interface" above for the required fields and the one-alert-per-POST rule. Use for pipeline integrations, synthetic-alert generation, and detection testing.
-- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --window <7d|24h>` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
+- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --days 7` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
 
 Consult the per-tag reference files for exact parameter names, the above are orientation, not copy-paste ready.
 

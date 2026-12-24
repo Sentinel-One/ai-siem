@@ -6,8 +6,7 @@
 .DESCRIPTION
   1. Builds the container image from this repository (Docker Desktop must be running), or uses the
      image named with -Image. A name with a registry path, such as the published
-     sentinelone/secops-mcps:<version>-http or :<version>-http-reports, is used as it is and not
-     built here.
+     sentinelone/secops-mcps:<version>, is used as it is and not built here.
   2. Asks once for the console URL and API token (the token is not echoed) and stores them,
      with a generated access key, in a file only your user can read.
   3. Runs the server on http://127.0.0.1:<Port>/mcp, read-only, reachable from this machine only.
@@ -23,10 +22,6 @@
   Second step, optional: restart the installed server with write access (asks to confirm).
   -DisableWrite returns it to read-only. -ReadWrite on the first run does both steps at once.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File install\install.ps1 -Reports
-  Uses the larger image with the document libraries, so the report scripts (Word, PowerPoint,
-  charts, PDF) can run.
-.EXAMPLE
   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Upgrade
   Updates the copy (git pull), rebuilds and restarts the server, and refreshes the skills and the
   agent. Keeps the credentials, port, read or write mode and public URL. A plain re-run keeps them too.
@@ -35,7 +30,7 @@
   Serves the server behind a tunnel or reverse proxy at that https URL, for Copilot Studio
   (install\studio-tunnel.ps1 does this for you). -NoPublicUrl returns it to local only.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File install\install.ps1 -Image sentinelone/secops-mcps:<version>-http
+  powershell -ExecutionPolicy Bypass -File install\install.ps1 -Image sentinelone/secops-mcps:<version>
   Runs the published image instead of building one.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Uninstall
@@ -45,7 +40,6 @@ param(
   [int]$Port = 8080,
   [string]$Image = 's1-secops-mcp-http:local',
   [switch]$SkipBuild,
-  [switch]$Reports,
   [switch]$Reconfigure,
   [switch]$ReadWrite,
   [switch]$EnableWrite,
@@ -79,11 +73,11 @@ function Join-Parts { [System.IO.Path]::Combine([string[]]@($args | ForEach-Obje
 $Root = $null; $Layout = $null
 $d = $PSScriptRoot
 while ($d) {
-  if ((Test-Path (Join-Parts $d 'docker' 'Dockerfile.http')) -and (Test-Path (Join-Path $d 's1-secops-skills-plugin'))) { $Root = $d; $Layout = 'source'; break }
-  if ((Test-Path (Join-Parts $d 'mcp' 'docker' 'Dockerfile.http')) -and (Test-Path (Join-Parts $d 'plugins' 's1-secops-skills'))) { $Root = $d; $Layout = 'ai-siem'; break }
+  if ((Test-Path (Join-Parts $d 'docker' 'Dockerfile')) -and (Test-Path (Join-Path $d 's1-secops-skills-plugin'))) { $Root = $d; $Layout = 'source'; break }
+  if ((Test-Path (Join-Parts $d 'mcp' 'docker' 'Dockerfile')) -and (Test-Path (Join-Parts $d 'plugins' 's1-secops-skills'))) { $Root = $d; $Layout = 'ai-siem'; break }
   $d = Split-Path -Parent $d
 }
-if (-not $Root) { throw "Could not find docker\Dockerfile.http or mcp\docker\Dockerfile.http above $PSScriptRoot. Run this script from a full copy of the repository." }
+if (-not $Root) { throw "Could not find docker\Dockerfile or mcp\docker\Dockerfile above $PSScriptRoot. Run this script from a full copy of the repository." }
 if ($Layout -eq 'source') {
   $DockerDir = 'docker'; $McpDir = 's1-secops-mcp'; $SkillsSrcDir = '.'; $PluginDir = '.'
   $DistRel = 's1-secops-skills-plugin/dist/copilot'; $GuideRel = 'docs/remote-server.md'
@@ -134,7 +128,7 @@ $saved = $null
 if (Test-Path $State) {
   $saved = Get-Content -Raw $State | ConvertFrom-Json
   if (-not $PSBoundParameters.ContainsKey('Port') -and $saved.port) { $Port = [int]$saved.port }
-  if (-not $PSBoundParameters.ContainsKey('Image') -and -not $Reports -and $saved.image) { $Image = [string]$saved.image }
+  if (-not $PSBoundParameters.ContainsKey('Image') -and $saved.image) { $Image = [string]$saved.image }
   if (-not $PSBoundParameters.ContainsKey('PublicUrl') -and -not $NoPublicUrl -and $saved.publicUrl) { $PublicUrl = [string]$saved.publicUrl }
 }
 $SavedWrite = $saved -and $saved.mode -eq 'write'
@@ -147,8 +141,6 @@ $WantWrite = $ReadWrite -or ($SavedWrite -and -not $DisableWrite)
 if ($NoPublicUrl) { $PublicUrl = '' }
 $PublicUrl = $PublicUrl.TrimEnd('/')
 if ($PublicUrl -and $PublicUrl -notmatch '^https://[A-Za-z0-9.-]+(:[0-9]+)?$') { throw '-PublicUrl must be an https origin such as https://mcp.example.com' }
-if ($Reports -and -not $PSBoundParameters.ContainsKey('Image')) { $Image = 's1-secops-mcp-http:local-reports' }
-$Target = if ($Image -like '*-reports') { 'reports' } else { 'default' }
 # An image name with a registry path (a slash) is a published image: docker run pulls it, and it
 # is never built or tagged here.
 if ($Image -like '*/*') { $SkipBuild = [switch]::Present }
@@ -228,13 +220,17 @@ function Start-McpServer([bool]$ReadOnly) {
     $hosts = ([uri]$PublicUrl).Host + ',' + $hosts
     $publicArgs = @('-e', "MCP_PUBLIC_URL=$PublicUrl", '-e', 'MCP_TRUST_PROXY=true')
   }
+  # One user and one access key: with write on, that key may write. The server refuses write with
+  # no key set apart for it unless this says every key may.
+  $writeArgs = @()
+  if (-not $ReadOnly) { $writeArgs = @('-e', 'MCP_ALLOW_ALL_CALLERS_WRITE=true') }
   Invoke-Docker run -d --name $Name --restart unless-stopped `
     -p "127.0.0.1:${Port}:8080" `
     -v "${Secrets}:/run/secrets/s1.env:ro" `
     -e S1_SECRETS_FILE=/run/secrets/s1.env -e MCP_AUTH=bearer -e "S1_READ_ONLY=$ro" `
-    -e "MCP_ALLOWED_HOSTS=$hosts" @publicArgs `
+    -e "MCP_ALLOWED_HOSTS=$hosts" @publicArgs @writeArgs `
     --read-only --tmpfs '/tmp:rw,size=256m,mode=1777' --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 `
-    $Image | Out-Null
+    $Image serve | Out-Null
   $ready = $false
   for ($i = 0; $i -lt 30; $i++) {
     try { $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/readyz" -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ready = $true; break } } catch { }
@@ -282,9 +278,9 @@ if (-not (Test-Path (DistPath 'skills')) -or -not (Test-Path (DistPath 'agents-r
 }
 if (-not $SkipBuild) {
   Say "Building $Image (first build takes a minute)..."
-  $dockerfile = Join-Parts (@($Root) + ($DockerDir -split '/') + 'Dockerfile.http')
-  Invoke-Docker build -q -f $dockerfile --target $Target `
-    --build-arg "DOCKER_DIR=$DockerDir" --build-arg "MCP_DIR=$McpDir" `
+  $dockerfile = Join-Parts (@($Root) + ($DockerDir -split '/') + 'Dockerfile')
+  Invoke-Docker build -q -f $dockerfile `
+    --build-arg "MCP_DIR=$McpDir" --build-arg "DOCKER_DIR=$DockerDir" `
     --build-arg "SKILLS_DIR=$SkillsSrcDir" --build-arg "PLUGIN_DIR=$PluginDir" `
     --build-arg "IMAGE_VERSION=$Version" --build-arg "VCS_REF=$VcsRef" `
     -t $Image $Root | Out-Null

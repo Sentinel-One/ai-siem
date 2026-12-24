@@ -54,6 +54,7 @@ export const READ_TOOLS = new Set([
   's1_api_get', 's1_api_download',
   'uam_list_alerts', 'uam_get_alert', 'uam_available_actions', 'purple_ai_alert_summary', 'purple_ai_query',
   'ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns',
+  's1_api_search_endpoints', 's1_api_describe_endpoint', 'ha_find_action', 'skill_script_run',
   'powerquery_enumerate_sources', 'powerquery_schema_discover', 'powerquery_lint',
   'sdl_list_files', 'sdl_get_file', 'sdl_list_dashboards', 'sdl_get_dashboard',
   'sdl_parser_lint', 'sdl_dashboard_validate',

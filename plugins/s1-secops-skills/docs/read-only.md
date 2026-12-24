@@ -1,6 +1,6 @@
 # Read-Only Mode and Write Access
 
-**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.7.5`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
+**Applies to:** s1-secops-mcp and the image `sentinelone/secops-mcps` (current: `1.7.7`). Upgrading from a release before read-only mode existed: [upgrading.md](./upgrading.md#154-to-155).
 
 > **WARNING: WRITE ACCESS CHANGES YOUR SENTINELONE TENANT**
 >
@@ -55,7 +55,7 @@ To check the active mode, look for the `Mode:` line in the server log at startup
 | Singularity Data Lake | `hec_ingest`, `sdl_put_file`, `sdl_delete_file`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete` |
 | Hyperautomation | `ha_import_workflow`, `ha_delete_workflow` |
 | Detection as Code | `dac_apply` (creates, updates and deletes custom detection rules; marked destructive) |
-| Detection Lab | `detection_prove` (creates, enables and deletes a temporary `DLTEST-` rule and ingests proof events; marked destructive) |
+| Detection Lab | `detection_prove` (creates, enables and deletes a temporary `DLTEST-` rule and ingests proof events, which raises real alerts; marked destructive. Use it only on a test account or site) |
 | Case Management | `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_alerts`, `case_assets`, `case_rule_apply` and `case_rules_scope` (`case_add_note`, `case_rule_apply` and `case_rules_scope` are marked destructive) |
 
 ### 3.2 Tools that depend on their arguments (5)
@@ -68,9 +68,9 @@ To check the active mode, look for the `Mode:` line in the server log at startup
 | `case_files` | Actions `list` and `download` (a download writes only to this machine, under the output folder rules) | `upload`, `update` and `delete` |
 | `case_watchers` | Action `list` | `add`, `remove`, `watch` and `unwatch` |
 
-### 3.3 Tools that never change the tenant (38)
+### 3.3 Tools that never change the tenant (42)
 
-`s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `powerquery_lint`, `sdl_list_files`, `sdl_get_file`, the offline checks `sdl_parser_lint` and `sdl_dashboard_validate` (its panel replay runs read queries only), `sdl_list_dashboards`, `sdl_get_dashboard`, the datatable reads `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, the Detection as Code tools `dac_export` and `dac_diff`, the Asset Inventory tools `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (GraphQL `query` documents), the Case Management reads `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` (GraphQL `query` documents), and the built-in threat-intel tools `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host` and `ti_shodan_dns` (these call VirusTotal and Shodan, not your tenant).
+`s1_api_get`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query`, `powerquery_enumerate_sources`, `powerquery_schema_discover`, `powerquery_lint`, `sdl_list_files`, `sdl_get_file`, the offline checks `sdl_parser_lint` and `sdl_dashboard_validate` (its panel replay runs read queries only), `sdl_list_dashboards`, `sdl_get_dashboard`, the datatable reads `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `ha_list_workflows`, `ha_get_workflow`, `ha_export_workflow`, the Detection as Code tools `dac_export` and `dac_diff`, the Asset Inventory tools `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (GraphQL `query` documents), the Case Management reads `case_list`, `case_get`, `case_for_alert`, `case_metadata` and `case_rules` (GraphQL `query` documents), the built-in threat-intel tools `ti_vt_lookup`, `ti_vt_relationship`, `ti_shodan_host` and `ti_shodan_dns` (these call VirusTotal and Shodan, not your tenant), and the skill reference and script tools `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action` and `skill_script_run` (these make no network call at all).
 
 `dac_diff` sends a POST (`/cloud-detection/rules/parse-vcs?mode=diff`), but the console only validates the bundle and reports what an apply would do, so it runs in read-only mode. `dac_export` and `dac_diff` write only to the local machine (`outputFile`, `outputDir`).
 

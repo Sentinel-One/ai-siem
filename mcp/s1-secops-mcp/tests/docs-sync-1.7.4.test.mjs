@@ -1,8 +1,7 @@
 // The tool reference (docs/mcp-tools.md) must match the registered tools: every tool has its own
 // entry, every entry names a registered tool, the access table matches the server's Read,
 // Conditional and Write classes, and
-// every argument of the newest tools, and of the remote edition's extra tools, is described. The
-// remote edition's extra tools (http/lib/skill-tools.js) have entries of their own. The file sits at docs/ in the
+// every argument of the newest tools is described. The file sits at docs/ in the
 // source repo and at plugins/s1-secops-skills/docs/ in ai-siem; the test reads whichever exists.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +10,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_TOOLS } from '../lib/server-core.js';
 import { READ_TOOLS, WRITE_TOOLS, CONDITIONAL_TOOLS } from '../lib/access.js';
-import { TOOL_DEFS as REMOTE_TOOLS } from '../http/lib/skill-tools.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DOC = [
@@ -20,8 +18,7 @@ const DOC = [
 ].find(existsSync);
 
 const names = ALL_TOOLS.map(t => t.name);
-const remoteNames = REMOTE_TOOLS.map(t => t.name);
-const documented = [...names, ...remoteNames];
+const documented = names;
 
 test('docs/mcp-tools.md is present in this layout', { skip: DOC ? false : 'no docs tree beside the package' }, () => {
   assert.ok(DOC);
@@ -50,8 +47,8 @@ test('the access table lists exactly the tools the server classes as Read, Condi
 
 test('every argument of the tools added in this release is described', { skip: !DOC }, () => {
   const doc = readFileSync(DOC, 'utf8');
-  for (const name of ['powerquery_lint', 'sdl_parser_lint', 'sdl_dashboard_validate', 'detection_prove', ...remoteNames]) {
-    const tool = [...ALL_TOOLS, ...REMOTE_TOOLS].find(t => t.name === name);
+  for (const name of ['powerquery_lint', 'sdl_parser_lint', 'sdl_dashboard_validate', 'detection_prove', 's1_api_search_endpoints', 's1_api_describe_endpoint', 'ha_find_action', 'skill_script_run']) {
+    const tool = ALL_TOOLS.find(t => t.name === name);
     assert.ok(tool, `${name} is registered`);
     const start = doc.indexOf(`**\`${name}\`**`);
     const next = doc.slice(start + 4).search(/\n\*\*`[a-z0-9_]+`\*\*|\n#{2,3} /);

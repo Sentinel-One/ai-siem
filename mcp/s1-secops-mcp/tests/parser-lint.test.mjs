@@ -44,7 +44,7 @@ test('the fixture covers the repository parsers, every rule and its bad and good
 });
 
 test('the rule catalogue matches parser_rules.RULES (ids, severities, titles, refs, order)', () => {
-  assert.equal(PARSER_RULES.length, 22);
+  assert.equal(PARSER_RULES.length, 23);
   assert.deepEqual(PARSER_RULES.map(r => ({ ...r })), DATA.rules.map(r => ({ ...r, severity: SEV[r.severity] })));
   assert.equal(PARSER_LINT_DISCLAIMER, DATA.disclaimer);
 });

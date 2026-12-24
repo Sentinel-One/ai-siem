@@ -7,8 +7,8 @@
 .EXAMPLE
   & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/remote/install/bootstrap.ps1)))
 .EXAMPLE
-  & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/remote/install/bootstrap.ps1))) -Reports
-  Any install.ps1 option can follow: -Reports, -ReadWrite, -EnableWrite, -Port 9090, -Uninstall.
+  & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/remote/install/bootstrap.ps1))) -ReadWrite
+  Any install.ps1 option can follow: -ReadWrite, -EnableWrite, -Port 9090, -Uninstall.
 
 .NOTES
   Needs Docker Desktop. With Git for Windows the copy is a shallow clone that install.ps1 -Upgrade

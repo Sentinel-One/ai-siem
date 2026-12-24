@@ -47,7 +47,7 @@ Windows (PowerShell):
 |---|---|---|
 | Where the copy goes | `~/.local/share/sentinelone-ai-siem` (under `$XDG_DATA_HOME` when set) | `%LOCALAPPDATA%\sentinelone-ai-siem` |
 | Choose another folder | `S1_AI_SIEM_DIR=/path` | `$env:S1_AI_SIEM_DIR = 'C:\path'` |
-| Pass installer options | after the command: `... --reports` | after the command: `... -Reports` |
+| Pass installer options | after the command: `... --read-write` | after the command: `... -ReadWrite` |
 
 With git the copy is a shallow clone that `--upgrade` can update; without git the repository zip is downloaded. Run the same command again to update the copy and reinstall.
 
@@ -71,7 +71,7 @@ On macOS and Linux, VS Code reads the access key from your shell profile. The in
 
 ### What the installer does
 
-1. Builds the image `s1-secops-mcp-http:local` from [`docker/Dockerfile.http`](../../../mcp/docker/Dockerfile.http) (`s1-secops-mcp-http:local-reports` with the reports option), unless `--image` names a published image.
+1. Builds the image `s1-secops-mcp-http:local` from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), unless `--image` names a published image, and runs it with the `serve` command.
 2. Asks for the console URL and the API token, without echoing the token. It also generates a random access key for the server.
 3. Stores all three in a file only your user can read:
    - Windows: `%LOCALAPPDATA%\s1-secops-mcp-http\secrets.env`
@@ -80,7 +80,7 @@ On macOS and Linux, VS Code reads the access key from your shell profile. The in
    The file is mounted read-only into the container, so the values never appear in `docker inspect`.
 4. Starts the container `s1-secops-mcp` on `127.0.0.1:8080` as a read-only, non-root container with all capabilities dropped and a small private `/tmp` for skill script runs, then waits until `/readyz` reports ready.
 5. Registers the server as `s1-secops` in `~/.copilot/mcp-config.json`. The access key is not written there: the entry sends `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, an environment variable the installer sets for your user.
-6. Copies the 10 skills to `~/.copilot/skills/` and the `sentinelone-soc` agent to `~/.copilot/agents/`, from the Copilot build of the skills in `s1-secops-skills-plugin/dist/copilot/`.
+6. Copies the 10 skills to `~/.copilot/skills/` and the `sentinelone-soc` agent to `~/.copilot/agents/`, from the Copilot build of the skills in `plugins/s1-secops-skills/dist/copilot/`.
 
 Every installer option is listed in [remote-install.md](remote-install.md#installer-options).
 
@@ -124,7 +124,7 @@ Good follow-ups to try:
 - *"Triage the newest untriaged alerts."*
 - *"Hunt for encoded PowerShell in the last 24 hours."*
 - *"Write a PowerQuery for failed logons by host."*
-- *"Which console API endpoint disconnects an agent from the network?"* (runs the endpoint search script)
+- *"Which console API endpoint disconnects an agent from the network?"* (searches the bundled API reference)
 - *"Lint this parser."* with the parser pasted in.
 
 **Changing the tenant.** With write on, Copilot asks before each tool call that changes something, as for reads. Say in the prompt what it may change. For example: *"Use the detection-lab skill to create a custom detection rule named 'COPILOT-TEST vscode failed logon burst' that fires when one host has more than 20 Windows failed logons (event 4625) in 15 minutes. Confirm the fields on the tenant first. Create it as a Draft, low severity, scheduled every 15 minutes, with no response actions. Read it back and give me its id. Write is enabled and I approve creating this one rule only; change nothing else."*
@@ -149,4 +149,4 @@ Threat-intelligence tools: set `VIRUSTOTAL_API_KEY` and/or `SHODAN_API_KEY`, and
 
 ## A shared server
 
-To connect VS Code to a server your team hosts behind a reverse proxy or in a cloud, add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. The skills and the agent still come from the local installer, or copy them yourself from `s1-secops-skills-plugin/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.
+To connect VS Code to a server your team hosts behind a reverse proxy or in a cloud, add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. The skills and the agent still come from the local installer, or copy them yourself from `plugins/s1-secops-skills/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.

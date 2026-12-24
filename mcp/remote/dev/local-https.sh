@@ -20,8 +20,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT=""; MCP_DIR=""; PLUGIN_DIR=""
 d="$HERE"
 while [ "$d" != / ] && [ -n "$d" ]; do
-  if [ -f "$d/docker/Dockerfile.http" ] && [ -d "$d/s1-secops-skills-plugin" ]; then ROOT="$d"; MCP_DIR=s1-secops-mcp; PLUGIN_DIR=.; break; fi
-  if [ -f "$d/mcp/docker/Dockerfile.http" ] && [ -d "$d/plugins/s1-secops-skills" ]; then ROOT="$d"; MCP_DIR=mcp/s1-secops-mcp; PLUGIN_DIR=plugins/s1-secops-skills; break; fi
+  if [ -f "$d/docker/Dockerfile" ] && [ -d "$d/s1-secops-skills-plugin" ]; then ROOT="$d"; MCP_DIR=s1-secops-mcp; PLUGIN_DIR=.; break; fi
+  if [ -f "$d/mcp/docker/Dockerfile" ] && [ -d "$d/plugins/s1-secops-skills" ]; then ROOT="$d"; MCP_DIR=mcp/s1-secops-mcp; PLUGIN_DIR=plugins/s1-secops-skills; break; fi
   d="$(dirname "$d")"
 done
 [ -n "$ROOT" ] || { echo "Could not find the repository root above $HERE." >&2; exit 1; }

@@ -64,7 +64,7 @@ deploy/gcp/deploy.sh up --project <project-id>
 | `down` | Deletes what `up` created. Keeps the write-once audit copy unless you pass `--delete-audit-worm`. Asks for confirmation unless you pass `--yes` |
 | `leftovers` | Lists anything that still carries the kit's names or tags, such as soft-deleted vaults, kept audit copies or validation records. Exits non-zero when it finds any |
 
-Add `--dry-run` to any command to print the cloud commands instead of running them. Secret values are never printed. Common options across the kits: `--name`, `--size` (`small` or `medium`), `--reports` for the image with the document libraries, `--auth`, and the read-only setting (`--read-only false` on Azure and AWS, `--read-write` on Google Cloud). Each README has the full option table.
+Add `--dry-run` to any command to print the cloud commands instead of running them. Secret values are never printed. Common options across the kits: `--name`, `--size` (`small` or `medium`), `--auth`, and the read-only setting (`--read-only false` on Azure and AWS, `--read-write` on Google Cloud). Each README has the full option table.
 
 ## Authentication
 

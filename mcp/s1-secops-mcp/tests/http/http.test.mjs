@@ -313,8 +313,7 @@ test('the entry point starts and logs its full startup summary', async () => {
   for (let i = 0; i < 100 && !/S1 credentials:/.test(log); i++) await new Promise(r => setTimeout(r, 100));
   child.kill('SIGTERM');
   await done;
-  const { EXTRA_TOOL_NAMES } = await import('../../http/lib/skill-tools.js');
-  assert.match(log, new RegExp(`Tools listed: \\d+ of ${ALL_TOOLS.length + EXTRA_TOOL_NAMES.size}\\.`), log);
+  assert.match(log, new RegExp(`Tools listed: \\d+ of ${ALL_TOOLS.length}\\.`), log);
   assert.match(log, /Skill scripts:/, log);
   assert.doesNotMatch(log, /Error/, log);
 });
@@ -333,14 +332,17 @@ async function withWrite(fn) {
   try { return await fn(); } finally { if (before === undefined) delete process.env.S1_READ_ONLY; else process.env.S1_READ_ONLY = before; }
 }
 
-test('config: write keys are validated and an open write tier is warned about', () => {
+test('config: write keys are validated, and an open write tier refuses to start unless allowed', () => {
   assert.throws(() => loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: KEY, MCP_WRITE_BEARER_TOKENS: 'short' }), /MCP_WRITE_BEARER_TOKENS key must be at least 32/);
   assert.ok(loadConfig({ MCP_AUTH: 'bearer', MCP_WRITE_BEARER_TOKENS: WKEY }), 'write keys alone are enough to start');
   assert.deepEqual(loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: KEY }).warnings, [], 'no warning while read-only');
-  assert.match(loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: KEY, S1_READ_ONLY: 'false' }).warnings[0], /MCP_WRITE_BEARER_TOKENS is not set/);
+  assert.throws(() => loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: KEY, S1_READ_ONLY: 'false' }), /MCP_WRITE_BEARER_TOKENS is not set.*MCP_ALLOW_ALL_CALLERS_WRITE=true/);
+  assert.match(loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: KEY, S1_READ_ONLY: 'false', MCP_ALLOW_ALL_CALLERS_WRITE: 'true' }).warnings[0], /every accepted caller can make changes/);
+  assert.ok(loadConfig({ MCP_AUTH: 'none', S1_READ_ONLY: 'false' }), 'loopback-only, no authentication: one local user, nothing to set apart');
   assert.deepEqual(loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: KEY, MCP_WRITE_BEARER_TOKENS: WKEY, S1_READ_ONLY: 'false' }).warnings, []);
   const entra = { MCP_AUTH: 'entra', MCP_ENTRA_TENANT_ID: TENANT, MCP_ENTRA_AUDIENCE: 'api://x', MCP_ENTRA_REQUIRED_ROLES: 'MCP.Use', S1_READ_ONLY: 'false' };
-  assert.match(loadConfig(entra).warnings[0], /MCP_ENTRA_WRITE_ROLES is not set/);
+  assert.throws(() => loadConfig(entra), /MCP_ENTRA_WRITE_ROLES is not set/);
+  assert.match(loadConfig({ ...entra, MCP_ALLOW_ALL_CALLERS_WRITE: 'true' }).warnings[0], /MCP_ENTRA_WRITE_ROLES is not set/);
   assert.deepEqual(loadConfig({ ...entra, MCP_ENTRA_WRITE_ROLES: 'MCP.Write' }).entra.writeRoles, ['MCP.Write']);
   assert.deepEqual(loadConfig({ ...entra, MCP_ENTRA_WRITE_ROLES: 'MCP.Write' }).warnings, []);
 });

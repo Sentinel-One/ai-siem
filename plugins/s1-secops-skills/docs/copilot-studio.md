@@ -120,7 +120,7 @@ Set `MCP_ENTRA_ALLOWED_CLIENT_IDS` (`--entra-client-ids` in the cloud kits) to t
 
 ## 3. Build the agent
 
-Everything you upload is in the repository, under [`s1-secops-skills-plugin/dist/copilot/studio`](../dist/copilot/studio):
+Everything you upload is in the repository, under [`plugins/s1-secops-skills/dist/copilot/studio`](../dist/copilot/studio):
 
 | File | Where it goes |
 |---|---|
@@ -271,6 +271,6 @@ On Windows, run `remote\install\studio-tunnel.ps1` with the same commands, and `
 - **Tool list refresh.** Copilot Studio refreshes a connection's tool list every 12 to 24 hours. For a change of read or write mode or of `MCP_TOOLS`, create a new connection to see it at once (see [Refresh the tool list](#refresh-the-tool-list)).
 - **Schema compatibility.** The server adapts tool schemas to Copilot Studio: a multi-type field is published with a single type, and no tool uses reference types.
 - **Large results.** Large results are cut down by the model's context window. Ask for fewer rows, or let the agent page through results. The server does not save results to files.
-- **Skill scripts.** Copilot Studio runs the skills' Python scripts in its own sandbox. When it cannot, the agent runs the offline ones through the server's `skill_script_run` and the four typed script tools ([list](mcp-tools.md#remote-edition-skill-and-script-tools)). For the report scripts (Word, PowerPoint, PDF and charts) on the server, deploy the `reports` image or install with `--reports`.
+- **Skill scripts.** Copilot Studio runs the skills' Python scripts in its own sandbox. When it cannot, the agent runs the offline ones through the server's `skill_script_run`, and the API and action lookups through `s1_api_search_endpoints`, `s1_api_describe_endpoint` and `ha_find_action` ([list](mcp-tools.md#skill-reference-and-script-tools)). The report builders (Word, PowerPoint, PDF and charts) do not run on the server.
 - **Write access.** Write access stays off unless you enable it. See [remote-security.md](remote-security.md).
 - **What differs from Claude.** [remote-limits.md](remote-limits.md) lists every difference and what to do about it.

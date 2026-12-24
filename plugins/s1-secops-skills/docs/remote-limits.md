@@ -17,21 +17,21 @@ Microsoft 365 Copilot declarative agents accept skills too, with limits that do 
 
 The skills include helper scripts, mostly Python. They lint queries, parsers and dashboards, plan and gate detections, rank CVEs, compile hunts, search the console API spec and the Hyperautomation action library, and render reports.
 
-The remote server runs the offline ones itself, so they work in both surfaces with no Python on the user's machine:
+The MCP server runs the offline ones itself, so they work in both surfaces with no Python on the user's machine:
 
 | Tool | What it runs |
 |---|---|
-| `skill_script_run` | Any of the 50 offline scripts, by id (for example `detection-lab/dl_plan.py`), with arguments and input files. `script: "list"` returns the ids and what each does |
-| `s1_api_search_endpoints`, `s1_api_describe_endpoint` | `mgmt-console-api` `search_endpoints.py` and `describe_endpoint.py`, over the bundled API spec |
-| `ha_find_action` | `hyperautomation` `find_action.py`, over the bundled action library |
-| `sdl_dashboard_check` | `sdl-dashboard` `panel_safety_check.py` |
+| `skill_script_run` | Any of the 46 offline scripts, by id (for example `detection-lab/dl_plan.py`), with arguments and input files. `script: "list"` returns the ids and what each does |
+| `s1_api_search_endpoints`, `s1_api_describe_endpoint` | The same answers as `mgmt-console-api` `search_endpoints.py` and `describe_endpoint.py`, over the bundled API spec, with no Python |
+| `ha_find_action` | The same answers as `hyperautomation` `find_action.py`, over the bundled action library, with no Python |
+| `sdl_dashboard_validate` with `replay: false` | The static rules of `sdl-dashboard` `panel_safety_check.py`, with no Python |
 
-The parser linter, `sdl_parser_lint`, is a built-in tool of both editions. Inputs for each are in [mcp-tools.md](mcp-tools.md#remote-edition-skill-and-script-tools). The scripts run in a sandbox: no network, no credentials, and a private work folder per run. Input files go in with the call, and files the script writes come back in the tool result (images as images, text as text, anything else as a base64 resource). See [remote-security.md](remote-security.md#skill-script-sandbox).
+The parser linter, `sdl_parser_lint`, is a built-in tool too. Inputs for each are in [mcp-tools.md](mcp-tools.md#skill-reference-and-script-tools). The scripts run in a sandbox: no network, no credentials, and a private work folder per run. Input files go in with the call, and files the script writes come back in the tool result (images as images, text as text, anything else as a base64 resource). See [remote-security.md](remote-security.md#skill-script-sandbox).
 
 | | GitHub Copilot in VS Code | Copilot Studio |
 |---|---|---|
 | Offline scripts | Run through the tools above. The agent can also run them in the VS Code terminal | Copilot Studio runs them from the uploaded skill in its own sandbox, and the tools above are there when it cannot |
-| Report scripts (`build_docx.py`, `build_pptx.py`, `render_charts.py`, `render_validation_pdf.py`) | Need the `reports` image (`--reports` / `-Reports`) | Need the `reports` image in the deployment |
+| Report scripts (`build_docx.py`, `build_pptx.py`, `render_charts.py`, `render_validation_pdf.py`) | Not available; run them on your own machine | Not available; run them on your own machine |
 | Files a script writes | Returned in the tool result | Returned in the tool result. Studio shows returned images; check in your environment whether it offers other returned files for download |
 
 Scripts that call the tenant are not run by the server. The MCP tools cover their work, with the server's guardrails:
@@ -41,7 +41,7 @@ Scripts that call the tenant are not run by the server. The MCP tools cover thei
 | `mgmt-console-api/scripts/s1_client.py`, `call_endpoint.py`, `call_purple.py`, `call_unified_alerts.py` | `s1_api_get`, `s1_api_post`, `purple_ai_query`, `uam_*` |
 | `sdl-api/scripts/sdl_client.py`, `sdl_cli.py` | `sdl_*` tools |
 | `sdl-solutions/scripts/lrq_sliced.py` | `powerquery_run` slices long windows itself |
-| `sdl-dashboard/scripts/validate_dashboard.py` | `sdl_dashboard_check` for the offline checks, then `powerquery_run` to run each panel query |
+| `sdl-dashboard/scripts/validate_dashboard.py` | `sdl_dashboard_validate`, which runs the static checks and replays each panel query |
 | `mgmt-console-api/scripts/inspect_source.py`, `baseline_anomaly.py`, `build_source_report.py` | `powerquery_schema_discover` and `powerquery_run` |
 | `*/scripts/s1_keystore.py`, `*/scripts/scope_guard.py` | The server's credentials and scope guard |
 

@@ -66,8 +66,8 @@ Without those variables, `up` asks for the console URL and token, and the AI SIE
 
 1. enables the APIs, and creates the repository, the bucket and the two service accounts;
 2. stores each credential in Secret Manager from stdin, and makes a new access key with `openssl rand -hex 32`; with `--audit-worm-days`, it also creates the audit bucket and the log sink;
-3. builds the image for linux/amd64 with Cloud Build from `docker/Dockerfile.http`, tagged with the version in `s1-secops-mcp/package.json`, with the build arguments for the checkout's layout (`MCP_DIR`, `SKILLS_DIR`, `PLUGIN_DIR`, `DOCKER_DIR`) and `IMAGE_VERSION`. The kit always builds from the checkout: it has no option to deploy an existing image such as the published `sentinelone/secops-mcps:<version>-http` (see [Images](../../../plugins/s1-secops-skills/docs/remote-configuration.md#images));
-4. deploys the service by image digest, with each secret pinned to its current version;
+3. builds the image for linux/amd64 with Cloud Build from `docker/Dockerfile`, tagged with the version in `s1-secops-mcp/package.json`, with the build arguments for the checkout's layout (`MCP_DIR`, `SKILLS_DIR`, `PLUGIN_DIR`, `DOCKER_DIR`) and `IMAGE_VERSION`. The kit always builds from the checkout: it has no option to deploy an existing image such as the published `sentinelone/secops-mcps:<version>` (see [Image](../../../plugins/s1-secops-skills/docs/remote-configuration.md#image));
+4. deploys the service by image digest with `--args=serve`, which starts the HTTP server, with each secret pinned to its current version;
 5. reads the addresses Cloud Run lists for the service, sets `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` to them if needed, disables any secret version the service no longer uses, locks the audit copy's retention policy when you pass `--audit-worm-lock`, and runs the four checks.
 
 At the end it prints the MCP URL: the first address Cloud Run lists for the service, normally `https://<name>-<project-number>.<region>.run.app/mcp`. Get the access key with `deploy.sh key`.
@@ -93,12 +93,11 @@ The defaults apply to a new service. On an existing service, an option you leave
 | `--entra-scopes` | `mcp.access`, or none when only `--entra-roles` is given | Delegated scopes the token must carry |
 | `--entra-client-ids` | (required for `entra`, unless `--entra-roles` is set) | Client ids of the apps allowed to call, for example the Copilot Studio client app |
 | `--entra-roles` | empty | App roles a caller must hold, instead of or with `--entra-client-ids`. Without client ids, every caller must hold the role |
-| `--read-write`, `--read-only` | read-only | Turn read-only mode off, or back on. Turn it off only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access) |
+| `--read-write`, `--read-only` | read-only | Turn read-only mode off, or back on. Turn it off only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access). With `--read-write`, every caller with a valid key or token may write: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true` |
 | `--no-skill-scripts`, `--skill-scripts` | scripts on | Leave out, or offer, the skill script tools |
 | `--tools` | all allowed tools | Offer only these tools, comma separated. `--tools ''` offers all of them again |
 | `--scope` | `S1_SCOPE` | Default scope, `<accountId>` or `<accountId>:<siteId>`. `--scope ''` clears it |
 | `--size` | `small` | `small` (1 vCPU, 1 GiB) or `medium` (1 vCPU, 2 GiB) |
-| `--reports`, `--no-reports` | off | Build the `reports` image with the document libraries; `--reports` implies `--size medium` |
 | `--max-instances` | 3 | 1 to 10. The server is stateless, so it scales out freely |
 | `--warm`, `--no-warm` | off | Keep one instance running, or stop doing so (see below) |
 | `--local-build`, `--cloud-build` | Cloud Build | Build with `docker buildx` on your machine and push, or with Cloud Build. `--local-build` runs `gcloud auth configure-docker <region>-docker.pkg.dev`, which adds a credential helper to your Docker configuration |
@@ -115,13 +114,13 @@ The defaults apply to a new service. On an existing service, an option you leave
 
 The AI SIEM Log Write Key is never a command-line option: it comes from `MCP_AUDIT_HEC_TOKEN`, or a prompt on the first `up` (or `S1_HEC_TOKEN` when no audit key is stored yet). `up` refuses a key shorter than 16 characters or with spaces in it, as the server does.
 
-`up` stores the size, reports, warm, instance, build and invoker settings as labels on the service (`s1_size`, `s1_reports` and so on, next to `s1_auth`), and the audit settings as `s1_audit_siem`, `s1_audit_worm` and `s1_audit_fail`. The authentication, tool list, scope, read-only and audit settings also come from the service's own environment variables.
+`up` stores the size, warm, instance, build and invoker settings as labels on the service (`s1_size`, `s1_warm` and so on, next to `s1_auth`), and the audit settings as `s1_audit_siem`, `s1_audit_worm` and `s1_audit_fail`. The authentication, tool list, scope, read-only and audit settings also come from the service's own environment variables.
 
 `small` is 1 vCPU rather than Azure's 0.5 vCPU because Cloud Run allows only one request at a time per instance below 1 vCPU, and an MCP client sends requests in parallel.
 
 ## Server settings
 
-The service runs with `MCP_HOST=0.0.0.0`, `MCP_PORT=8080`, `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` set to the service's address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` and `MCP_AUTH=bearer` (or `entra`). For the audit trail it sets `MCP_AUDIT_SIEM=on` (or `off`), `MCP_AUDIT_HEC_URL`, `MCP_AUDIT_FAIL_MODE`, `MCP_AUDIT_CLOUD=GCP` and `MCP_AUDIT_DELIVERY=sync`. `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `MCP_BEARER_TOKENS`, `MCP_AUDIT_HEC_TOKEN`, `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` come from Secret Manager through `--set-secrets`, each pinned to a version. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`. Every setting is in [remote-configuration.md](../../../plugins/s1-secops-skills/docs/remote-configuration.md).
+The service runs with `MCP_HOST=0.0.0.0`, `MCP_PORT=8080`, `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` set to the service's address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` (with `--read-write`, `S1_READ_ONLY=false` and `MCP_ALLOW_ALL_CALLERS_WRITE=true`) and `MCP_AUTH=bearer` (or `entra`). It starts the image with `serve`. For the audit trail it sets `MCP_AUDIT_SIEM=on` (or `off`), `MCP_AUDIT_HEC_URL`, `MCP_AUDIT_FAIL_MODE`, `MCP_AUDIT_CLOUD=GCP` and `MCP_AUDIT_DELIVERY=sync`. `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `MCP_BEARER_TOKENS`, `MCP_AUDIT_HEC_TOKEN`, `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` come from Secret Manager through `--set-secrets`, each pinned to a version. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`. Every setting is in [remote-configuration.md](../../../plugins/s1-secops-skills/docs/remote-configuration.md).
 
 Health checks: a startup probe and a liveness probe on `/healthz`. The startup probe holds traffic until the server answers.
 
@@ -296,11 +295,11 @@ Before it deletes anything, `down` looks up the audit log sink and the audit buc
 - Secret values reach `gcloud` only on stdin (`--data-file=-`). They are never in command arguments, so other users cannot see them in the process list, and never in the script's output, apart from `key`.
 - The script removes the credential variables from its environment once it has read them, so the `gcloud`, `docker` and `curl` processes it starts do not inherit them. Every `gcloud` call that reaches Google Cloud runs with `--no-log-http`, so a configuration with HTTP logging turned on does not write secret values to the gcloud logs.
 - The generated Cloud Build and environment files hold no secrets. They live in a temporary folder only you can read, removed when the script exits.
-- The upload to Cloud Build holds only what the image build needs. `up` copies the paths `docker/Dockerfile.http` copies (read from its `COPY` lines: the server, its HTTP front end, the skills, `CLAUDE.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`) into a temporary folder, leaving out tests, evals, build output, caches, `.git`, certificates, keys and files that look like local secrets, and uploads that folder with [gcloudignore](gcloudignore) as its ignore file, which repeats those exclusions. Nothing else in your checkout is uploaded. The same copy is the build context with `--local-build`.
+- The upload to Cloud Build holds only what the image build needs. `up` copies the paths `docker/Dockerfile` copies (read from its `COPY` lines: the server with its HTTP front end, script sandbox and script allowlist, the dispatcher in `docker/`, the skills, `CLAUDE.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`) into a temporary folder, leaving out tests, evals, build output, caches, `.git`, certificates, keys and files that look like local secrets, and uploads that folder with [gcloudignore](gcloudignore) as its ignore file, which repeats those exclusions. Nothing else in your checkout is uploaded. The same copy is the build context with `--local-build`.
 - The runtime service account can read only this deployment's secrets. The build service account can push only to its repository and use only objects in its bucket (`roles/storage.objectAdmin` and `roles/storage.legacyBucketReader` on that bucket); it cannot change the bucket's settings or IAM policy.
 - The AI SIEM Log Write Key reaches the server only as `MCP_AUDIT_HEC_TOKEN`, never as `S1_HEC_TOKEN`, so the server's ingest tools cannot write with it. With AI SIEM sending off, the runtime service account cannot read the key. `up` asks for confirmation before it turns off sending to AI SIEM, stops the write-once copy, deletes a leftover audit sink or locks the copy.
 - The kit's service accounts have no role on the write-once audit bucket, and the log sink's writer identity can only create objects in it, so none of them can change or delete the copy.
 
-## Licence
+## License and support
 
-Running the server for people outside your organisation means offering them its source (AGPL-3.0 section 13): see [LICENSE](../../../LICENSE).
+The kit and the server are provided under the license in [LICENSE](../../../LICENSE) (AGPL-3.0), as is and without warranty. Review the code and the configuration against your own security and operational requirements before you run it in production. Running the server for people outside your organisation means offering them its source (AGPL-3.0 section 13).

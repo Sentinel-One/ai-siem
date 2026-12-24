@@ -5,8 +5,8 @@ estimated cost, why, what was skipped and why, and what needs approval. It execu
 tenant data: every number it prints comes from the registry, the policy and the context it was given.
 
   plan      select capabilities for a context (round 1: context and triage; later rounds add evidence-triggered expansion)
-  record    fold supplied (synthetic or approved) findings into one consolidated investigation record
-  demo      run the rounds of a fixture end to end: plan, supplied evidence, expansion plan, record
+  demo      run the rounds of a fixture end to end: plan, supplied evidence, expansion plan, and the
+            consolidated investigation record
 
 Two context schemas. dl-investigation-context/2 is the investigation-aware selector (select2, below): behaviours per investigation type,
 narrowing by source, action, sensitivity and subject scope, evidence-triggered expansion with a rule trace, and a planned-versus-executed

@@ -4,7 +4,6 @@
 # from it with the same options.
 #
 #   bash <(curl -fsSL https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/remote/install/bootstrap.sh)
-#   ... --reports            add the report libraries
 #   ... --enable-write       later, the optional second step
 #
 # Needs Docker, and git or curl with unzip (with git the copy is a shallow clone that

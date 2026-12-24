@@ -80,7 +80,7 @@ Inside a format string, `$name=pattern{opt1}{opt2}$` captures a named field. All
 $fieldName  = patternName  {parse=json}  {regex=\\d+}  {attrWhitelist=foo.*}  {timezone=UTC}  $
 ```
 
-- **`patternName`**: a name from `patterns:`, or a predefined pattern: `digits`, `number`, `alphanumeric`, `identifier`, `quotable`, `quotableNoEscape`, `quoteOrSpace`, `quoteOrSpaceNoEscape`, `json` (brace-matched with nesting support).
+- **`patternName`**: a name from `patterns:`, or a predefined pattern: `digits`, `number`, `alphanumeric`, `identifier`, `quotable`, `quotableNoEscape`, `quoteOrSpace`, `quoteOrSpaceNoEscape`, `json` (brace-matched with nesting support). Any other name must be defined under `patterns:`: the save is refused with `Unknown pattern "<name>"`, and the parser linter reports it as R23. A field named `timestamp` does not make `timestamp` a pattern: `$timestamp=timestamp$` needs a `timestamp` entry under `patterns:`.
 - **`{regex=...}`**: inline regex. Metacharacters **must be double-escaped** (augmented JSON eats one backslash): `\\d`, `\\s`, `\\.`, `\\\\`.
 - **`{parse=directive}`**: apply a sub-parser to the captured value. See `parse-directives.md`.
 - **`{attrWhitelist=rx}` / `{attrBlacklist=rx}`**: after a sub-parse, filter which generated subfields are kept.

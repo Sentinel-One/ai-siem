@@ -60,13 +60,12 @@ Add `--dry-run` to any command to print the `az`, `docker` and `curl` commands i
 | `--subscription` | the CLI's current subscription (or `AZURE_SUBSCRIPTION_ID`) | Passed to every subscription-level `az` command. The CLI's defaults are never changed |
 | `--auth` | `bearer` (or `MCP_AUTH`) | `bearer` (API key) or `entra` |
 | `--entra-tenant-id`, `--entra-audience`, `--entra-scopes`, `--entra-client-ids`, `--entra-roles` | the subscription's tenant, none, `mcp.access`, none, none | Entra ID settings, as in the [parameters](#parameters). `entra` needs the audience and either client ids or roles. With roles and no client ids, no scope is required by default, so every token must carry the app role |
-| `--read-only` | `true` | Keep the server read-only |
+| `--read-only` | `true` | Keep the server read-only. With `false`, every caller with a valid key or token may write: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Use `false` only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access) |
 | `--skill-scripts` | `true` | Offer the skill script tools |
 | `--tools` | all | Offer only these tools, comma separated |
 | `--s1-scope` | none (or `S1_SCOPE`) | Default scope, `<accountId>` or `<accountId>:<siteId>` |
-| `--size` | `small` (`medium` with `--reports`) | Container size |
+| `--size` | `small` | Container size |
 | `--max-replicas` | `3` | 1 to 10 |
-| `--reports`, `--no-reports` | off | Build and deploy the `reports` image with the document libraries, or the default image |
 | `--local-build`, `--acr-build` | ACR Tasks | Build with `docker buildx` (linux/amd64) on your machine and push, or with `az acr build`. `up` switches to a local build on its own when the subscription does not allow ACR Tasks and Docker is installed |
 | `--purge-protection` | off | Create the Key Vault with purge protection (`--enable-purge-protection true`), for subscriptions where an Azure Policy such as "Key vaults should have deletion protection enabled" denies a vault without it. Without the option, `up` does the same on its own when Azure refuses the vault with `RequestDisallowedByPolicy`. Purge protection cannot be turned off: `down` leaves such a vault soft-deleted until its 7-day retention ends; `up` with the same `--name` in that time recovers it |
 | `--keep-secrets` | off | Keep the console URL and token in the vault and ignore `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` |
@@ -86,7 +85,7 @@ Pass an empty value (`''`) to `--entra-scopes`, `--entra-client-ids`, `--entra-r
 
 ### Running up again
 
-`up` reads the settings of the deployed app and keeps every one you leave out: the authentication mode and Entra ID settings, read-only, skill scripts, tools, scope, size and maximum replicas. The choice of image (`--reports`) and build method (`--local-build`) is kept as the tags `s1-secops-reports` and `s1-secops-local-build` on the resource group. Settings are never written to your machine.
+`up` reads the settings of the deployed app and keeps every one you leave out: the authentication mode and Entra ID settings, read-only, skill scripts, tools, scope, size and maximum replicas. The build method (`--local-build`) is kept as the tag `s1-secops-local-build` on the resource group. Settings are never written to your machine.
 
 The console URL and token in Key Vault are kept unless you set `S1_CONSOLE_URL` or `S1_CONSOLE_API_TOKEN`. A secret is written only when its value differs from the stored one, so a run with nothing new creates no secret versions and does not restart the app. The API key stays the same unless you pass `--rotate-key`.
 
@@ -104,7 +103,7 @@ Every name starts with the prefix. The resource groups, vault and registry carry
 | Role assignment: you, Key Vault Secrets Officer on the vault | | script |
 | Secrets `s1-console-url`, `s1-console-api-token`, `s1-mcp-api-key`, and `virustotal-api-key`, `shodan-api-key` when given | | script |
 | Secret `s1-audit-hec-token`, the SDL Log Write Key, while the AI SIEM copy of the audit records is on | | script |
-| Image `s1-secops-mcp-http:<version>` (`-reports` for the reports image) | | script (`az acr build` or `docker buildx`) |
+| Image `s1-secops-mcp-http:<version>` | | script (`az acr build` or `docker buildx`) |
 | User-assigned managed identity | `<prefix>-id` | `main.bicep` |
 | Role assignments: the identity, Key Vault Secrets User on each secret and AcrPull on the registry | | `main.bicep` |
 | Log Analytics workspace, 30 days retention | `<prefix>-logs` | `main.bicep` |
@@ -138,7 +137,7 @@ How the script handles secrets:
 - The app reads them as Key Vault references through its managed identity. Each reference names the secret version the script just wrote or found, so a new value takes effect when `up` restarts the app, not up to 30 minutes later. The deployment parameters hold only secret names and versions.
 - The image is deployed by digest (`...@sha256:<digest>`), so a re-pushed tag cannot change what runs.
 
-The server runs with `MCP_HOST=0.0.0.0` and `MCP_PORT=8080` (the image defaults), `MCP_PUBLIC_URL` set to the app's `https://` address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` and `MCP_AUTH=bearer` (or `entra`). The public URL's host is the only host name the server accepts, the same effect as setting `MCP_ALLOWED_HOSTS` to it.
+The container starts the image with `serve`, which runs the HTTP server. The server runs with `MCP_HOST=0.0.0.0` and `MCP_PORT=8080` (the image defaults), `MCP_PUBLIC_URL` set to the app's `https://` address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` (with `--read-only false`, `S1_READ_ONLY=false` and `MCP_ALLOW_ALL_CALLERS_WRITE=true`) and `MCP_AUTH=bearer` (or `entra`). The public URL's host is the only host name the server accepts, the same effect as setting `MCP_ALLOWED_HOSTS` to it.
 
 For the audit trail it also gets `MCP_AUDIT_SIEM` (`on` or `off`), `MCP_AUDIT_FAIL_MODE`, `MCP_AUDIT_CLOUD=Azure`, `MCP_AUDIT_HEC_URL` once a URL is known and, while the AI SIEM copy is on, `MCP_AUDIT_HEC_TOKEN` as a Key Vault reference. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`: those also turn on HEC ingest for the write tools, and a caller holding the same key could then write rows that look like audit records.
 
@@ -263,7 +262,7 @@ For a manual deployment, check your parameters file against [Parameters](#parame
 
 ## Manual deployment
 
-These steps do what the script does, with commands you run yourself. They need a resource group, a Key Vault that uses Azure RBAC authorization and an Azure Container Registry (or any registry the app can pull from). Run the build from the root of the checkout; from a Sentinel-One/ai-siem checkout, add the build arguments shown at the top of `mcp/docker/Dockerfile.http`.
+These steps do what the script does, with commands you run yourself. They need a resource group, a Key Vault that uses Azure RBAC authorization and an Azure Container Registry (or any registry the app can pull from). Run the build from the root of the checkout; from a Sentinel-One/ai-siem checkout, use `-f mcp/docker/Dockerfile` and add the build arguments shown at the top of that file.
 
 ```bash
 RG=<resource-group>
@@ -275,20 +274,13 @@ KV=<key-vault-name>
 
 ```bash
 VERSION=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' s1-secops-mcp/package.json)
-az acr build -r $ACR -t s1-secops-mcp-http:$VERSION -f docker/Dockerfile.http \
+az acr build -r $ACR -t s1-secops-mcp-http:$VERSION -f docker/Dockerfile \
   --build-arg IMAGE_VERSION=$VERSION .
 ```
 
-`az acr build` uploads the folder it is given. `deploy.sh` uploads a temporary copy that holds only the paths `docker/Dockerfile.http` copies; by hand, check what the folder holds before you upload it.
+`az acr build` uploads the folder it is given. `deploy.sh` uploads a temporary copy that holds only the paths `docker/Dockerfile` copies; by hand, check what the folder holds before you upload it.
 
-For the report scripts (Word, PowerPoint, PDF and charts), build the `reports` stage instead, and deploy it with `containerSize` set to `medium`:
-
-```bash
-az acr build -r $ACR -t s1-secops-mcp-http:$VERSION-reports -f docker/Dockerfile.http --target reports \
-  --build-arg IMAGE_VERSION=$VERSION .
-```
-
-Instead of building, you can deploy the published image, `sentinelone/secops-mcps:<version>-http` on Docker Hub (`<version>-http-reports` for the reports image; see [Images](../../../plugins/s1-secops-skills/docs/remote-configuration.md#images)). Copy it into your registry, read its digest there, and pass `<registry>.azurecr.io/<repository>@sha256:<digest>` as `image` with `acrName` set, so the app pulls it with its managed identity. `deploy.sh` always builds from the checkout and has no option for an existing image.
+Instead of building, you can deploy the published image, `sentinelone/secops-mcps:<version>` on Docker Hub (see [Image](../../../plugins/s1-secops-skills/docs/remote-configuration.md#image)). `main.bicep` starts either image with `serve`. Copy it into your registry, read its digest there, and pass `<registry>.azurecr.io/<repository>@sha256:<digest>` as `image` with `acrName` set, so the app pulls it with its managed identity. `deploy.sh` always builds from the checkout and has no option for an existing image.
 
 **2. Store the credentials in Key Vault.** Use a service user with a read-only role. `read -s` keeps the token out of your shell history, and piping it to `--file /dev/stdin` keeps it out of the process list, where `--value` would show it to other users of the machine:
 
@@ -351,9 +343,9 @@ curl -s https://<app-fqdn>/readyz
 | `entraRequiredRoles` | empty | App roles a caller must hold, instead of or with `entraAllowedClientIds` |
 | `bearerSecretName` | `s1-mcp-api-key` | Secret holding the API key, for `bearer` |
 | `secretVersions` | empty | Secret name to version id. A listed secret is read at exactly that version; any other at its latest version, which Container Apps picks up within 30 minutes |
-| `readOnly` | `true` | Keep the server read-only |
+| `readOnly` | `true` | Keep the server read-only. With `false`, the template also sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`, so every accepted caller may write |
 | `skillScripts` | `true` | Offer the skill script tools. They run offline in a sandbox; see [remote-security.md](../../../plugins/s1-secops-skills/docs/remote-security.md#skill-script-sandbox) |
-| `containerSize` | `small` | `small` (0.5 vCPU, 1 GiB) or `medium` (1 vCPU, 2 GiB). Use `medium` with the reports image |
+| `containerSize` | `small` | `small` (0.5 vCPU, 1 GiB) or `medium` (1 vCPU, 2 GiB) |
 | `toolAllowlist` | empty | Offer only these tools, comma separated |
 | `maxReplicas` | 3 | The server is stateless, so it scales out freely |
 | `auditSiem` | `true` | Send the audit records to the AI SIEM (`MCP_AUDIT_SIEM=on`). With `true`, `auditHecUrl` and the secret in `auditHecTokenSecretName` must be set: without the secret the deployment fails, and without the URL the server does not start |
@@ -374,3 +366,7 @@ By hand, update the Key Vault secret, then restart the revision so the app reads
 ```bash
 az containerapp revision restart -g $RG -n s1-secops-mcp --revision <revision-name>
 ```
+
+## License and support
+
+The kit and the server are provided under the license in [LICENSE](../../../LICENSE) (AGPL-3.0), as is and without warranty. Review the code and the configuration against your own security and operational requirements before you run it in production. Running the server for people outside your organisation means offering them its source (AGPL-3.0 section 13).

@@ -113,9 +113,17 @@ const TOOL_SKILL = {
   ti_shodan_dns:                 'soc-investigator (SHODAN_API_KEY)',
   // Detection Lab
   detection_prove:               'detection-lab',
+  // Skill reference and script tools
+  s1_api_search_endpoints:       'mgmt-console-api',
+  s1_api_describe_endpoint:      'mgmt-console-api',
+  ha_find_action:                'hyperautomation',
+  skill_script_run:              'every skill with offline scripts (Python 3.10+)',
 };
 
+const SKILL_TOOLS = new Set(['s1_api_search_endpoints', 's1_api_describe_endpoint', 'ha_find_action', 'skill_script_run']);
+
 const GROUPS = [
+  { label: 'Skill reference and scripts', test: n => SKILL_TOOLS.has(n) },
   { label: 'PowerQuery',       prefix: 'powerquery_' },
   { label: 'Mgmt Console',     test: n => /^(s1_api_|purple_ai_|uam_(list|get|add|set|assign|available))/.test(n) },
   { label: 'SDL API',          test: n => n.startsWith('sdl_') || n === 'hec_ingest' },

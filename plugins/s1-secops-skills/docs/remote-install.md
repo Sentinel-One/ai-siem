@@ -19,8 +19,8 @@ Use a clone of this repository, or the repository zip (**Code** > **Download ZIP
 | `remote/Enable-Write-macOS.command`, `remote/Enable-Write-Windows.cmd` | Optional second step: turn on write access |
 | `remote/Upgrade-macOS.command`, `remote/Upgrade-Windows.cmd` | Upgrade to a newer copy, keeping your settings |
 | `remote/install/` | The installers behind those files, and the dev tunnel scripts for Copilot Studio |
-| `s1-secops-mcp/`, `docker/Dockerfile.http` | The MCP server and its container build |
-| `s1-secops-skills-plugin/dist/copilot/` | The Copilot build of the skills: the skills and the `sentinelone-soc` agent for VS Code, and under `studio/` the agent instructions, the 10 skill zips and the knowledge file for Copilot Studio |
+| `s1-secops-mcp/`, `docker/Dockerfile` | The MCP server and its container build (one image; the installers run it with `serve`) |
+| `plugins/s1-secops-skills/dist/copilot/` | The Copilot build of the skills: the skills and the `sentinelone-soc` agent for VS Code, and under `studio/` the agent instructions, the 10 skill zips and the knowledge file for Copilot Studio |
 | `deploy/azure/`, `deploy/aws/`, `deploy/gcp/` | The cloud kits; see [self-hosting-cloud.md](self-hosting-cloud.md) |
 
 ## Before you start
@@ -68,13 +68,12 @@ With git the copy is a shallow clone that `--upgrade` can update; without it the
 
 ### Installer options
 
-Run `remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File remote\install\install.ps1` (Windows) from the repository root. The Windows options have the same names in PowerShell form (`-Port`, `-Reports`, `-EnableWrite` and so on).
+Run `remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File remote\install\install.ps1` (Windows) from the repository root. The Windows options have the same names in PowerShell form (`-Port`, `-Image`, `-EnableWrite` and so on).
 
 | Option | Effect |
 |---|---|
 | `--port N` | Serve on this local port (default 8080) |
-| `--reports` | Build and run the `reports` image, with the document libraries for the report scripts |
-| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.5-http` or `:1.7.5-http-reports`, is pulled and used as it is, not built |
+| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.7`, is pulled and used as it is, not built. The installer starts it with `serve` |
 | `--skip-build` | Run the local image already built |
 | `--read-write` | Install with write access in one step |
 | `--enable-write`, `--disable-write` | Restart the server with write access, or back to read-only |
@@ -104,7 +103,7 @@ Read-only lets Copilot hunt, triage and explain. To let it also change the tenan
 |---|---|
 | `remote/Enable-Write-macOS.command` | `remote/Enable-Write-Windows.cmd` |
 
-Type **WRITE** when asked. The server restarts with write access and nothing else changes. Write access acts as the service user that owns the token, so use a token whose role allows only the writes you intend.
+Type **WRITE** when asked. The server restarts with write access and nothing else changes. The installer serves one user with one access key, so it sets `MCP_ALLOW_ALL_CALLERS_WRITE=true` to let that key write. Write access acts as the service user that owns the token, so use a token whose role allows only the writes you intend.
 
 To go back to read-only, run `remote/install/install.sh --disable-write` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File remote\install\install.ps1 -DisableWrite` (Windows).
 

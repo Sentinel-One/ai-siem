@@ -134,7 +134,7 @@ The agent loads the `hyperautomation` skill, reads a real alert to see what it c
 
 The skills ship Python scripts for offline work: PowerQuery and parser linters, detection planners, hunt compilers, the console API endpoint search and dashboard checks. The remote edition runs them in a sandbox with no network and no credentials, so you need no Python on your machine. Ask *"Which skill scripts can you run?"* for the list.
 
-The report builders (Word, PowerPoint, PDF and charts) need the larger `reports` image: install with `--reports` (`-Reports` on Windows), or deploy that image.
+The report builders (Word, PowerPoint, PDF and charts) do not run on the remote server; run them on your own machine.
 
 ## Tips
 

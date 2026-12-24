@@ -67,7 +67,7 @@ param toolAllowlist string = ''
 @description('Offer the skill script tools (skill_script_run and the five typed script tools). They run offline in a sandbox.')
 param skillScripts bool = true
 
-@description('Container size: small is 0.5 vCPU and 1 GiB; medium is 1 vCPU and 2 GiB, for the reports image.')
+@description('Container size: small is 0.5 vCPU and 1 GiB; medium is 1 vCPU and 2 GiB.')
 @allowed(['small', 'medium'])
 param containerSize string = 'small'
 
@@ -254,6 +254,8 @@ var baseEnv = [
   { name: 'S1_CONSOLE_URL', secretRef: 's1-console-url' }
   { name: 'S1_CONSOLE_API_TOKEN', secretRef: 's1-console-api-token' }
   { name: 'S1_READ_ONLY', value: readOnly ? 'true' : 'false' }
+  // The kit's write mode lets every accepted caller write (it sets no write keys or roles).
+  { name: 'MCP_ALLOW_ALL_CALLERS_WRITE', value: readOnly ? 'false' : 'true' }
   { name: 'MCP_AUTH', value: authMode }
   { name: 'MCP_TRUST_PROXY', value: 'true' }
   { name: 'MCP_PUBLIC_URL', value: publicUrl }
@@ -312,6 +314,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'mcp'
           image: image
+          // The image runs the stdio server by default; `serve` runs MCP over HTTP.
+          args: [ 'serve' ]
           resources: sizes[containerSize]
           env: concat(baseEnv, optionalEnv, auditEnv)
           probes: [

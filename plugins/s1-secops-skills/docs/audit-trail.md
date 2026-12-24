@@ -98,7 +98,7 @@ In the PII column, **No** means the value cannot identify a person. **Pseudonymo
 | `unmapped.mcp.rpc` | The JSON-RPC method again. A method that is not an MCP method is stored as `h:` and a short hash | No |
 | `unmapped.mcp.tool` | The tool name. A name the server does not offer is stored as `h:` and a short hash | No |
 | `unmapped.mcp.target` | For `resources/read` and `prompts/get`: the resource URI or prompt name when the server offers it, else `h:` and a short hash | No |
-| `unmapped.mcp.access`, `unmapped.mcp.writes` | How the tool is classified (`read`, `write`, `conditional`, `offline`, `unclassified`) and whether this call writes | No |
+| `unmapped.mcp.access`, `unmapped.mcp.writes` | How the tool is classified (`read`, `write`, `conditional`, `unclassified`) and whether this call writes | No |
 | `unmapped.mcp.outcome` | The outcome | No |
 | `unmapped.mcp.batch_index`, `batch_size` | The message's place in a JSON-RPC batch | No |
 | `unmapped.mcp.auth_mode` | `entra`, `bearer` or `none` | No |

@@ -1,6 +1,6 @@
 {
   "name": "s1-secops-skills",
-  "version": "1.4.14",
+  "version": "1.4.16",
   "description": "SentinelOne SecOps skills for Claude, Microsoft Copilot and AWS Quick: PowerQuery hunting and detection rules; Management Console API and Case Management; SDL API, dashboards and OCSF log parsing; Hyperautomation SOAR; DFIR alert and case investigation; threat and CVE hunting; detection engineering that proves a rule fires, with detections.ai intake; and 16 one-prompt SDL solutions such as source onboarding, UEBA, RBA, Detection as Code, detection testing and incident post-mortem reports.",
   "author": {
     "name": "Prithvi Moses",

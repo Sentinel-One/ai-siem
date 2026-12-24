@@ -2,6 +2,8 @@
 
 This page covers the remote (HTTP) edition of s1-secops-mcp. For the stdio server, see [read-only.md](read-only.md) and [credentials.md](credentials.md).
 
+The remote edition is provided under the license in [LICENSE](../../../LICENSE) (AGPL-3.0), as is and without warranty. Review the code and the configuration against your own security and operational requirements before you run it in production.
+
 ## Who is who
 
 Two identities are involved, and they are never the same.
@@ -15,15 +17,15 @@ So the token's role is the real limit on what any caller can do. Give the servic
 
 | Layer | What it does |
 |---|---|
-| Caller authentication | `MCP_AUTH=entra` validates the token on every request: RS256 signature against the directory's published keys, issuer, tenant, audience, expiry, not-before, required scope or app role, and the calling client id or app role (one of the two is required, so a token from any other app in the directory is refused). If the identity provider cannot be reached, callers get a 503 and keys already fetched stay in use. `MCP_AUTH=bearer` compares the key in constant time. With no authentication configured, the server refuses to start unless it listens on loopback only |
-| Read-only gate | On by default. Every tool is classified as read, write or argument-dependent in one place. While read-only, write tools are not listed, and write calls are refused before any request is sent |
+| Caller authentication | `MCP_AUTH=entra` validates the token on every request: RS256 signature against the directory's published keys, issuer, tenant, audience, expiry, not-before, required scope or app role, and the calling client id or app role. The server does not start unless `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES` is set, because a scope alone admits any app in the directory that a user consents to ([details](remote-configuration.md#caller-authentication)). If the identity provider cannot be reached, callers get a 503 and keys already fetched stay in use. `MCP_AUTH=bearer` compares the key in constant time. With no authentication configured, the server refuses to start unless it listens on loopback only |
+| Read-only gate | On by default. Every tool is classified as read, write or argument-dependent in one place. While read-only, write tools are not listed, and write calls are refused before any request is sent. With write on, the server refuses to start unless write keys or write roles name the callers that may write, or `MCP_ALLOW_ALL_CALLERS_WRITE=true` |
 | Scope guard | A call that would span every account the token can reach needs an explicit account or site scope |
 | PowerQuery lint | Queries with known silent-failure patterns are refused with the fix |
 | Metering exclusion | SDL ingest-metering rows are left out of PowerQuery results by default, so counts and samples are not inflated |
 | Redaction | Configured secrets are removed from every tool result. Authorization-style values are also masked in errors and logs |
 | No server files | Arguments that name a file on the server (`outputFile`, `outputDir`, `inputFile`, `repoDir`, `deploymentsFile`, the `case_files` upload path) are removed from the published schemas and refused. The image has no writable output folder. `s1_api_download`, which only saves to the server's disk, is not offered |
 | Transport | Request body limit (1 MiB by default); an oversized upload is answered `413` and the connection closed. A cap on requests worked on at once (`MCP_MAX_CONCURRENT_REQUESTS`), and an optional cap on open connections (`MCP_MAX_CONNECTIONS`); limit connections per client at the proxy or ingress. Cancellation is per caller: a caller can cancel only its own calls. A per-caller rate limit that counts every message in a batch; batches hold at most 10 messages. `Host` checked against an allowlist (the public URL's host, plus the loopback names on a loopback listener). `Origin` checked (browser origins must be allowlisted), and CORS only for allowlisted origins. `no-store` and `nosniff` headers |
-| Skill script sandbox | Only the 50 audited offline scripts run, each in a fresh work folder with no network, no credentials, and time, size and memory limits. See below |
+| Skill script sandbox | Only the 46 audited offline scripts run, each in a fresh work folder with no network, no credentials, and time, size and memory limits. See below |
 | Server details | The `sentinelone://credentials-status` resource is not offered to remote callers, and `/readyz` reports only whether the server is ready |
 | Container | Chainguard Python 3.15 base with the Node 24 runtime, both pinned by digest (deploy your own image by digest too), no shell or package manager, non-root user 65532. The local installers also run it with a read-only root filesystem, all capabilities dropped, `no-new-privileges` and at most 512 processes, with a 256 MB in-memory `/tmp` for skill script runs |
 | Audit trail | One OCSF record per MCP message, refused request, start and stop, on standard output and by default in AI SIEM over HEC. No names, e-mail addresses or IP addresses by default (callers appear as pseudonymous ids), and hash-chained so that a changed, missing or reordered record shows up. Optional write-once copy in the cloud's storage. See [audit-trail.md](audit-trail.md) |
@@ -31,9 +33,9 @@ So the token's role is the real limit on what any caller can do. Give the servic
 
 ## Skill script sandbox
 
-The skill script tools (`skill_script_run`, `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action`, `sdl_dashboard_check`; see [mcp-tools.md](mcp-tools.md#remote-edition-skill-and-script-tools)) run Python scripts that ship with the skills. The caller chooses the script, its arguments and its input files, and nothing else.
+`skill_script_run` (see [mcp-tools.md](mcp-tools.md#skill-reference-and-script-tools)) runs Python scripts that ship with the skills. The caller chooses the script, its arguments and its input files, and nothing else.
 
-**Which scripts.** [`s1-secops-mcp/scripts/audit_scripts.py`](../../../mcp/s1-secops-mcp/scripts/audit_scripts.py) reads every skill script's imports and calls, and allows a script only when it has a command-line entry point and no network, native-code, dynamic-import or third-party use. The resulting list, [`s1-secops-mcp/http/script-allowlist.json`](../../../mcp/s1-secops-mcp/http/script-allowlist.json), is part of the image, and a test fails when it drifts from the skills. Scripts that call the tenant are left out; the MCP tools do that work with the server's guardrails. The threat-hunter scripts that run a sibling script are allowed, and that child runs in the same sandbox.
+**Which scripts.** [`s1-secops-mcp/scripts/audit_scripts.py`](../../../mcp/s1-secops-mcp/scripts/audit_scripts.py) reads every skill script's imports and calls, and allows a script only when it has a command-line entry point and no network, native-code, dynamic-import, document-library or third-party use. The resulting list, [`s1-secops-mcp/script-allowlist.json`](../../../mcp/s1-secops-mcp/script-allowlist.json), is part of the image, and a test fails when it drifts from the skills. Scripts that call the tenant are left out; the MCP tools do that work with the server's guardrails. The threat-hunter scripts that run a sibling script are allowed, and that child runs in the same sandbox.
 
 **How each run is contained:**
 
@@ -42,11 +44,11 @@ The skill script tools (`skill_script_run`, `s1_api_search_endpoints`, `s1_api_d
 | Work folder | A new folder under `/tmp` for every run. Input files are written there, the script runs there, changed and new files are returned, and the folder is deleted afterwards |
 | Environment | The script gets a minimal environment: no console URL, token, threat-intelligence keys or access keys |
 | Process | A separate Python process in isolated mode (`-I`), killed with its process group on timeout. At most `MCP_SCRIPT_CONCURRENCY` runs at once |
-| Runtime hooks | Python audit hooks ([`sandbox_boot.py`](../../../mcp/s1-secops-mcp/http/python/sandbox_boot.py)) refuse sockets and name lookups, starting any program other than an allowlisted script, loading native libraries outside the Python installation, calling native functions directly, writing outside the work folder, and reading outside the work folder, the skill folders and the Python installation |
+| Runtime hooks | Python audit hooks ([`sandbox_boot.py`](../../../mcp/s1-secops-mcp/python/sandbox_boot.py)) refuse sockets and name lookups, starting any program other than an allowlisted script, loading native libraries outside the Python installation, calling native functions directly, writing outside the work folder, and reading outside the work folder, the skill folders and the Python installation |
 | Limits | CPU time (the run's time limit, 60 seconds by default and at most 300), 64 MB per file written, and 2 GB of address space on Linux. At most 100 arguments, 20 input files, 20 returned files and 8 MiB of returned output |
-| Tenant | Scripts cannot reach the tenant, so the read-only gate is not involved. The tools are listed in read-only mode |
+| Tenant | Scripts cannot reach the tenant, so the read-only gate is not involved. The tool is listed in read-only mode |
 
-The scripts are vetted code from the skills, so the hooks are a second line of defence against a script being misused through its arguments, not a boundary for untrusted code. The container settings (non-root, read-only root filesystem, no capabilities) are the outer boundary. Set `MCP_SKILL_SCRIPTS=false` to remove the tools.
+The scripts are vetted code from the skills, so the hooks are a second line of defence against a script being misused through its arguments, not a boundary for untrusted code. The container settings (non-root, read-only root filesystem, no capabilities) are the outer boundary. Set `MCP_SKILL_SCRIPTS=false` to remove the tool.
 
 ## Logging
 
@@ -62,7 +64,7 @@ Write access is an operator decision. To allow it:
 
 1. Set `S1_READ_ONLY=false`. With the local installers that is the optional second step (`Enable-Write-*`, `--enable-write` or `-EnableWrite`); with the cloud kits, `--read-only false` (AWS, Azure) or `--read-write` (Google Cloud).
 2. Use a token whose role allows exactly the writes you intend.
-3. Decide which callers may write. With an access key, put the keys that may write in `MCP_WRITE_BEARER_TOKENS` and the read-only keys in `MCP_BEARER_TOKENS`. With Entra ID, create an app role for writers (for example `MCP.Write`), assign it to the people and apps that may make changes, and set `MCP_ENTRA_WRITE_ROLES`. Callers without it stay read-only. Leave both unset only when every caller should be able to write: the server warns at start.
+3. Decide which callers may write. With an access key, put the keys that may write in `MCP_WRITE_BEARER_TOKENS` and the read-only keys in `MCP_BEARER_TOKENS`. With Entra ID, create an app role for writers (for example `MCP.Write`), assign it to the people and apps that may make changes, and set `MCP_ENTRA_WRITE_ROLES`. Callers without it stay read-only. With write on and neither set, the server refuses to start, so a deployment cannot open write to every caller by accident. When every accepted caller should be able to write, set `MCP_ALLOW_ALL_CALLERS_WRITE=true`: the server then starts with a warning that says so. The cloud kits set it when write is on, because their write switch applies to every caller, and so do the local installers' write mode, which serves one user with one key. `MCP_AUTH=none` (loopback only) does not need it.
 
 Write tools then appear in the tool list for callers who may write, and the server's instructions tell the model to confirm with the user before any create, change or delete. A write call from any other caller is refused before any request is sent and recorded in the audit trail as `write_refused`. Copilot Studio and VS Code also ask the user before running tools, depending on their settings.
 
@@ -76,7 +78,7 @@ Write tools then appear in the tool list for callers who may write, and the serv
 - **The audit chain is per process and unsigned.** It shows a changed, missing or reordered record within one replica's records, but not who wrote them, and not records cut from the end of a crashed instance or from the start of a copy. Anyone who can write into the audit site could add a made-up instance with a valid chain, so mint the audit Log Write Key in a site of its own and never reuse it as `S1_HEC_TOKEN`: with write enabled, the `hec_ingest` tool posts whatever a caller gives it with that key. The server warns at start when the two keys are the same.
 - **The audit trail fails open by default.** While AI SIEM cannot be reached, calls go ahead and records wait in a bounded queue; what does not fit goes to stdout only, and a `sink_gap` record names it once the queue drains. A gap still open when the server shuts down is named after the `stop` record, or not at all if the queue does not drain in time; those records are on stdout. `MCP_AUDIT_FAIL_MODE=closed-write` or `closed-all` refuses calls instead.
 - **AI SIEM keeps audit records for the site's retention.** That is 14 days unless the site that owns the Log Write Key has a Data Retention Add-on. Records are stored read-only and leave when retention ends; records sent while testing stay that long too.
-- **Base image findings.** Scanners can report findings in the Debian packages of the distroless base before Debian publishes a fix. The bases are pinned by digest: rebuild on the latest digests when fixes are published. The report libraries in the `reports` image are installed from a hash-locked requirements file.
+- **Base image findings.** Scanners can report findings in base image packages before their maintainers publish a fix. The bases are pinned by digest: rebuild on the latest digests when fixes are published.
 
 ## Reporting
 

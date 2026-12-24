@@ -1,16 +1,20 @@
 # SentinelOne MCP Server
 
-Model Context Protocol server orchestrating the SentinelOne Management Console, Singularity Data Lake, UAM Alert Interface, and Hyperautomation APIs. Pure Node.js, zero required dependencies, stdio transport for any client that launches the server as a subprocess: Claude Desktop, Cowork, Claude Code, GitHub Copilot CLI, VS Code and the AWS Quick desktop app.
+Model Context Protocol server orchestrating the SentinelOne Management Console, Singularity Data Lake, UAM Alert Interface, and Hyperautomation APIs. Pure Node.js, zero required dependencies (Python 3.10 or later is optional, for `skill_script_run`), stdio transport for any client that launches the server as a subprocess: Claude Desktop, Cowork, Claude Code, GitHub Copilot CLI, VS Code and the AWS Quick desktop app.
 
 Each user runs their own instance on their own machine, with their own credentials, which resolve from environment variables and then the OS keychain. There is no credentials file. For clients that connect over the network, such as Copilot Studio, the remote edition in [`http/`](./http/) serves the same tools over Streamable HTTP with caller authentication and an audit trail: see [docs/remote-server.md](../../plugins/s1-secops-skills/docs/remote-server.md).
 
 ## What this exposes
 
 <!-- BEGIN AUTO-GENERATED TOOLS TABLE -->
-**77 tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management, Detection Lab and Threat Intel (the Threat Intel tools are listed only when their key is stored):
+**81 tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management, Detection Lab and Threat Intel (the Threat Intel tools are listed only when their key is stored):
 
 | Group | Tool | Skill |
 |-------|------|-------|
+| Skill reference and scripts | `ha_find_action` | hyperautomation |
+| Skill reference and scripts | `s1_api_describe_endpoint` | mgmt-console-api |
+| Skill reference and scripts | `s1_api_search_endpoints` | mgmt-console-api |
+| Skill reference and scripts | `skill_script_run` | every skill with offline scripts (Python 3.10+) |
 | PowerQuery | `powerquery_enumerate_sources` | powerquery |
 | PowerQuery | `powerquery_lint` | powerquery / detection-lab / sdl-dashboard |
 | PowerQuery | `powerquery_run` | powerquery / threat-hunter |
@@ -96,7 +100,7 @@ Each user runs their own instance on their own machine, with their own credentia
 
 **Parser and dashboard checks before a save.** `sdl_put_file` to a `/logParsers/` path lints the parser offline with the sdl-log-parser rules and refuses an error (a parser that fails to deploy or parses wrongly), naming the rule, line and path; `skipLint: true` saves it unchanged, and warnings come back under `parserLint`. Dashboard saves (`sdl_create_dashboard`, and `sdl_put_file` to a dashboard by path or udoId) also run the static dashboard check of the sdl-dashboard skill after the panel lint. Only rules that stop a panel loading or rendering refuse the save (the P rules, Q01 and M01, naming the tab, panel, rule and fix; `skipDashboardChecks: true` saves it unchanged), while layout, limit, site-scoping and sizing rules (L01, N01, N02, S01, S02, T01, B01) come back as warnings under `dashboardChecks`; the list is `DASHBOARD_SAVE_POLICY` in `lib/dashboard-validate.js`. A fault the panel lint already reported is not repeated. `sdl_parser_lint` runs the parser lint on its own with no tenant call. `sdl_dashboard_validate` runs the save checks on a dashboard (given as JSON or fetched by udoId or path), reporting every rule at its own severity and marking the ones a save would refuse, and replays every panel query with the caller's scope, returning a status and verdict per panel; with `replay: false` it makes no tenant call. Both are read tools.
 
-**Detection proof as one call.** `detection_prove` runs detection-lab's alert proof (`detection-lab/references/prove-it-fires.md`) for a temporary `DLTEST-<tag>` rule: it creates and enables the rule, waits for Active, ingests the seeded negative twins through HEC, holds a quiet period measured from timestamps (180 s for real-time rules, two runs at the interval for scheduled rules), ingests the positives, resends on the protocol's schedule, waits for the UAM alert and reads it back with its alert stream rows. Cleanup always runs, even after a failure or the overall deadline: disable, delete by id, read back by name. A rule left behind fails the call with its ids. It refuses before any tenant call a rule name without the run's prefix, a rule that fails the lint or payload checks, a seed event without the run's tag, a missing or `"all"` account, and a timing knob below the protocol minimum. It returns the evidence record that `dl_prove_plan.py score` reads, or writes it to `outputFile`. A run usually takes 15 minutes to over an hour; the default deadline (`deadlineMinutes`) is the sum of the step limits, at most 240 minutes. It sends progress notifications when the client passes a progress token, and the client's tool timeout must be longer than the deadline.
+**Detection proof as one call.** `detection_prove` is a write tool that creates a temporary custom detection rule on the tenant and raises real alerts, so use it only on a test account or site. It runs detection-lab's alert proof (`detection-lab/references/prove-it-fires.md`) for a temporary `DLTEST-<tag>` rule: it creates and enables the rule, waits for Active, ingests the seeded negative twins through HEC, holds a quiet period measured from timestamps (180 s for real-time rules, two runs at the interval for scheduled rules), ingests the positives, resends on the protocol's schedule, waits for the UAM alert and reads it back with its alert stream rows. Cleanup always runs, even after a failure or the overall deadline: disable, delete by id, read back by name. A rule left behind fails the call with its ids. It refuses before any tenant call a rule name without the run's prefix, a rule that fails the lint or payload checks, a seed event without the run's tag, a missing or `"all"` account, and a timing knob below the protocol minimum. It returns the evidence record that `dl_prove_plan.py score` reads, or writes it to `outputFile`. A run usually takes 15 minutes to over an hour; the default deadline (`deadlineMinutes`) is the sum of the step limits, at most 240 minutes. It sends progress notifications when the client passes a progress token, and the client's tool timeout must be longer than the deadline.
 
 **Column summary of a large result.** `powerquery_run` with `summary: true` returns the row count, the columns and per-column stats (type, null count, distinct count up to a cap, the most frequent values with counts, min and max for numeric columns, where numeric strings count as numbers) with a small sample, in place of the rows. With `outputFile` the full rows go to the file and only the summary comes back. It works with slices and merge, and with `queryType: "LOG"`.
 
@@ -262,6 +266,9 @@ s1-secops-mcp/
     ti.js                     VirusTotal API v3 and Shodan clients (read-only GET)
     result-summary.js         Column summary of query rows (powerquery_run summary)
     detection-prove.js        detection_prove protocol: timings, evidence record, cleanup
+    api-reference.js          Offline Mgmt Console API reference search (s1_api_search_endpoints, s1_api_describe_endpoint)
+    ha-actions.js             Offline Hyperautomation action library search (ha_find_action)
+    script-runner.js          skill_script_run: allowlisted skill scripts in a sandbox
   tools/
     powerquery.js             PowerQuery enumerate / run / schema-discover
     mgmt-console.js           S1 REST verbs, binary download, Purple AI summary and query, UAM
@@ -270,6 +277,10 @@ s1-secops-mcp/
     uam-ingest.js             UAM Alert Interface ingestion tools
     threat-intel.js           ti_vt_lookup / ti_vt_relationship / ti_shodan_host / ti_shodan_dns
     detection-lab.js          detection_prove
+    skills.js                 s1_api_search_endpoints / s1_api_describe_endpoint / ha_find_action / skill_script_run
+  http/                       Streamable HTTP front end (the remote edition): auth, transport checks, audit trail
+  python/sandbox_boot.py      Sandbox the skill scripts run under
+  script-allowlist.json       The audited offline scripts skill_script_run may run (scripts/audit_scripts.py)
   mcpb/                       Optional Claude Desktop Extension bundle
   scripts/
     regen-readme-tools-table.mjs   Tools-table regenerator (no drift)

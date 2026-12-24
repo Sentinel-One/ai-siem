@@ -1,9 +1,10 @@
-// Runs the skills' offline helper scripts for remote clients, which cannot run them locally.
+// Runs the skills' offline helper scripts for skill_script_run, for clients that cannot run them
+// themselves.
 //
 // Each call gets a new, empty work folder. The caller's input files are written into it, the
-// script runs there under http/python/sandbox_boot.py (no network, no other programs, no
+// script runs there under python/sandbox_boot.py (no network, no other programs, no
 // files outside the work folder and the skills), and every file it creates or changes comes
-// back in the result. The folder is then deleted. Only scripts in http/script-allowlist.json
+// back in the result. The folder is then deleted. Only scripts in script-allowlist.json
 // run; that list is generated from a source audit (scripts/audit_scripts.py) and checked by
 // `npm test`.
 
@@ -20,8 +21,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // plugins/s1-secops-skills/skills/.
 export const VENDOR = process.env.S1_SKILLS_DIR
   ? resolve(process.env.S1_SKILLS_DIR)
-  : [resolve(HERE, '../../..'), resolve(HERE, '../../../../plugins/s1-secops-skills/skills')]
-      .find(d => existsSync(join(d, 'powerquery', 'SKILL.md'))) || resolve(HERE, '../../..');
+  : [resolve(HERE, '../..'), resolve(HERE, '../../../plugins/s1-secops-skills/skills')]
+      .find(d => existsSync(join(d, 'powerquery', 'SKILL.md'))) || resolve(HERE, '../..');
 const BOOT = resolve(HERE, '../python/sandbox_boot.py');
 const ALLOWLIST = JSON.parse(readFileSync(resolve(HERE, '../script-allowlist.json'), 'utf8')).scripts;
 
@@ -51,7 +52,7 @@ const MIME = {
 // ─── Environment detection ────────────────────────────────────────────────────
 
 let detected;
-/** Which Python is available, and whether the reports libraries load. Cached. */
+/** Which Python is available. Cached. */
 export function pythonSupport(env = process.env) {
   if (detected) return detected;
   const python = env.S1_PYTHON || 'python3';
@@ -62,11 +63,8 @@ export function pythonSupport(env = process.env) {
     return r.status === 0 ? r.stdout.trim() : null;
   };
   const version = probe('import sys; print("%d.%d" % sys.version_info[:2])');
-  const reports = version != null && probe(
-    'import os, sys; sys.path[:0] = [p for p in os.environ.get("S1_X", "").split(":") if p]\n'
-    + 'import docx, pptx, matplotlib, numpy, reportlab; print("ok")') === 'ok';
   const [major, minor] = (version || '0.0').split('.').map(Number);
-  detected = { python, version, available: major === 3 && minor >= 10, reports, extraPath };
+  detected = { python, version, available: major === 3 && minor >= 10, extraPath };
   return detected;
 }
 export function resetPythonSupport() { detected = undefined; }
@@ -75,7 +73,7 @@ export function resetPythonSupport() { detected = undefined; }
 export function runnableScripts(env = process.env) {
   const py = pythonSupport(env);
   if (!py.available) return [];
-  return ALLOWLIST.filter(s => s.needs !== 'reports' || py.reports);
+  return ALLOWLIST;
 }
 
 export function allScripts() { return ALLOWLIST; }
@@ -146,9 +144,6 @@ export async function runScript({ script, args = [], files = [], timeoutSeconds 
   if (!entry) throw new ScriptError(`Unknown script "${String(script).slice(0, 100)}". Call skill_script_run with script "list" to see the available scripts.`);
   const py = pythonSupport(env);
   if (!py.available) throw new ScriptError('Python 3.10 or later is not available on this server, so skill scripts cannot run here.');
-  if (entry.needs === 'reports' && !py.reports) {
-    throw new ScriptError(`${entry.id} needs the document libraries, which this server does not have. Use the reports image (see docs/configuration.md).`);
-  }
   if (!Array.isArray(args) || args.length > LIMITS.maxArgs || args.some(a => typeof a !== 'string' || a.length > LIMITS.maxArgChars)) {
     throw new ScriptError(`args must be a list of at most ${LIMITS.maxArgs} strings, each under ${LIMITS.maxArgChars} characters`);
   }
@@ -273,10 +268,10 @@ export function toMcpContent(run) {
 export function listContent(env = process.env) {
   const py = pythonSupport(env);
   const can = new Set(runnableScripts(env).map(s => s.id));
-  const lines = [`Skill scripts on this server (Python ${py.version || 'not available'}${py.reports ? ', document libraries present' : ''}).`,
+  const lines = [`Skill scripts on this server (Python ${py.version || 'not available'}).`,
     'Run one with skill_script_run { script, args, files }. Pass "--help" in args to see its usage.', ''];
   for (const s of ALLOWLIST) {
-    lines.push(`${can.has(s.id) ? '' : '[unavailable here] '}${s.id}${s.needs === 'reports' ? ' [reports]' : ''}: ${s.summary}`);
+    lines.push(`${can.has(s.id) ? '' : '[unavailable here] '}${s.id}: ${s.summary}`);
   }
   return { content: [{ type: 'text', text: lines.join('\n') }], isError: false };
 }

@@ -868,6 +868,56 @@ function* r21NameSpecifier(c) {
   }
 }
 
+const PREDEFINED_PATTERNS = new Set(['digits', 'number', 'alphanumeric', 'identifier', 'quotable',
+  'quotableNoEscape', 'quoteOrSpace', 'quoteOrSpaceNoEscape', 'json']);
+
+/** The bodies of the `$...$` field matchers in a format string, skipping `{...}` options and escapes. */
+function fieldMatchers(fmt) {
+  const out = [];
+  let i = 0;
+  while (i < fmt.length) {
+    if (fmt[i] === '\\') { i += 2; continue; }
+    if (fmt[i] !== '$') { i += 1; continue; }
+    let j = i + 1;
+    let depth = 0;
+    while (j < fmt.length) {
+      const ch = fmt[j];
+      if (ch === '\\') { j += 2; continue; }
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      else if (ch === '$' && depth <= 0) break;
+      j += 1;
+    }
+    if (j >= fmt.length) break;
+    out.push(fmt.slice(i + 1, j));
+    i = j + 1;
+  }
+  return out;
+}
+
+function* r23UnknownPattern(c) {
+  // putFile 400 'Content is invalid json ... Unknown pattern "timestamp"'.
+  const pats = get(c.obj, 'patterns');
+  const defined = new Set(isDict(pats) ? keysOf(pats) : []);
+  for (const [p, f] of formats(c.obj)) {
+    const fmt = get(f, 'format');
+    if (!isStr(fmt)) continue;
+    const seen = new Set();
+    for (const body of fieldMatchers(fmt)) {
+      const head = body.split('{')[0];
+      const eq = head.indexOf('=');
+      if (eq < 0) continue;
+      const name = head.slice(eq + 1).trim();
+      if (!name || PREDEFINED_PATTERNS.has(name) || defined.has(name) || seen.has(name)) continue;
+      seen.add(name);
+      yield [`${p}.format`,
+        `unknown pattern \`${name}\` in \`$${head}$\`. Define it under \`patterns:\` or use a `
+        + 'predefined pattern (digits, number, alphanumeric, identifier, quotable, quotableNoEscape, '
+        + 'quoteOrSpace, quoteOrSpaceNoEscape, json).'];
+    }
+  }
+}
+
 function* r22EmptyBracketsInPredicate(c) {
   // putFile 400 "Don't understand [[] -- try enclosing it in quotes".
   const [, entries] = mappingEntries(c.obj);
@@ -922,6 +972,7 @@ const RULE_TABLE = [
   ['R21', 'ERROR', '{name=...} field-matcher option',
     'SKILL.md: Field-matcher syntax inside a format string', r21NameSpecifier],
   ['R22', 'ERROR', '[] in a mapping predicate', 'SKILL.md: mappings block rules', r22EmptyBracketsInPredicate],
+  ['R23', 'ERROR', 'unknown pattern name in a field matcher', 'references/syntax.md: Field-matcher syntax', r23UnknownPattern],
 ];
 
 /** The rule catalogue: [{id, severity, title, ref}], severity in house style (error, warning, info). */

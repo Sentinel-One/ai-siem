@@ -214,7 +214,6 @@ export function loadConfig(env = process.env) {
     rateLimitPerMinute: read('MCP_RATE_LIMIT_PER_MIN', v => int(v, 120, { min: 0, max: 100000 })),
     requestTimeoutMs: read('MCP_REQUEST_TIMEOUT_MS', v => int(v, 300000, { min: 1000, max: 3600000 })),
     listWriteTools: read('MCP_LIST_WRITE_TOOLS', v => bool(v, false)),
-    skillScripts: read('MCP_SKILL_SCRIPTS', v => bool(v, true)),
     toolAllowlist: list(env.MCP_TOOLS),
     trustProxy: read('MCP_TRUST_PROXY', v => bool(v, false)),
     auth,
@@ -256,8 +255,16 @@ export function loadConfig(env = process.env) {
       throw new Error('MCP_AUTH=entra needs MCP_ENTRA_ALLOWED_CLIENT_IDS (the calling apps, for example the Copilot Studio client) or MCP_ENTRA_REQUIRED_ROLES');
     }
   }
+  cfg.allowAllCallersWrite = read('MCP_ALLOW_ALL_CALLERS_WRITE', v => bool(v, false));
+  // Write on, but no key or role set apart for it: every accepted caller could make changes. Refuse
+  // to start unless the operator says that is intended.
+  const open = writeOpenToAll(cfg, env);
+  if (open && !cfg.allowAllCallersWrite) {
+    throw new Error(`write is on (S1_READ_ONLY=false) and ${open} is not set, so every accepted caller could make changes. `
+      + `Set ${open} to the callers that may write, or set MCP_ALLOW_ALL_CALLERS_WRITE=true if every caller should`);
+  }
   cfg.audit = loadAudit(env, read, cfg);
-  cfg.warnings = writeWarnings(cfg, env);
+  cfg.warnings = open ? [`write is on and ${open} is not set: every accepted caller can make changes (MCP_ALLOW_ALL_CALLERS_WRITE=true)`] : [];
   return cfg;
 }
 
@@ -266,16 +273,16 @@ function writeEnabled(env) {
   return WRITE_OFF.includes(String(env.S1_READ_ONLY ?? '').trim().toLowerCase());
 }
 
-/** Startup warnings about who may make changes. */
-function writeWarnings(cfg, env) {
-  if (!writeEnabled(env)) return [];
-  if (cfg.auth === 'bearer' && cfg.writeBearerTokens.length === 0) {
-    return ['write is on and MCP_WRITE_BEARER_TOKENS is not set, so every key in MCP_BEARER_TOKENS can make changes'];
-  }
-  if (cfg.auth === 'entra' && cfg.entra.writeRoles.length === 0) {
-    return ['write is on and MCP_ENTRA_WRITE_ROLES is not set, so every accepted caller can make changes'];
-  }
-  return [];
+/**
+ * When write is on and no caller is set apart for it, the variable that would do that
+ * (MCP_WRITE_BEARER_TOKENS or MCP_ENTRA_WRITE_ROLES); otherwise null. MCP_AUTH=none serves
+ * loopback only, one local user, so it has nothing to set apart.
+ */
+function writeOpenToAll(cfg, env) {
+  if (!writeEnabled(env)) return null;
+  if (cfg.auth === 'bearer' && cfg.writeBearerTokens.length === 0) return 'MCP_WRITE_BEARER_TOKENS';
+  if (cfg.auth === 'entra' && cfg.entra.writeRoles.length === 0) return 'MCP_ENTRA_WRITE_ROLES';
+  return null;
 }
 
 export function isLoopback(host) {

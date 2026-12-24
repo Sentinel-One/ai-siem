@@ -118,7 +118,7 @@ python3 $S/dl_library.py verify library.json [--workbook X.xlsx] [--sheet-export
 python3 $S/dl_library.py batch library.json --work proof-runs/lib [--schema-dir DIR] [--coverage-index IDX] [--stop-after N]
 python3 $S/dl_library.py report library.json --work proof-runs/lib --reviews reviews.json --csv review.csv
 # Investigation-aware plan (offline; context schema dl-investigation-context/2): type, behaviour and evidence-driven expansion
-python3 $S/dl_select.py plan registry.json context2.json [--out plan.json]
+python3 $S/dl_select.py plan registry.json context2.json > plan.json
 python3 $S/dl_console.py registry.json console_request.json [--out response.json]
 # L6: placement from the backtest
 python3 $S/dl_placement.py queries spec.json          # entity and day distribution: run each with powerquery_run

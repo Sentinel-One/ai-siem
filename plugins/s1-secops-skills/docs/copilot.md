@@ -10,18 +10,18 @@ The ten SentinelOne SecOps skills and s1-secops-mcp work in Microsoft's Copilot 
 | **GitHub Copilot CLI** | The user's machine | The plugin marketplace, or `~/.copilot/skills/` | The stdio launcher, or the remote edition over HTTP |
 | **Microsoft Copilot Studio** | Microsoft's cloud | Uploaded as 10 zips, plus instructions and a knowledge file | The remote edition at a public HTTPS URL only |
 
-The Copilot builds of the skills, the `sentinelone-soc` agent and the Copilot Studio package are in `s1-secops-skills-plugin/dist/copilot/`.
+The Copilot builds of the skills, the `sentinelone-soc` agent and the Copilot Studio package are in `plugins/s1-secops-skills/dist/copilot/`.
 
 ## Which server route
 
 | Route | What it is | Fits |
 |---|---|---|
 | **stdio launcher** | The Docker launcher starts the stdio server for the client, as it does for Claude. Credentials stay in the OS keychain | One user in VS Code or the Copilot CLI. The simplest route, with nothing listening on the network |
-| **Remote edition, local** | The HTTP server in Docker on the user's machine, on `127.0.0.1`, installed by the double-click installers | One user who wants the server to run the skill scripts (no Python needed), or a Copilot Studio trial through a dev tunnel |
+| **Remote edition, local** | The HTTP server in Docker on the user's machine, on `127.0.0.1`, installed by the double-click installers | One user who wants an audit trail of every call, or a Copilot Studio trial through a dev tunnel |
 | **Remote edition, behind your reverse proxy** | The HTTP server on a host you manage, with your TLS certificate in front | A team, or Copilot Studio, on your own infrastructure |
 | **Remote edition, in a cloud** | The HTTP server on Azure Container Apps, AWS ECS Fargate or Google Cloud Run, deployed by one script | A team, or Copilot Studio in production, with the cloud's secret store and logs |
 
-The remote edition adds caller authentication (Entra ID or access keys), an audit trail of every call, and five tools that run the skills' offline scripts on the server. [remote-server.md](remote-server.md) explains it.
+Both routes run the same image and list the same tools, including `skill_script_run`, which runs the skills' offline scripts inside the container, so the user's machine needs no Python. The remote edition adds caller authentication (Entra ID or access keys) and an audit trail of every call. [remote-server.md](remote-server.md) explains it.
 
 ## Decide
 
@@ -29,7 +29,7 @@ The remote edition adds caller authentication (Entra ID or access keys), an audi
 |---|---|---|
 | Copilot CLI on your machine | stdio launcher, `install --copilot` | [GitHub Copilot CLI](installation.md#github-copilot-cli) |
 | VS Code on your machine, simplest setup | stdio launcher, `install --vscode` | [VS Code (GitHub Copilot)](installation.md#vs-code-github-copilot) |
-| VS Code on your machine, with the skill scripts run by the server | Remote edition, local | [copilot-vscode.md](copilot-vscode.md) |
+| VS Code on your machine, with an audit trail of every call | Remote edition, local | [copilot-vscode.md](copilot-vscode.md) |
 | Try Copilot Studio | Remote edition, local, plus a dev tunnel | [remote-install.md](remote-install.md), then [copilot-studio.md](copilot-studio.md) |
 | Copilot Studio for a team | Remote edition in a cloud or behind your proxy | [self-hosting-cloud.md](self-hosting-cloud.md) or [self-hosting-reverse-proxy.md](self-hosting-reverse-proxy.md), then [copilot-studio.md](copilot-studio.md) |
 | One shared server for a team's VS Code and CLI users | Remote edition in a cloud or behind your proxy | [self-hosting-cloud.md](self-hosting-cloud.md) or [self-hosting-reverse-proxy.md](self-hosting-reverse-proxy.md), then [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) |

@@ -1,4 +1,4 @@
-> SentinelOne SecOps Skills reference document: SOC analyst operating guide (s1-secops-skills 1.7.5).
+> SentinelOne SecOps Skills reference document: SOC analyst operating guide (s1-secops-skills 1.7.7).
 
 # Purple SOC Analyst: Operating Instructions
 

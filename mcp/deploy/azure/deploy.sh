@@ -35,13 +35,13 @@ find_source_root() {
   while :; do
     # Checked by the files the image copies from the root, so the mcp/ folder of an ai-siem
     # checkout (which has docker/ and s1-secops-mcp/ but no CLAUDE.md) is never taken for a root.
-    if [ -f "$d/docker/Dockerfile.http" ] && [ -f "$d/s1-secops-mcp/package.json" ] \
+    if [ -f "$d/docker/Dockerfile" ] && [ -f "$d/s1-secops-mcp/package.json" ] \
       && [ -f "$d/CLAUDE.md" ] && [ -f "$d/LICENSE" ]; then
       SRC_ROOT="$d"; SRC_LAYOUT=s1-secops-skills
       DOCKER_DIR=docker; MCP_DIR=s1-secops-mcp; SKILLS_DIR=.; PLUGIN_DIR=.
       return 0
     fi
-    if [ -f "$d/mcp/docker/Dockerfile.http" ] && [ -f "$d/mcp/s1-secops-mcp/package.json" ] \
+    if [ -f "$d/mcp/docker/Dockerfile" ] && [ -f "$d/mcp/s1-secops-mcp/package.json" ] \
       && [ -f "$d/plugins/s1-secops-skills/CLAUDE.md" ] && [ -f "$d/LICENSE" ]; then
       SRC_ROOT="$d"; SRC_LAYOUT=ai-siem
       DOCKER_DIR=mcp/docker; MCP_DIR=mcp/s1-secops-mcp
@@ -51,7 +51,7 @@ find_source_root() {
     [ "$d" != / ] || break
     d=$(dirname "$d")
   done
-  die "could not find the checkout to build from: no folder above $SCRIPT_DIR holds docker/Dockerfile.http (s1-secops-skills) or mcp/docker/Dockerfile.http (ai-siem)"
+  die "could not find the checkout to build from: no folder above $SCRIPT_DIR holds docker/Dockerfile (s1-secops-skills) or mcp/docker/Dockerfile (ai-siem)"
 }
 
 # The server version, from the MCP package's package.json. Call find_source_root first in the
@@ -68,26 +68,26 @@ source_version() {
 
 # The build arguments for the layout, the same on every build route.
 build_args() { # <version> <vcs-ref>
-  printf '%s\n' "MCP_DIR=$MCP_DIR" "SKILLS_DIR=$SKILLS_DIR" "PLUGIN_DIR=$PLUGIN_DIR" \
-    "DOCKER_DIR=$DOCKER_DIR" "IMAGE_VERSION=$1" "VCS_REF=$2"
+  printf '%s\n' "MCP_DIR=$MCP_DIR" "DOCKER_DIR=$DOCKER_DIR" "SKILLS_DIR=$SKILLS_DIR" "PLUGIN_DIR=$PLUGIN_DIR" \
+    "IMAGE_VERSION=$1" "VCS_REF=$2"
 }
 
 # What the build context may hold, and nothing else. Uploads (Cloud Build, az acr build) and local
-# builds alike get a copy of the checkout with only the paths Dockerfile.http copies, read from its
+# builds alike get a copy of the checkout with only the paths Dockerfile copies, read from its
 # COPY lines, minus tests, evals, build output, caches, version control and anything that looks
 # like a certificate, a key or a local secret. Cloud uploads do not read the repository's
-# Dockerfile.http.dockerignore, so this copy is their allow-list.
+# Dockerfile.dockerignore, so this copy is their allow-list.
 STAGE_PRUNE_DIRS=(tests evals dist node_modules __pycache__ .git .github .venv .pytest_cache certs .certs)
 STAGE_SKIP_FILES=(.DS_Store '*.pem' '*.key' '*.crt' '*.csr' '*.p12' '*.pfx' '*.jks' .env '.env.*' '*.env'
   '*.tfvars' '*.tfstate' '*credentials*.json' 'service-account*.json' '*.log' '*.swp')
 
 stage_build_context() { # <empty folder>
   local dest="$1" dockerfile line p rel n=0 words
-  # The COPY sources as they are written in Dockerfile.http.
+  # The COPY sources as they are written in Dockerfile.
   # shellcheck disable=SC2016  # literal text from the Dockerfile, not expansions
   local t_mcp='${MCP_DIR}/' t_skills='${SKILLS_DIR}/' t_plugin='${PLUGIN_DIR}/' t_docker='${DOCKER_DIR}/'
   find_source_root
-  dockerfile="$DOCKER_DIR/Dockerfile.http"
+  dockerfile="$DOCKER_DIR/Dockerfile"
   local paths=("$dockerfile" LICENSE)
   while IFS= read -r line; do
     case "$line" in COPY\ *) ;; *) continue ;; esac
@@ -102,7 +102,7 @@ stage_build_context() { # <empty folder>
         *) continue ;;
       esac
       rel="${rel#./}"; rel="${rel%/}"
-      [ -e "$SRC_ROOT/$rel" ] || die "Dockerfile.http copies $rel, which is not in $SRC_ROOT"
+      [ -e "$SRC_ROOT/$rel" ] || die "Dockerfile copies $rel, which is not in $SRC_ROOT"
       paths+=("$rel")
       n=$((n + 1))
     done
@@ -120,7 +120,7 @@ stage_build_context() { # <empty folder>
 
   # The same exclusions for the builder, should anything have slipped through.
   {
-    printf '# Written by deploy.sh: the build context holds only what Dockerfile.http copies.\n'
+    printf '# Written by deploy.sh: the build context holds only what Dockerfile copies.\n'
     for w in "${STAGE_PRUNE_DIRS[@]}" "${STAGE_SKIP_FILES[@]}"; do printf '**/%s\n' "$w"; done
   } >"$dest/.dockerignore"
   printf 'Build context (%s layout): %s files from %s\n' "$SRC_LAYOUT" \
@@ -144,7 +144,6 @@ TOOL_ALLOWLIST="${MCP_TOOLS:--}"
 S1_SCOPE_VALUE="${S1_SCOPE:--}"
 SIZE=-
 MAX_REPLICAS=-
-REPORTS=-
 LOCAL_BUILD=-
 PURGE_PROTECTION=0
 AUDIT_SIEM=-
@@ -177,7 +176,6 @@ SECRET_SHODAN="shodan-api-key"
 SECRET_AUDIT_TOKEN="s1-audit-hec-token"
 TAG_KIT="s1-secops-kit"
 TAG_NAME="s1-secops-name"
-TAG_REPORTS="s1-secops-reports"
 TAG_LOCAL_BUILD="s1-secops-local-build"
 TAG_AUDIT_WORM="s1-secops-audit-worm-days"
 TAG_ROLE="s1-secops-role"
@@ -224,9 +222,8 @@ Options:
   --skill-scripts true|false  Offer the skill script tools (default true)
   --tools <list>           Only offer these tools, comma separated (env MCP_TOOLS)
   --s1-scope <id>          Default scope, <accountId> or <accountId>:<siteId> (env S1_SCOPE)
-  --size small|medium      Container size (default small, or medium with --reports)
+  --size small|medium      Container size (default small)
   --max-replicas <n>       1 to 10 (default 3)
-  --reports, --no-reports  Build and deploy the reports image (document libraries), or not
   --local-build            Build with docker buildx on this machine and push, instead of
                            az acr build (for subscriptions without ACR Tasks)
   --acr-build              Build with az acr build again after --local-build
@@ -399,8 +396,6 @@ while [[ $# -gt 0 ]]; do
     --s1-scope) need_list "$@"; S1_SCOPE_VALUE="$2"; shift 2;;
     --size) need_arg "$@"; SIZE="$2"; shift 2;;
     --max-replicas) need_arg "$@"; MAX_REPLICAS="$2"; shift 2;;
-    --reports) REPORTS=1; shift;;
-    --no-reports) REPORTS=0; shift;;
     --local-build) LOCAL_BUILD=1; shift;;
     --acr-build) LOCAL_BUILD=0; shift;;
     --purge-protection) PURGE_PROTECTION=1; shift;;
@@ -504,7 +499,7 @@ load_context() {
 
 # rg_state <dry-run answer true|false>: sets RG_EXISTS and, when it exists, RG_LOCATION and the
 # tag values ("-" when a tag is missing). A failed lookup stops the script.
-RG_EXISTS=0; RG_LOCATION=""; RG_KIT="-"; RG_TAGNAME="-"; RG_REPORTS="-"; RG_LOCAL_BUILD="-"; RG_AUDIT_WORM="-"
+RG_EXISTS=0; RG_LOCATION=""; RG_KIT="-"; RG_TAGNAME="-"; RG_LOCAL_BUILD="-"; RG_AUDIT_WORM="-"
 rg_state() {
   local ex out
   ex=$(query "$1" az group exists -n "$RG" -o tsv ${AZ_SUB[@]+"${AZ_SUB[@]}"}) \
@@ -515,11 +510,11 @@ rg_state() {
     *) die "unexpected answer from 'az group exists': $ex";;
   esac
   local loc="$LOCATION"; [[ "$loc" != - ]] || loc=eastus
-  out=$(query "$(printf '%s\n%s\n%s\n-\n-\n-' "$loc" azure "$NAME")" az group show -n "$RG" \
-    --query "[location, tags.\"$TAG_KIT\" || '-', tags.\"$TAG_NAME\" || '-', tags.\"$TAG_REPORTS\" || '-', tags.\"$TAG_LOCAL_BUILD\" || '-', tags.\"$TAG_AUDIT_WORM\" || '-']" \
+  out=$(query "$(printf '%s\n%s\n%s\n-\n-' "$loc" azure "$NAME")" az group show -n "$RG" \
+    --query "[location, tags.\"$TAG_KIT\" || '-', tags.\"$TAG_NAME\" || '-', tags.\"$TAG_LOCAL_BUILD\" || '-', tags.\"$TAG_AUDIT_WORM\" || '-']" \
     -o tsv ${AZ_SUB[@]+"${AZ_SUB[@]}"} | tr '\t' '\n') \
     || die "could not read resource group $RG (see the error above)"
-  { IFS= read -r RG_LOCATION; IFS= read -r RG_KIT; IFS= read -r RG_TAGNAME; IFS= read -r RG_REPORTS; IFS= read -r RG_LOCAL_BUILD
+  { IFS= read -r RG_LOCATION; IFS= read -r RG_KIT; IFS= read -r RG_TAGNAME; IFS= read -r RG_LOCAL_BUILD
     IFS= read -r RG_AUDIT_WORM; } <<<"$out" || true
   RG_AUDIT_WORM="${RG_AUDIT_WORM:--}"
 }
@@ -682,9 +677,8 @@ setting() {
 }
 
 resolve_settings() {
-  local scopes_given=0 reports_given=0 kept
+  local scopes_given=0 kept
   [[ "$ENTRA_SCOPES" == - ]] || scopes_given=1
-  [[ "$REPORTS" == - ]] || reports_given=1
 
   if (( RG_EXISTS )); then
     if [[ "$LOCATION" != - && "$LOCATION" != "$RG_LOCATION" ]]; then
@@ -693,8 +687,6 @@ resolve_settings() {
     LOCATION="$RG_LOCATION"
   fi
   setting LOCATION - eastus
-  case "$RG_REPORTS" in true) kept=1;; false) kept=0;; *) kept=-;; esac
-  setting REPORTS "$kept" 0
   case "$RG_LOCAL_BUILD" in true) kept=1;; false) kept=0;; *) kept=-;; esac
   setting LOCAL_BUILD "$kept" 0
   setting AUTH_MODE "$PREV_AUTH" bearer
@@ -714,8 +706,7 @@ resolve_settings() {
   setting TOOL_ALLOWLIST "$PREV_TOOLS" ""
   setting S1_SCOPE_VALUE "$PREV_S1_SCOPE" ""
   setting MAX_REPLICAS "$PREV_MAX_REPLICAS" 3
-  local size_default=small; if (( REPORTS )); then size_default=medium; fi
-  if (( reports_given )); then setting SIZE - "$size_default"; else setting SIZE "$PREV_SIZE" "$size_default"; fi
+  setting SIZE "$PREV_SIZE" small
 
   # Audit trail: the AI SIEM copy is on unless turned off, and the write-once copy is off unless
   # turned on. The days are kept as a tag on the group, the rest in the app's settings.
@@ -1000,20 +991,19 @@ put_secret() {
   SECRETS_CHANGED=1
 }
 
-# Build the image on this machine and push it. Reads target, bargs and ref from build_image.
+# Build the image on this machine and push it. Reads bargs and ref from build_image.
 local_build_push() {
   run az acr login -n "$ACR" ${AZ_SUB[@]+"${AZ_SUB[@]}"}
-  (cd "$STAGE" && run docker buildx build --platform linux/amd64 -f "$DOCKER_DIR/Dockerfile.http" --target "$target" \
+  (cd "$STAGE" && run docker buildx build --platform linux/amd64 -f "$DOCKER_DIR/Dockerfile" \
     "${bargs[@]}" --provenance=false -t "${ACR}.azurecr.io/${ref}" --push .) \
     || die "docker buildx build failed (see the error above)"
 }
 
 build_image() {
-  local version tag target ref vcs arg bargs=()
+  local version ref vcs arg bargs=()
   find_source_root
   version=$(source_version)
-  if (( REPORTS )); then target=reports; tag="${version}-reports"; else target=default; tag="$version"; fi
-  ref="${REPO_NAME}:${tag}"
+  ref="${REPO_NAME}:${version}"
   vcs=$(git -C "$SRC_ROOT" rev-parse --short HEAD 2>/dev/null || printf unknown)
   while IFS= read -r arg; do bargs+=(--build-arg "$arg"); done < <(build_args "$version" "$vcs")
   # az acr build uploads its source folder, so it gets the limited copy, never the checkout.
@@ -1021,7 +1011,7 @@ build_image() {
   STAGE="$WORK/build-context"
   mkdir "$STAGE"
   stage_build_context "$STAGE"
-  local acr_build=(az acr build -r "$ACR" -t "$ref" -f "$DOCKER_DIR/Dockerfile.http" --target "$target"
+  local acr_build=(az acr build -r "$ACR" -t "$ref" -f "$DOCKER_DIR/Dockerfile"
     --platform linux/amd64 "${bargs[@]}" ${AZ_SUB[@]+"${AZ_SUB[@]}"} .)
   if (( LOCAL_BUILD )); then
     command -v docker >/dev/null 2>&1 || { (( DRY_RUN )) || die "--local-build needs docker with buildx"; }
@@ -1145,13 +1135,12 @@ restart_app() {
 
 # Keep the settings that the app itself does not show, as tags on the group.
 save_build_settings() {
-  local r=false l=false
-  if (( REPORTS )); then r=true; fi
+  local l=false
   if (( LOCAL_BUILD )); then l=true; fi
-  if [[ "$RG_REPORTS" == "$r" && "$RG_LOCAL_BUILD" == "$l" && "$RG_AUDIT_WORM" == "$AUDIT_WORM_DAYS" ]]; then return 0; fi
-  run az tag update --resource-id "$RG_ID" --operation Merge --tags "$TAG_REPORTS=$r" "$TAG_LOCAL_BUILD=$l" \
+  if [[ "$RG_LOCAL_BUILD" == "$l" && "$RG_AUDIT_WORM" == "$AUDIT_WORM_DAYS" ]]; then return 0; fi
+  run az tag update --resource-id "$RG_ID" --operation Merge --tags "$TAG_LOCAL_BUILD=$l" \
     "$TAG_AUDIT_WORM=$AUDIT_WORM_DAYS" -o none ${AZ_SUB[@]+"${AZ_SUB[@]}"} \
-    || note "Could not save $TAG_REPORTS, $TAG_LOCAL_BUILD and $TAG_AUDIT_WORM on $RG; pass --reports/--no-reports, --local-build/--acr-build and --audit-worm-days next time"
+    || note "Could not save $TAG_LOCAL_BUILD and $TAG_AUDIT_WORM on $RG; pass --local-build/--acr-build and --audit-worm-days next time"
 }
 
 # ---- up: audit trail ----
@@ -1253,22 +1242,20 @@ cmd_up() {
   read_inputs
   make_work
   note "Subscription $SUB_ID, region $LOCATION, resource group $RG, Key Vault $KV, registry $ACR"
-  local reports_word=off siem_word=off worm_word=off
-  if (( REPORTS )); then reports_word=on; fi
+  local siem_word=off worm_word=off
   if (( AUDIT_SIEM )); then siem_word="on ($AUDIT_URL)"; fi
   if (( AUDIT_WORM_DAYS > 0 )); then worm_word="$(days "$AUDIT_WORM_DAYS") in $AUDIT_RG"; fi
-  note "Settings: auth $AUTH_MODE, read-only $READ_ONLY, skill scripts $SKILL_SCRIPTS, size $SIZE, max replicas $MAX_REPLICAS, reports $reports_word"
+  note "Settings: auth $AUTH_MODE, read-only $READ_ONLY, skill scripts $SKILL_SCRIPTS, size $SIZE, max replicas $MAX_REPLICAS"
   note "Audit trail: AI SIEM $siem_word, fail mode $AUDIT_FAIL_MODE, write-once copy $worm_word"
   register_providers
 
   if (( ! RG_EXISTS )); then
-    local r=false l=false
-    if (( REPORTS )); then r=true; fi
+    local l=false
     if (( LOCAL_BUILD )); then l=true; fi
     run az group create -n "$RG" -l "$LOCATION" \
-      --tags "$TAG_KIT=azure" "$TAG_NAME=$NAME" "$TAG_REPORTS=$r" "$TAG_LOCAL_BUILD=$l" "$TAG_AUDIT_WORM=$AUDIT_WORM_DAYS" \
+      --tags "$TAG_KIT=azure" "$TAG_NAME=$NAME" "$TAG_LOCAL_BUILD=$l" "$TAG_AUDIT_WORM=$AUDIT_WORM_DAYS" \
       -o none ${AZ_SUB[@]+"${AZ_SUB[@]}"}
-    RG_REPORTS="$r"; RG_LOCAL_BUILD="$l"; RG_AUDIT_WORM="$AUDIT_WORM_DAYS"
+    RG_LOCAL_BUILD="$l"; RG_AUDIT_WORM="$AUDIT_WORM_DAYS"
   fi
 
   if ! resource_exists Microsoft.KeyVault/vaults "$KV"; then

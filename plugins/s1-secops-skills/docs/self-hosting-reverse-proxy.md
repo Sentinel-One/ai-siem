@@ -8,7 +8,7 @@ Copilot client --HTTPS--> reverse proxy (your certificate) --HTTP--> server cont
 
 The proxy ends TLS and is the only part other machines can reach. The server answers plain HTTP on a private interface or container network, and still checks every caller.
 
-The server here is the Streamable HTTP server built from [`docker/Dockerfile.http`](../../../mcp/docker/Dockerfile.http). The stdio server has no network listener, so it cannot sit behind a proxy.
+The server here is the Streamable HTTP server: the image built from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), started with the `serve` command. Without `serve` the image runs the stdio server, which has no network listener, so it cannot sit behind a proxy.
 
 ## Which clients can reach it
 
@@ -43,12 +43,12 @@ The installer also sets up Copilot and the skills on that host. That does no har
 Pull the published image, or build it from the repository:
 
 ```bash
-docker pull sentinelone/secops-mcps:1.7.5-http
+docker pull sentinelone/secops-mcps:1.7.7
 # or
-docker build -f docker/Dockerfile.http --target default -t s1-secops-mcp-http:local .
+docker build -f docker/Dockerfile -t s1-secops-mcp-http:local .
 ```
 
-For the report scripts, use the `1.7.5-http-reports` tag or `--target reports`, the larger image with the document libraries. The commands below use the local tag; put the published name in its place if you pulled it, and deploy by digest in production.
+The commands below use the local tag; put the published name in its place if you pulled it, and deploy by digest in production.
 
 Create a secrets file only you can read, for example `/etc/s1-secops-mcp/secrets.env`:
 
@@ -70,10 +70,10 @@ docker run -d --name s1-secops-mcp --restart unless-stopped --network s1mcp \
   -e MCP_ALLOWED_HOSTS=mcp.example.com \
   --read-only --tmpfs /tmp:rw,size=256m,mode=1777 \
   --cap-drop ALL --security-opt no-new-privileges \
-  s1-secops-mcp-http:local
+  s1-secops-mcp-http:local serve
 ```
 
-`--user` runs the container as the owner of the secrets file, so it can read the user-only file. It is needed on Linux and harmless elsewhere. Run the proxy on the same `s1mcp` network and point it at `http://s1-secops-mcp:8080`.
+`serve` starts the HTTP server. `--user` runs the container as the owner of the secrets file, so it can read the user-only file. It is needed on Linux and harmless elsewhere. Run the proxy on the same `s1mcp` network and point it at `http://s1-secops-mcp:8080`.
 
 Option B uses the installer's container name and image tag. Do not use both options on one host, or give Option B its own names.
 
@@ -86,7 +86,7 @@ Option B uses the installer's container name and image tag. Do not use both opti
 | `MCP_ALLOWED_HOSTS` | `<name>`, plus any other name the proxy sends as `Host` | Never leave this and `MCP_PUBLIC_URL` both empty: the server then accepts any `Host` |
 | `MCP_TRUST_PROXY` | `true` | When `MCP_PUBLIC_URL` is empty, URLs the server builds take the proxy's scheme and host from `X-Forwarded-Proto` and `X-Forwarded-Host`. With `MCP_AUDIT_CLIENT_IP` on, the audit record's client address is the last `X-Forwarded-For` entry, the one the proxy adds. The installer sets it. Keep the server reachable only through the proxy, or a client that bypasses it chooses the address recorded |
 | `MCP_AUTH` | `bearer` or `entra` | Keep the server's own authentication on, even when the proxy authenticates too. `none` is refused on any address other than loopback |
-| `S1_READ_ONLY` | `true` (the image default) | Write access is a separate step: see [Write access](remote-security.md#write-access) |
+| `S1_READ_ONLY` | `true` (the image default) | Write access is a separate step: see [Write access](remote-security.md#write-access). With `false`, set `MCP_WRITE_BEARER_TOKENS` (or `MCP_ENTRA_WRITE_ROLES`) for the callers that may write, or `MCP_ALLOW_ALL_CALLERS_WRITE=true`, or the server does not start |
 
 Every setting is in [remote-configuration.md](remote-configuration.md).
 
@@ -131,7 +131,7 @@ Health checks: `GET /healthz` (liveness) and `GET /readyz` (readiness). Neither 
 ## Authentication
 
 - **Access key (`MCP_AUTH=bearer`).** Clients send the key as `Authorization: Bearer <key>` or in the `x-api-key` header; Copilot Studio uses `x-api-key`. The rate limit (`MCP_RATE_LIMIT_PER_MIN`, 120 a minute) counts per key, so clients that share a key share the limit. Give each client its own key, or rate limit at the proxy.
-- **Entra ID (`MCP_AUTH=entra`).** Each caller signs in, and the server validates the token on every request. The app registrations are in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20), and the settings in [remote-configuration.md](remote-configuration.md#caller-authentication). Set `MCP_PUBLIC_URL`: clients find the sign-in details from URLs built from it.
+- **Entra ID (`MCP_AUTH=entra`).** Each caller signs in, and the server validates the token on every request. It does not start unless `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES` is set: required scopes alone are not enough. The app registrations are in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20), and the settings in [remote-configuration.md](remote-configuration.md#caller-authentication). Set `MCP_PUBLIC_URL`: clients find the sign-in details from URLs built from it.
 
 ## Check it
 
@@ -235,9 +235,9 @@ If you turn on `MCP_AUDIT_CLIENT_IP`, the server takes the client address from t
 
 See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio files that change with a release.
 
-## Licence
+## License and support
 
-Running the server for people outside your organisation means offering them its source (AGPL-3.0 section 13): see [LICENSE](../../../LICENSE).
+The server and this setup are provided under the license in [LICENSE](../../../LICENSE) (AGPL-3.0), as is and without warranty. Review them against your own security and operational requirements before you run them in production. Running the server for people outside your organisation means offering them its source (AGPL-3.0 section 13).
 
 ## Not recommended
 

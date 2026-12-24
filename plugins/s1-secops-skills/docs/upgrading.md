@@ -5,10 +5,12 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.5`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.4 to 1.7.5](#174-to-175-plugin-1414).
+`-Image`). The current release is image `1.7.7`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.6 to 1.7.7](#176-to-177-plugin-1416).
 
-- [1.7.4 to 1.7.5 (plugin 1.4.14)](#174-to-175-plugin-1414) (current release: image `1.7.5`, s1-secops-mcp `1.7.5`, plugin `1.4.14`)
+- [1.7.6 to 1.7.7 (plugin 1.4.16)](#176-to-177-plugin-1416) (current release: image `1.7.7`, s1-secops-mcp `1.7.7`, plugin `1.4.16`)
+- [1.7.5 to 1.7.6 (plugin 1.4.15)](#175-to-176-plugin-1415)
+- [1.7.4 to 1.7.5 (plugin 1.4.14)](#174-to-175-plugin-1414)
 - [1.7.3 to 1.7.4 (plugin 1.4.14)](#173-to-174-plugin-1414)
 - [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413)
 - [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413)
@@ -43,6 +45,84 @@ sections in between for what changed, then follow [1.7.4 to 1.7.5](#174-to-175-p
 
 ---
 
+## 1.7.6 to 1.7.7 (plugin 1.4.16)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.7 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.7` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Remote edition: switch to the one image and add `serve`.** There is no `1.7.7-http` tag. Run
+   `sentinelone/secops-mcps:1.7.7` with the `serve` command, for example
+   `docker run ... sentinelone/secops-mcps:1.7.7 serve`. Add `serve` to your own `docker run`,
+   compose `command:` or orchestrator arguments. The local installers (`--upgrade` / `-Upgrade`)
+   and the cloud kits (`up`) do this for you. Older `X.Y.Z-http` tags stay published.
+3. **Remote edition with write on: name the writers.** With `S1_READ_ONLY=false`, the server
+   refuses to start unless `MCP_WRITE_BEARER_TOKENS` (access keys) or `MCP_ENTRA_WRITE_ROLES`
+   (Entra ID) names the callers that may write. If every accepted caller should write, set
+   `MCP_ALLOW_ALL_CALLERS_WRITE=true`. The cloud kits and the local installers set it when write
+   is on; `MCP_AUTH=none` (loopback only) does not need it.
+4. **Install plugin `1.4.16`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+5. **Quit and reopen** your MCP client.
+
+`sdl_dashboard_check` is removed: use `sdl_dashboard_validate` with `replay: false`, which runs
+the same checks with no tenant call.
+
+**What you get:**
+
+- **One image for both editions.** `sentinelone/secops-mcps:1.7.7` runs the stdio server by
+  default and the Streamable HTTP server with `serve`, built from `docker/Dockerfile` on
+  Chainguard Python with the Node 24 runtime. The image carries Python, so `skill_script_run`
+  works on stdio too.
+- **One tool list.** `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action` and
+  `skill_script_run` are listed by both editions. The first three answer from the bundled API
+  reference and action library with no tenant call; `skill_script_run` runs one of 46 audited
+  offline skill scripts in a sandbox. The stdio server lists 77 tools with no threat-intelligence
+  keys, 79 with VirusTotal and 81 with both (one fewer without Python 3.10 or later, which
+  `skill_script_run` needs; it is not offered on Windows). The remote edition lists the same tools
+  except `s1_api_download`: a write key lists 76, 78 or 80, a read key 42, 44 or 46
+  ([mcp-tools.md](./mcp-tools.md#what-the-remote-edition-changes)).
+- **Write cannot open to every caller by accident.** The remote edition refuses to start with
+  write on and no write keys or write roles, unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`
+  ([remote-security.md](./remote-security.md#write-access)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.7 versions` shows `image_version` `1.7.7`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.7`. For the remote
+edition, the container runs `sentinelone/secops-mcps:1.7.7 serve` (or your rebuilt image with
+`serve`), `GET /healthz` returns `200` and the server's startup line names version `1.7.7`.
+
+---
+
+## 1.7.5 to 1.7.6 (plugin 1.4.15)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.6 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.6` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients. A remote edition moves to `1.7.6-http`.
+2. **Install plugin `1.4.15`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+3. **Quit and reopen** your MCP client.
+
+The tool list is unchanged: 77 tools on the local (stdio) server.
+
+**What you get:**
+
+- **Parser checks catch an undefined pattern.** A field matcher such as `$timestamp=timestamp$`
+  must name a predefined pattern or one defined under `patterns:`. The parser linter (rule R23, in
+  `sdl_parser_lint`, the checks before an `sdl_put_file` save and the skill's `lint_parser.py`)
+  reports any other name before the save, which the platform would refuse with
+  `Unknown pattern "<name>"`.
+- **AWS deploy kit.** `down` and `leftovers` skip a write-once audit bucket that S3 still lists
+  for a short while after it was deleted.
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.6 versions` shows `image_version` `1.7.6`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.6`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.6`.
+
+---
+
 ## 1.7.4 to 1.7.5 (plugin 1.4.14)
 
 **What to do:**
@@ -58,7 +138,7 @@ The local (stdio) server has the same 77 tools and the same behaviour as 1.7.4.
 **What you get:**
 
 - **Remote edition.** The same tools over Streamable HTTP for clients that connect over the network,
-  such as Microsoft Copilot Studio and VS Code: images `1.7.5-http` and `1.7.5-http-reports`, bearer
+  such as Microsoft Copilot Studio and VS Code: image `1.7.5-http`, bearer
   or Microsoft Entra ID sign-in, read-only by default, a write tier for named callers, and an audit
   trail to the Data Lake ([remote-server.md](./remote-server.md)).
 - **Self-hosting.** Deploy kits for AWS, Azure and Google Cloud, local installers for macOS and
@@ -1293,9 +1373,9 @@ The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the ima
 
 **Cloud kits.** From a checkout of the new version, run the same `up` command you deployed with (`deploy/azure/deploy.sh up`, `deploy/aws/deploy.sh up` or `deploy/gcp/deploy.sh up`), with the same `--name` and, on Google Cloud, the same `--project`. It builds and deploys the new image and keeps your other settings ([self-hosting-cloud.md](./self-hosting-cloud.md)).
 
-**Your own reverse proxy.** Pull the new `sentinelone/secops-mcps:<version>-http` tag or rebuild from [`docker/Dockerfile.http`](../../../mcp/docker/Dockerfile.http), then recreate the container with the same settings ([self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md#upgrade)).
+**Your own reverse proxy.** Pull the new `sentinelone/secops-mcps:<version>` tag or rebuild from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), then recreate the container with the same settings and the `serve` command ([self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md#upgrade)).
 
-**Copilot Studio.** The server URL and access key stay the same, so the connection keeps working; a dev tunnel keeps its URL until it expires. Copilot Studio keeps its own copies of the agent instructions, the skills and the knowledge file, from `s1-secops-skills-plugin/dist/copilot/studio/`. A local upgrade names the ones that changed, and those to remove; for a cloud or proxy deployment, compare that folder between the old and new versions. Update each in the agent on the **Build** tab:
+**Copilot Studio.** The server URL and access key stay the same, so the connection keeps working; a dev tunnel keeps its URL until it expires. Copilot Studio keeps its own copies of the agent instructions, the skills and the knowledge file, from `plugins/s1-secops-skills/dist/copilot/studio/`. A local upgrade names the ones that changed, and those to remove; for a cloud or proxy deployment, compare that folder between the old and new versions. Update each in the agent on the **Build** tab:
 
 | Changed file | What to do |
 |---|---|

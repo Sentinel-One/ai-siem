@@ -8,7 +8,8 @@
  *   - ALL_TOOLS:                        for tests
  *
  * stdio-transport imports dispatch() and feeds it parsed JSON-RPC envelopes;
- * it owns serialization and framing. (The HTTP transport was removed in 1.5.0.)
+ * it owns serialization and framing. http/lib/mcp-http.js wraps the same dispatch() for
+ * MCP Streamable HTTP.
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -25,6 +26,7 @@ import { tools as dacTools }        from '../tools/dac.js';
 import { tools as assetTools }      from '../tools/asset-inventory.js';
 import { tools as caseTools }       from '../tools/cases.js';
 import { tools as detectionLabTools } from '../tools/detection-lab.js';
+import { tools as skillTools }      from '../tools/skills.js';
 import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials } from './credentials.js';
 import { hasHecCreds } from './uam-ingest.js';
 import { redact } from './redact.js';
@@ -56,7 +58,7 @@ const SOC_CONTEXT = loadSocContext();
 
 // ─── Tool registry ────────────────────────────────────────────────────────────
 
-export const ALL_TOOLS = [...pqTools, ...mgmtTools, ...sdlTools, ...haTools, ...uamIngestTools, ...tiTools, ...dacTools, ...assetTools, ...caseTools, ...detectionLabTools];
+export const ALL_TOOLS = [...pqTools, ...mgmtTools, ...sdlTools, ...haTools, ...uamIngestTools, ...tiTools, ...dacTools, ...assetTools, ...caseTools, ...detectionLabTools, ...skillTools];
 
 /** A tool with an `available()` check (the threat-intel tools) is listed only when it returns true. */
 export function isListed(t) {
@@ -351,6 +353,16 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
       if (key !== null) inFlightCalls.set(key, { controller, done: running.catch(() => {}) });
       try {
         const output = await running;
+        // A handler that returns a whole MCP result (skill_script_run: text plus output files).
+        if (output && typeof output === 'object' && output.__mcpResult) {
+          const r = output.__mcpResult;
+          return ok(id, {
+            content: (r.content || []).map(c => (c.type === 'text' ? { ...c, text: redact(c.text, { patterns: false }) }
+              : c.type === 'resource' && typeof c.resource?.text === 'string' ? { ...c, resource: { ...c.resource, text: redact(c.resource.text, { patterns: false }) } }
+                : c)),
+            isError: !!r.isError,
+          });
+        }
         const text = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
         return ok(id, {
           // Success output: exact configured secrets only, never pattern masking

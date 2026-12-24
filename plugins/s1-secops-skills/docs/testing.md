@@ -289,43 +289,45 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.5` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
-  - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
-  - T12 and T13: `tools/list` returns 73 tools with no threat-intel keys and 77 with both keys;
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.7 [--platform <p>]` tests the image in both of its modes, with no tenant: 33 stdio checks (T) and 15 HTTP checks (H, with the container started by `serve`). The image has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among the stdio checks:
+  - T04 to T06: no shell, no npm, no package manager or git in the image, and Python present;
+  - T12 and T13: `tools/list` returns 77 tools with no threat-intel keys and 81 with both keys;
   - T22: retired server names exit 78 with the update instruction;
   - T32: a write tool is refused in the default read-only mode, run with `--network none`, and the refusal says how to enable write;
   - T33: with `S1_READ_ONLY=false` the same call reaches its handler;
   - T34: a `powerquery_run` query containing `| savelookup` is refused;
-  - T35 and T36: the notices and the AGPL LICENSE ship in the image.
+  - T35 and T36: the notices and the AGPL LICENSE ship in the image;
+  - T38 and T39: `skill_script_run` lists the 46 allowlisted scripts and runs one in the sandbox.
+
+  And over HTTP:
+  - H01 to H05: `serve` listens on 8080 with the version label, `/healthz`, 401 with no key or a wrong key, the server version on `initialize`;
+  - H06 to H09: read-only by default; with write on, a read key lists 42 tools and a write key 76 (no threat-intel keys), and a write tool is refused for the read key;
+  - H10 to H12: the 46 allowlisted skill scripts are listed with none unavailable, one runs in the sandbox, and the endpoint search works;
+  - H13 to H15: a body over 1 MiB gets 413, write on with no write keys refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`, and the container stops promptly.
 
   The full list is in [`docker/README.md`](../../../mcp/docker/README.md#build-locally).
-
-- **Remote edition image smoke tests:** `mcp/docker/smoke-test-http.sh <image> --expect-version 1.7.5 [--reports]` starts the `-http` or `-http-reports` image and runs 17 checks over HTTP, with no tenant:
-  - H01 to H05: non-root user and version label, `/healthz`, 401 with no key or a wrong key, the server version on `initialize`;
-  - H06 to H09: a read key lists 43 tools and a write key 77 (no threat-intel keys), and a write tool is refused for the read key;
-  - H10 to H12, H14: the 50 allowlisted skill scripts are listed, one runs in the sandbox, the endpoint search works, and the four report scripts are available only on the reports image;
-  - H13 and H15: a body over 1 MiB gets 413, and the container stops promptly.
 
 
 ### Remote edition
 
-The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested offline, with no tenant, as part of `npm test` (`s1-secops-mcp/tests/http/`). Python 3.10 or later is needed for the skill script tests.
+The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested offline, with no tenant, as part of `npm test` (`s1-secops-mcp/tests/http/`, plus the shared skill tool suites in `s1-secops-mcp/tests/`). Python 3.10 or later is needed for the skill script tests.
 
-- **`http.test.mjs`:** Entra ID token validation with a locally generated key, and the 503 when the identity provider is down; the access key; protocol negotiation; body, host, origin and rate limits, including batches; the remote file policy (no `s1_api_download`, no file-path arguments); the Copilot Studio schema rules; the entry point starting and logging its start-up summary.
-- **`scripts.test.mjs`:** the script allowlist matches the skills, every allowed script starts in the sandbox, and the sandbox refuses network, programs, native code, secret files and writes outside its work folder. The report scripts are tested only when the document libraries are installed.
+- **`http/http.test.mjs`:** Entra ID token validation with a locally generated key, and the 503 when the identity provider is down; the access key; protocol negotiation; body, host, origin and rate limits, including batches; the remote file policy (no `s1_api_download`, no file-path arguments); the Copilot Studio schema rules; the entry point starting and logging its start-up summary.
+- **`scripts.test.mjs`:** the script allowlist matches the skills, every allowed script starts in the sandbox, and the sandbox refuses network, programs, native code, secret files and writes outside its work folder. Both editions run `skill_script_run` through the same runner.
+- **`reference-parity.test.mjs`:** `s1_api_search_endpoints`, `s1_api_describe_endpoint` and `ha_find_action` give the same answers as the skills' `search_endpoints.py`, `describe_endpoint.py` and `find_action.py`.
 - **`audit.test.mjs`, `audit-hec.test.mjs`, `audit-verify.test.mjs`:** the audit records, delivery to AI SIEM over HEC with retries, the queue and fail modes, and the hash-chain verifier.
-- **`docs-sync-1.7.4.test.mjs`:** every remote-edition tool has its own entry in [mcp-tools.md](./mcp-tools.md#remote-edition-skill-and-script-tools), with every argument described.
+- **`docs-sync-1.7.4.test.mjs`:** every tool has its own entry in [mcp-tools.md](./mcp-tools.md), and the newest tools have every argument described.
 
 **Script allowlist.** [`s1-secops-mcp/scripts/audit_scripts.py`](../../../mcp/s1-secops-mcp/scripts/audit_scripts.py) reads the imports and calls of every skill script and writes the allowlist the server runs from:
 
 ```bash
 cd s1-secops-mcp
 python3 scripts/audit_scripts.py                    # the report, script by script
-python3 scripts/audit_scripts.py --write-allowlist  # regenerate http/script-allowlist.json
+python3 scripts/audit_scripts.py --write-allowlist  # regenerate script-allowlist.json
 npm run check:allowlist                             # fail if it is out of date
 ```
 
-Run `--write-allowlist` after a skills change and review the diff: a script that gains network or native-code use drops out of the list, and a new offline script is added. The typed tools in `http/lib/skill-tools.js` are listed only when their script is in the allowlist.
+Run `--write-allowlist` after a skills change and review the diff: a script that gains network or native-code use drops out of the list, and a new offline script is added. The skill tools are in `tools/skills.js` and the runner in `lib/script-runner.js`.
 
 **Configuration check.** `node s1-secops-mcp/http/index.js --check` validates the environment and exits without listening.
 
@@ -338,19 +340,15 @@ NODE_EXTRA_CA_CERTS=remote/dev/certs/localhost.crt npx @modelcontextprotocol/ins
 
 For the browser UI, start `npx @modelcontextprotocol/inspector` with the same `NODE_EXTRA_CA_CERTS`, choose transport **Streamable HTTP** and enter the URL.
 
-**Images.**
+**Image.**
 
 ```bash
-docker build -f docker/Dockerfile.http -t s1-secops-mcp-http:local .
-docker build -f docker/Dockerfile.http --target reports -t s1-secops-mcp-http:local-reports .
-EDITION=all docker/build.sh                         # stdio, http and http-reports, tagged for publishing
+docker build -f docker/Dockerfile -t secops-mcps:local .
+docker/build.sh                                     # tagged for publishing
+docker/smoke-test.sh secops-mcps:local --expect-version 1.7.7   # stdio and HTTP checks
 ```
 
-The build fails if a server module does not load, if `--check` fails or if a skill script cannot run, and the `reports` build fails if the document libraries do not load. To update the report libraries, edit `docker/reports-requirements.in` and regenerate the hash-locked file:
-
-```bash
-uv pip compile docker/reports-requirements.in --universal --generate-hashes --python-version 3.13 -o docker/reports-requirements.txt
-```
+The build fails if Node is not version 24, the server version does not match its label, a server module does not load or a skill script cannot run.
 
 ---
 

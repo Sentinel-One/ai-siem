@@ -648,6 +648,66 @@ def r21_name_specifier(c: _Ctx):
                    "pattern use `$field=pattern$`.")
 
 
+PREDEFINED_PATTERNS = frozenset({
+    "digits", "number", "alphanumeric", "identifier", "quotable", "quotableNoEscape",
+    "quoteOrSpace", "quoteOrSpaceNoEscape", "json",
+})
+
+
+def _field_matchers(fmt: str) -> list[str]:
+    """The bodies of the `$...$` field matchers in a format string, skipping `{...}` options."""
+    out: list[str] = []
+    i, n = 0, len(fmt)
+    while i < n:
+        if fmt[i] == "\\":
+            i += 2
+            continue
+        if fmt[i] != "$":
+            i += 1
+            continue
+        j, depth = i + 1, 0
+        while j < n:
+            ch = fmt[j]
+            if ch == "\\":
+                j += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            elif ch == "$" and depth <= 0:
+                break
+            j += 1
+        if j >= n:
+            break
+        out.append(fmt[i + 1:j])
+        i = j + 1
+    return out
+
+
+def r23_unknown_pattern(c: _Ctx):
+    # Live: putFile 400 'Content is invalid json ... Unknown pattern "timestamp"'.
+    pats = c.obj.get("patterns")
+    defined = set(pats) if isinstance(pats, dict) else set()
+    for p, f in _formats(c.obj):
+        fmt = f.get("format")
+        if not isinstance(fmt, str):
+            continue
+        seen: set[str] = set()
+        for body in _field_matchers(fmt):
+            head = body.split("{", 1)[0]
+            if "=" not in head:
+                continue
+            name = head.split("=", 1)[1].strip()
+            if not name or name in PREDEFINED_PATTERNS or name in defined or name in seen:
+                continue
+            seen.add(name)
+            yield (f"{p}.format",
+                   f"unknown pattern `{name}` in `${head}$`. Define it under `patterns:` or use a "
+                   "predefined pattern (digits, number, alphanumeric, identifier, quotable, "
+                   "quotableNoEscape, quoteOrSpace, quoteOrSpaceNoEscape, json).")
+
+
 def r22_empty_brackets_in_predicate(c: _Ctx):
     # Live 2026-10-13: putFile 400 "Don't understand [[] -- try enclosing it in quotes".
     _, entries = _mapping_entries(c.obj)
@@ -710,6 +770,8 @@ RULES: list[Rule] = [
          "SKILL.md: Field-matcher syntax inside a format string", r21_name_specifier),
     Rule("R22", "ERROR", "[] in a mapping predicate",
          "SKILL.md: mappings block rules", r22_empty_brackets_in_predicate),
+    Rule("R23", "ERROR", "unknown pattern name in a field matcher",
+         "references/syntax.md: Field-matcher syntax", r23_unknown_pattern),
 ]
 
 RULES_BY_ID = {r.id: r for r in RULES}

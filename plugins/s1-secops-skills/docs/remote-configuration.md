@@ -14,7 +14,7 @@ For what the server is and how to run it, see [remote-server.md](remote-server.m
 | `VIRUSTOTAL_API_KEY`, `SHODAN_API_KEY` | Optional. Each turns on its threat-intelligence tools |
 | `S1_HEC_INGEST_URL`, `S1_HEC_TOKEN` | Only for the ingest tools, which are write tools. The audit trail falls back to these when `MCP_AUDIT_HEC_URL` and `MCP_AUDIT_HEC_TOKEN` are unset; give it a separate key (see [Setting up AI SIEM](audit-trail.md#setting-up-ai-siem)) |
 | `S1_SECRETS_FILE` | Path to a file of `NAME=value` lines for the variables above, `MCP_BEARER_TOKENS`, `MCP_WRITE_BEARER_TOKENS`, `MCP_AUDIT_HEC_TOKEN`, `MCP_AUDIT_ARGS_KEY`, `MCP_AUDIT_HEC_URL` and `MCP_AUDIT_SIEM`. Any other name in the file stops the server at start. A file other users can write to prints a warning: keep it readable by its owner only. Values already in the environment win. The local installers mount this file read-only |
-| `S1_READ_ONLY` | `true` (default) or `false` |
+| `S1_READ_ONLY` | `true` (default) or `false`. With `false`, name the callers that may write (`MCP_WRITE_BEARER_TOKENS` or `MCP_ENTRA_WRITE_ROLES`) or set `MCP_ALLOW_ALL_CALLERS_WRITE=true`, or the server does not start ([Caller authentication](#caller-authentication)) |
 
 ## Server
 
@@ -40,23 +40,22 @@ For what the server is and how to run it, see [remote-server.md](remote-server.m
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MCP_SKILL_SCRIPTS` | `true` | Offer `skill_script_run` and the typed script tools ([list](mcp-tools.md#remote-edition-skill-and-script-tools)). `MCP_TOOLS` can also pick among them |
+| `MCP_SKILL_SCRIPTS` | `true` | Offer `skill_script_run` ([details](mcp-tools.md#skill-reference-and-script-tools)). The reference tools (`s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action`) need no Python and stay listed. `MCP_TOOLS` can also pick among them |
 | `MCP_SCRIPT_CONCURRENCY` | `2` | Script runs at once. Further calls wait in a short queue, then get a "busy" result |
 | `MCP_SCRIPT_TMPDIR` | the system temp folder (`/tmp`) | Where each run's work folder is made. It must be writable: with a read-only root filesystem, mount a `tmpfs` at `/tmp` (the local installers do) |
-| `S1_PYTHON` | `python3` (`/usr/bin/python3` in the image) | Python used to run the scripts. Python 3.10 or later; without it, the script tools are not listed |
-| `S1_SCRIPT_PYTHONPATH` | empty (`/app/pydeps` in the reports image) | Extra library folders, colon separated. The report scripts are offered only when the document libraries load from here |
+| `S1_PYTHON` | `python3` (`/usr/bin/python3` in the image) | Python used to run the scripts. Python 3.10 or later; without it, `skill_script_run` is not listed |
+| `S1_SCRIPT_PYTHONPATH` | empty | Extra library folders for the skill scripts, colon separated |
 | `S1_SKILLS_DIR` | found from the server's location (`/app` in the image) | Folder that holds the skill folders the scripts come from |
 
-## Images
+## Image
 
-The image is built from [`docker/Dockerfile.http`](../../../mcp/docker/Dockerfile.http) in two variants:
+One image serves both editions. It is built from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), and the `serve` command starts the HTTP server:
 
-| Target | Published tag | Local tag the installers build | Contents |
+| Published tag | Local tag the installers build | Contents | Start it with |
 |---|---|---|---|
-| `default` (the last stage) | `sentinelone/secops-mcps:1.7.5-http` | `s1-secops-mcp-http:local` | The server, the skills and Python, for every offline script except the report builders |
-| `reports` | `sentinelone/secops-mcps:1.7.5-http-reports` | `s1-secops-mcp-http:local-reports` | The same, plus python-docx, python-pptx, matplotlib, numpy and reportlab, installed from the hash-locked `docker/reports-requirements.txt` |
+| `sentinelone/secops-mcps:1.7.7` | `s1-secops-mcp-http:local` | The server (stdio and HTTP front ends), the skills and Python, for every offline script except the report builders | `serve`, for example `docker run ... sentinelone/secops-mcps:1.7.7 serve` |
 
-The stdio server stays `sentinelone/secops-mcps:<version>`; see [docker.md](docker.md).
+Without a command the image runs the stdio server, which is what the host launcher uses; see [docker.md](docker.md).
 
 Build arguments, for a checkout whose folders are laid out differently:
 
@@ -65,7 +64,8 @@ Build arguments, for a checkout whose folders are laid out differently:
 | `MCP_DIR` | `s1-secops-mcp` | Folder of the MCP server |
 | `SKILLS_DIR` | `.` | Folder that holds the ten skill folders |
 | `PLUGIN_DIR` | `.` | Folder of the skills plugin |
-| `DOCKER_DIR` | `docker` | Folder of the Docker files |
+| `DOCKER_DIR` | `docker` | Folder of the Docker build files |
+| `IMAGE_VERSION` | none | The version the image reports in `versions` and its labels. The cloud kits and `docker/build.sh` pass it |
 
 ## Caller authentication
 
@@ -73,14 +73,22 @@ Build arguments, for a checkout whose folders are laid out differently:
 |---|---|
 | `MCP_AUTH` | `entra` (default), `bearer` or `none`. `none` is accepted only with a loopback `MCP_HOST` |
 | `MCP_BEARER_TOKENS` | `bearer`: one or more keys, comma separated, each at least 32 characters |
-| `MCP_WRITE_BEARER_TOKENS` | `bearer`: keys that may also make changes when write is on, same rules. They are accepted for reading too. When it is empty and write is on, every key may make changes and the server warns at start |
+| `MCP_WRITE_BEARER_TOKENS` | `bearer`: keys that may also make changes when write is on, same rules. They are accepted for reading too. When it is empty and write is on, the server refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true` |
 | `MCP_API_KEY_HEADER` | `bearer`: header that may carry the key instead of `Authorization: Bearer` (default `x-api-key`) |
 | `MCP_ENTRA_TENANT_ID` | `entra`: directory id |
 | `MCP_ENTRA_AUDIENCE` | `entra`: accepted audiences, comma separated |
 | `MCP_ENTRA_REQUIRED_SCOPES` | `entra`: delegated scopes the token must carry, for example `mcp.access` |
 | `MCP_ENTRA_REQUIRED_ROLES` | `entra`: app roles the token must carry, for app-only callers. Set this or the scopes |
-| `MCP_ENTRA_WRITE_ROLES` | `entra`: app roles that may make changes when write is on. A caller without one is read-only: write tools are not listed for it and its write calls are refused. When it is empty and write is on, every accepted caller may make changes and the server warns at start. Writers still need the required scope or role |
+| `MCP_ENTRA_WRITE_ROLES` | `entra`: app roles that may make changes when write is on. A caller without one is read-only: write tools are not listed for it and its write calls are refused. When it is empty and write is on, the server refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Writers still need the required scope or role |
 | `MCP_ENTRA_ALLOWED_CLIENT_IDS` | `entra`: only these calling apps (`azp` / `appid`). Set this or `MCP_ENTRA_REQUIRED_ROLES`: the server will not start with neither, because a scope alone admits any app in the directory |
+| `MCP_ALLOW_ALL_CALLERS_WRITE` | Default `false`. With write on (`S1_READ_ONLY=false`) and no `MCP_WRITE_BEARER_TOKENS` (`bearer`) or `MCP_ENTRA_WRITE_ROLES` (`entra`), the server refuses to start. `true` lets it start anyway, with a warning that every accepted caller can make changes. The cloud kits' `--read-write` and the local installers' write mode set it. `MCP_AUTH=none` (loopback only) does not need it |
+
+With `MCP_AUTH=entra` the server checks two things at start, and refuses to start if either fails:
+
+- The token must prove what it is for: set `MCP_ENTRA_REQUIRED_SCOPES` or `MCP_ENTRA_REQUIRED_ROLES` (or both).
+- The calling app must be pinned: set `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES`. Scopes alone are not enough, because any app in the directory that a user consents to can obtain a token with that scope.
+
+So `MCP_ENTRA_REQUIRED_ROLES` on its own satisfies both, and scopes need `MCP_ENTRA_ALLOWED_CLIENT_IDS` alongside them. `MCP_ENTRA_TENANT_ID` (a directory id) and `MCP_ENTRA_AUDIENCE` are always required.
 | `MCP_ENTRA_AUTHORITY` | `entra`: default `https://login.microsoftonline.com`; change it for a sovereign cloud |
 
 The Entra ID app registrations are described in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20).

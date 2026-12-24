@@ -41,9 +41,9 @@ let cfg;
 try { cfg = loadConfig(); } catch (e) { fatal(`configuration error: ${e.message}`); }
 for (const w of [...cfg.audit.warnings, ...cfg.warnings]) process.stderr.write(`[s1-secops-mcp-http] WARNING: ${w}\n`);
 
-const { createHandler, createToolFilter, listedExtraTools } = await import('./lib/mcp-http.js');
-const { pythonSupport } = await import('./lib/script-runner.js');
-const { EXTRA_TOOL_NAMES } = await import('./lib/skill-tools.js');
+const { createHandler, createToolFilter } = await import('./lib/mcp-http.js');
+const { pythonSupport } = await import('../lib/script-runner.js');
+const { skillScriptsAvailable } = await import('../tools/skills.js');
 const { SERVER_INFO, ALL_TOOLS, isListed } = await import('../lib/server-core.js');
 const { modeSummary } = await import('../lib/access.js');
 const { hasS1Creds } = await import('../lib/credentials.js');
@@ -73,16 +73,15 @@ server.on('request', (_req, res) => { open += 1; res.on('close', () => { open -=
 
 server.listen(cfg.port, cfg.host, () => {
   const visible = createToolFilter(cfg);
-  const extras = listedExtraTools(cfg);
-  const listed = ALL_TOOLS.filter(isListed).filter(t => visible(t.name, { canWrite: true })).length + extras.length;
+  const listed = ALL_TOOLS.filter(isListed).filter(t => visible(t.name, { canWrite: true })).length;
   const mode = modeSummary();
   const log = (s) => process.stderr.write(`[s1-secops-mcp-http] ${s}\n`);
   log(`${SERVER_INFO.name} ${SERVER_INFO.version} on ${tls ? 'https' : 'http'}://${cfg.host}:${cfg.port}${cfg.path} (node ${process.version})`);
-  log(`Auth: ${cfg.auth}${cfg.auth === 'entra' ? ` (tenant ${cfg.entra.tenantId})` : ''}. Read-only: ${mode.readOnly}. Tools listed: ${listed} of ${ALL_TOOLS.length + EXTRA_TOOL_NAMES.size}.`);
+  log(`Auth: ${cfg.auth}${cfg.auth === 'entra' ? ` (tenant ${cfg.entra.tenantId})` : ''}. Read-only: ${mode.readOnly}. Tools listed: ${listed} of ${ALL_TOOLS.length}.`);
   const py = pythonSupport();
-  log(cfg.skillScripts
-    ? `Skill scripts: ${py.available ? `Python ${py.version}${py.reports ? ', with the document libraries' : ', without the document libraries'}` : 'off, no Python 3.10+ found'}.`
-    : 'Skill scripts: off (MCP_SKILL_SCRIPTS=false).');
+  log(skillScriptsAvailable()
+    ? `Skill scripts: on, Python ${py.version}.`
+    : `Skill scripts: off (${String(process.env.MCP_SKILL_SCRIPTS).toLowerCase() === 'false' ? 'MCP_SKILL_SCRIPTS=false' : py.available ? 'skills not bundled' : 'no Python 3.10+ found'}).`);
   log(`S1 credentials: ${hasS1Creds() ? 'present' : 'MISSING (set S1_CONSOLE_URL and S1_CONSOLE_API_TOKEN)'}`);
   if (!tls && !isLoopback(cfg.host)) log('TLS is expected to terminate in front of this container (for example Azure Container Apps ingress).');
   log(audit

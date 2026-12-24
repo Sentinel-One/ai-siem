@@ -19,18 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - s1-secops-mcp: a client disconnect or a server stop cancels running calls and lets them clean up (`MCP_SHUTDOWN_GRACE_MS`); Entra ID user tokens need both scopes and roles when both are set; skill scripts read only the skill folders and are capped per caller (`MCP_SCRIPT_PER_CALLER`); returned blobs holding a configured secret are withheld.
 - Release notes: [s1-secops-skills 1.7.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.7.md), [1.7.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.8.md).
 
-### Added - s1-secops-mcp 1.7.7 and s1-secops-skills plugin 1.4.16: one image for local and remote clients, checks before a save, GitHub Copilot and AWS Quick
-
-- s1-secops-mcp: one image, `sentinelone/secops-mcps:1.7.7` for linux/amd64 and linux/arm64. With no command it runs the stdio server for local clients; `serve` runs the remote edition over Streamable HTTP for clients that connect over the network, such as Microsoft Copilot Studio and VS Code. Both list the same tools, except `s1_api_download` on the remote edition.
-- Remote edition: bearer or Microsoft Entra ID sign-in (Entra needs pinned client ids or app roles), read-only by default, a write tier for the keys or roles you name, and a hash-chained OCSF audit trail to the Data Lake. With write on and no writers named, it refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`.
-- Tools in every client: `s1_api_search_endpoints`, `s1_api_describe_endpoint` and `ha_find_action` search the bundled API reference and action library; `skill_script_run` runs 46 allowlisted offline skill scripts in a sandbox. 81 tools in all.
-- Self-hosting: `mcp/deploy` kits for AWS, Azure and Google Cloud (deploy, check, remove, leftovers), `mcp/remote` installers for macOS, Linux and Windows, and a reverse proxy guide.
-- s1-secops-mcp: saving a detection rule lints its PowerQuery bodies and checks the payload; saving a dashboard lints every panel; saving a parser runs the parser linter. A save that would break is refused with the fix, and nothing is rewritten.
-- s1-secops-mcp: tools `powerquery_lint`, `sdl_parser_lint`, `sdl_dashboard_validate` and `detection_prove` (a write tool for test accounts or sites), and a `summary` option on `powerquery_run`.
-- Clients: [clients.md](plugins/s1-secops-skills/docs/clients.md) gives a quick start for Claude, GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick. The plugin `dist/` carries skill builds for Claude, Copilot (`dist/copilot`) and AWS Quick (`dist/quick`), and a workflow checks it matches a fresh build.
-- Release notes: [s1-secops-skills 1.7.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.7.md).
-
-
 ### Added - grades and a Suricata flow sample for the Zeek and Suricata OCSF transforms
 
 - pipelines/community/transform_ocsf: `grade` blocks for `zeek_conn`, `zeek_dns` and `suricata_eve` (in `<transform>.json` and `metadata.yaml`), from the Purple-Pipeline-Parser-Eater harness (no parser config; Orion review not run), and their rows in `GRADES.md`. `suricata_eve/sample_flow.json` adds a flow event next to the alert in `sample.json`.

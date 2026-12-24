@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - Corelight conn parser: VLAN tags
+
+- parsers/sentinelone/marketplace-corelight-conn-latest: the outer VLAN tag (`vlan`) now goes to both `src_endpoint.vlan_uid` and `dst_endpoint.vlan_uid`, since it describes the link rather than one endpoint. This matches the `zeek_conn` transform in `pipelines/community/transform_ocsf/`. `inner_vlan` (the inner Q-in-Q tag) moves to `unmapped.inner_vlan`; it was mapped to `src_endpoint.vlan_uid`.
+
 ### Added - community OCSF transforms for Zeek and Suricata
 
 - pipelines/community/transform_ocsf: `zeek_conn` (Network Activity 4001), `zeek_dns` (DNS Activity 4003) and `suricata_eve` (alert to Detection Finding 2004, flow to Network Activity 4001) Lua serializers, OCSF 1.3.0.

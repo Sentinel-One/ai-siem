@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - grades and a Suricata flow sample for the Zeek and Suricata OCSF transforms
+
+- pipelines/community/transform_ocsf: `grade` blocks for `zeek_conn`, `zeek_dns` and `suricata_eve` (in `<transform>.json` and `metadata.yaml`), from the Purple-Pipeline-Parser-Eater harness (no parser config; Orion review not run), and their rows in `GRADES.md`. `suricata_eve/sample_flow.json` adds a flow event next to the alert in `sample.json`.
+
 ### Added - community OCSF transforms for Zeek and Suricata
 
 - pipelines/community/transform_ocsf: `zeek_conn` (Network Activity 4001), `zeek_dns` (DNS Activity 4003) and `suricata_eve` (alert to Detection Finding 2004, flow to Network Activity 4001) Lua serializers, OCSF 1.3.0.

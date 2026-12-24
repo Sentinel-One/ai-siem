@@ -1,3 +1,11 @@
+grade:
+  letter: A
+  score: 91
+  verdict: signed_off
+  required_field_coverage_pct: 100.0
+  source_field_coverage_pct: 100
+  tested_with_realistic_event: true
+  validated_at: '2026-12-24'
 metadata_details:
   vendor: zeek
   product: conn

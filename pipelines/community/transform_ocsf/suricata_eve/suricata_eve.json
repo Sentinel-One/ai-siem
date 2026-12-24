@@ -3,6 +3,15 @@
   "component": "transform",
   "template_name": "OCSFSerializer",
   "display_name": "Suricata EVE Logs",
+  "grade": {
+    "letter": "D",
+    "score": 67,
+    "verdict": "analyzer_limit",
+    "required_field_coverage_pct": 0,
+    "source_field_coverage_pct": 100,
+    "tested_with_realistic_event": true,
+    "validated_at": "2026-12-24"
+  },
   "ocsf": {
     "class_uid": 2004,
     "class_name": "Detection Finding",
@@ -24,7 +33,7 @@
       }
     ]
   },
-  "description": "OCSF 1.3.0 Lua serializer for Suricata EVE JSON. event_type alert maps to Detection Finding (class_uid=2004) with the rule as finding_info.analytic and ET MITRE metadata as attacks; event_type flow maps to Network Activity (class_uid=4001). Other event types pass through unchanged.",
+  "description": "OCSF 1.3.0 Lua serializer for Suricata EVE JSON. event_type alert maps to Detection Finding (class_uid=2004) with the rule as finding_info.analytic and ET MITRE metadata as attacks; event_type flow maps to Network Activity (class_uid=4001). Other event types pass through unchanged. sample.json holds an alert and sample_flow.json a flow.",
   "vendor": "oisf",
   "source_name": "suricata_eve-latest",
   "version": "v1.0",
@@ -43,6 +52,10 @@
     }
   ],
   "validation": {
+    "harness_grade": "D",
+    "harness_score": 67,
+    "harness_lint_score": 98.5,
+    "harness_required_coverage": 0,
     "lua_validity": "pass",
     "execution_passed": true,
     "tested_with_realistic_event": true,
@@ -51,7 +64,7 @@
       "5.1",
       "5.4"
     ],
-    "validated_at": "2026-12-23"
+    "validated_at": "2026-12-24"
   },
   "provenance": {
     "tier": "community",

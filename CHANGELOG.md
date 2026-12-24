@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
+
+- `detections/community/linux_selinux_context_change_on_temp_path-latest/`: STAR rule for SentinelOne EDR process events (T1222.002, T1562.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Added - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
 
 - `detections/community/linux_shell_vmware_esxi_version_check-latest/`: STAR rule for SentinelOne EDR process events (T1082). Converted from a Sigma rule that is tested against recorded attack and benign data.

@@ -1,0 +1,16 @@
+metadata_details:
+  purpose: 'Detects SELinux context manipulation aimed at files in world-writable drop folders, as done by the new Rekoobe (Tiny SHell based) backdoor variant that changes the SELinux context. Fires when an argument path starts with /tmp/, /var/tmp/ or /dev/shm/ and one of: (1) chcon or runcon is executed (relabel a file, or run a program under a chosen context); (2) setfattr writes the security.selinux extended attribute. The path regex requires whitespace before the path, so a tool started from a temp folder does not match on its own image path. Not covered: implants that call setxattr()/setcon() themselves with no child process, targets outside the three temp folders, and sh -c wrappers (their image is not the tool). Tuning: container volume labels (container_file_t, svirt_sandbox_file_t) are filtered; add other build or CI labels seen in your fleet.'
+  mitre_tactic_technique: |
+    T1222.002 - File and Directory Permissions Modification: Linux and Mac File and Directory Permissions Modification
+    T1562.001 - Impair Defenses: Disable or Modify Tools
+  datasource: SentinelOne EDR
+  search_type: star_rule
+  usecase_plus: 'Converted from the Sigma rule, whose logic is tested against recorded attack and benign data (see the VISI repo). Not yet tested on a SentinelOne tenant. Known false positives: Build or CI jobs that label scratch folders under /tmp with SELinux types other than the filtered container labels; Administrators testing SELinux policy with throwaway files in /tmp. Source and test data: https://github.com/visiutrgv/visi-detections (sigma/linux_selinux_context_change_on_temp_path.yml, Sigma id b6d911df-5940-4215-894b-0ea67db87733).'
+  severity: Medium
+  expected_alert_scenario: A process changed or applied an SELinux security context on a file in /tmp, /var/tmp or /dev/shm, as a dropped backdoor does to escape confinement.
+  performance_impact: Low - image suffix matching plus one bounded regex on the process command line.
+  tags:
+  - linux
+  - visi
+  version: latest
+  author: "Damian Villarreal (VISI)"

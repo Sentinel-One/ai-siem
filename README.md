@@ -95,6 +95,11 @@ Released under the **GNU Affero General Public License v3.0 (AGPL-3.0)** – ens
 
 ---
 
+## Trademarks
+SentinelOne®, Singularity™ and Purple AI™ are trademarks or registered trademarks of SentinelOne, Inc. in the United States and other countries. Claude, Microsoft, Copilot, Azure, AWS, Amazon, Google Cloud, GitHub, Docker, VirusTotal® and Shodan®, and other product names in this repository, are trademarks of their respective owners. They are used only to identify the platforms these tools work with, and their use implies no affiliation with or endorsement by those owners. See [THIRD_PARTY_NOTICES.md](plugins/s1-secops-skills/THIRD_PARTY_NOTICES.md) for the third-party components and services the SecOps skills use.
+
+---
+
 ## Monitors Installation Guide
 
 ### Dataset Agent Integration

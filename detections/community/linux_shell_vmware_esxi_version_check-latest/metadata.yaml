@@ -1,0 +1,16 @@
+metadata_details:
+  purpose: 'Detects the VMware ESXi version check ''vmware -v'' (or -vl) on a Linux host. The Akira Linux locker ran it from VISI''s sandbox as ''sh -c vmware -v 2>/dev/null'' to learn whether it was on ESXi before encrypting. Two branches: (1) a shell (sh, dash, bash, busybox) whose command line runs ''vmware -v''; (2) any binary whose image ends in /vmware started with -v or -vl. ''vmware'' must be a whole word, so open-vm-tools commands such as ''vmware-toolbox-cmd -v'' and ''vmware-checkvm'' do not match. Not covered: lockers that read /etc/vmware-release, call esxcli or uname, or skip the shell and the binary name. Tune by excluding inventory agents that probe for ESXi on purpose.'
+  mitre_tactic_technique: |
+    TA0007 - Discovery
+    T1082 - System Information Discovery
+  datasource: SentinelOne EDR
+  search_type: star_rule
+  usecase_plus: 'Converted from the Sigma rule, whose logic is tested against recorded attack and benign data (see the VISI repo). Not yet tested on a SentinelOne tenant. Known false positives: Inventory or backup agents that probe a host for ESXi with ''vmware -v'' through a shell; Analysts running the command by hand while triaging an ESXi locker. Source and test data: https://github.com/visiutrgv/visi-detections (sigma/linux_shell_vmware_esxi_version_check.yml, Sigma id a8cc4f25-519d-455c-96a5-23883e64e169).'
+  severity: Medium
+  expected_alert_scenario: A process on a Linux host ran the ESXi 'vmware -v' version check through a shell, as the Akira locker does before choosing what to encrypt.
+  performance_impact: Low - one image suffix match and a short bounded regex on the process command line.
+  tags:
+  - linux
+  - visi
+  version: latest
+  author: "Damian Villarreal (VISI)"

@@ -56,11 +56,11 @@ With git the copy is a shallow clone that `--upgrade` can update; without git th
 From the root of a clone of this repository:
 
 ```bash
-remote/install/install.sh
+mcp/remote/install/install.sh
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File remote\install\install.ps1
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1
 ```
 
 In a copy of the public ai-siem repository, the same installers are under `mcp/remote/install/`. To update later, see [upgrading.md](upgrading.md#remote-edition).
@@ -71,7 +71,7 @@ On macOS and Linux, VS Code reads the access key from your shell profile. The in
 
 ### What the installer does
 
-1. Builds the image `s1-secops-mcp-http:local` from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), unless `--image` names a published image, and runs it with the `serve` command.
+1. Builds the image `s1-secops-mcp-http:local` from [`mcp/docker/Dockerfile`](../../../mcp/docker/Dockerfile), unless `--image` names a published image, and runs it with the `serve` command.
 2. Asks for the console URL and the API token, without echoing the token. It also generates a random access key for the server.
 3. Stores all three in a file only your user can read:
    - Windows: `%LOCALAPPDATA%\s1-secops-mcp-http\secrets.env`
@@ -88,14 +88,14 @@ Every installer option is listed in [remote-install.md](remote-install.md#instal
 
 The server installs **read-only**. Copilot sees only the tools that read the tenant, and any write is refused before a request is sent.
 
-To let Copilot change the tenant (close alerts, add notes, create cases, deploy rules and dashboards), turn on write as a separate step. Double-click `remote/Enable-Write-macOS.command` or `remote/Enable-Write-Windows.cmd`, or run:
+To let Copilot change the tenant (close alerts, add notes, create cases, deploy rules and dashboards), turn on write as a separate step. Double-click `mcp/remote/Enable-Write-macOS.command` or `mcp/remote/Enable-Write-Windows.cmd`, or run:
 
 ```bash
-remote/install/install.sh --enable-write
+mcp/remote/install/install.sh --enable-write
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File remote\install\install.ps1 -EnableWrite
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -EnableWrite
 ```
 
 The installer asks you to type WRITE, then restarts the container with write access; nothing else changes. Restart VS Code to refresh the tool list. `--disable-write` / `-DisableWrite` returns to read-only. Re-running the installer and upgrading keep the mode you chose.

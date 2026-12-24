@@ -12,7 +12,7 @@ PowerQuery skill: [`powerquery/references/detection-rules.md`](../skills/powerqu
 which to use when, see [detection-rule-types.md](./detection-rule-types.md). Asset binding on third-party and
 custom sources depends on the asset identity being **enriched into the raw log first**, the raw log
 does not carry the console asset id on its own, so the asset enrichment solution
-([`docs/solutions/asset-enrichment.md`](./solutions/asset-enrichment.md)) is the prerequisite for
+([`plugins/s1-secops-skills/docs/solutions/asset-enrichment.md`](./solutions/asset-enrichment.md)) is the prerequisite for
 asset-mapped STAR alerts on those sources.
 
 ## How events-rule binding works

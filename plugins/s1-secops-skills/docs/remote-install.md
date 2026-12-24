@@ -15,13 +15,13 @@ Use a clone of this repository, or the repository zip (**Code** > **Download ZIP
 
 | Item | What it is |
 |---|---|
-| `remote/Install-macOS.command`, `remote/Install-Windows.cmd` | Double-click installers (read-only) |
-| `remote/Enable-Write-macOS.command`, `remote/Enable-Write-Windows.cmd` | Optional second step: turn on write access |
-| `remote/Upgrade-macOS.command`, `remote/Upgrade-Windows.cmd` | Upgrade to a newer copy, keeping your settings |
-| `remote/install/` | The installers behind those files, and the dev tunnel scripts for Copilot Studio |
-| `s1-secops-mcp/`, `docker/Dockerfile` | The MCP server and its container build (one image; the installers run it with `serve`) |
+| `mcp/remote/Install-macOS.command`, `mcp/remote/Install-Windows.cmd` | Double-click installers (read-only) |
+| `mcp/remote/Enable-Write-macOS.command`, `mcp/remote/Enable-Write-Windows.cmd` | Optional second step: turn on write access |
+| `mcp/remote/Upgrade-macOS.command`, `mcp/remote/Upgrade-Windows.cmd` | Upgrade to a newer copy, keeping your settings |
+| `mcp/remote/install/` | The installers behind those files, and the dev tunnel scripts for Copilot Studio |
+| `mcp/s1-secops-mcp/`, `mcp/docker/Dockerfile` | The MCP server and its container build (one image; the installers run it with `serve`) |
 | `plugins/s1-secops-skills/dist/copilot/` | The Copilot build of the skills: the skills and the `sentinelone-soc` agent for VS Code, and under `studio/` the agent instructions, the 10 skill zips and the knowledge file for Copilot Studio |
-| `deploy/azure/`, `deploy/aws/`, `deploy/gcp/` | The cloud kits; see [self-hosting-cloud.md](self-hosting-cloud.md) |
+| `mcp/deploy/azure/`, `mcp/deploy/aws/`, `mcp/deploy/gcp/` | The cloud kits; see [self-hosting-cloud.md](self-hosting-cloud.md) |
 
 ## Before you start
 
@@ -68,7 +68,7 @@ With git the copy is a shallow clone that `--upgrade` can update; without it the
 
 ### Installer options
 
-Run `remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File remote\install\install.ps1` (Windows) from the repository root. The Windows options have the same names in PowerShell form (`-Port`, `-Image`, `-EnableWrite` and so on).
+Run `mcp/remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1` (Windows) from the repository root. The Windows options have the same names in PowerShell form (`-Port`, `-Image`, `-EnableWrite` and so on).
 
 | Option | Effect |
 |---|---|
@@ -101,11 +101,11 @@ Read-only lets Copilot hunt, triage and explain. To let it also change the tenan
 
 | macOS | Windows |
 |---|---|
-| `remote/Enable-Write-macOS.command` | `remote/Enable-Write-Windows.cmd` |
+| `mcp/remote/Enable-Write-macOS.command` | `mcp/remote/Enable-Write-Windows.cmd` |
 
 Type **WRITE** when asked. The server restarts with write access and nothing else changes. The installer serves one user with one access key, so it sets `MCP_ALLOW_ALL_CALLERS_WRITE=true` to let that key write. Write access acts as the service user that owns the token, so use a token whose role allows only the writes you intend.
 
-To go back to read-only, run `remote/install/install.sh --disable-write` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File remote\install\install.ps1 -DisableWrite` (Windows).
+To go back to read-only, run `mcp/remote/install/install.sh --disable-write` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -DisableWrite` (Windows).
 
 For Copilot Studio, decide on write before you connect the server, or refresh the tool list afterwards (see [Refresh the tool list](copilot-studio.md#refresh-the-tool-list)).
 
@@ -114,11 +114,11 @@ For Copilot Studio, decide on write before you connect the server, or refresh th
 Copilot Studio calls the server from Microsoft's cloud, so it needs an HTTPS address. For a trial, publish the server you just installed on a dev tunnel:
 
 ```bash
-remote/install/studio-tunnel.sh up
+mcp/remote/install/studio-tunnel.sh up
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File remote\install\studio-tunnel.ps1 up
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\studio-tunnel.ps1 up
 ```
 
 It prints the server URL and puts the access key on your clipboard. `down` stops serving, `status` shows the URL, and `delete` removes the tunnel; `--expiration` sets its lifetime (7 days by default, at most 30). The tunnel allows anonymous connections, so the access key is the only gate: keep it secret and stop the tunnel when you are done.
@@ -127,18 +127,18 @@ Then build the agent: paste the instructions, connect the server, upload the 10 
 
 ## Upgrade
 
-Update your copy of the repository and double-click `remote/Upgrade-macOS.command` or `remote/Upgrade-Windows.cmd`, or run the installer with `--upgrade`. It keeps every setting and tells you which Copilot Studio files changed. See [upgrading.md](upgrading.md#remote-edition).
+Update your copy of the repository and double-click `mcp/remote/Upgrade-macOS.command` or `mcp/remote/Upgrade-Windows.cmd`, or run the installer with `--upgrade`. It keeps every setting and tells you which Copilot Studio files changed. See [upgrading.md](upgrading.md#remote-edition).
 
 ## Uninstall
 
 From the repository root:
 
 ```bash
-remote/install/install.sh --uninstall
+mcp/remote/install/install.sh --uninstall
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File remote\install\install.ps1 -Uninstall
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -Uninstall
 ```
 
 This removes the server container, the Copilot registration, the skills, the agent, the stored credentials and the access key line in your shell profile, and it stops and deletes a Copilot Studio dev tunnel. The Docker image and the repository copy stay; delete them yourself if you no longer need them. For Copilot Studio, also delete the agent.

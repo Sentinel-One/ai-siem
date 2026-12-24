@@ -37,15 +37,15 @@ devtunnel user login
 Install the server ([remote-install.md](remote-install.md)), then publish it on a tunnel. On macOS or Linux, from the repository root:
 
 ```bash
-remote/install/install.sh
-remote/install/studio-tunnel.sh up
+mcp/remote/install/install.sh
+mcp/remote/install/studio-tunnel.sh up
 ```
 
 On Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File remote\install\install.ps1
-powershell -ExecutionPolicy Bypass -File remote\install\studio-tunnel.ps1 up
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\studio-tunnel.ps1 up
 ```
 
 `up` creates the tunnel, or reuses the one it made before so the URL stays the same. A tunnel lasts 7 days, or as long as you set with `--expiration` (`-Expiration` on Windows), up to `30d`. After that, `up` creates a new tunnel with a new URL, and you change the server URL in Copilot Studio to match. It restarts the server to accept requests for the tunnel's address and waits until the server answers through it. Then it copies the server's access key to your clipboard, without printing it, and prints what to enter in Copilot Studio:
@@ -71,7 +71,7 @@ The server starts read-only. In read-only mode it does not list the tools that c
 So pick the mode first. To let the agent create detections, dashboards and Hyperautomation workflows, enable write before you add the server in Copilot Studio:
 
 ```bash
-remote/install/install.sh --enable-write
+mcp/remote/install/install.sh --enable-write
 ```
 
 On Windows, run the installer with `-EnableWrite`. On a cloud kit, use its write setting (see [self-hosting-cloud.md](self-hosting-cloud.md)). If you change the mode after connecting, create a new connection (see [Refresh the tool list](#refresh-the-tool-list)). See [Write access](remote-security.md#write-access) for what write access allows.
@@ -249,7 +249,7 @@ Copilot Studio reads the server's tool list when a connection is made. After you
 
 ## 5. Upgrade
 
-For a local install, update your copy of the repository and double-click `remote/Upgrade-macOS.command` or `remote/Upgrade-Windows.cmd`, or run `remote/install/install.sh --upgrade` (`-Upgrade` on Windows). It rebuilds and restarts the server and keeps the credentials, port, read or write mode and public URL. A running tunnel keeps its URL until it expires, so the connection in Copilot Studio keeps working. For a cloud kit, run its `up` command again from the updated copy.
+For a local install, update your copy of the repository and double-click `mcp/remote/Upgrade-macOS.command` or `mcp/remote/Upgrade-Windows.cmd`, or run `mcp/remote/install/install.sh --upgrade` (`-Upgrade` on Windows). It rebuilds and restarts the server and keeps the credentials, port, read or write mode and public URL. A running tunnel keeps its URL until it expires, so the connection in Copilot Studio keeps working. For a cloud kit, run its `up` command again from the updated copy.
 
 The local upgrade then lists the Copilot Studio files that changed. Update those in the agent: **...** then **Replace** on each listed skill, paste the new instructions, and replace the knowledge file. [upgrading.md](upgrading.md#remote-edition) has the details.
 
@@ -257,13 +257,13 @@ The local upgrade then lists the Copilot Studio files that changed. Update those
 
 | Command | What it does |
 |---|---|
-| `remote/install/studio-tunnel.sh status` | Shows the URL and whether the tunnel is being served |
-| `remote/install/studio-tunnel.sh down` | Stops serving. The server goes back to local only. The next `up` reuses the same URL while the tunnel lasts |
-| `remote/install/studio-tunnel.sh delete` | Stops serving and deletes the tunnel. The next `up` gets a new URL |
-| `remote/install/install.sh --disable-write` | Back to read-only |
-| `remote/install/install.sh --uninstall` | Removes the server and everything the installer added, and stops and deletes the tunnel |
+| `mcp/remote/install/studio-tunnel.sh status` | Shows the URL and whether the tunnel is being served |
+| `mcp/remote/install/studio-tunnel.sh down` | Stops serving. The server goes back to local only. The next `up` reuses the same URL while the tunnel lasts |
+| `mcp/remote/install/studio-tunnel.sh delete` | Stops serving and deletes the tunnel. The next `up` gets a new URL |
+| `mcp/remote/install/install.sh --disable-write` | Back to read-only |
+| `mcp/remote/install/install.sh --uninstall` | Removes the server and everything the installer added, and stops and deletes the tunnel |
 
-On Windows, run `remote\install\studio-tunnel.ps1` with the same commands, and `remote\install\install.ps1` with `-DisableWrite` or `-Uninstall`.
+On Windows, run `mcp\remote\install\studio-tunnel.ps1` with the same commands, and `mcp\remote\install\install.ps1` with `-DisableWrite` or `-Uninstall`.
 
 ## Good to know
 

@@ -300,4 +300,4 @@ docker run --rm sentinelone/secops-mcps:1.7.7 versions
 
 The image version and the two base image digests are pinned in [`mcp/docker/build.sh`](../../../mcp/docker/build.sh). The release pipeline that publishes the image is maintained outside this repository and keeps its own copy of both pins. The server itself is copied from the working tree, so there is no source pin for it.
 
-Maintainer reference (what is in the image, publishing, moving the base image): [`docker/README.md`](../../../mcp/docker/README.md).
+Maintainer reference (what is in the image, publishing, moving the base image): [`mcp/docker/README.md`](../../../mcp/docker/README.md).

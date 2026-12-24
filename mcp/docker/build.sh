@@ -9,6 +9,8 @@
 #   PLATFORM=linux/amd64 docker/build.sh   # local build for another platform (emulated)
 #   PYTHON_IMAGE=<ref@digest> NODE_IMAGE=<ref@digest> docker/build.sh  # override the base pins
 #
+# In an ai-siem checkout run mcp/docker/build.sh; it finds the folders itself.
+#
 # One image: s1-secops-mcp, COPYed from this working tree with the skills, on Chainguard
 # Python with the Node 24 runtime copied in. It runs the server on stdio by default and over
 # MCP Streamable HTTP with the `serve` command. Purple AI, VirusTotal and Shodan are built-in
@@ -69,6 +71,17 @@ PUSH="${PUSH:-false}"
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+# The same build runs from this repository and from the public ai-siem repository, which
+# keeps the files in other folders (mcp/docker/, mcp/s1-secops-mcp/, plugins/s1-secops-skills/).
+if [ -f docker/Dockerfile ] && [ -d s1-secops-skills-plugin ]; then
+  DOCKER_DIR=docker; MCP_DIR=s1-secops-mcp; SKILLS_DIR=.; PLUGIN_DIR=.
+elif [ -f mcp/docker/Dockerfile ] && [ -d plugins/s1-secops-skills ]; then
+  DOCKER_DIR=mcp/docker; MCP_DIR=mcp/s1-secops-mcp; SKILLS_DIR=plugins/s1-secops-skills/skills; PLUGIN_DIR=plugins/s1-secops-skills
+else
+  echo "build.sh: found neither docker/Dockerfile nor mcp/docker/Dockerfile under $REPO_ROOT" >&2
+  exit 1
+fi
+
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 VCS_REF="$(git rev-parse --short HEAD)"
 
@@ -128,13 +141,15 @@ build_one() {
 }
 
 REF="${REGISTRY}/${IMAGE_NAME}:${TAG}"
-build_one "${REF}" --file docker/Dockerfile \
+build_one "${REF}" --file "${DOCKER_DIR}/Dockerfile" \
+  --build-arg "MCP_DIR=${MCP_DIR}" --build-arg "DOCKER_DIR=${DOCKER_DIR}" \
+  --build-arg "SKILLS_DIR=${SKILLS_DIR}" --build-arg "PLUGIN_DIR=${PLUGIN_DIR}" \
   --build-arg "S1_MCP_VERSION=${S1_MCP_VERSION}" \
   --build-arg "PYTHON_IMAGE=${PYTHON_IMAGE}" --build-arg "NODE_IMAGE=${NODE_IMAGE}"
 
 if [ "${PUSH}" != "true" ]; then
   echo
-  echo "Smoke test:  docker/smoke-test.sh ${REF}"
+  echo "Smoke test:  ${DOCKER_DIR}/smoke-test.sh ${REF}"
   echo "  docker run -i --rm ${REF} help"
   echo "  docker run --rm -p 127.0.0.1:8080:8080 -e MCP_AUTH=none -e MCP_HOST=0.0.0.0 ${REF} serve   # then GET http://127.0.0.1:8080/healthz"
 fi

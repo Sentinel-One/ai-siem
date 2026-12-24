@@ -65,7 +65,7 @@ flowchart TD
 
 ### s1-secops-mcp
 
-A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. Each user runs their own instance with their own credentials. The remote edition (`s1-secops-mcp/http/`) serves the same tools over authenticated HTTP to clients that connect over the network, such as Copilot Studio ([remote-server.md](remote-server.md)).
+A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. Each user runs their own instance with their own credentials. The remote edition (`mcp/s1-secops-mcp/http/`) serves the same tools over authenticated HTTP to clients that connect over the network, such as Copilot Studio ([remote-server.md](remote-server.md)).
 
 Every request the server sends, to the console, SDL, HEC, VirusTotal and Shodan, carries `User-Agent: s1-secops-mcp/<version>`, and Purple AI requests carry the same string as their `userAgent`. The skills' host-side Python clients send `User-Agent: s1-secops-skills/<plugin version>`. Use these labels to find or filter this traffic in proxy and audit logs.
 
@@ -215,7 +215,7 @@ ai-siem/
     CLAUDE.md                       SOC Analyst persona and operating instructions
     README.md                       Overview, install and upgrade
     THIRD_PARTY_NOTICES.md          Third-party components, licenses and service terms
-    docs/                           Detailed documentation (this folder)
+    plugins/s1-secops-skills/docs/                           Detailed documentation (this folder)
       architecture.md               How all layers fit together (this file)
       installation.md               Install with Docker or Node
       docker.md                     The image and the host launchers
@@ -244,8 +244,8 @@ ai-siem/
     scripts/build.sh                Builds the plugin and the per-skill .skill files
     dist/                           The .plugin bundle, the ten .skill files, and the GitHub Copilot and AWS Quick packages
   mcp/
-    s1-secops-mcp/                  MCP server (Node.js): 81 tools, stdio; the remote HTTP edition in http/
-    docker/                         One image for stdio and `serve` (HTTP), dispatcher, and the host keychain launchers
-    deploy/                         Self-hosting kits for the remote edition on AWS, Azure and Google Cloud
-    remote/                         Local installers for the remote edition on macOS and Windows
+    mcp/s1-secops-mcp/                  MCP server (Node.js): 81 tools, stdio; the remote HTTP edition in http/
+    mcp/docker/                         One image for stdio and `serve` (HTTP), dispatcher, and the host keychain launchers
+    mcp/deploy/                         Self-hosting kits for the remote edition on AWS, Azure and Google Cloud
+    mcp/remote/                         Local installers for the remote edition on macOS and Windows
 ```

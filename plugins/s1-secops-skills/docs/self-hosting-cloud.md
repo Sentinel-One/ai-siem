@@ -51,9 +51,9 @@ Run from the repository root. Give the console URL and audit ingest URL in the e
 export S1_CONSOLE_URL=https://<console>.sentinelone.net
 export MCP_AUDIT_HEC_URL=https://ingest.<region>.sentinelone.net
 
-deploy/azure/deploy.sh up --location eastus
-deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <hosted-zone-id>
-deploy/gcp/deploy.sh up --project <project-id>
+mcp/deploy/azure/deploy.sh up --location eastus
+mcp/deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <hosted-zone-id>
+mcp/deploy/gcp/deploy.sh up --project <project-id>
 ```
 
 | Command | What it does |

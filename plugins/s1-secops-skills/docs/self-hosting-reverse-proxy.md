@@ -8,7 +8,7 @@ Copilot client --HTTPS--> reverse proxy (your certificate) --HTTP--> server cont
 
 The proxy ends TLS and is the only part other machines can reach. The server answers plain HTTP on a private interface or container network, and still checks every caller.
 
-The server here is the Streamable HTTP server: the image built from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), started with the `serve` command. Without `serve` the image runs the stdio server, which has no network listener, so it cannot sit behind a proxy.
+The server here is the Streamable HTTP server: the image built from [`mcp/docker/Dockerfile`](../../../mcp/docker/Dockerfile), started with the `serve` command. Without `serve` the image runs the stdio server, which has no network listener, so it cannot sit behind a proxy.
 
 ## Which clients can reach it
 
@@ -29,10 +29,10 @@ The server here is the Streamable HTTP server: the image built from [`docker/Doc
 The [local installer](remote-install.md) builds the image, keeps the credentials in a user-only file and publishes the server on `127.0.0.1` only. Give it the public URL:
 
 ```bash
-remote/install/install.sh --public-url https://mcp.example.com
+mcp/remote/install/install.sh --public-url https://mcp.example.com
 ```
 
-On Windows: `remote\install\install.ps1 -PublicUrl https://mcp.example.com`.
+On Windows: `mcp\remote\install\install.ps1 -PublicUrl https://mcp.example.com`.
 
 With a public URL, the installer sets the server settings below for you: the public URL, `MCP_TRUST_PROXY=true`, the Host allowlist and an access key. The key is the value of `MCP_BEARER_TOKENS` in `secrets.env` in the installer's config folder: `~/.config/s1-secops-mcp-http` on macOS and Linux (under `$XDG_CONFIG_HOME` when that is set), `%LOCALAPPDATA%\s1-secops-mcp-http` on Windows. Point the proxy at `http://127.0.0.1:8080` (or the `--port` you chose). The server listens on the host's loopback only, so run the proxy on the host itself or in a container with host networking.
 
@@ -45,7 +45,7 @@ Pull the published image, or build it from the repository:
 ```bash
 docker pull sentinelone/secops-mcps:1.7.7
 # or
-docker build -f docker/Dockerfile -t s1-secops-mcp-http:local .
+docker build -f mcp/docker/Dockerfile -t s1-secops-mcp-http:local .
 ```
 
 The commands below use the local tag; put the published name in its place if you pulled it, and deploy by digest in production.
@@ -230,7 +230,7 @@ If you turn on `MCP_AUDIT_CLIENT_IP`, the server takes the client address from t
 
 ## Upgrade
 
-- **Option A:** `remote/install/install.sh --upgrade` (`remote\install\install.ps1 -Upgrade` on Windows) keeps the public URL, the credentials and the mode.
+- **Option A:** `mcp/remote/install/install.sh --upgrade` (`mcp\remote\install\install.ps1 -Upgrade` on Windows) keeps the public URL, the credentials and the mode.
 - **Option B:** pull the new tag or update the copy and build again, then `docker rm -f s1-secops-mcp` and run the same `docker run` command again.
 
 See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio files that change with a release.

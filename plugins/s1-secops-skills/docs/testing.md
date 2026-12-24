@@ -6,9 +6,9 @@ The tests take the account, site and user from command-line flags, never from va
 
 Full test scripts live in `mgmt-console-api/tests/`. Every lifecycle test is reversible: it cleans up in a `finally` block, so a failed step still removes what it created.
 
-`tools/live_learnings_check.mjs` re-checks, against a console you choose, every API behaviour the skills document as measured live (detection-library paging and labels, UAM query shapes, Hyperautomation list/run/deactivate/delete/connections, functions, `addEvents` scoping, per-scope datatables, collector auth, the scheduled-rule toggle). It prints PASS, FAIL or INFO per check and exits 1 on any FAIL. Read-only by default; `--lab <accountId>:<siteId>` (or `--account` with `--site`) adds reversible writes in that site (objects named `zz-live-check-*`, all deleted). Credentials resolve as for the MCP server.
+The maintainer tool `tools/live_learnings_check.mjs` (not shipped in this repository) re-checks, against a console you choose, every API behaviour the skills document as measured live (detection-library paging and labels, UAM query shapes, Hyperautomation list/run/deactivate/delete/connections, functions, `addEvents` scoping, per-scope datatables, collector auth, the scheduled-rule toggle). It prints PASS, FAIL or INFO per check and exits 1 on any FAIL. Read-only by default; `--lab <accountId>:<siteId>` (or `--account` with `--site`) adds reversible writes in that site (objects named `zz-live-check-*`, all deleted). Credentials resolve as for the MCP server.
 
-The Python tests are host-only: run them from a terminal or Claude Code on your machine, not from the Cowork sandbox. They read credentials from environment variables, then the OS keychain (service `sentinelone-mcp`, stored with `s1-secops-mcp setup`); there is no credentials file. The credential resolution itself is covered offline by `mgmt-console-api/tests/test_credential_resolution.py`, `test_s1_keystore.py` and their `sdl-api/tests/` twins, which run with `S1_KEYCHAIN=off` or a stubbed backend and need no tenant. The MCP server's own suite runs with `npm test` in `s1-secops-mcp/`.
+The Python tests are host-only: run them from a terminal or Claude Code on your machine, not from the Cowork sandbox. They read credentials from environment variables, then the OS keychain (service `sentinelone-mcp`, stored with `s1-secops-mcp setup`); there is no credentials file. The credential resolution itself is covered offline by `mgmt-console-api/tests/test_credential_resolution.py`, `test_s1_keystore.py` and their `sdl-api/tests/` twins, which run with `S1_KEYCHAIN=off` or a stubbed backend and need no tenant. The MCP server's own suite runs with `npm test` in `mcp/s1-secops-mcp/`.
 
 ## Scope in the lifecycle tests
 
@@ -43,12 +43,12 @@ Each lifecycle test names its scope on every create, update, list and delete. A 
 | Graph Explorer saved queries | COUNT → CREATE → LIST → UPDATE (rename) → DELETE → VERIFY, through the console GraphQL saved-query operations the Graph Explorer uses | `tests/test_xdr_graph_query_lifecycle.py` | Yes | PASSED |
 | STAR rules (events-type detection) | CREATE (Draft) → LIST → UPDATE → DELETE → VERIFY | `tests/test_star_rule_lifecycle.py` | Yes (Draft status, never activates) | PASSED |
 | RemoteOps script library | UPLOAD (echo-only shell script) → READ content → EDIT → DELETE → VERIFY; never executes | `tests/test_remote_script_library_lifecycle.py` | Yes | PASSED |
-| Detection rules fire alerts | events, correlation and scheduled rules deployed, each fires its UAM alert, rules deleted | `tools/e2e_detection_rules.py --account-id <id>` | Yes (rules deleted; alerts remain) | PASSED |
+| Detection rules fire alerts | events, correlation and scheduled rules deployed, each fires its UAM alert, rules deleted | maintainer tool `tools/e2e_detection_rules.py` (not shipped in this repository) | Yes (rules deleted; alerts remain) | PASSED |
 | Parser lint rules (sdl-log-parser `scripts/parser_rules.py`) | per rule: deploy a bad and a good parser → HEC ingest a sample → query fields → delete (11 rules with an observable engine effect) | via MCP tools (`sdl_put_file`, `hec_ingest`, `powerquery_run`, `sdl_delete_file`) | Yes | PASSED |
 | PowerQuery Scheduled Detection lifecycle | CREATE → GET → ENABLE → verify activating → DISABLE → GET → DELETE → verify gone | via MCP tools directly | Yes | PASSED |
-| Case Management | ingest test alerts → CREATE case → LIST / GET / case for alert → add an alert held by another case (reported) → UPDATE (read-then-write) → TRIAGE → note, tasks, IOCs, messages → creation rule CREATE → automatic case from a test alert → rule UPDATE / DISABLE / DELETE → CLOSE with and without `alsoAlerts` → read-only refusal | `s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>` | Partly: rules and IOCs are deleted; test alerts and closed cases remain (cases cannot be deleted). Needs a scope with its own creation rules | PASSED (130/130) |
-| MCP tool lifecycles | dashboards (create, layout, share to a user and back, delete), SDL files, `savelookup`, HEC ingest, UAM ingest and post with note, assign, verdict and status, Detection as Code apply and delete, Hyperautomation import, export and delete; ends with a leftover sweep | `s1-secops-mcp/tests/lifecycle-live.mjs` (`npm run test:lifecycle-live`) | Yes (test alerts end resolved; deleted workflows are restorable) | PASSED |
-| MCP end to end | every tool family through the MCP protocol, a tool error counted as a failure | `s1-secops-mcp/tests/e2e-live.mjs` | Yes | PASSED (37/37) |
+| Case Management | ingest test alerts → CREATE case → LIST / GET / case for alert → add an alert held by another case (reported) → UPDATE (read-then-write) → TRIAGE → note, tasks, IOCs, messages → creation rule CREATE → automatic case from a test alert → rule UPDATE / DISABLE / DELETE → CLOSE with and without `alsoAlerts` → read-only refusal | `mcp/s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>` | Partly: rules and IOCs are deleted; test alerts and closed cases remain (cases cannot be deleted). Needs a scope with its own creation rules | PASSED (130/130) |
+| MCP tool lifecycles | dashboards (create, layout, share to a user and back, delete), SDL files, `savelookup`, HEC ingest, UAM ingest and post with note, assign, verdict and status, Detection as Code apply and delete, Hyperautomation import, export and delete; ends with a leftover sweep | `mcp/s1-secops-mcp/tests/lifecycle-live.mjs` (`npm run test:lifecycle-live`) | Yes (test alerts end resolved; deleted workflows are restorable) | PASSED |
+| MCP end to end | every tool family through the MCP protocol, a tool error counted as a failure | `mcp/s1-secops-mcp/tests/e2e-live.mjs` | Yes | PASSED (37/37) |
 
 `lifecycle-live.mjs` takes the account, site and user from `LC_ACCOUNT_ID`, `LC_SITE_ID` and `LC_USER_ID` (or `--account`, `--site`, `--user`) and runs the server from `LC_SERVER_CMD`, so the same suite drives the Node server or the Docker image. It exits 2 when an id is missing.
 
@@ -65,7 +65,7 @@ What the tools write is also checked in the console:
 
 ## MCP tools validated (s1-secops-mcp)
 
-The s1-secops-mcp tools are exercised against a live tenant, natively and in the Docker image. The table below lists 47 tools with their tested operation. The eight `sdl_datatable_*` tools run in `s1-secops-mcp/tests/e2e-live.mjs`, and 17 of the 18 case tools (all but `case_metadata`) run in `s1-secops-mcp/tests/case_lifecycle.py`. The server is read-only by default, so the write rows need `S1_READ_ONLY=false` ([read-only.md](./read-only.md)):
+The s1-secops-mcp tools are exercised against a live tenant, natively and in the Docker image. The table below lists 47 tools with their tested operation. The eight `sdl_datatable_*` tools run in `mcp/s1-secops-mcp/tests/e2e-live.mjs`, and 17 of the 18 case tools (all but `case_metadata`) run in `mcp/s1-secops-mcp/tests/case_lifecycle.py`. The server is read-only by default, so the write rows need `S1_READ_ONLY=false` ([read-only.md](./read-only.md)):
 
 | Tool | Tested operation | Result |
 |---|---|---|
@@ -236,11 +236,11 @@ All tests exit 0 on success and non-zero on any failed step or failed cleanup. T
 From the repo root, the MCP suites and the detection end to end:
 
 ```bash
-cd s1-secops-mcp && npm test                                  # unit suite, no tenant
+cd mcp/s1-secops-mcp && npm test                                  # unit suite, no tenant
 LC_ACCOUNT_ID=<id> LC_SITE_ID=<id> LC_USER_ID=<id> npm run test:lifecycle-live
-node s1-secops-mcp/tests/e2e-live.mjs                         # see the file header for its flags
-python3 s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>
-python3 tools/e2e_detection_rules.py --account-id <id>
+node mcp/s1-secops-mcp/tests/e2e-live.mjs                         # see the file header for its flags
+python3 mcp/s1-secops-mcp/tests/case_lifecycle.py --account <id> --site <id> --user <id>
+python3 tools/e2e_detection_rules.py --account-id <id>      # maintainer tools, not in this repository
 node tools/live_learnings_check.mjs --account <id> --site <id>
 ```
 
@@ -248,7 +248,7 @@ The live suites change the tenant, so the server needs `S1_READ_ONLY=false` ([re
 
 ### Skill evals and A/B tests
 
-Every skill carries `evals/evals.json`. `python3 tools/run_evals.py` checks that every suite is
+Every skill carries `evals/evals.json`. The eval tools below are maintainer tools, not shipped in this repository. `python3 tools/run_evals.py` checks that every suite is
 gradable (CI runs this); `--artifacts <dir>` grades a real run. `tools/ab_evals.py` A/B tests a skill:
 it runs each case with this tree's plugin (arm A) and with no skills, or with an older plugin build
 via `--b-plugin` (arm B), grades both arms with the same assertions, and reports the pass rate per
@@ -284,7 +284,7 @@ sh mcp/docker/launcher-test.sh                # macOS and Linux: every case unde
 pwsh -NoProfile -File mcp/docker/launcher-test.ps1   # Windows launcher, PowerShell 7 on any OS
 ```
 
-They cover: printed JSON is valid, carries the launcher's absolute path and holds the one `s1-secops-mcp` entry, `--with-shodan` / `-WithShodan` accepted with no effect, the removed server names exiting 78, read-only by default (no `S1_READ_ONLY` written) and `--read-write` / `-ReadWrite` writing `"S1_READ_ONLY": "false"` on the `s1-secops-mcp` entry only, plus the write NOTICE on `install`, `S1_READ_ONLY` forwarded to `docker run` only when the client sets it, `--profile`/`--output-dir`/`--claude-md`/`--image`, a fresh install, a merge that keeps other servers and settings (including a user's own purple-mcp that does not run this launcher), writes the `s1-secops-mcp` entry and drops older `purple-mcp`, `virustotal` and `shodan` entries and older launcher entries, the `Built-in tools:` summary line, a backup identical to the previous file, idempotent re-runs, an invalid config left untouched, `--config-path`, a script piped into the shell refused without copying anything, (Linux) the fallback that prints the entry when no JSON tool exists, `--claude-code` against a stub `claude` (one user-scope entry, the write opt-out on `s1-secops-mcp` only, older entries removed only when they run this launcher, `MCP_TIMEOUT` merged into settings with a larger value and a symlinked file preserved, automatic selection inside Claude Code), (Linux) the WSL credential path against a stand-in `powershell.exe` (timeout on a hung call, concurrent reads, `setup` write and read-back, with pwsh), and, with Docker and the image present, the `initialize` handshake over a pipe and over a Unix socket, which is how Claude Code connects. On Windows, also run the `.ps1` test under Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File docker\launcher-test.ps1`).
+They cover: printed JSON is valid, carries the launcher's absolute path and holds the one `s1-secops-mcp` entry, `--with-shodan` / `-WithShodan` accepted with no effect, the removed server names exiting 78, read-only by default (no `S1_READ_ONLY` written) and `--read-write` / `-ReadWrite` writing `"S1_READ_ONLY": "false"` on the `s1-secops-mcp` entry only, plus the write NOTICE on `install`, `S1_READ_ONLY` forwarded to `docker run` only when the client sets it, `--profile`/`--output-dir`/`--claude-md`/`--image`, a fresh install, a merge that keeps other servers and settings (including a user's own purple-mcp that does not run this launcher), writes the `s1-secops-mcp` entry and drops older `purple-mcp`, `virustotal` and `shodan` entries and older launcher entries, the `Built-in tools:` summary line, a backup identical to the previous file, idempotent re-runs, an invalid config left untouched, `--config-path`, a script piped into the shell refused without copying anything, (Linux) the fallback that prints the entry when no JSON tool exists, `--claude-code` against a stub `claude` (one user-scope entry, the write opt-out on `s1-secops-mcp` only, older entries removed only when they run this launcher, `MCP_TIMEOUT` merged into settings with a larger value and a symlinked file preserved, automatic selection inside Claude Code), (Linux) the WSL credential path against a stand-in `powershell.exe` (timeout on a hung call, concurrent reads, `setup` write and read-back, with pwsh), and, with Docker and the image present, the `initialize` handshake over a pipe and over a Unix socket, which is how Claude Code connects. On Windows, also run the `.ps1` test under Windows PowerShell 5.1 (`powershell -NoProfile -ExecutionPolicy Bypass -File mcp\docker\launcher-test.ps1`).
 
 ### Read-only mode and image checks
 
@@ -305,12 +305,12 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
   - H10 to H12: the 46 allowlisted skill scripts are listed with none unavailable, one runs in the sandbox, and the endpoint search works;
   - H13 to H15: a body over 1 MiB gets 413, write on with no write keys refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`, and the container stops promptly.
 
-  The full list is in [`docker/README.md`](../../../mcp/docker/README.md#build-locally).
+  The full list is in [`mcp/docker/README.md`](../../../mcp/docker/README.md#build-locally).
 
 
 ### Remote edition
 
-The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested offline, with no tenant, as part of `npm test` (`s1-secops-mcp/tests/http/`, plus the shared skill tool suites in `s1-secops-mcp/tests/`). Python 3.10 or later is needed for the skill script tests.
+The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested offline, with no tenant, as part of `npm test` (`mcp/s1-secops-mcp/tests/http/`, plus the shared skill tool suites in `mcp/s1-secops-mcp/tests/`). Python 3.10 or later is needed for the skill script tests.
 
 - **`http/http.test.mjs`:** Entra ID token validation with a locally generated key, and the 503 when the identity provider is down; the access key; protocol negotiation; body, host, origin and rate limits, including batches; the remote file policy (no `s1_api_download`, no file-path arguments); the Copilot Studio schema rules; the entry point starting and logging its start-up summary.
 - **`scripts.test.mjs`:** the script allowlist matches the skills, every allowed script starts in the sandbox, and the sandbox refuses network, programs, native code, secret files and writes outside its work folder. Both editions run `skill_script_run` through the same runner.
@@ -318,10 +318,10 @@ The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested off
 - **`audit.test.mjs`, `audit-hec.test.mjs`, `audit-verify.test.mjs`:** the audit records, delivery to AI SIEM over HEC with retries, the queue and fail modes, and the hash-chain verifier.
 - **`docs-sync-1.7.4.test.mjs`:** every tool has its own entry in [mcp-tools.md](./mcp-tools.md), and the newest tools have every argument described.
 
-**Script allowlist.** [`s1-secops-mcp/scripts/audit_scripts.py`](../../../mcp/s1-secops-mcp/scripts/audit_scripts.py) reads the imports and calls of every skill script and writes the allowlist the server runs from:
+**Script allowlist.** [`mcp/s1-secops-mcp/scripts/audit_scripts.py`](../../../mcp/s1-secops-mcp/scripts/audit_scripts.py) reads the imports and calls of every skill script and writes the allowlist the server runs from:
 
 ```bash
-cd s1-secops-mcp
+cd mcp/s1-secops-mcp
 python3 scripts/audit_scripts.py                    # the report, script by script
 python3 scripts/audit_scripts.py --write-allowlist  # regenerate script-allowlist.json
 npm run check:allowlist                             # fail if it is out of date
@@ -329,13 +329,13 @@ npm run check:allowlist                             # fail if it is out of date
 
 Run `--write-allowlist` after a skills change and review the diff: a script that gains network or native-code use drops out of the list, and a new offline script is added. The skill tools are in `tools/skills.js` and the runner in `lib/script-runner.js`.
 
-**Configuration check.** `node s1-secops-mcp/http/index.js --check` validates the environment and exits without listening.
+**Configuration check.** `node mcp/s1-secops-mcp/http/index.js --check` validates the environment and exits without listening.
 
-**Local HTTPS.** [`remote/dev/local-https.sh`](../../../mcp/remote/dev/local-https.sh) serves `https://localhost:8443/mcp` with a self-signed certificate, created once in `remote/dev/certs/` (ignored by git). Authentication is off, which the server allows only on loopback. Credentials come from the environment, or from the OS keychain with `node s1-secops-mcp/index.js exec -- remote/dev/local-https.sh`. The script allows the MCP Inspector's origin, `http://localhost:6274`:
+**Local HTTPS.** [`mcp/remote/dev/local-https.sh`](../../../mcp/remote/dev/local-https.sh) serves `https://localhost:8443/mcp` with a self-signed certificate, created once in `mcp/remote/dev/certs/` (ignored by git). Authentication is off, which the server allows only on loopback. Credentials come from the environment, or from the OS keychain with `node mcp/s1-secops-mcp/index.js exec -- mcp/remote/dev/local-https.sh`. The script allows the MCP Inspector's origin, `http://localhost:6274`:
 
 ```bash
-NODE_EXTRA_CA_CERTS=remote/dev/certs/localhost.crt npx @modelcontextprotocol/inspector --cli https://localhost:8443/mcp --transport http --method tools/list
-NODE_EXTRA_CA_CERTS=remote/dev/certs/localhost.crt npx @modelcontextprotocol/inspector --cli https://localhost:8443/mcp --transport http --method tools/call --tool-name asset_inventory_counts
+NODE_EXTRA_CA_CERTS=mcp/remote/dev/certs/localhost.crt npx @modelcontextprotocol/inspector --cli https://localhost:8443/mcp --transport http --method tools/list
+NODE_EXTRA_CA_CERTS=mcp/remote/dev/certs/localhost.crt npx @modelcontextprotocol/inspector --cli https://localhost:8443/mcp --transport http --method tools/call --tool-name asset_inventory_counts
 ```
 
 For the browser UI, start `npx @modelcontextprotocol/inspector` with the same `NODE_EXTRA_CA_CERTS`, choose transport **Streamable HTTP** and enter the URL.
@@ -343,9 +343,9 @@ For the browser UI, start `npx @modelcontextprotocol/inspector` with the same `N
 **Image.**
 
 ```bash
-docker build -f docker/Dockerfile -t secops-mcps:local .
-docker/build.sh                                     # tagged for publishing
-docker/smoke-test.sh secops-mcps:local --expect-version 1.7.7   # stdio and HTTP checks
+docker build -f mcp/docker/Dockerfile -t secops-mcps:local .
+mcp/docker/build.sh                                     # tagged for publishing
+mcp/docker/smoke-test.sh secops-mcps:local --expect-version 1.7.7   # stdio and HTTP checks
 ```
 
 The build fails if Node is not version 24, the server version does not match its label, a server module does not load or a skill script cannot run.

@@ -3,7 +3,7 @@
 The remote (HTTP) edition of s1-secops-mcp keeps an audit trail of what callers ask it to do. Every MCP message, every refused request on the MCP path and every start and stop of the server becomes one audit record. The records are built to be useful to an auditor and safe to keep:
 
 - **No names, e-mail addresses or IP addresses by default.** Callers appear as pseudonymous ids (`MCP_AUDIT_CALLER=hash` replaces them with keyed hashes), tool arguments as names, sizes and a keyed fingerprint. User names, e-mail addresses, request bodies and tool output are not recorded, and IP addresses only when you turn that on. See [What identifies a caller](#what-identifies-a-caller) for the details and the few values kept as the caller sent them.
-- **Tamper-evident.** Each record carries a sequence number and the SHA-256 hash of the record before it, so a changed, missing or reordered record shows up when the chain is checked with [`s1-secops-mcp/http/tools/audit-verify.mjs`](../../../mcp/s1-secops-mcp/http/tools/audit-verify.mjs).
+- **Tamper-evident.** Each record carries a sequence number and the SHA-256 hash of the record before it, so a changed, missing or reordered record shows up when the chain is checked with [`mcp/s1-secops-mcp/http/tools/audit-verify.mjs`](../../../mcp/s1-secops-mcp/http/tools/audit-verify.mjs).
 - **Kept in more than one place.** Records always go to the container's standard output, which the platform's log service collects. By default they also go to SentinelOne AI SIEM (the Singularity Data Lake) over the HTTP Event Collector (HEC). The [cloud kits](self-hosting-cloud.md) can add a write-once copy in the cloud's own storage.
 
 The settings are in [remote-configuration.md](remote-configuration.md#audit-trail).
@@ -151,7 +151,7 @@ Without the key, nobody can tell what the arguments were. With it, you can check
 
 ```bash
 read -rs MCP_AUDIT_HEC_TOKEN && export MCP_AUDIT_HEC_TOKEN
-node s1-secops-mcp/http/tools/audit-verify.mjs hash-args --hec-key-env MCP_AUDIT_HEC_TOKEN args.json
+node mcp/s1-secops-mcp/http/tools/audit-verify.mjs hash-args --hec-key-env MCP_AUDIT_HEC_TOKEN args.json
 ```
 
 Use `--key-env MCP_AUDIT_ARGS_KEY` instead when the server has `MCP_AUDIT_ARGS_KEY`. The output is `{"hmac":"...","key_id":"..."}`; the call was made with these arguments if a record has the same `args.hmac` and `args.key_id`.
@@ -173,7 +173,7 @@ Every server process starts its own chain:
 2. Each record gets the next sequence number and, in `prev`, the hash of the record before it.
 3. `hash` is the SHA-256 of the record's canonical JSON (RFC 8785) without the `hash` field itself.
 
-Because the hash is over canonical JSON, a copy that reorders keys, prints `12` as `12.0`, or flattens nested fields still checks out once it is read back. The server's own canonical form and the verifier's are the same code, [`s1-secops-mcp/http/lib/audit-canon.js`](../../../mcp/s1-secops-mcp/http/lib/audit-canon.js).
+Because the hash is over canonical JSON, a copy that reorders keys, prints `12` as `12.0`, or flattens nested fields still checks out once it is read back. The server's own canonical form and the verifier's are the same code, [`mcp/s1-secops-mcp/http/lib/audit-canon.js`](../../../mcp/s1-secops-mcp/http/lib/audit-canon.js).
 
 **What the chain shows**, for each instance, within the records you have: a changed record (its hash does not match), a removed or inserted record (a gap in the sequence or a `prev` that does not match), and reordering.
 
@@ -331,8 +331,8 @@ Save the result as JSON. The verifier reads the PowerQuery API response (`{"data
 The verifier is a Node script with no dependencies. It runs offline on any copy:
 
 ```bash
-node s1-secops-mcp/http/tools/audit-verify.mjs [--format auto|lines|azure|gcp|sdl] [--copy auto|siem|platform] [--partial] [--json] <file|dir|->...
-node s1-secops-mcp/http/tools/audit-verify.mjs --compare <copyA> <copyB> [--format ...] [--json]
+node mcp/s1-secops-mcp/http/tools/audit-verify.mjs [--format auto|lines|azure|gcp|sdl] [--copy auto|siem|platform] [--partial] [--json] <file|dir|->...
+node mcp/s1-secops-mcp/http/tools/audit-verify.mjs --compare <copyA> <copyB> [--format ...] [--json]
 ```
 
 Directories are read recursively and `.gz` files are unpacked. `--format auto` (the default) finds the records in any of these:

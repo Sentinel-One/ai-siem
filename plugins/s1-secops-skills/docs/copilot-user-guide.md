@@ -4,7 +4,7 @@ The SentinelOne SecOps agent works your SentinelOne tenant from Microsoft Copilo
 
 It has two parts that work together:
 
-- **The MCP server** gives Copilot about 80 tools: PowerQuery, alerts, cases, assets, the console API, the Data Lake, Hyperautomation, threat intelligence, and, on the remote edition, the skills' offline scripts ([mcp-tools.md](mcp-tools.md)).
+- **The MCP server** gives Copilot up to 81 tools (77 with no threat-intelligence key): PowerQuery, alerts, cases, assets, the console API, the Data Lake, Hyperautomation, threat intelligence, and, on the remote edition, the skills' offline scripts ([mcp-tools.md](mcp-tools.md)).
 - **The 10 skills** give it the know-how: which fields to check, which query shapes work, how to prove a detection, how a dashboard or workflow must be built.
 
 This guide assumes the install is done: see [copilot.md](copilot.md) for the routes.

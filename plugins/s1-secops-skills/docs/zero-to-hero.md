@@ -270,11 +270,11 @@ If a skill should have triggered and didn't, ask the assistant `which skills are
 
 ### MCP server not connecting (red dot in Cowork)
 
-Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the [Docker troubleshooting table](./docker.md#2-tail-the-mcp-log-file) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from an older release: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`docs/docker.md`](./docker.md#troubleshooting).
+Most first-run failures are Docker not running, a value missing from the keychain, or (on macOS) a launcher stored under `~/Documents`, `~/Desktop` or `~/Downloads`, which Claude Desktop is not permitted to run (`Operation not permitted` in the MCP log; run the launcher's `install` again, which moves it to `~/.local/bin/`). Work through the [Docker troubleshooting table](./docker.md#2-tail-the-mcp-log-file) first (Docker running, Docker Hub reachable, values present in the keychain per `s1-secops-mcp status`, restart Claude Desktop). A red `purple-mcp`, `virustotal` or `shodan` entry after an upgrade is left over from an older release: run the launcher's `install` again to remove it. For the full flowchart, MCP log tailing, and hand-testing the container with credentials, see [`plugins/s1-secops-skills/docs/docker.md`](./docker.md#troubleshooting).
 
 ### "s1-secops-mcp is in read-only mode"
 
-Expected: the server is read-only by default. If you intend to change the tenant, enable write as described in [`docs/read-only.md`](./read-only.md) and restart Claude Desktop.
+Expected: the server is read-only by default. If you intend to change the tenant, enable write as described in [`plugins/s1-secops-skills/docs/read-only.md`](./read-only.md) and restart Claude Desktop.
 
 ### 401 / 403 errors
 
@@ -313,21 +313,21 @@ It runs through the MCP server and every skill, reports what's healthy, and give
 
 | Doc | When to read it |
 |---|---|
-| [`docs/docker.md`](./docker.md) | Full Docker install reference: image tags, troubleshooting, upgrade, CLAUDE.md mount |
-| [`docs/installation.md`](./installation.md) | Full install walkthrough: keychain setup, launcher config, plugin, verify, upgrade |
-| [`docs/architecture.md`](./architecture.md) | Data flow, auth model, sandbox proxy explanation |
-| [`docs/skills.md`](./skills.md) | Per-skill capability reference |
-| [`docs/mcp-tools.md`](./mcp-tools.md) | Every MCP tool with usage notes |
-| [`docs/credentials.md`](./credentials.md) | Every credential value, keychain setup, migration, and the security model |
-| [`docs/connect-optional-tools.md`](./connect-optional-tools.md) | Add other MCP servers from their official sources: VirusTotal hosted MCP, SentinelOne purple-mcp, other threat-intel providers |
-| [`docs/sdl-dashboard.md`](./sdl-dashboard.md) | Every supported panel type with confirmed JSON examples |
-| [`docs/testing.md`](./testing.md) | Test coverage matrix and confirmed API field requirements |
-| [`docs/threat-hunter.md`](./threat-hunter.md) | What the threat hunter does and how far it reaches |
-| [`docs/detection-lab.md`](./detection-lab.md) | Building one detection and proving it fires |
-| [`docs/detections-ai.md`](./detections-ai.md) | detections.ai rules, hunt packages and indicators into SentinelOne |
-| [`docs/read-only.md`](./read-only.md) | Read-only mode, and how to turn on write access |
-| [`docs/solutions/README.md`](./solutions/README.md) | The packaged solutions, one guide each |
-| [`docs/example-prompts.md`](./example-prompts.md) | Example prompts by task |
+| [`plugins/s1-secops-skills/docs/docker.md`](./docker.md) | Full Docker install reference: image tags, troubleshooting, upgrade, CLAUDE.md mount |
+| [`plugins/s1-secops-skills/docs/installation.md`](./installation.md) | Full install walkthrough: keychain setup, launcher config, plugin, verify, upgrade |
+| [`plugins/s1-secops-skills/docs/architecture.md`](./architecture.md) | Data flow, auth model, sandbox proxy explanation |
+| [`plugins/s1-secops-skills/docs/skills.md`](./skills.md) | Per-skill capability reference |
+| [`plugins/s1-secops-skills/docs/mcp-tools.md`](./mcp-tools.md) | Every MCP tool with usage notes |
+| [`plugins/s1-secops-skills/docs/credentials.md`](./credentials.md) | Every credential value, keychain setup, migration, and the security model |
+| [`plugins/s1-secops-skills/docs/connect-optional-tools.md`](./connect-optional-tools.md) | Add other MCP servers from their official sources: VirusTotal hosted MCP, SentinelOne purple-mcp, other threat-intel providers |
+| [`plugins/s1-secops-skills/docs/sdl-dashboard.md`](./sdl-dashboard.md) | Every supported panel type with confirmed JSON examples |
+| [`plugins/s1-secops-skills/docs/testing.md`](./testing.md) | Test coverage matrix and confirmed API field requirements |
+| [`plugins/s1-secops-skills/docs/threat-hunter.md`](./threat-hunter.md) | What the threat hunter does and how far it reaches |
+| [`plugins/s1-secops-skills/docs/detection-lab.md`](./detection-lab.md) | Building one detection and proving it fires |
+| [`plugins/s1-secops-skills/docs/detections-ai.md`](./detections-ai.md) | detections.ai rules, hunt packages and indicators into SentinelOne |
+| [`plugins/s1-secops-skills/docs/read-only.md`](./read-only.md) | Read-only mode, and how to turn on write access |
+| [`plugins/s1-secops-skills/docs/solutions/README.md`](./solutions/README.md) | The packaged solutions, one guide each |
+| [`plugins/s1-secops-skills/docs/example-prompts.md`](./example-prompts.md) | Example prompts by task |
 | [`mgmt-console-api/SKILL.md`](../skills/mgmt-console-api/SKILL.md) | Confirmed field schemas and required parameters per endpoint |
 
 ### Operate at scale

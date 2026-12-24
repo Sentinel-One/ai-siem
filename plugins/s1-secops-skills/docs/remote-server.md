@@ -2,7 +2,7 @@
 
 The remote edition is s1-secops-mcp served over the network, as an MCP Streamable HTTP server, instead of as a local stdio process. It exists for clients that cannot start a local process, Microsoft Copilot Studio above all, and for teams that want one shared, audited server rather than one per laptop.
 
-It is the same server code, the same tools and the same image, with an HTTP front end ([`s1-secops-mcp/http/`](../../../mcp/s1-secops-mcp/http)) that adds caller authentication, transport checks and an audit trail. The image runs it with the `serve` command.
+It is the same server code, the same tools and the same image, with an HTTP front end ([`mcp/s1-secops-mcp/http/`](../../../mcp/s1-secops-mcp/http)) that adds caller authentication, transport checks and an audit trail. The image runs it with the `serve` command.
 
 ## How it differs from the stdio server
 
@@ -46,7 +46,7 @@ Which Copilot client fits which route: [copilot.md](copilot.md).
 For development, or under your own process manager:
 
 ```bash
-cd s1-secops-mcp
+cd mcp/s1-secops-mcp
 npm ci
 S1_CONSOLE_URL=https://<console>.sentinelone.net S1_CONSOLE_API_TOKEN=<token> \
   MCP_AUTH=none npm run start:http          # http://127.0.0.1:8080/mcp, loopback only
@@ -61,7 +61,7 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file secrets.env \
 curl -s http://127.0.0.1:8080/healthz
 ```
 
-Here `secrets.env` holds `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN` and `MCP_BEARER_TOKENS` (a key of at least 32 characters). To build the image yourself, use `docker build -f docker/Dockerfile .` or [`docker/build.sh`](../../../mcp/docker/build.sh).
+Here `secrets.env` holds `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN` and `MCP_BEARER_TOKENS` (a key of at least 32 characters). To build the image yourself, use `docker build -f mcp/docker/Dockerfile .` or [`mcp/docker/build.sh`](../../../mcp/docker/build.sh).
 
 ## License and support
 

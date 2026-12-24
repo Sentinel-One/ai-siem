@@ -52,7 +52,7 @@ What the image you are running contains is printed by `docker run --rm sentinelo
 
 | Component | Version / source | License | Copyright | Location in the image |
 |---|---|---|---|---|
-| s1-secops-mcp | This repository, `s1-secops-mcp/`. No runtime dependencies. | GNU AGPL-3.0 | SentinelOne, Inc. and contributors | `/app/s1-secops-mcp/` (license: `/usr/share/doc/secops-mcps/LICENSE`) |
+| s1-secops-mcp | This repository, `mcp/s1-secops-mcp/`. No runtime dependencies. | GNU AGPL-3.0 | SentinelOne, Inc. and contributors | `/app/s1-secops-mcp/` (license: `/usr/share/doc/secops-mcps/LICENSE`) |
 | Node.js runtime | Copied from the `gcr.io/distroless/nodejs24-debian13` image, pinned digest | MIT and bundled third-party licenses (<https://github.com/nodejs/node/blob/v24.x/LICENSE>) | Node.js contributors | `/nodejs/` |
 | Python runtime | `cgr.dev/chainguard/python` base image, pinned digest | PSF-2.0 | Python Software Foundation | `/usr/bin/python3` and its standard library |
 | Wolfi packages | From the Chainguard base: glibc, libgcc, libstdc++, OpenSSL, zlib, the CA certificate bundle, and the libraries Python uses (among them expat, libffi, mpdecimal, sqlite, xz, bzip2, readline, ncurses, gdbm) | Various (LGPL-2.1-or-later for glibc, GPL-3.0-or-later with the GCC runtime exception for libgcc and libstdc++, Apache-2.0 for OpenSSL, MPL-2.0 and MIT for the CA bundle and zlib, and others) | Their respective authors | Recorded per package in the SBOM below |

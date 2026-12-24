@@ -72,7 +72,7 @@ the same checks with no tenant call.
 **What you get:**
 
 - **One image for both editions.** `sentinelone/secops-mcps:1.7.7` runs the stdio server by
-  default and the Streamable HTTP server with `serve`, built from `docker/Dockerfile` on
+  default and the Streamable HTTP server with `serve`, built from `mcp/docker/Dockerfile` on
   Chainguard Python with the Node 24 runtime. The image carries Python, so `skill_script_run`
   works on stdio too.
 - **One tool list.** `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action` and
@@ -1359,21 +1359,21 @@ Per-MCP logs: `~/Library/Logs/Claude/mcp-server-<name>.log` on macOS; on Windows
 
 The remote (HTTP) edition ([remote-server.md](./remote-server.md)) upgrades in one step that covers the server and the skills, and keeps your settings: the console URL and token, the access key, the port, read-only or write mode, and the public URL.
 
-**Local install.** Update your copy of the repository, or leave a clone as it is (the upgrade pulls it), then double-click `remote/Upgrade-macOS.command` or `remote/Upgrade-Windows.cmd`, or run:
+**Local install.** Update your copy of the repository, or leave a clone as it is (the upgrade pulls it), then double-click `mcp/remote/Upgrade-macOS.command` or `mcp/remote/Upgrade-Windows.cmd`, or run:
 
 ```bash
-remote/install/install.sh --upgrade
+mcp/remote/install/install.sh --upgrade
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File remote\install\install.ps1 -Upgrade
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -Upgrade
 ```
 
 The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the image, restarts the server in the same mode, replaces the 10 skills in `~/.copilot/skills` and the `sentinelone-soc` agent, prints the version and lists the Copilot Studio files that changed. A copy made by the one-command install updates when you run that command again. Then quit VS Code completely and open it again, so it reads the new skills and tool list.
 
-**Cloud kits.** From a checkout of the new version, run the same `up` command you deployed with (`deploy/azure/deploy.sh up`, `deploy/aws/deploy.sh up` or `deploy/gcp/deploy.sh up`), with the same `--name` and, on Google Cloud, the same `--project`. It builds and deploys the new image and keeps your other settings ([self-hosting-cloud.md](./self-hosting-cloud.md)).
+**Cloud kits.** From a checkout of the new version, run the same `up` command you deployed with (`mcp/deploy/azure/deploy.sh up`, `mcp/deploy/aws/deploy.sh up` or `mcp/deploy/gcp/deploy.sh up`), with the same `--name` and, on Google Cloud, the same `--project`. It builds and deploys the new image and keeps your other settings ([self-hosting-cloud.md](./self-hosting-cloud.md)).
 
-**Your own reverse proxy.** Pull the new `sentinelone/secops-mcps:<version>` tag or rebuild from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), then recreate the container with the same settings and the `serve` command ([self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md#upgrade)).
+**Your own reverse proxy.** Pull the new `sentinelone/secops-mcps:<version>` tag or rebuild from [`mcp/docker/Dockerfile`](../../../mcp/docker/Dockerfile), then recreate the container with the same settings and the `serve` command ([self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md#upgrade)).
 
 **Copilot Studio.** The server URL and access key stay the same, so the connection keeps working; a dev tunnel keeps its URL until it expires. Copilot Studio keeps its own copies of the agent instructions, the skills and the knowledge file, from `plugins/s1-secops-skills/dist/copilot/studio/`. A local upgrade names the ones that changed, and those to remove; for a cloud or proxy deployment, compare that folder between the old and new versions. Update each in the agent on the **Build** tab:
 
@@ -1385,7 +1385,7 @@ The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the ima
 
 Keep only the knowledge files that `studio/knowledge/` holds. Save the agent, and publish it again if others use it. When the tool list changes, Copilot Studio shows the new list within a day; to see it at once, create a new connection ([Refresh the tool list](./copilot-studio.md#refresh-the-tool-list)).
 
-**Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
+**Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `mcp/remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
 
 ## Rolling back
 

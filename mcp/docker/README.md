@@ -1,8 +1,8 @@
 # Docker image: SentinelOne SecOps MCP
 
-One image, one MCP server: `s1-secops-mcp`, on Chainguard Python with the Node 24 runtime copied in. It runs the server on stdio by default, for MCP clients on the user's machine, and the same server over MCP Streamable HTTP with the `serve` command, for remote clients ([`docs/remote-server.md`](../../plugins/s1-secops-skills/docs/remote-server.md)). Purple AI questions (`purple_ai_query`), VirusTotal lookups (`ti_vt_lookup`, `ti_vt_relationship`) and Shodan lookups (`ti_shodan_host`, `ti_shodan_dns`) are built-in tools of that server, written in this repo and calling each service with the user's own keys. End users need only Docker: no Node, no Python, no `uv`, no `npm install`. This is the documented install path; see [`docs/installation.md`](../../plugins/s1-secops-skills/docs/installation.md).
+One image, one MCP server: `s1-secops-mcp`, on Chainguard Python with the Node 24 runtime copied in. It runs the server on stdio by default, for MCP clients on the user's machine, and the same server over MCP Streamable HTTP with the `serve` command, for remote clients ([`plugins/s1-secops-skills/docs/remote-server.md`](../../plugins/s1-secops-skills/docs/remote-server.md)). Purple AI questions (`purple_ai_query`), VirusTotal lookups (`ti_vt_lookup`, `ti_vt_relationship`) and Shodan lookups (`ti_shodan_host`, `ti_shodan_dns`) are built-in tools of that server, written in this repo and calling each service with the user's own keys. End users need only Docker: no Node, no Python, no `uv`, no `npm install`. This is the documented install path; see [`plugins/s1-secops-skills/docs/installation.md`](../../plugins/s1-secops-skills/docs/installation.md).
 
-End-user reference: [`docs/docker.md`](../../plugins/s1-secops-skills/docs/docker.md). This file is for image maintainers. Other MCP servers are never shipped in this image; users add them from their official sources ([`docs/connect-optional-tools.md`](../../plugins/s1-secops-skills/docs/connect-optional-tools.md)).
+End-user reference: [`plugins/s1-secops-skills/docs/docker.md`](../../plugins/s1-secops-skills/docs/docker.md). This file is for image maintainers. Other MCP servers are never shipped in this image; users add them from their official sources ([`plugins/s1-secops-skills/docs/connect-optional-tools.md`](../../plugins/s1-secops-skills/docs/connect-optional-tools.md)).
 
 ## What is in the image
 
@@ -15,12 +15,12 @@ The base is `cgr.dev/chainguard/python`, pinned by digest, with the Node 24 runt
 
 Docker Scout, 2026-12-24 (image 1.7.7): 124 packages, 0 critical, 0 high, 0 medium, 0 low. Trivy finds no vulnerabilities. Image size: about 315 MB unpacked. The remote security model is in [remote-security.md](../../plugins/s1-secops-skills/docs/remote-security.md).
 
-[`docker/vex/secops-mcps.openvex.json`](vex/secops-mcps.openvex.json) holds the VEX statements for earlier 1.5.x images; pass it with `docker scout cves --vex-location docker/vex` or `trivy image --vex docker/vex/secops-mcps.openvex.json` when scanning those tags.
+[`mcp/docker/vex/secops-mcps.openvex.json`](vex/secops-mcps.openvex.json) holds the VEX statements for earlier 1.5.x images; pass it with `docker scout cves --vex-location mcp/docker/vex` or `trivy image --vex mcp/docker/vex/secops-mcps.openvex.json` when scanning those tags.
 
 ## Layout
 
 ```text
-docker/
+mcp/docker/
 ├── Dockerfile                 # Chainguard Python + Node 24 runtime, both pinned by digest, exec-form RUN only
 ├── container-entry.mjs        # dispatcher (ENTRYPOINT): s1-secops-mcp | serve | versions | notices | help
 ├── s1-secops-mcp-launch.sh    # host launcher (macOS, Linux, WSL): keychain -> container stdin
@@ -40,7 +40,7 @@ Inside the image:
 /app/s1-secops-mcp/                    the server (stdio and HTTP front ends), from this repo
 /app/<skill>/                          the skills: scripts and the reference data they read
 /app/soc-context.md                    default SOC analyst persona
-/usr/local/lib/s1-secops/entry.mjs     dispatcher (docker/container-entry.mjs)
+/usr/local/lib/s1-secops/entry.mjs     dispatcher (mcp/docker/container-entry.mjs)
 /etc/sentinelone/versions.json         what is actually inside this image
 /usr/share/doc/secops-mcps/            LICENSE and THIRD_PARTY_NOTICES.md
 ```
@@ -58,11 +58,11 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file secrets.env \
   -e MCP_AUTH=bearer sentinelone/secops-mcps:1.7.7 serve
 ```
 
-`serve` reads its settings from environment variables ([`docs/remote-configuration.md`](../../plugins/s1-secops-skills/docs/remote-configuration.md)). The cloud kits and the local installers start the container with `serve`.
+`serve` reads its settings from environment variables ([`plugins/s1-secops-skills/docs/remote-configuration.md`](../../plugins/s1-secops-skills/docs/remote-configuration.md)). The cloud kits and the local installers start the container with `serve`.
 
 ## The stdin secrets contract
 
-When `S1_SECRETS_STDIN=1`, the server itself (`s1-secops-mcp/lib/stdio-transport.js`) reads `NAME=value` lines up to the first empty line before it handles any JSON-RPC. It accepts only `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `S1_HEC_INGEST_URL`, `S1_HEC_TOKEN`, `S1_SCOPE`, `VIRUSTOTAL_API_KEY` (alias `VT_API_KEY`) and `SHODAN_API_KEY`, and drops any other name with a warning that does not echo it. The empty line is mandatory. A stream that starts with JSON-RPC while the preamble is expected is refused with exit 64. The image sets `S1_KEYCHAIN=off`.
+When `S1_SECRETS_STDIN=1`, the server itself (`mcp/s1-secops-mcp/lib/stdio-transport.js`) reads `NAME=value` lines up to the first empty line before it handles any JSON-RPC. It accepts only `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `S1_HEC_INGEST_URL`, `S1_HEC_TOKEN`, `S1_SCOPE`, `VIRUSTOTAL_API_KEY` (alias `VT_API_KEY`) and `SHODAN_API_KEY`, and drops any other name with a warning that does not echo it. The empty line is mandatory. A stream that starts with JSON-RPC while the preamble is expected is refused with exit 64. The image sets `S1_KEYCHAIN=off`.
 
 The host launchers write exactly this preamble, so secrets never appear on a command line, in the MCP client config, or in `docker inspect`.
 
@@ -99,7 +99,7 @@ There is no uninstall command for any target. To remove the server, delete the `
 
 ## Output folder for `outputFile`
 
-Tools that take `outputFile` write on the machine running the server. Inside the container that is the container's own filesystem, which disappears when it exits, so the server refuses every `outputFile` path unless a host folder is shared with it (`S1_IN_CONTAINER=1` turns off the home and temp defaults; see `s1-secops-mcp/lib/output.js`).
+Tools that take `outputFile` write on the machine running the server. Inside the container that is the container's own filesystem, which disappears when it exits, so the server refuses every `outputFile` path unless a host folder is shared with it (`S1_IN_CONTAINER=1` turns off the home and temp defaults; see `mcp/s1-secops-mcp/lib/output.js`).
 
 Sharing is off by default and opt-in at install time:
 
@@ -114,7 +114,7 @@ The container runs as uid 65532. On Docker Desktop for macOS a folder owned by t
 
 ## Publishing rules
 
-The image is published to `sentinelone/secops-mcps`. Tags are semver only, one tag per release for both modes. There is deliberately no `:latest`: the tag was deleted and the repository has immutable tags enabled, so a published tag can never be repointed at different bytes. Images are built and published by the maintainers' release pipeline. Pushes made with `PUSH=true docker/build.sh` also attach BuildKit provenance and an SBOM to the image index.
+The image is published to `sentinelone/secops-mcps`. Tags are semver only, one tag per release for both modes. There is deliberately no `:latest`, and the repository has immutable tags enabled, so a published tag can never be repointed at different bytes. Images are built and published by the maintainers' release pipeline. Pushes made with `PUSH=true mcp/docker/build.sh` also attach BuildKit provenance and an SBOM to the image index.
 
 ## Verify before you run
 
@@ -125,7 +125,7 @@ The image is published to `sentinelone/secops-mcps`. Tags are semver only, one t
 
 ## Pins
 
-The two base images and the image version are pinned in `docker/build.sh`. The release pipeline that publishes the image is maintained outside this repository and keeps its own copy of these pins, so a change to any of them is made in both places.
+The two base images and the image version are pinned in `mcp/docker/build.sh`. The release pipeline that publishes the image is maintained outside this repository and keeps its own copy of these pins, so a change to any of them is made in both places.
 
 | What | Source | Current pin |
 |---|---|---|
@@ -136,12 +136,11 @@ The two base images and the image version are pinned in `docker/build.sh`. The r
 
 **`s1-secops-mcp` has no pin** because it is not fetched. Its source is in this repo and the Dockerfile `COPY`s it path by path. `S1_MCP_VERSION` in `build.sh` is a **label** for the image, and the setup step fails the build if it differs from the `version` in `package.json`.
 
-The package directory can also contain a git-ignored `data/` tree that holds only untracked local exports. The Dockerfile never names it, and `docker/Dockerfile.dockerignore` excludes it from the build context as well. Builds use the repo root as context (`docker/build.sh` and CI both pass `.` with `-f docker/Dockerfile`), so BuildKit reads `docker/Dockerfile.dockerignore`, whose patterns are relative to the repo root. Smoke test T09 asserts `data/` never reaches the image.
+The package directory can also contain a git-ignored `data/` tree that holds only untracked local exports. The Dockerfile never names it, and `mcp/docker/Dockerfile.dockerignore` excludes it from the build context as well. Builds use the repo root as context (`mcp/docker/build.sh` passes `.` with `-f mcp/docker/Dockerfile`), so BuildKit reads `mcp/docker/Dockerfile.dockerignore`, whose patterns are relative to the repo root. Smoke test T09 asserts `data/` never reaches the image.
 
 `IMAGE_VERSION` is the version tag the image is published under. It is its own counter, independent of the server version inside: bump it whenever anything that changes the image bytes changes, which is the server source, the skills, the Dockerfile, the dispatcher, the bundled `CLAUDE.md`, or a base image pin.
 
-<!-- sync:literal: the version below is history, the tag that was republished -->
-**Two rules, both enforced in CI.** It must strictly increase, and a published value is never reused. `s1-mcps:1.3.3` shipped npm 1.3.3, then 1.3.7, then 1.3.8, and the image version once moved backwards from 1.3.7 to 1.3.3. Anyone running `--pull=missing` against an unchanged tag string keeps a months-old build indefinitely with nothing to signal it. Deleting a tag from the registry does not make it reusable, because someone already pulled it.
+**Two rules.** It must strictly increase, and a published value is never reused. A client running `--pull=missing` against a tag it already has keeps that build indefinitely, with nothing to signal a change. Deleting a tag from the registry does not make it reusable, because someone already pulled it.
 
 Because the number does not encode what is inside, verify rather than infer:
 
@@ -155,17 +154,17 @@ docker run --rm sentinelone/secops-mcps:1.7.7 versions
 
 ```bash
 # Single-arch (matches your machine), tags sentinelone/secops-mcps:<IMAGE_VERSION>
-docker/build.sh
+mcp/docker/build.sh
 # or plain Docker from the repo root
-docker build -f docker/Dockerfile -t secops-mcps:local .
+docker build -f mcp/docker/Dockerfile -t secops-mcps:local .
 
 # Full smoke suite, both modes; exit code is the failure count. T17 checks the
 # registry manifest: it skips on a local reference (no slash) and fails on a
 # Docker Hub reference that is not pushed yet. Before the push, test a local tag:
 #   docker tag sentinelone/secops-mcps:1.7.7 secops-mcps:1.7.7-local
-docker/smoke-test.sh secops-mcps:1.7.7-local --expect-version 1.7.7   # T17 skipped
+mcp/docker/smoke-test.sh secops-mcps:1.7.7-local --expect-version 1.7.7   # T17 skipped
 # After the push, the registry reference runs T17 too; --platform picks one architecture:
-docker/smoke-test.sh sentinelone/secops-mcps:1.7.7 --expect-version 1.7.7 --platform linux/arm64
+mcp/docker/smoke-test.sh sentinelone/secops-mcps:1.7.7 --expect-version 1.7.7 --platform linux/arm64
 
 # Or spot-check by hand:
 docker run -i --rm sentinelone/secops-mcps:1.7.7 help      # the server, its modes and built-in tools
@@ -189,7 +188,7 @@ What the smoke suite asserts, by group. The stdio checks (T):
 - T15 and T16: CLAUDE.md ships and is served as an MCP resource.
 - T18 to T21: the stdin preamble configures the server and never appears in `docker inspect` or on stdout; JSON-RPC first is refused with exit 64; `--transport http` is refused on the stdio entry point; `S1_KEYCHAIN=off` is baked in.
 - T22 and T23: removed server names exit 78 with the update instruction; SIGTERM stops the container promptly.
-- T30 to T37: `outputFile` advice and acceptance, the read-only default (a write tool and a `| savelookup` query are refused, `S1_READ_ONLY=false` lifts it), notices and the AGPL LICENSE ship, and an `s1_api_post` path with a fragment is refused in read-only mode. See [`docs/read-only.md`](../../plugins/s1-secops-skills/docs/read-only.md).
+- T30 to T37: `outputFile` advice and acceptance, the read-only default (a write tool and a `| savelookup` query are refused, `S1_READ_ONLY=false` lifts it), notices and the AGPL LICENSE ship, and an `s1_api_post` path with a fragment is refused in read-only mode. See [`plugins/s1-secops-skills/docs/read-only.md`](../../plugins/s1-secops-skills/docs/read-only.md).
 - T38 and T39: `skill_script_run` lists the allowlisted scripts and runs one in the sandbox.
 - T17: the registry manifest is readable (remote references only).
 
@@ -204,7 +203,7 @@ The HTTP checks (H), with the container started by `serve` and no tenant:
 ## Licenses and attestations
 
 - [`THIRD_PARTY_NOTICES.md`](../../plugins/s1-secops-skills/THIRD_PARTY_NOTICES.md) and the repo `LICENSE` (AGPL-3.0) are copied into the image at `/usr/share/doc/secops-mcps/`. `notices` prints them, including the terms of the VirusTotal and Shodan services the built-in tools call.
-- `docker/build.sh` and the CI workflow build with `--provenance=mode=max --sbom=true`, so a pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists the attestation manifests as an extra `unknown/unknown` platform; pulls ignore it. Build arguments appear in the provenance, which is public, so never pass a secret as a `--build-arg`.
+- `mcp/docker/build.sh` and the release pipeline build with `--provenance=mode=max --sbom=true`, so a pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists the attestation manifests as an extra `unknown/unknown` platform; pulls ignore it. Build arguments appear in the provenance, which is public, so never pass a secret as a `--build-arg`.
 
 ```bash
 docker buildx imagetools inspect sentinelone/secops-mcps:1.7.7 --format '{{ json .SBOM }}'
@@ -215,10 +214,10 @@ docker buildx imagetools inspect sentinelone/secops-mcps:1.7.7 --format '{{ json
 
 ```bash
 # Multi-arch (linux/amd64 + linux/arm64) and push to Docker Hub
-PUSH=true docker/build.sh
+PUSH=true mcp/docker/build.sh
 
 # Override registry/tag
-PUSH=true REGISTRY=docker.io/your-org TAG=dev docker/build.sh
+PUSH=true REGISTRY=docker.io/your-org TAG=dev mcp/docker/build.sh
 ```
 
 You need `docker login docker.io` first, with a Docker Hub access token that has read/write/delete.
@@ -230,19 +229,16 @@ On a slow or unreliable link, push with `skopeo copy --all --retry-times 20` fro
 ```bash
 docker buildx imagetools inspect cgr.dev/chainguard/python:latest            # copy the index digest
 docker buildx imagetools inspect gcr.io/distroless/nodejs24-debian13:latest  # copy the index digest
-# Edit docker/build.sh: PYTHON_IMAGE and NODE_IMAGE defaults
+# Edit mcp/docker/build.sh: PYTHON_IMAGE and NODE_IMAGE defaults
 # Make the same change in the release pipeline's copy (maintained outside this repository)
-# Bump IMAGE_VERSION in docker/build.sh
-docker/build.sh                                            # verify locally (setup asserts Node 24)
-docker/smoke-test.sh secops-mcps:<version>-local --expect-version <version>
-git push                                                   # no build, by design
-git tag -a s1-mcps-v<version> -m "..." && git push origin s1-mcps-v<version>
+# Bump IMAGE_VERSION in mcp/docker/build.sh
+mcp/docker/build.sh                                            # verify locally (setup asserts Node 24)
+mcp/docker/smoke-test.sh secops-mcps:<version>-local --expect-version <version>
 ```
 
-**Only a release tag builds an image.** A push to `main` does not: pushing and
-releasing are separate steps.
+The release pipeline builds and publishes the image. A push to this repository does not build one.
 
-There is no `s1-secops-mcp` pin to bump: edit the source in `s1-secops-mcp/`, bump the `version` in its `package.json`, and set `S1_MCP_VERSION` to match (the build checks the two agree).
+There is no `s1-secops-mcp` pin to bump: edit the source in `mcp/s1-secops-mcp/`, bump the `version` in its `package.json`, and set `S1_MCP_VERSION` to match (the build checks the two agree).
 
 <!-- Anchors kept for links in older release notes: the forks they described are gone. -->
 <a id="refresh-the-shodan-fork-against-upstream"></a>
@@ -250,4 +246,4 @@ There is no `s1-secops-mcp` pin to bump: edit the source in `s1-secops-mcp/`, bu
 
 ## Why one server?
 
-One server means one client entry, one container per client session, and one codebase to review, patch and scan. The threat-intel tools need only an HTTPS call with the user's key, which Node's built-in `fetch` covers with no dependencies, so carrying third-party MCP servers and their dependency trees in the image bought little and cost a large attack surface (1.5.7 was 868 MB with 397 packages). Users who want a provider's full MCP feature set install that provider's own server, at their choice and under the provider's support ([`docs/connect-optional-tools.md`](../../plugins/s1-secops-skills/docs/connect-optional-tools.md)).
+One server means one client entry, one container per client session, and one codebase to review, patch and scan. The threat-intel tools need only an HTTPS call with the user's key, which Node's built-in `fetch` covers with no dependencies, so carrying third-party MCP servers and their dependency trees in the image would add a large attack surface for little gain. Users who want a provider's full MCP feature set install that provider's own server, at their choice and under the provider's support ([`plugins/s1-secops-skills/docs/connect-optional-tools.md`](../../plugins/s1-secops-skills/docs/connect-optional-tools.md)).

@@ -18,7 +18,7 @@ Everything carries the name prefix (default `s1-secops-mcp`) and the tag `s1-sec
 
 | Resource | Created by | Notes |
 |---|---|---|
-| ECR repository `<name>` | `deploy.sh` | Scan on push. Images are tagged with the version from `s1-secops-mcp/package.json` and deployed by digest. A lifecycle rule keeps the ten most recent untagged images |
+| ECR repository `<name>` | `deploy.sh` | Scan on push. Images are tagged with the version from `mcp/s1-secops-mcp/package.json` and deployed by digest. A lifecycle rule keeps the ten most recent untagged images |
 | Secrets `<name>/s1-console-url`, `<name>/s1-console-api-token`, `<name>/mcp-bearer-tokens`, `<name>/audit-hec-token` | `deploy.sh` | The last holds the AI SIEM Log Write Key for the audit trail; it is not created with `--no-audit-siem`. Plus `<name>/virustotal-api-key` and `<name>/shodan-api-key` when you give those keys |
 | CloudFormation stack `<name>` | `deploy.sh` | Everything below |
 | VPC with two public subnets in two Availability Zones, an internet gateway and a route table | stack | Tasks get a public IP to reach ECR, Secrets Manager and the console, so there is no NAT gateway to pay for |
@@ -69,7 +69,7 @@ read -rs S1_CONSOLE_API_TOKEN && export S1_CONSOLE_API_TOKEN
 export MCP_AUDIT_HEC_URL=https://ingest.<region>.sentinelone.net
 read -rs MCP_AUDIT_HEC_TOKEN && export MCP_AUDIT_HEC_TOKEN
 
-deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <hosted-zone-id>
+mcp/deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <hosted-zone-id>
 ```
 
 `MCP_AUDIT_HEC_URL` and `MCP_AUDIT_HEC_TOKEN` send the audit trail to AI SIEM. Without them, the script keeps the URL and key the stack already has. On the first `up`, or for a stack without them, it uses `S1_HEC_INGEST_URL` and `S1_HEC_TOKEN` if those are set, else asks. Those two never replace a stored audit URL or key, so a shell set up for the ingest tools cannot move the audit trail to their key. To deploy without the AI SIEM copy, pass `--no-audit-siem`.
@@ -77,7 +77,7 @@ deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <hosted-zone-i
 With your own certificate and DNS:
 
 ```bash
-deploy/aws/deploy.sh up --domain mcp.example.com --certificate-arn arn:aws:acm:<region>:<account-id>:certificate/<id>
+mcp/deploy/aws/deploy.sh up --domain mcp.example.com --certificate-arn arn:aws:acm:<region>:<account-id>:certificate/<id>
 ```
 
 At the end the script prints the MCP URL. Without `--hosted-zone-id`, it also prints the load balancer's DNS name: point your host name at it with a CNAME before clients connect.
@@ -88,7 +88,7 @@ At the end the script prints the MCP URL. Without `--hosted-zone-id`, it also pr
 2. Stores the console URL and token in Secrets Manager. Secret values go to the CLI through a mode-600 temporary file that is removed when the script exits, never on a command line.
 3. With API key authentication, generates a key with `openssl rand -hex 32` and stores it only in Secrets Manager. Later runs keep it; `--rotate-key` replaces it.
 4. Stores the AI SIEM Log Write Key for the audit trail, unless `--no-audit-siem`. It reads the key from the environment once, removes it from the environment so no command it runs inherits it, and checks it before anything is changed. A later run reuses the stored key.
-5. Creates the ECR repository, signs Docker in to it, builds `docker/Dockerfile` for `linux/amd64` and pushes it. The build context is a temporary copy that holds only the paths the Dockerfile `COPY` lines name (the server in `s1-secops-mcp/` with its HTTP front end, script sandbox and script allowlist, the dispatcher in `docker/`, the skills, `CLAUDE.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`), without tests, evals, build output, caches, `.git` or anything that looks like a certificate, key or local secret. The build arguments `MCP_DIR`, `SKILLS_DIR`, `PLUGIN_DIR` and `DOCKER_DIR` follow the checkout's layout, and `IMAGE_VERSION` is the server version.
+5. Creates the ECR repository, signs Docker in to it, builds `mcp/docker/Dockerfile` for `linux/amd64` and pushes it. The build context is a temporary copy that holds only the paths the Dockerfile `COPY` lines name (the server in `mcp/s1-secops-mcp/` with its HTTP front end, script sandbox and script allowlist, the dispatcher in `mcp/docker/`, the skills, `CLAUDE.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`), without tests, evals, build output, caches, `.git` or anything that looks like a certificate, key or local secret. The build arguments `MCP_DIR`, `SKILLS_DIR`, `PLUGIN_DIR` and `DOCKER_DIR` follow the checkout's layout, and `IMAGE_VERSION` is the server version.
 6. Deploys the stack with the image digest, the secret ARNs and a fingerprint of the secrets' current versions, then waits until the service is stable. A new certificate waits for DNS validation first, which usually takes a few minutes.
 
 Run `up` again to deploy a new build or change a setting. Every setting you leave out keeps the value the stack already has, so `up --rotate-key` keeps every other setting. Each `up` also builds and deploys the current checkout, unless the stack runs an image given with `--image`. To clear a list, the certificate ARN or the hosted zone, pass an empty value, for example `--tool-allowlist ''`; for `S1_SCOPE`, export it as an empty string. `up` prints each setting it changes. A change to who can reach the server, what it may do or what is recorded about it (`--scheme`, `--allowed-cidr`, `--auth` and the Entra ID settings, `--read-only`, `--skill-scripts`, `--tool-allowlist`, and the audit settings `--audit-siem`, `--audit-hec-url`, `--audit-fail-mode`, `--audit-worm-days`, `--audit-worm-lock`, `--audit-worm-block-public-access`) asks for confirmation first; `--yes` answers it, and without a terminal `up` stops unless you pass `--yes`. A stack deployed with an earlier version of the kit has no audit settings yet: the first `up` lists them as "not set before", turns the AI SIEM copy on, and needs the ingest URL and the Log Write Key (or `--no-audit-siem`).
@@ -146,7 +146,7 @@ The installers run the container with a read-only root filesystem and a small pr
 ## Check it
 
 ```bash
-deploy/aws/deploy.sh status
+mcp/deploy/aws/deploy.sh status
 ```
 
 `status` runs the four checks from [docs/self-hosting-reverse-proxy.md](../../../plugins/s1-secops-skills/docs/self-hosting-reverse-proxy.md#check-it) against the URL and prints PASS or FAIL for each:
@@ -165,7 +165,7 @@ It then prints, for information, the latest `audit sink:` line each running task
 Print the API key when you need to paste it into a client:
 
 ```bash
-deploy/aws/deploy.sh key
+mcp/deploy/aws/deploy.sh key
 ```
 
 - **Copilot Studio:** follow [docs/copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md) with `https://mcp.example.com/mcp` as the server URL. For the API key, choose **API key**, **Header**, header name `x-api-key`, and paste the key. Copilot Studio calls from Microsoft's cloud, so it needs `--scheme internet-facing` and an `--allowed-cidr` that admits it.
@@ -288,7 +288,7 @@ The write-once audit copy adds the rows below, from the same price lists. The vo
 
 ## Rotate secrets
 
-- **API key:** `deploy/aws/deploy.sh up --rotate-key`, then `deploy/aws/deploy.sh key` and update every client. The other settings stay as they are. During the rolling deployment, old and new tasks both serve requests for a short time, so a client using either key can get a 401 until the old tasks stop. To rotate without that gap, add the new key next to the old one in the secret (comma separated), run `up`, move the clients over, then remove the old key and run `up` again.
+- **API key:** `mcp/deploy/aws/deploy.sh up --rotate-key`, then `mcp/deploy/aws/deploy.sh key` and update every client. The other settings stay as they are. During the rolling deployment, old and new tasks both serve requests for a short time, so a client using either key can get a 401 until the old tasks stop. To rotate without that gap, add the new key next to the old one in the secret (comma separated), run `up`, move the clients over, then remove the old key and run `up` again.
 - **Console token or URL:** export the new value and run `up` again.
 - **AI SIEM Log Write Key:** create the new key in the same site, `export MCP_AUDIT_HEC_TOKEN`, run `up` again, then delete the old key in the console once `status` shows the sink healthy.
 
@@ -297,7 +297,7 @@ The write-once audit copy adds the rows below, from the same price lists. The vo
 ## Tear down
 
 ```bash
-deploy/aws/deploy.sh down
+mcp/deploy/aws/deploy.sh down
 ```
 
 `down` asks you to type the name, then deletes:
@@ -319,7 +319,7 @@ The ACM DNS validation CNAME that the stack's certificate used stays in your hos
 Then it runs `leftovers`. Pass `--yes` to skip the question, for example in automation.
 
 ```bash
-deploy/aws/deploy.sh leftovers --domain mcp.example.com --hosted-zone-id <hosted-zone-id>
+mcp/deploy/aws/deploy.sh leftovers --domain mcp.example.com --hosted-zone-id <hosted-zone-id>
 ```
 
 `leftovers` lists anything still there with the name or the tag: the stack, tagged resources (from the Resource Groups Tagging API, which can lag a few minutes behind deletions; a deleted ECS cluster stays there as `INACTIVE` for a while, and `leftovers` reports it as index lag, not as a leftover), buckets named `<name>-auditwormbucket-*`, secrets including those scheduled for deletion, the repository, the log group, task definitions, the execution role and the two audit-copy roles, the write-once audit copies, the Firehose stream `<name>-audit` and any subscription filter on `/ecs/<name>`. With `--domain` it also lists certificates for the host name in the region, and with `--hosted-zone-id` the host's record and validation CNAMEs, so a kept validation record shows up here. A lookup that fails for any reason other than "not found" is reported, and the list is then marked incomplete.

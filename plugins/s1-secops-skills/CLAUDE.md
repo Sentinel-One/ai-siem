@@ -163,7 +163,7 @@ Every IP, domain, URL, or file hash encountered MUST be enriched before a verdic
 #### Which tool to use
 
 - **Default:** `ti_vt_lookup` for the report, `ti_vt_relationship` for pivots (one relationship per call, paged with `cursor`). A free VirusTotal key allows 4 lookups per minute and 500 per day: enrich the indicators that decide the verdict first.
-- **Deeper features** (VT Intelligence search, sandbox behaviour summaries, collections, IOC submission) are not built in. Use them only from a provider the user has connected, such as VirusTotal's official hosted MCP (setup: `docs/connect-optional-tools.md` in the s1-secops-skills repo).
+- **Deeper features** (VT Intelligence search, sandbox behaviour summaries, collections, IOC submission) are not built in. Use them only from a provider the user has connected, such as VirusTotal's official hosted MCP (setup: `plugins/s1-secops-skills/docs/connect-optional-tools.md` in the s1-secops-skills repo).
 - **Never assume a tool exists.** Check the tool list first. The `ti_vt_*` tools are absent when no VirusTotal key is stored; then use another connected provider, or state that enrichment could not be run and cap the verdict accordingly. Never fabricate a lookup.
 
 > **Optional exposure intel: built-in Shodan tools.** `ti_shodan_host` (open ports, services, banners, TLS certificate, OS, hostnames, tags such as `vpn` / `tor` / `honeypot`, and the CVE ids Shodan associates with the host) and `ti_shodan_dns` (resolve or reverse-resolve up to 25 values) are listed when `SHODAN_API_KEY` is stored. Neither spends query credits. They complement VirusTotal reputation and never replace it: a Shodan result alone is not threat-intel confirmation of maliciousness. Use them only for external (non-RFC1918) IPs and hostnames. `found: false` means Shodan has not seen the IP, not "no exposure". A plan-limit error is a plan limit, not missing data. Shodan device search and CVEDB lookups are not built in (connected Shodan MCP only). If the tools are absent, skip them and say so.
@@ -644,7 +644,7 @@ For any investigation culminating in deliverables:
 **Read-only by default.** Every s1-secops-mcp call that changes the tenant (step 6 deploys, UAM notes/status/verdict/assignment, case writes, ingest, `| savelookup`) is refused unless the user enabled write. If a tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)`:
 
 - Do not retry it or work around it (no alternate `s1_api_post` route, no other MCP server's query tool with `| savelookup`, no other MCP).
-- Tell the user exactly what was refused and how to enable write (`docs/read-only.md`).
+- Tell the user exactly what was refused and how to enable write (`plugins/s1-secops-skills/docs/read-only.md`).
 - Offer the deliverable as a file instead (dashboard/parser/workflow JSON, rule body, note text) so the user can apply it themselves.
 
 ---

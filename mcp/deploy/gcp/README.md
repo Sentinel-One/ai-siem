@@ -3,11 +3,11 @@
 `deploy.sh` builds the image, stores the credentials in Secret Manager and runs the server on Cloud Run, with HTTPS on the service's `run.app` address. One script does the whole job, and the same script checks it, prints the access key and removes everything again.
 
 ```bash
-deploy/gcp/deploy.sh up        --project <project-id>    # build, push and deploy
-deploy/gcp/deploy.sh status    --project <project-id>    # run the four checks
-deploy/gcp/deploy.sh key       --project <project-id>    # print the access key
-deploy/gcp/deploy.sh down      --project <project-id>    # delete what 'up' created
-deploy/gcp/deploy.sh leftovers --project <project-id>    # list anything still there
+mcp/deploy/gcp/deploy.sh up        --project <project-id>    # build, push and deploy
+mcp/deploy/gcp/deploy.sh status    --project <project-id>    # run the four checks
+mcp/deploy/gcp/deploy.sh key       --project <project-id>    # print the access key
+mcp/deploy/gcp/deploy.sh down      --project <project-id>    # delete what 'up' created
+mcp/deploy/gcp/deploy.sh leftovers --project <project-id>    # list anything still there
 ```
 
 Add `--dry-run` to any of them to print the cloud commands instead of running them. A dry run calls nothing in Google Cloud and assumes an empty project, so read and write calls show placeholders such as `<digest>` and `<version>`.
@@ -57,7 +57,7 @@ export S1_CONSOLE_URL=https://<name>.sentinelone.net
 read -rs S1_CONSOLE_API_TOKEN && export S1_CONSOLE_API_TOKEN
 export MCP_AUDIT_HEC_URL=https://ingest.<region>.sentinelone.net
 read -rs MCP_AUDIT_HEC_TOKEN && export MCP_AUDIT_HEC_TOKEN
-deploy/gcp/deploy.sh up --project <project-id>
+mcp/deploy/gcp/deploy.sh up --project <project-id>
 ```
 
 Without those variables, `up` asks for the console URL and token, and the AI SIEM ingest URL and Log Write Key (the token and the key without echo). When no audit key or ingest URL is deployed yet, `up` also takes them from `S1_HEC_TOKEN` and `S1_HEC_INGEST_URL`, and says so; a key of its own is still the better choice (see [Sending to AI SIEM](#sending-to-ai-siem)). Optional variables: `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` turn on the threat-intelligence tools, and `S1_SCOPE` sets the default scope.
@@ -66,7 +66,7 @@ Without those variables, `up` asks for the console URL and token, and the AI SIE
 
 1. enables the APIs, and creates the repository, the bucket and the two service accounts;
 2. stores each credential in Secret Manager from stdin, and makes a new access key with `openssl rand -hex 32`; with `--audit-worm-days`, it also creates the audit bucket and the log sink;
-3. builds the image for linux/amd64 with Cloud Build from `docker/Dockerfile`, tagged with the version in `s1-secops-mcp/package.json`, with the build arguments for the checkout's layout (`MCP_DIR`, `SKILLS_DIR`, `PLUGIN_DIR`, `DOCKER_DIR`) and `IMAGE_VERSION`. The kit always builds from the checkout: it has no option to deploy an existing image such as the published `sentinelone/secops-mcps:<version>` (see [Image](../../../plugins/s1-secops-skills/docs/remote-configuration.md#image));
+3. builds the image for linux/amd64 with Cloud Build from `mcp/docker/Dockerfile`, tagged with the version in `mcp/s1-secops-mcp/package.json`, with the build arguments for the checkout's layout (`MCP_DIR`, `SKILLS_DIR`, `PLUGIN_DIR`, `DOCKER_DIR`) and `IMAGE_VERSION`. The kit always builds from the checkout: it has no option to deploy an existing image such as the published `sentinelone/secops-mcps:<version>` (see [Image](../../../plugins/s1-secops-skills/docs/remote-configuration.md#image));
 4. deploys the service by image digest with `--args=serve`, which starts the HTTP server, with each secret pinned to its current version;
 5. reads the addresses Cloud Run lists for the service, sets `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` to them if needed, disables any secret version the service no longer uses, locks the audit copy's retention policy when you pass `--audit-worm-lock`, and runs the four checks.
 
@@ -179,7 +179,7 @@ The copy depends on the sink, which anyone with Logs Configuration Writer on the
 The retention policy starts unlocked, so a project owner can still shorten or remove it, which is what `down --delete-audit-worm` does. For production, lock it after a test period:
 
 ```bash
-deploy/gcp/deploy.sh up --project <project-id> --audit-worm-days 365 --audit-worm-lock
+mcp/deploy/gcp/deploy.sh up --project <project-id> --audit-worm-days 365 --audit-worm-lock
 gcloud storage buckets describe gs://<name>-<project-id>-audit --format="default(retention_policy)" --project=<project-id>
 ```
 
@@ -202,7 +202,7 @@ By default the service scales to zero instances when idle, and costs nothing for
 ## Check it
 
 ```bash
-deploy/gcp/deploy.sh status --project <project-id>
+mcp/deploy/gcp/deploy.sh status --project <project-id>
 ```
 
 `status` runs the four checks from [self-hosting-reverse-proxy.md](../../../plugins/s1-secops-skills/docs/self-hosting-reverse-proxy.md#check-it) and an audit check, and prints PASS or FAIL for each:
@@ -220,7 +220,7 @@ deploy/gcp/deploy.sh status --project <project-id>
 Get the key when you need it:
 
 ```bash
-deploy/gcp/deploy.sh key --project <project-id>
+mcp/deploy/gcp/deploy.sh key --project <project-id>
 ```
 
 - **Copilot Studio:** follow [copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md) with the MCP URL as the server URL. For the access key, choose **API key**, **Header**, header name `x-api-key`, and paste the key.
@@ -271,8 +271,8 @@ You need no other options: settings you leave out keep their current values. Aft
 ## Tear down
 
 ```bash
-deploy/gcp/deploy.sh down --project <project-id>
-deploy/gcp/deploy.sh leftovers --project <project-id>
+mcp/deploy/gcp/deploy.sh down --project <project-id>
+mcp/deploy/gcp/deploy.sh leftovers --project <project-id>
 ```
 
 `down` asks you to type the name, then deletes the Cloud Run service, the audit log sink, every secret with the kit's labels, the Artifact Registry repository with its images, the build bucket with the uploaded sources and build logs, and both service accounts. Pass the same `--region` and `--name` you used for `up`. Secret Manager and Artifact Registry delete at once, and the buckets were created with soft delete off, so nothing waits in a recovery state and keeps costing money.
@@ -295,7 +295,7 @@ Before it deletes anything, `down` looks up the audit log sink and the audit buc
 - Secret values reach `gcloud` only on stdin (`--data-file=-`). They are never in command arguments, so other users cannot see them in the process list, and never in the script's output, apart from `key`.
 - The script removes the credential variables from its environment once it has read them, so the `gcloud`, `docker` and `curl` processes it starts do not inherit them. Every `gcloud` call that reaches Google Cloud runs with `--no-log-http`, so a configuration with HTTP logging turned on does not write secret values to the gcloud logs.
 - The generated Cloud Build and environment files hold no secrets. They live in a temporary folder only you can read, removed when the script exits.
-- The upload to Cloud Build holds only what the image build needs. `up` copies the paths `docker/Dockerfile` copies (read from its `COPY` lines: the server with its HTTP front end, script sandbox and script allowlist, the dispatcher in `docker/`, the skills, `CLAUDE.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`) into a temporary folder, leaving out tests, evals, build output, caches, `.git`, certificates, keys and files that look like local secrets, and uploads that folder with [gcloudignore](gcloudignore) as its ignore file, which repeats those exclusions. Nothing else in your checkout is uploaded. The same copy is the build context with `--local-build`.
+- The upload to Cloud Build holds only what the image build needs. `up` copies the paths `mcp/docker/Dockerfile` copies (read from its `COPY` lines: the server with its HTTP front end, script sandbox and script allowlist, the dispatcher in `mcp/docker/`, the skills, `CLAUDE.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`) into a temporary folder, leaving out tests, evals, build output, caches, `.git`, certificates, keys and files that look like local secrets, and uploads that folder with [gcloudignore](gcloudignore) as its ignore file, which repeats those exclusions. Nothing else in your checkout is uploaded. The same copy is the build context with `--local-build`.
 - The runtime service account can read only this deployment's secrets. The build service account can push only to its repository and use only objects in its bucket (`roles/storage.objectAdmin` and `roles/storage.legacyBucketReader` on that bucket); it cannot change the bucket's settings or IAM policy.
 - The AI SIEM Log Write Key reaches the server only as `MCP_AUDIT_HEC_TOKEN`, never as `S1_HEC_TOKEN`, so the server's ingest tools cannot write with it. With AI SIEM sending off, the runtime service account cannot read the key. `up` asks for confirmation before it turns off sending to AI SIEM, stops the write-once copy, deletes a leftover audit sink or locks the copy.
 - The kit's service accounts have no role on the write-once audit bucket, and the log sink's writer identity can only create objects in it, so none of them can change or delete the copy.

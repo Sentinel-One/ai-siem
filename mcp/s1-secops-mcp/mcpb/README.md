@@ -24,17 +24,20 @@ extension settings even if they are already in the keychain.
 ## Build
 
 ```bash
-cd s1-secops-mcp
+cd mcp/s1-secops-mcp
 bash mcpb/build-mcpb.sh
 # output: dist/s1-secops-mcp-<version>.mcpb  (dist/ is git-ignored)
 ```
 
 The script checks that `manifest.json` and `package.json` carry the same
-version and that the manifest's `tools` list matches the 77 tools the server
-registers, stages only `index.js`, `lib/`, `tools/`, `package.json`,
-`README.md` and `CHANGELOG.md` under `server/` (plus `manifest.json`,
-`CLAUDE.md` and `LICENSE` at the root), normalises file modes, and refuses to
-pack anything that looks like a credential, test or data file.
+version and that the manifest's `tools` list matches the server registry (80
+tools: every tool except `skill_script_run`, because skill scripts are not
+bundled). It stages only `index.js`, `lib/`, `tools/`, `package.json`,
+`README.md`, `CHANGELOG.md` and `script-allowlist.json` under `server/`, the
+API reference and action library the reference tools read under `skills/`,
+and `manifest.json`, `CLAUDE.md` and `LICENSE` at the root. It normalises file
+modes and refuses to pack anything that looks like a credential, test or data
+file.
 
 Packing uses the official CLI (`@anthropic-ai/mcpb`) to run `mcpb validate`,
 `mcpb pack` and `mcpb info`:

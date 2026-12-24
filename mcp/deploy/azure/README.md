@@ -26,7 +26,7 @@ From the root of the checkout (in a Sentinel-One/ai-siem checkout the kit is in 
 ```bash
 export S1_CONSOLE_URL=https://<console>.sentinelone.net
 export MCP_AUDIT_HEC_URL=https://ingest.<region>.sentinelone.net
-deploy/azure/deploy.sh up --location eastus
+mcp/deploy/azure/deploy.sh up --location eastus
 ```
 
 The script asks for the console API token and the SDL Log Write Key without echoing them (or reads `S1_CONSOLE_API_TOKEN` and `MCP_AUDIT_HEC_TOKEN`). Optional variables: `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` turn on the threat-intelligence tools, and `S1_SCOPE` sets the default scope (`<accountId>` or `<accountId>:<siteId>`).
@@ -34,7 +34,7 @@ The script asks for the console API token and the SDL Log Write Key without echo
 When it finishes, it prints the MCP endpoint and runs the checks. It exits with an error if any check fails, even though the app is deployed. Then print the API key for your client:
 
 ```bash
-deploy/azure/deploy.sh key
+mcp/deploy/azure/deploy.sh key
 ```
 
 Add `--dry-run` to any command to print the `az`, `docker` and `curl` commands it would run, without running them. Secret values are never printed.
@@ -244,8 +244,8 @@ The rate limit (120 messages a minute) counts per key and per replica. Everyone 
 ## Teardown
 
 ```bash
-deploy/azure/deploy.sh down
-deploy/azure/deploy.sh leftovers
+mcp/deploy/azure/deploy.sh down
+mcp/deploy/azure/deploy.sh leftovers
 ```
 
 `down` first deletes the diagnostic settings on the environment, because Azure applies a deleted resource's diagnostic settings to a resource that is later created with the same name. It then force-deletes the Log Analytics workspace (otherwise it stays soft-deleted for 14 days) and deletes the resource group. Only then does it remove any role assignments left on the vault, its secrets and the registry, and purge the soft-deleted Key Vault, so the names are free for the next `up`. If deleting the workspace or the group fails, `down` stops there and reports it: the vault is not purged while the app may still be running. Run `down` again once the cause is fixed.
@@ -273,12 +273,12 @@ KV=<key-vault-name>
 **1. Build the image in your registry:**
 
 ```bash
-VERSION=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' s1-secops-mcp/package.json)
-az acr build -r $ACR -t s1-secops-mcp-http:$VERSION -f docker/Dockerfile \
+VERSION=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' mcp/s1-secops-mcp/package.json)
+az acr build -r $ACR -t s1-secops-mcp-http:$VERSION -f mcp/docker/Dockerfile \
   --build-arg IMAGE_VERSION=$VERSION .
 ```
 
-`az acr build` uploads the folder it is given. `deploy.sh` uploads a temporary copy that holds only the paths `docker/Dockerfile` copies; by hand, check what the folder holds before you upload it.
+`az acr build` uploads the folder it is given. `deploy.sh` uploads a temporary copy that holds only the paths `mcp/docker/Dockerfile` copies; by hand, check what the folder holds before you upload it.
 
 Instead of building, you can deploy the published image, `sentinelone/secops-mcps:<version>` on Docker Hub (see [Image](../../../plugins/s1-secops-skills/docs/remote-configuration.md#image)). `main.bicep` starts either image with `serve`. Copy it into your registry, read its digest there, and pass `<registry>.azurecr.io/<repository>@sha256:<digest>` as `image` with `acrName` set, so the app pulls it with its managed identity. `deploy.sh` always builds from the checkout and has no option for an existing image.
 
@@ -311,7 +311,7 @@ az storage container immutability-policy lock -g <audit-resource-group> --accoun
 **3. Deploy.** Copy `main.parameters.example.json` to `main.parameters.json` and fill it in, then run:
 
 ```bash
-az deployment group create -g $RG -f deploy/azure/main.bicep -p @deploy/azure/main.parameters.json
+az deployment group create -g $RG -f mcp/deploy/azure/main.bicep -p @mcp/deploy/azure/main.parameters.json
 ```
 
 The output `mcpUrl` is the address to give Copilot Studio.

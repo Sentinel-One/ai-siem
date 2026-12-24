@@ -1,6 +1,6 @@
 # Remote edition: configuration reference
 
-Every setting of the remote (HTTP) edition of s1-secops-mcp is an environment variable. Invalid values stop the server at start, with the variable named in the error. To check a configuration without starting the server, run `node s1-secops-mcp/http/index.js --check`.
+Every setting of the remote (HTTP) edition of s1-secops-mcp is an environment variable. Invalid values stop the server at start, with the variable named in the error. To check a configuration without starting the server, run `node mcp/s1-secops-mcp/http/index.js --check`.
 
 For what the server is and how to run it, see [remote-server.md](remote-server.md).
 
@@ -49,7 +49,7 @@ For what the server is and how to run it, see [remote-server.md](remote-server.m
 
 ## Image
 
-One image serves both editions. It is built from [`docker/Dockerfile`](../../../mcp/docker/Dockerfile), and the `serve` command starts the HTTP server:
+One image serves both editions. It is built from [`mcp/docker/Dockerfile`](../../../mcp/docker/Dockerfile), and the `serve` command starts the HTTP server:
 
 | Published tag | Local tag the installers build | Contents | Start it with |
 |---|---|---|---|
@@ -65,7 +65,7 @@ Build arguments, for a checkout whose folders are laid out differently:
 | `SKILLS_DIR` | `.` | Folder that holds the ten skill folders |
 | `PLUGIN_DIR` | `.` | Folder of the skills plugin |
 | `DOCKER_DIR` | `docker` | Folder of the Docker build files |
-| `IMAGE_VERSION` | none | The version the image reports in `versions` and its labels. The cloud kits and `docker/build.sh` pass it |
+| `IMAGE_VERSION` | none | The version the image reports in `versions` and its labels. The cloud kits and `mcp/docker/build.sh` pass it |
 
 ## Caller authentication
 

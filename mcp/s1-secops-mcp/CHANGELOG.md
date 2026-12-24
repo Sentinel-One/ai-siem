@@ -1,8 +1,20 @@
 # Changelog
 
+## 1.7.8 (image `sentinelone/secops-mcps:1.7.8`)
+
+- Cancelling a call works end to end on the remote edition. A client that disconnects cancels its running tool call, and `SIGTERM` cancels every running call and gives it `MCP_SHUTDOWN_GRACE_MS` (default 4000) to clean up before the server exits, so `detection_prove` still disables, deletes and reads back its temporary rule. A tool call that arrives after the stop begins is refused before it starts. The hard exit allows for the larger of the audit drain and the grace period.
+- Running calls are tracked by a server-side key, not the client's request id. A cancel that matches more than one running call is ignored and logged instead of hitting the wrong call.
+- Content a tool returns as a full MCP result is redacted in every part: text and resource text as before, and an image, audio or resource blob that contains a configured secret is withheld and replaced by a short note.
+- Skill scripts read only the skill folders (the folders that hold a `SKILL.md`), not every file next to them.
+- Entra ID: when both `MCP_ENTRA_REQUIRED_SCOPES` and `MCP_ENTRA_REQUIRED_ROLES` are set, a user token must carry the roles as well as the scopes, so roles can narrow which users may call. An app-only token is still accepted on its roles.
+- `MCP_SCRIPT_PER_CALLER` (default 1) caps the script runs one remote caller can have running or queued, so one caller cannot hold every slot. A queued run leaves the queue when its caller cancels or disconnects.
+- The audit trail names a write tool called on a read-only server (outcome `read_only_refused`, the tool name in clear) instead of recording an unknown tool. The client's reply is unchanged.
+- The remote edition builds URLs from the `Host` header only when it is a valid host name, and accepts `X-Forwarded-Proto` only as `http` or `https`.
+- The one-command installers refuse to update a folder that is a git copy of another repository. They compare the configured remote URL (not one rewritten by `insteadOf`) in any of its usual forms, and never print credentials it contains.
+
 ## 1.7.7 (image `sentinelone/secops-mcps:1.7.7`)
 
-- One image for both editions: no command (or `s1-secops-mcp`) runs the server on stdio, `serve` runs it over MCP Streamable HTTP. Built from `docker/Dockerfile` on Chainguard Python with the Node 24 runtime copied in; there is no `-http` tag. `docker/smoke-test.sh` checks both modes.
+- One image for both editions: no command (or `s1-secops-mcp`) runs the server on stdio, `serve` runs it over MCP Streamable HTTP. Built from `mcp/docker/Dockerfile` on Chainguard Python with the Node 24 runtime copied in; there is no `-http` tag. `mcp/docker/smoke-test.sh` checks both modes.
 - One tool list: `s1_api_search_endpoints`, `s1_api_describe_endpoint` and `ha_find_action` (native, from the bundled API reference and action library) and `skill_script_run` (46 audited offline skill scripts in a sandbox, Python 3.10 or later) are in the shared server, so stdio and HTTP list the same tools. 81 registered; stdio lists 77, 79 or 81 by threat-intelligence keys; the remote edition omits `s1_api_download`. `sdl_dashboard_check` is removed: use `sdl_dashboard_validate` with `replay: false`.
 - The HTTP server refuses to start when write is on and no `MCP_WRITE_BEARER_TOKENS` or `MCP_ENTRA_WRITE_ROLES` names the callers that may write, unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`. The cloud kits and local installers set it in their write mode.
 - The `.mcpb` extension bundles the API reference and action library and lists 80 tools. Its build stages the JSON data the server reads at start (`lib/pq-lint-rules.json`, `script-allowlist.json`) and checks the tool list by importing the staged copy, so a file missing from the archive fails the build.
@@ -25,8 +37,8 @@
 
 ### Self-hosting
 
-- `deploy/aws`, `deploy/azure` and `deploy/gcp`: one script per cloud deploys the remote edition behind TLS with secrets in the cloud's secret store, and removes everything it created with `down`. Guide: `docs/self-hosting-cloud.md`.
-- `remote/`: local installers for macOS, Linux and Windows that run the remote edition in a hardened container, with an access key, optional write, upgrade and uninstall.
+- `mcp/deploy/aws`, `mcp/deploy/azure` and `mcp/deploy/gcp`: one script per cloud deploys the remote edition behind TLS with secrets in the cloud's secret store, and removes everything it created with `down`. Guide: `plugins/s1-secops-skills/docs/self-hosting-cloud.md`.
+- `mcp/remote/`: local installers for macOS, Linux and Windows that run the remote edition in a hardened container, with an access key, optional write, upgrade and uninstall.
 - Reverse proxy: `docs/self-hosting-reverse-proxy.md` covers TLS termination, streaming and the headers the server expects.
 
 ### Clients
@@ -36,7 +48,7 @@
 
 ### Build
 
-- `docker/build.sh` takes `EDITION=stdio|http|all`; the stdio image is unchanged and stays the default.
+- `mcp/docker/build.sh` takes `EDITION=stdio|http|all`; the stdio image is unchanged and stays the default.
 - The remote images run on Chainguard Python 3.15 with the Node 24 runtime, both pinned by digest: no shell, no package manager, non-root, and no critical or high scanner finding.
 - CI parses the remote edition, checks the script allowlist, runs its tests with the MCP suite, and lints the cloud kits (shellcheck, Bicep, CloudFormation).
 

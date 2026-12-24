@@ -30,6 +30,7 @@ For what the server is and how to run it, see [remote-server.md](remote-server.m
 | `MCP_MAX_BODY_BYTES` | `1048576` | Largest accepted request body |
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | JSON-RPC messages per caller per minute (each message in a batch counts), per replica. `0` for no limit |
 | `MCP_REQUEST_TIMEOUT_MS` | `300000` | Longest request, so long PowerQuery runs can finish |
+| `MCP_SHUTDOWN_GRACE_MS` | `4000` | On stop (`SIGTERM`), running tool calls are cancelled and get this long to clean up, for example to delete a temporary detection rule, before the server exits. Keep it, plus `MCP_AUDIT_SHUTDOWN_MS` when the audit trail is on, below the platform's shutdown grace period (Cloud Run allows 10 seconds) |
 | `MCP_MAX_CONCURRENT_REQUESTS` | `32` | Authenticated requests worked on at once, per replica. Above it a request gets `503` with `Retry-After: 5` |
 | `MCP_MAX_CONNECTIONS` | `0` (no cap) | Open connections per replica; further connections are closed at once. It is one cap for all clients, so an unauthenticated client could fill it: limit connections per client at the proxy or ingress, and set this only as a backstop |
 | `MCP_ALLOWED_ORIGINS` | empty | Browser origins allowed to call the server (for example the MCP Inspector, `http://localhost:6274`). Requests with any other `Origin` are refused |
@@ -42,6 +43,7 @@ For what the server is and how to run it, see [remote-server.md](remote-server.m
 |---|---|---|
 | `MCP_SKILL_SCRIPTS` | `true` | Offer `skill_script_run` ([details](mcp-tools.md#skill-reference-and-script-tools)). The reference tools (`s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action`) need no Python and stay listed. `MCP_TOOLS` can also pick among them |
 | `MCP_SCRIPT_CONCURRENCY` | `2` | Script runs at once. Further calls wait in a short queue, then get a "busy" result |
+| `MCP_SCRIPT_PER_CALLER` | `1` | Script runs one caller (an access key or a signed-in user) may have running or queued at once, so one caller cannot hold every slot |
 | `MCP_SCRIPT_TMPDIR` | the system temp folder (`/tmp`) | Where each run's work folder is made. It must be writable: with a read-only root filesystem, mount a `tmpfs` at `/tmp` (the local installers do) |
 | `S1_PYTHON` | `python3` (`/usr/bin/python3` in the image) | Python used to run the scripts. Python 3.10 or later; without it, `skill_script_run` is not listed |
 | `S1_SCRIPT_PYTHONPATH` | empty | Extra library folders for the skill scripts, colon separated |
@@ -53,7 +55,7 @@ One image serves both editions. It is built from [`mcp/docker/Dockerfile`](../..
 
 | Published tag | Local tag the installers build | Contents | Start it with |
 |---|---|---|---|
-| `sentinelone/secops-mcps:1.7.7` | `s1-secops-mcp-http:local` | The server (stdio and HTTP front ends), the skills and Python, for every offline script except the report builders | `serve`, for example `docker run ... sentinelone/secops-mcps:1.7.7 serve` |
+| `sentinelone/secops-mcps:1.7.8` | `s1-secops-mcp-http:local` | The server (stdio and HTTP front ends), the skills and Python, for every offline script except the report builders | `serve`, for example `docker run ... sentinelone/secops-mcps:1.7.8 serve` |
 
 Without a command the image runs the stdio server, which is what the host launcher uses; see [docker.md](docker.md).
 
@@ -78,7 +80,7 @@ Build arguments, for a checkout whose folders are laid out differently:
 | `MCP_ENTRA_TENANT_ID` | `entra`: directory id |
 | `MCP_ENTRA_AUDIENCE` | `entra`: accepted audiences, comma separated |
 | `MCP_ENTRA_REQUIRED_SCOPES` | `entra`: delegated scopes the token must carry, for example `mcp.access` |
-| `MCP_ENTRA_REQUIRED_ROLES` | `entra`: app roles the token must carry, for app-only callers. Set this or the scopes |
+| `MCP_ENTRA_REQUIRED_ROLES` | `entra`: app roles the token must carry. An app-only token is accepted on its roles. A user token must carry the scopes, and also these roles when both are set, so roles can narrow which users may call. Set this or the scopes |
 | `MCP_ENTRA_WRITE_ROLES` | `entra`: app roles that may make changes when write is on. A caller without one is read-only: write tools are not listed for it and its write calls are refused. When it is empty and write is on, the server refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Writers still need the required scope or role |
 | `MCP_ENTRA_ALLOWED_CLIENT_IDS` | `entra`: only these calling apps (`azp` / `appid`). Set this or `MCP_ENTRA_REQUIRED_ROLES`: the server will not start with neither, because a scope alone admits any app in the directory |
 | `MCP_ALLOW_ALL_CALLERS_WRITE` | Default `false`. With write on (`S1_READ_ONLY=false`) and no `MCP_WRITE_BEARER_TOKENS` (`bearer`) or `MCP_ENTRA_WRITE_ROLES` (`entra`), the server refuses to start. `true` lets it start anyway, with a warning that every accepted caller can make changes. The cloud kits' `--read-write` and the local installers' write mode set it. `MCP_AUTH=none` (loopback only) does not need it |

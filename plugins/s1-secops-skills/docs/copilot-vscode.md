@@ -17,7 +17,7 @@ There are three routes to the same result. Pick one.
 
 ### Route 1: double-click
 
-In the `remote` folder of your copy of this repository, double-click the installer for your system:
+In the `mcp/remote/` folder of your copy of this repository, double-click the installer for your system:
 
 | macOS | Windows |
 |---|---|
@@ -63,7 +63,7 @@ mcp/remote/install/install.sh
 powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1
 ```
 
-In a copy of the public ai-siem repository, the same installers are under `mcp/remote/install/`. To update later, see [upgrading.md](upgrading.md#remote-edition).
+To update later, see [upgrading.md](upgrading.md#remote-edition).
 
 ### After any route
 
@@ -150,3 +150,9 @@ Threat-intelligence tools: set `VIRUSTOTAL_API_KEY` and/or `SHODAN_API_KEY`, and
 ## A shared server
 
 To connect VS Code to a server your team hosts behind a reverse proxy or in a cloud, add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. The skills and the agent still come from the local installer, or copy them yourself from `plugins/s1-secops-skills/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.
+
+## Uninstall
+
+From the root of your copy of the repository, run `mcp/remote/install/install.sh --uninstall` (Windows: `powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -Uninstall`). It removes the server container, the Copilot registration, the skills, the agent, the stored credentials and the access key line in your shell profile. The Docker image and the repository copy stay. Details: [remote-install.md](remote-install.md#uninstall).
+
+If you set up VS Code with the local launcher instead (`install --vscode`), follow [Uninstall](installation.md#uninstall) in the installation guide.

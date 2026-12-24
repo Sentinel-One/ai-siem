@@ -17,12 +17,26 @@ DIR="${S1_AI_SIEM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/sentinelone-ai-siem}
 INSTALLER="mcp/remote/install/install.sh"
 
 say() { echo "[s1-secops] $*"; }
+# An http(s) remote URL without any user or token part, for comparing and printing.
+no_creds() { printf '%s' "$1" | sed -E 's#^(https?://)[^/@]*@#\1#'; }
+# The same URL in one form: no credentials, lower case, no trailing slash or .git, ssh:// as git@.
+url_key() {
+  local u; u="$(no_creds "$1" | tr '[:upper:]' '[:lower:]')"; u="${u%/}"; u="${u%.git}"
+  printf '%s' "${u/#ssh:\/\/git@github.com\//git@github.com:}"
+}
 
 # A folder is replaced only when it is empty or holds a copy of this repository.
 replaceable() { [ ! -e "$1" ] || [ -f "$1/$INSTALLER" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
 if command -v git >/dev/null; then
   if [ -d "$DIR/.git" ]; then
+    # Update and run only a copy of this repository, never another working copy in that folder.
+    # The configured URL, not the one after insteadOf rewrites, which a git setup may add.
+    origin="$(git -C "$DIR" config --get remote.origin.url 2>/dev/null || true)"
+    case "$(url_key "$origin")" in
+      "$(url_key "$REPO_URL")"|"$(url_key "${REPO_URL/https:\/\/github.com\//git@github.com:}")") ;;
+      *) echo "$DIR is a git copy of $(if [ -n "$origin" ]; then no_creds "$origin"; else echo 'an unknown repository'; fi), not $REPO_URL. Set S1_AI_SIEM_DIR to another folder." >&2; exit 1 ;;
+    esac
     say "Updating $DIR"
     git -C "$DIR" pull --ff-only --quiet
   else

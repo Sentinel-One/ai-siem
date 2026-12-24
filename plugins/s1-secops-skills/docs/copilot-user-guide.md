@@ -4,7 +4,7 @@ The SentinelOne SecOps agent works your SentinelOne tenant from Microsoft Copilo
 
 It has two parts that work together:
 
-- **The MCP server** gives Copilot up to 81 tools (77 with no threat-intelligence key): PowerQuery, alerts, cases, assets, the console API, the Data Lake, Hyperautomation, threat intelligence, and, on the remote edition, the skills' offline scripts ([mcp-tools.md](mcp-tools.md)).
+- **The MCP server** gives Copilot up to 81 tools (77 with no threat-intelligence key): PowerQuery, alerts, cases, assets, the console API, the Data Lake, Hyperautomation, threat intelligence, and the skills' offline scripts ([mcp-tools.md](mcp-tools.md)).
 - **The 10 skills** give it the know-how: which fields to check, which query shapes work, how to prove a detection, how a dashboard or workflow must be built.
 
 This guide assumes the install is done: see [copilot.md](copilot.md) for the routes.
@@ -112,6 +112,10 @@ The agent checks the fields, runs the query, creates the rule as a draft, reads 
 
 ![The agent's answer after creating a detection rule](images/copilot-studio/10-chat-detection.png)
 
+The rule in the console, as a draft:
+
+![The rule in the console](images/copilot-studio/12-console-rule.png)
+
 The same works in VS Code with the detection-lab skill:
 
 ![The sentinelone-soc agent in VS Code after creating a draft detection rule](images/vscode/04-rule.png)
@@ -120,7 +124,11 @@ The same works in VS Code with the detection-lab skill:
 
 *"Create an SDL dashboard named 'COPILOT-TEST alert overview' for the last 7 days: total alerts, alerts by severity, alerts over time by severity and the top 10 alert titles. Run every panel query first, then create the dashboard and read it back."*
 
-The agent loads the `sdl-dashboard` skill, runs each panel query, creates the dashboard and reads it back. In the console, set the data selector to **All Data**, as the agent notes:
+The agent loads the `sdl-dashboard` skill, runs each panel query, creates the dashboard and reads it back:
+
+![The agent's answer after creating a dashboard](images/copilot-studio/14-chat-dashboard.png)
+
+In the console, set the data selector to **All Data**, as the agent notes:
 
 ![The dashboard in the console](images/copilot-studio/15-console-dashboard.png)
 
@@ -128,7 +136,13 @@ The agent loads the `sdl-dashboard` skill, runs each panel query, creates the da
 
 *"Build a Hyperautomation workflow that resolves alerts from that rule when the binary is signed by an approved publisher and VirusTotal shows 0 detections. Validate it and import it inactive."*
 
-The agent loads the `hyperautomation` skill, reads a real alert to see what it carries, designs the workflow, tests its expressions against the alert, imports it inactive and exports it back to check it. Review it in the console's Hyperautomation editor before you activate it.
+The agent loads the `hyperautomation` skill, reads a real alert to see what it carries, designs the workflow, tests its expressions against the alert, imports it inactive and exports it back to check it:
+
+![The agent's answer after importing a workflow](images/copilot-studio/11-chat-workflow.png)
+
+Review it in the console's Hyperautomation editor before you activate it. The workflow in the editor, not yet activated:
+
+![The workflow in the Hyperautomation editor](images/copilot-studio/13-console-workflow.png)
 
 ## Skill scripts
 

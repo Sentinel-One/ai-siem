@@ -7,8 +7,8 @@
 #   docker/smoke-test.sh <image-ref> [--expect-version X.Y.Z] [--platform P]
 #
 # Examples:
-#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.7 --expect-version 1.7.7
-#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.7 --platform linux/amd64
+#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.8 --expect-version 1.7.8
+#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.8 --platform linux/amd64
 #
 # Exit code is the number of failed tests, so `if docker/smoke-test.sh IMG` works
 # as a gate in CI or a release checklist. Needs docker, curl, openssl and python3 on
@@ -285,7 +285,7 @@ R30="$(of_call /tmp/inside-container.json)"
 if printf '%s' "$R30" | grep -q '"isError":true' && printf '%s' "$R30" | grep -q 'install --output-dir'; then
   ok "T30 no shared folder: outputFile refused with advice"
 else bad "T30 no shared folder: outputFile refused with advice" "$(printf '%s' "$R30" | cut -c1-200)"; fi
-SHARED="$(mktemp -d "${TMPDIR:-/tmp}/s1smoke-out.XXXXXX")"; chmod 777 "$SHARED"
+SHARED="$(mktemp -d "${TMPDIR:-/tmp}/s1smoke-out.XXXXXX")"; chmod 1777 "$SHARED"
 R31="$(of_call "$SHARED/r.json" -v "$SHARED:$SHARED" -e "S1_OUTPUT_DIRS=$SHARED")"
 if printf '%s' "$R31" | grep -q 'id":5' && ! printf '%s' "$R31" | grep -q -E 'no output folder is shared|outside the folder shared'; then
   ok "T31 shared folder: outputFile path accepted"

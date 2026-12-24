@@ -158,7 +158,7 @@ flowchart TD
     L7 -- yes --> T["L7 Tune<br/>Diff and evidence gates"]
     L7 -- no --> L8
     T --> L8["L8 Query proof<br/>seeded positives and twins"]
-    L8 --> L9["L9 Alert proof<br/>temporary DLTEST- rule,<br/>UAM alert, cleanup, score"]
+    L8 --> L9["L9 Alert proof<br/>detection_prove: temporary DLTEST- rule,<br/>UAM alert, cleanup, then score"]
     L9 --> L10["L10 Review<br/>CISO, app owner, SOC analyst,<br/>SOC leader"]
     L10 --> L11["L11 Deploy<br/>on a yes, one rule at a time"]
     L11 --> L12["L12 Learn<br/>measured lessons, on approval"]
@@ -177,7 +177,7 @@ flowchart TD
 | L6 Backtest | The body runs over 7 to 30 days of real data with test events excluded. The spread of matches over entities and days decides where the logic belongs: alert, tuned alert, correlation signal or investigation aid | The placement |
 | L7 Tune | Only when tuning: the event-level Detection Diff, or the aggregate comparison when only grouped counts exist, then the evidence gates | Whether the change ships |
 | L8 Query proof | Positives and negative twins are sent with a `dtest_run` tag and checked to land and match as designed | Approve the sends |
-| L9 Alert proof | A temporary rule proves the alert, then is deleted and read back | Approve the temporary rule |
+| L9 Alert proof | After a preflight for overlapping rules, one `detection_prove` call ([mcp-tools.md](mcp-tools.md#detection-lab-tools)) creates a temporary rule, proves the alert, then deletes the rule and reads back that it is gone | Approve the temporary rule |
 | L10 Review | A packet with the verdict, every check, attribution and limitations, reviewed through four lenses | Whether it is ready |
 | L11 Deploy | Create, enable, read back, one rule at a time | Where it goes |
 | L12 Learn | New measured platform facts are proposed as lessons | Whether to keep them |
@@ -185,6 +185,11 @@ flowchart TD
 ## Proving a rule fires
 
 The alert proof is what sets Detection Lab apart. It runs on a test account or site that you name.
+
+The proof is one s1-secops-mcp call, `detection_prove` ([mcp-tools.md](mcp-tools.md#detection-lab-tools)).
+It is a write tool, so write mode must be on. The server runs the whole sequence from create to
+cleanup, enforces the timings, and always runs the cleanup (disable, delete, read back), even when
+the call is cancelled. It returns an evidence record that `dl_prove_plan.py score` turns into the verdict.
 
 ```mermaid
 sequenceDiagram
@@ -194,20 +199,22 @@ sequenceDiagram
     participant T as Test account
     participant A as UAM
 
+    C->>C: dl_prove_plan.py preflight for overlapping rules and asset identifiers
     C->>C: dl_seed.py builds tagged positives and benign twins
-    C->>C: dl_prove_plan.py preflight and plan
-    C->>M: create DLTEST-tag rule, scoped to the tag
-    M->>T: rule created as Draft
-    C->>M: enable, then poll until Active
-    C->>M: hec_ingest the negatives, then the positives
-    M->>T: events indexed with dtest_run = tag
+    C->>M: detection_prove with the rule, the seed, the tag and the account
+    M->>T: probe event confirms the Log Write Key lands in this scope
+    M->>T: create the DLTEST-tag rule, scoped to the tag, and enable it
+    M->>T: poll until Active
+    M->>T: send the negatives, hold the quiet period, send the positives
     T->>A: rule matches the positive case
-    C->>M: read the alert record
-    M-->>C: alert id, entities, rule id
-    C->>M: delete the DLTEST rule
-    C->>M: read back: no DLTEST rules left
+    M->>A: read the alert record and any collateral alerts
+    M->>T: disable and delete the DLTEST rule, read back that none is left
+    M-->>C: evidence record with the outcome, each case and the cleanup
     C->>C: dl_prove_plan.py score
 ```
+
+For the enrichment parser route, or a client whose tool timeout is shorter than a run,
+`dl_prove_plan.py plan` prints the same protocol as separate tool calls.
 
 The temporary rule is named `DLTEST-<tag> <title>` and its body is limited to events that carry
 `dtest_run = '<tag>'`, so it cannot alert on real activity. The score reads:
@@ -415,7 +422,7 @@ building blocks and the fleet-wide jobs.
 |---|---|
 | Python unit tests (`python3 -m unittest discover -s detection-lab/tests -p 'test_*.py'`) | 874 tests |
 | Node tests for the Diff bridge (`node --test detection-lab/tests/`) | 12 tests |
-| Behaviour evals (`detection-lab/evals/evals.json`, run by `tools/run_evals.py`) | 7 cases |
+| Behaviour evals (`detection-lab/evals/evals.json`, run by the maintainer tool `tools/run_evals.py`, not shipped in this repository) | 7 cases |
 | Trigger prompts (`detection-lab/evals/triggers.json`) | 40 prompts |
 | Golden detections (`detection-lab/assets/golden/`) | 4, one per rule type: single event, scheduled, correlation, First Seen |
 

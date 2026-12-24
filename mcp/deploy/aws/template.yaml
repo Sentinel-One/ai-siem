@@ -60,7 +60,7 @@ Parameters:
     Description: >-
       Run with a read-only root filesystem and a task volume at /tmp. A Fargate task volume starts
       owned by root with mode 0755, so a short init container (the same image, as root) opens it to
-      the server user first. Not tested on a live account; see deploy/aws/README.md.
+      the server user first. Off by default; see README.md in this folder.
   LogRetentionDays:
     Type: Number
     Default: 30

@@ -27,7 +27,7 @@ This path is for Claude. For GitHub Copilot (CLI and VS Code) and AWS Quick, fol
 
 ## Configure
 
-Live import, export and activation run through the `s1-secops-mcp` MCP server (`ha_*` and `s1_api_*` tools; see `s1-secops-mcp/README.md` in the s1-secops-skills source repo, not shipped in the plugin). It runs on your machine, so it works from a client sandbox too.
+Live import, export and activation run through the `s1-secops-mcp` MCP server (`ha_*` and `s1_api_*` tools; see the s1-secops-mcp README: `s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped in the plugin). It runs on your machine, so it works from a client sandbox too.
 
 Credentials live in environment variables or the OS keychain, not in a file and not in an MCP client config `env` block (that is plaintext). Store them once:
 

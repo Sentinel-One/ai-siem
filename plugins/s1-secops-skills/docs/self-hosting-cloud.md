@@ -110,6 +110,6 @@ The `up` output gives the server URL; `key` gives the access key.
 
 From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent: see [upgrading.md](upgrading.md#remote-edition).
 
-## Licence
+## License
 
 Running the server for people outside your organisation means offering them its source (AGPL-3.0 section 13): see [LICENSE](../../../LICENSE).

@@ -126,10 +126,21 @@ Microsoft Entra ID sign-in, read-only by default, and an audit record for every 
 | Where | How | Guide |
 |---|---|---|
 | AWS, Azure or Google Cloud | `mcp/deploy/<cloud>/deploy.sh up` | [Cloud self-hosting](self-hosting-cloud.md) |
-| Your own reverse proxy | `sentinelone/secops-mcps:1.7.7` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
+| Your own reverse proxy | `sentinelone/secops-mcps:1.7.8` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
 | Your machine (macOS, Linux, Windows) | One-line or double-click installer | [Local install](remote-install.md) |
 
 Overview, configuration and security: [Remote edition](remote-server.md).
+
+## Uninstall and moving from earlier packages
+
+| What you installed | How to remove it |
+|---|---|
+| The local launcher (Claude, Copilot CLI, VS Code, AWS Quick) | [Installation: Uninstall](installation.md#uninstall) |
+| The remote edition on your machine | [Local install: Uninstall](remote-install.md#uninstall) |
+| A cloud kit | `down`, in [Cloud self-hosting](self-hosting-cloud.md) |
+| The remote edition behind your own reverse proxy | [Reverse proxy: Remove it](self-hosting-reverse-proxy.md#remove-it) |
+
+If you installed the earlier separate Copilot or Quick package, see [Moving from the earlier Copilot or AWS Quick packages](upgrading.md#moving-from-the-earlier-copilot-or-aws-quick-packages).
 
 ## Where the skills come from
 

@@ -151,12 +151,12 @@ export const tools = [
       },
       required: ['script'],
     },
-    async handler(a = {}) {
+    async handler(a = {}, ctx = {}) {
       // The dispatcher runs any registered handler, so check here as well as in the listing.
       if (!skillScriptsAvailable()) fail('Skill scripts are off on this server (MCP_SKILL_SCRIPTS=false, no Python 3.10 or later, or the skills are not bundled).');
       if (!a.script || a.script === 'list') return mcpResult(listContent());
       try {
-        return mcpResult(toMcpContent(await runScript(a)));
+        return mcpResult(toMcpContent(await runScript(a, { caller: ctx.caller, signal: ctx.signal })));
       } catch (e) {
         if (e instanceof ScriptError) fail(e.message);
         throw e;

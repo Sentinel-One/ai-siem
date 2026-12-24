@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Deploy the SentinelOne SecOps MCP server to Azure Container Apps with deploy/azure/main.bicep.
+# Deploy the SentinelOne SecOps MCP server to Azure Container Apps with main.bicep in this folder.
 #
-#   deploy/azure/deploy.sh up          build the image, store the secrets, deploy, check
-#   deploy/azure/deploy.sh status      run the reverse-proxy checks against the app
-#   deploy/azure/deploy.sh key         print the API key for a client
-#   deploy/azure/deploy.sh down        delete everything the script created
-#   deploy/azure/deploy.sh leftovers   list anything the script created that is still there
+#   ./deploy.sh up          build the image, store the secrets, deploy, check
+#   ./deploy.sh status      run the reverse-proxy checks against the app
+#   ./deploy.sh key         print the API key for a client
+#   ./deploy.sh down        delete everything the script created
+#   ./deploy.sh leftovers   list anything the script created that is still there
 #
 # Run with --help for the options. Add --dry-run to print the commands without running them.
 # Works with bash 3.2 (macOS) and later.
@@ -186,8 +186,8 @@ AUDIT_CONTAINER="insights-logs-containerappconsolelogs"
 AUDIT_DATASOURCE="SelfHosted SecOps MCP Audit Logs"
 
 usage() {
+  printf 'Usage: %s <command> [options]\n' "$0"
   cat <<'EOF'
-Usage: deploy/azure/deploy.sh <command> [options]
 
 Commands:
   up          Create the resource group, Key Vault and registry, build and push the image,
@@ -1425,7 +1425,7 @@ run_checks() {
   [[ -n "$WORK" ]] || make_work
   : >"$WORK/body"
   if auth_header_file; then have_auth=1; fi
-  printf 'Checks against %s (auth %s), from docs/self-hosting-reverse-proxy.md\n' "$u" "${STATUS_AUTH:-bearer}"
+  printf 'Checks against %s (auth %s), as in the self-hosting reverse proxy guide\n' "$u" "${STATUS_AUTH:-bearer}"
 
   code=$(http_code "$u/readyz")
   if [[ "$code" == 200 ]] && grep -q '"ready":true' "$WORK/body"; then report PASS "1 /readyz returns {\"ready\":true}"

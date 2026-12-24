@@ -1,6 +1,6 @@
 # SentinelOne SecOps skills for AWS Quick
 
-s1-secops-skills 1.7.7. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.8. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 The complete guide (persona agent, write access, sharing, troubleshooting, upgrades and the remote option) is [AWS Quick](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/aws-quick.md).
 
@@ -8,7 +8,7 @@ The complete guide (persona agent, write access, sharing, troubleshooting, upgra
 |---|---|
 | `<skill>.zip` | One ZIP per skill, `SKILL.md` at the root. Each is under Quick's 6 MB per-skill limit |
 | `soc-analyst-operating-guide.md` | The SOC analyst persona, attached as a reference document |
-| `mcp.json` | A local connector entry that runs the launcher with image `sentinelone/secops-mcps:1.7.7` |
+| `mcp.json` | A local connector entry that runs the launcher with image `sentinelone/secops-mcps:1.7.8` |
 
 Store your credentials once with the launcher's `setup` first: [installation guide](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/installation.md#step-1-install-the-launcher-and-store-credentials), Step 1. The launcher must be at `~/.local/bin/s1-secops-mcp-launch.sh`.
 

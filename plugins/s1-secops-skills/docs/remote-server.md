@@ -15,7 +15,7 @@ It is the same server code, the same tools and the same image, with an HTTP fron
 | Tools | 77 with no threat-intelligence keys, 79 with VirusTotal, 81 with both ([mcp-tools.md](mcp-tools.md)) | The same tools except `s1_api_download`, with no file-path arguments, because a remote server has no folder of the caller's to write to: a write key lists 76, 78 or 80; a read key lists 42, 44 or 46 ([what changes](mcp-tools.md#what-the-remote-edition-changes)) |
 | Skill scripts | `skill_script_run` runs the 46 audited offline scripts in a sandbox where Python 3.10 or later is available | The same: the image carries Python, so the client needs none |
 | Audit trail | Not built in | One OCSF record per MCP message, on standard output and in AI SIEM, hash-chained ([audit-trail.md](audit-trail.md)) |
-| Image | `sentinelone/secops-mcps:1.7.7` | `sentinelone/secops-mcps:1.7.7` with the `serve` command |
+| Image | `sentinelone/secops-mcps:1.7.8` | `sentinelone/secops-mcps:1.7.8` with the `serve` command |
 | Read-only by default | Yes | Yes |
 
 Both editions talk to the tenant through the same guardrails: the read-only gate, the scope guard for tokens that reach several accounts, the PowerQuery lint, the exclusion of ingest-metering rows and redaction of secrets.
@@ -57,7 +57,7 @@ Or the image with `serve`, which listens on `0.0.0.0:8080`:
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 --env-file secrets.env \
-  -e MCP_AUTH=bearer sentinelone/secops-mcps:1.7.7 serve
+  -e MCP_AUTH=bearer sentinelone/secops-mcps:1.7.8 serve
 curl -s http://127.0.0.1:8080/healthz
 ```
 

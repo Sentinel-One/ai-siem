@@ -173,9 +173,10 @@ function loadAudit(env, read, cfg) {
   if (a.callerMode === 'hash' && !argsKey) {
     warnings.push('MCP_AUDIT_CALLER=hash needs a key (MCP_AUDIT_ARGS_KEY or a Log Write Key); caller ids are recorded as they are.');
   }
-  // The server exits by max(9.5 s, drain + shutdown + 0.5 s) after SIGTERM (index.js).
-  if (a.drainMs + a.shutdownMs > 9000) {
-    warnings.push(`MCP_AUDIT_DRAIN_MS plus MCP_AUDIT_SHUTDOWN_MS is ${a.drainMs + a.shutdownMs} ms, so shutdown can take up to ${a.drainMs + a.shutdownMs + 500} ms. `
+  // The server exits by max(9.5 s, max(drain, tool grace) + shutdown + 0.5 s) after SIGTERM (index.js).
+  const stopMs = Math.max(a.drainMs, cfg.shutdownGraceMs || 0) + a.shutdownMs;
+  if (stopMs > 9000) {
+    warnings.push(`Shutdown can take up to ${stopMs + 500} ms (the larger of MCP_AUDIT_DRAIN_MS and MCP_SHUTDOWN_GRACE_MS, plus MCP_AUDIT_SHUTDOWN_MS). `
       + `Set the platform's shutdown grace period above that${env.K_SERVICE ? '; Cloud Run allows 10 seconds, so lower these settings' : ''}.`);
   }
 
@@ -213,6 +214,9 @@ export function loadConfig(env = process.env) {
     allowedHosts: list(env.MCP_ALLOWED_HOSTS).map(h => h.toLowerCase()),
     rateLimitPerMinute: read('MCP_RATE_LIMIT_PER_MIN', v => int(v, 120, { min: 0, max: 100000 })),
     requestTimeoutMs: read('MCP_REQUEST_TIMEOUT_MS', v => int(v, 300000, { min: 1000, max: 3600000 })),
+    // How long running tool calls get to clean up after SIGTERM (detection_prove disables and
+    // deletes its temporary rule). The default fits the 10 seconds Cloud Run allows in all.
+    shutdownGraceMs: read('MCP_SHUTDOWN_GRACE_MS', v => int(v, 4000, { min: 0, max: 120000 })),
     listWriteTools: read('MCP_LIST_WRITE_TOOLS', v => bool(v, false)),
     toolAllowlist: list(env.MCP_TOOLS),
     trustProxy: read('MCP_TRUST_PROXY', v => bool(v, false)),

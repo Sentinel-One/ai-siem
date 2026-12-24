@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SentinelOne SecOps MCP on Google Cloud Run.
 #
-#   deploy/gcp/deploy.sh up        --project <project-id> [options]   build, push and deploy
-#   deploy/gcp/deploy.sh status    --project <project-id>             run the four checks
-#   deploy/gcp/deploy.sh key       --project <project-id>             print the access key
-#   deploy/gcp/deploy.sh down      --project <project-id> [--yes]     delete what 'up' created
-#   deploy/gcp/deploy.sh leftovers --project <project-id>             list anything still there
+#   ./deploy.sh up        --project <project-id> [options]   build, push and deploy
+#   ./deploy.sh status    --project <project-id>             run the four checks
+#   ./deploy.sh key       --project <project-id>             print the access key
+#   ./deploy.sh down      --project <project-id> [--yes]     delete what 'up' created
+#   ./deploy.sh leftovers --project <project-id>             list anything still there
 #
-# Add --dry-run to print the cloud commands instead of running them. See deploy/gcp/README.md.
+# Add --dry-run to print the cloud commands instead of running them. See README.md in this folder.
 #
 # Secrets (console token, access key, threat-intelligence keys, the AI SIEM Log Write Key for the
 # audit trail) go to Secret Manager on stdin and reach the service as environment variables
@@ -74,8 +74,8 @@ AUDIT_LOCKED=false
 AUDIT_PERIOD=""
 
 usage() {
+  printf 'Usage: %s <up|status|key|down|leftovers> --project <project-id> [options]\n' "$0"
   cat <<'EOF'
-Usage: deploy/gcp/deploy.sh <up|status|key|down|leftovers> --project <project-id> [options]
 
 Common options:
   --project ID          Google Cloud project id (required)
@@ -1413,7 +1413,7 @@ cmd_up() {
   say ""
   say "MCP URL: ${public_url}/mcp"
   if [ "$AUTH_MODE" = bearer ]; then
-    say "Access key: run 'deploy/gcp/deploy.sh key --project $PROJECT --region $REGION --name $NAME'"
+    say "Access key: run '$0 key --project $PROJECT --region $REGION --name $NAME'"
   fi
   say ""
   if ! $DRY_RUN; then
@@ -1422,7 +1422,7 @@ cmd_up() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# status: the four checks from docs/self-hosting-reverse-proxy.md
+# status: the four reverse-proxy checks (README.md, Check it)
 
 # load_own_service: read the service for status and key; stop when it is missing or not ours.
 load_own_service() {

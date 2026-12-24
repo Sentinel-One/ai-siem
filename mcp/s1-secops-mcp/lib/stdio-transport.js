@@ -15,7 +15,7 @@
  */
 
 import { createInterface } from 'readline';
-import { err as makeErr, setNotificationSink, abortInFlight, inFlightCount } from './server-core.js';
+import { err as makeErr, setNotificationSink, abortInFlight, inFlightCount, beginShutdown } from './server-core.js';
 
 /** How long a SIGINT / SIGTERM waits for in-flight calls to clean up (detection_prove deletes its rule). */
 export const SHUTDOWN_GRACE_MS = 60000;
@@ -146,6 +146,7 @@ export async function startStdio(dispatch, { secretsPreamble = false, onReady } 
     process.on(sig, async () => {
       if (stopping) { log(`${sig} received again, exiting now.`); process.exit(0); }
       stopping = true;
+      beginShutdown(`the server is stopping (${sig})`);   // input that arrives during the grace period starts no new call
       const n = inFlightCount();
       if (!n) { log(`${sig} received, exiting.`); process.exit(0); }
       log(`${sig} received: aborting ${n} in-flight call(s); cleanup has up to ${SHUTDOWN_GRACE_MS / 1000} s.`);

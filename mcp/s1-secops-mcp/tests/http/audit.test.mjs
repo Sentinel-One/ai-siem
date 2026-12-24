@@ -633,7 +633,7 @@ test('config: invalid values stop the server, naming the variable, never echoing
   // Shutdown budgets over 9 s move the hard exit past 9.5 s: a warning on every platform.
   assert.equal(loadConfig(base).audit.warnings.length, 0);
   const long = loadConfig({ ...base, MCP_AUDIT_DRAIN_MS: '10000', MCP_AUDIT_SHUTDOWN_MS: '15000' });
-  assert.match(long.audit.warnings.join(' '), /up to 25500 ms\. Set the platform's shutdown grace period above that\.$/);
+  assert.match(long.audit.warnings.join(' '), /up to 25500 ms \(the larger of MCP_AUDIT_DRAIN_MS and MCP_SHUTDOWN_GRACE_MS, plus MCP_AUDIT_SHUTDOWN_MS\)\. Set the platform's shutdown grace period above that\.$/);
   assert.match(loadConfig({ ...base, MCP_AUDIT_DRAIN_MS: '5000', MCP_AUDIT_SHUTDOWN_MS: '5000', K_SERVICE: 'svc' }).audit.warnings.join(' '), /Cloud Run allows 10 seconds/);
   // A key that ends in a newline is trimmed, and gives the same fingerprint key.
   assert.deepEqual(loadConfig({ ...base, MCP_AUDIT_ARGS_KEY: `${'z'.repeat(32)}\n` }).audit.argsKey, Buffer.from('z'.repeat(32)));

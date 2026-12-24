@@ -2,8 +2,8 @@
 // *.azurecontainerapps.io name, credentials from Azure Key Vault and caller authentication by
 // Microsoft Entra ID (default) or an API key.
 //
-// Deploy (see deploy/azure/README.md):
-//   az deployment group create -g <resource-group> -f deploy/azure/main.bicep -p @deploy/azure/main.parameters.json
+// Deploy from this folder (see README.md here):
+//   az deployment group create -g <resource-group> -f main.bicep -p @main.parameters.json
 
 @description('Name prefix for every resource.')
 param name string = 's1-secops-mcp'
@@ -64,7 +64,7 @@ param readOnly bool = true
 @description('Optional: only these tools are offered, comma separated. Empty offers all allowed tools.')
 param toolAllowlist string = ''
 
-@description('Offer the skill script tools (skill_script_run and the five typed script tools). They run offline in a sandbox.')
+@description('Offer skill_script_run, which runs the skills\' bundled scripts offline in a sandbox.')
 param skillScripts bool = true
 
 @description('Container size: small is 0.5 vCPU and 1 GiB; medium is 1 vCPU and 2 GiB.')

@@ -1,6 +1,6 @@
 # SentinelOne SecOps skills for GitHub Copilot
 
-s1-secops-skills 1.7.7. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.8. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 | Path | What it is | Used by |
 |---|---|---|

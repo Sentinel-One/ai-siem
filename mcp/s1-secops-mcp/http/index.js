@@ -44,7 +44,7 @@ for (const w of [...cfg.audit.warnings, ...cfg.warnings]) process.stderr.write(`
 const { createHandler, createToolFilter } = await import('./lib/mcp-http.js');
 const { pythonSupport } = await import('../lib/script-runner.js');
 const { skillScriptsAvailable } = await import('../tools/skills.js');
-const { SERVER_INFO, ALL_TOOLS, isListed } = await import('../lib/server-core.js');
+const { SERVER_INFO, ALL_TOOLS, isListed, abortInFlight, inFlightCount, beginShutdown } = await import('../lib/server-core.js');
 const { modeSummary } = await import('../lib/access.js');
 const { hasS1Creds } = await import('../lib/credentials.js');
 
@@ -94,24 +94,29 @@ server.listen(cfg.port, cfg.host, () => {
 // stop, send the audit queue and wait for stdout (MCP_AUDIT_SHUTDOWN_MS), then exit. With the
 // default budgets the hard exit is at 9.5 s, inside the shortest platform grace period (Cloud Run,
 // 10 s). Larger budgets move it to their sum plus 0.5 s; config.js warns when they do.
-const HARD_EXIT_MS = Math.max(9500, cfg.audit.drainMs + cfg.audit.shutdownMs + 500);
+const GRACE_MS = cfg.shutdownGraceMs;
+const HARD_EXIT_MS = Math.max(9500, Math.max(cfg.audit.drainMs, GRACE_MS) + cfg.audit.shutdownMs + 500);
 let stopping = false;
-async function shutdown() {
+async function shutdown(sig) {
   if (stopping) return;
   stopping = true;
   setTimeout(() => process.exit(0), HARD_EXIT_MS).unref();
   server.close();
   server.closeIdleConnections?.();
+  // Running tool calls are aborted first so they clean up (detection_prove deletes its temporary
+  // rule) while their requests are still open, then the open requests drain.
+  const calls = inFlightCount();
+  beginShutdown(`the server is stopping (${sig})`);   // calls that start from now on are refused
+  const aborting = calls ? abortInFlight(`the server is stopping (${sig})`, GRACE_MS) : Promise.resolve({ calls: 0, settled: true });
+  const drainUntil = Date.now() + Math.max(audit ? cfg.audit.drainMs : 3000, calls ? GRACE_MS : 0);
+  const r0 = await aborting;
+  if (!r0.settled) process.stderr.write(`[s1-secops-mcp-http] ${r0.calls} tool call(s) did not finish cleaning up within ${GRACE_MS} ms (MCP_SHUTDOWN_GRACE_MS).\n`);
+  while (open > 0 && Date.now() < drainUntil) await new Promise(r => setTimeout(r, 50));
   if (audit) {
-    const until = Date.now() + cfg.audit.drainMs;
-    while (open > 0 && Date.now() < until) await new Promise(r => setTimeout(r, 50));
     audit.stop({ open });
     const r = await audit.close(cfg.audit.shutdownMs);
     if (r.remaining) process.stderr.write(`[s1-secops-mcp-http] audit: ${r.remaining} record(s) not acknowledged by the AI SIEM at shutdown (they are on stdout).\n`);
-  } else {
-    const until = Date.now() + 3000;
-    while (open > 0 && Date.now() < until) await new Promise(r => setTimeout(r, 50));
   }
   process.exit(0);
 }
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { shutdown(); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { shutdown(sig); });

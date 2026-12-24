@@ -141,7 +141,7 @@ A public image elsewhere also works, but then each new task pulls it from outsid
 
 ### Read-only root filesystem
 
-The installers run the container with a read-only root filesystem and a small private `/tmp`. On Fargate the equivalent is a task volume at `/tmp`, but AWS documents that such a volume starts owned by `root` with mode `0755`, and the image does not declare `/tmp` as a volume, so the server's user 65532 could not write its skill script work folders there. With `--readonly-rootfs` the task therefore runs a short first container from the same image, as root with every capability dropped, that sets `/tmp` to mode `1777` and exits; the server starts after it succeeds. This path has not been tested on a live account, so it is off by default. Without it, the root filesystem is writable, which is how the image runs on Azure Container Apps.
+The installers run the container with a read-only root filesystem and a small private `/tmp`. On Fargate the equivalent is a task volume at `/tmp`, but AWS documents that such a volume starts owned by `root` with mode `0755`, and the image does not declare `/tmp` as a volume, so the server's user 65532 could not write its skill script work folders there. With `--readonly-rootfs` the task therefore runs a short first container from the same image, as root with every capability dropped, that sets `/tmp` to mode `1777` and exits; the server starts after it succeeds. The option is off by default. Without it, the root filesystem is writable, which is how the image runs on Azure Container Apps.
 
 ## Check it
 

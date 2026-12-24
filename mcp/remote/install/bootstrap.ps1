@@ -52,6 +52,14 @@ function Set-Copy([string]$From) {
 
 if (Get-Command git -ErrorAction SilentlyContinue) {
   if (Test-Path (Join-Path $Dir '.git')) {
+    # Update and run only a copy of this repository, never another working copy in that folder.
+    # The configured URL, not the one after insteadOf rewrites, which a git setup may add.
+    $origin = (& git -C $Dir config --get remote.origin.url 2>$null | Out-String).Trim() -replace '^(https?://)[^/@]*@', '$1'
+    $key = { param($u) ($u.TrimEnd('/') -replace '\.git$', '' -replace '^ssh://git@github\.com/', 'git@github.com:').ToLowerInvariant() }
+    $sshUrl = $RepoUrl -replace '^https://github\.com/', 'git@github.com:'
+    if ((& $key $origin) -ne (& $key $RepoUrl) -and (& $key $origin) -ne (& $key $sshUrl)) {
+      throw "$Dir is a git copy of $(if ($origin) { $origin } else { 'an unknown repository' }), not $RepoUrl. Set S1_AI_SIEM_DIR to another folder."
+    }
     Write-Host "[s1-secops] Updating $Dir"
     Invoke-Native git -C $Dir pull --ff-only --quiet
     if ($LASTEXITCODE -ne 0) { throw "git pull failed in $Dir. Fix that (local changes in the copy) and run this again." }

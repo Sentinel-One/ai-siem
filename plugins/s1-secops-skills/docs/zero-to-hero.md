@@ -39,7 +39,7 @@ flowchart TD
     CLAUDE["<b>CLAUDE.md</b><br/>SOC Analyst persona, evidence rules, session protocol"]
 
     subgraph MCP["MCP Server: live API access from your machine, credentials from the OS keychain"]
-        S1MCP["<b>s1-secops-mcp</b><br/>Up to 77 tools: PowerQuery, SDL, Mgmt REST, UAM, cases, UAM Ingest,<br/>Hyperautomation, Purple AI questions, Detection as Code, Asset Inventory,<br/>and built-in VirusTotal and Shodan lookups (listed when their API keys are stored)"]
+        S1MCP["<b>s1-secops-mcp</b><br/>Up to 81 tools (77 with no threat-intelligence key): PowerQuery, SDL, Mgmt REST,<br/>UAM, cases, UAM Ingest, Hyperautomation, Purple AI questions, Detection as Code,<br/>Asset Inventory, and built-in VirusTotal and Shodan lookups"]
         OPT["<b>optional</b><br/>Other MCP servers you add from their official sources"]
     end
 

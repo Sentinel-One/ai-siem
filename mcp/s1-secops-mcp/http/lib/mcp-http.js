@@ -71,10 +71,21 @@ export function classifyCall(cfg, method, params, env = process.env, { canWrite 
   const tool = typeof params?.name === 'string' ? params.name : '';
   const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
   const visible = Boolean(tool) && createToolFilter(cfg)(tool, { canWrite: true }) && accessOf(tool) !== 'unclassified';
+  // A tool the server has but hides from this call only because it writes (a read-only server
+  // that does not list write tools) is still named in the audit trail, so an attempt to change a
+  // read-only server is recorded as that tool, not as an unknown name.
+  const known = visible || (Boolean(tool) && hiddenForWrite(cfg, tool));
   // A caller without write is refused before the call runs (write_refused), so no intent to write
   // is recorded for it and it never waits on the audit acknowledgement.
   const writes = visible && callWrites(tool, args) && (readOnlyMode() || canWrite);
-  return { tool, visible, access: visible ? accessOf(tool) : 'unclassified', writes, args: params?.arguments };
+  return { tool, visible, known, access: known ? accessOf(tool) : 'unclassified', writes, args: params?.arguments };
+}
+
+/** True when a classified tool is hidden only because it writes and the server or caller cannot. */
+function hiddenForWrite(cfg, tool) {
+  if (REMOTE_HIDDEN.has(tool) || accessOf(tool) !== 'write') return false;
+  if (cfg.toolAllowlist?.length && !cfg.toolAllowlist.includes(tool)) return false;
+  return !cfg.listWriteTools && readOnlyMode();
 }
 
 /**
@@ -114,7 +125,11 @@ export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env 
       // (the dispatcher's table lookup would turn ["x"] into "x") or an inherited property name
       // (toString) is refused here, before any gate is skipped.
       if (typeof name !== 'string' || !name) { ctx.outcome = 'tool_not_found'; return rpcError(id, -32602, 'Tool not found: the tool name must be a non-empty string'); }
-      if (!visible(name, { canWrite: true }) || accessOf(name) === 'unclassified') { ctx.outcome = 'tool_not_found'; return rpcError(id, -32602, `Tool not found: ${name.slice(0, 100)}`); }
+      if (!visible(name, { canWrite: true }) || accessOf(name) === 'unclassified') {
+        // The reply is the same either way; the audit trail tells a refused write from a typo.
+        ctx.outcome = hiddenForWrite(cfg, name) ? 'read_only_refused' : 'tool_not_found';
+        return rpcError(id, -32602, `Tool not found: ${name.slice(0, 100)}`);
+      }
       try {
         refusePathArgs(name, params?.arguments);
       } catch (e) {
@@ -127,7 +142,7 @@ export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env 
         return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: WRITE_REFUSED_TEXT }], isError: true } };
       }
       const hasId = id !== undefined && id !== null;
-      const res = await inner(method, params, hasId ? scopedRequestId(ctx.caller, id) : id);
+      const res = await inner(method, params, hasId ? scopedRequestId(ctx.caller, id) : id, { signal: ctx.signal, caller: ctx.caller });
       if (res && hasId) res.id = id;
       // The shared gate refuses a write in read-only mode with an isError result; the same test
       // tells the audit trail that this was a read-only refusal, not a tool failure.
@@ -236,12 +251,16 @@ export function createHandler(cfg, deps = {}) {
     return hosts.has(name);
   };
 
+  // Only a plain host name or address, with an optional port, is copied into a URL the server
+  // sends back (the sign-in challenge and the protected-resource metadata).
+  const HOST_RE = /^(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
   const baseUrl = (req) => {
     if (cfg.publicUrl) return cfg.publicUrl;
-    const proto = cfg.trustProxy && req.headers['x-forwarded-proto'] ? String(req.headers['x-forwarded-proto']).split(',')[0].trim()
-      : (req.socket.encrypted ? 'https' : 'http');
-    const host = (cfg.trustProxy && req.headers['x-forwarded-host']) || req.headers.host || `${cfg.host}:${cfg.port}`;
-    return `${proto}://${String(host).split(',')[0].trim()}`;
+    const fwdProto = cfg.trustProxy && req.headers['x-forwarded-proto'] ? String(req.headers['x-forwarded-proto']).split(',')[0].trim().toLowerCase() : '';
+    const proto = fwdProto === 'https' || fwdProto === 'http' ? fwdProto : (req.socket.encrypted ? 'https' : 'http');
+    const given = String((cfg.trustProxy && req.headers['x-forwarded-host']) || req.headers.host || '').split(',')[0].trim();
+    const host = HOST_RE.test(given) ? given : `${cfg.host}:${cfg.port}`;
+    return `${proto}://${host}`;
   };
 
   return async function handler(req, res) {
@@ -373,6 +392,10 @@ export function createHandler(cfg, deps = {}) {
     }
 
     async function handleMessages() {
+    // A client that disconnects before its reply aborts the calls it started, so a long tool
+    // (detection_prove) cleans up instead of running on for nobody.
+    const gone = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) gone.abort('the client disconnected'); });
     // The HTTP status these messages will be answered with: 202 when none of them gets a reply.
     const willReply = messages.some(m => !m || typeof m !== 'object' || m.jsonrpc !== '2.0' || (m.method !== undefined && m.id !== undefined));
     const httpStatus = willReply ? 200 : 202;
@@ -390,7 +413,7 @@ export function createHandler(cfg, deps = {}) {
       const entry = { reqId, event: 'rpc', caller: log.caller, rpc: String(m.method).slice(0, 64) };
       if (m.method === 'tools/call') entry.tool = typeof m.params?.name === 'string' ? m.params.name.slice(0, 64) : '';
       const call = audit ? classifyCall(cfg, m.method, m.params, deps.env, { canWrite: who.canWrite === true }) : null;
-      const fields = call ? { ...at, method: m.method, id: m.id, tool: call.tool, toolKnown: call.visible, access: call.access, writes: call.writes, args: call.args, target: call.target } : null;
+      const fields = call ? { ...at, method: m.method, id: m.id, tool: call.tool, toolKnown: call.known, access: call.access, writes: call.writes, args: call.args, target: call.target } : null;
 
       // Writes (and in closed-all every tool call and resource read) record their intent first.
       // In a fail-closed mode the call runs only once the AI SIEM has acknowledged that record.
@@ -413,7 +436,7 @@ export function createHandler(cfg, deps = {}) {
       }
 
       const t0 = Date.now();
-      const ctx = { caller: who.subject, canWrite: who.canWrite === true };
+      const ctx = { caller: who.subject, canWrite: who.canWrite === true, signal: gone.signal };
       let r;
       let threw = false;
       try {

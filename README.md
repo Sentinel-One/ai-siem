@@ -38,7 +38,7 @@ ai-siem/                # AI SIEM core structure (400+ components)
   ├── workflows/       # Automated playbooks and responses (25+ workflows with metadata)
   ├── plugins/         # Agent skills plugins (Claude, Microsoft Copilot and AWS Quick builds)
   │   └── s1-secops-skills/  # 10 SentinelOne SecOps skills + built .plugin/.skill bundles
-  └── mcp/             # SentinelOne MCP server (Node.js) + container build
+  └── mcp/             # SentinelOne MCP server (Node.js), container build, cloud deploy kits (AWS, Azure, Google Cloud) and local installers
 ```
 
 ---
@@ -199,7 +199,7 @@ response on your tenant.
 - **Install and upgrade:** [installation guide](plugins/s1-secops-skills/docs/installation.md) and [upgrading](plugins/s1-secops-skills/docs/upgrading.md).
 - **Other clients and self-hosting:** [GitHub Copilot, VS Code and Copilot Studio](plugins/s1-secops-skills/docs/copilot.md), [AWS Quick](plugins/s1-secops-skills/docs/aws-quick.md), and the [remote edition](plugins/s1-secops-skills/docs/remote-server.md) with [deploy kits for AWS, Azure and Google Cloud](plugins/s1-secops-skills/docs/self-hosting-cloud.md).
 
-**Current release:** plugin **1.4.16** and Docker image **`sentinelone/secops-mcps:1.7.7`** (one image: stdio by default, the remote edition with `serve`). What changed: [release notes 1.7.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.7.md).
+**Current release:** plugin **1.4.17** and Docker image **`sentinelone/secops-mcps:1.7.8`** (one image: stdio by default, the remote edition with `serve`). What changed: [release notes 1.7.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.8.md).
 
 ## Getting help
 Open an issue. Office hours TBD based on requests.

@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -24,6 +24,15 @@ export const VENDOR = process.env.S1_SKILLS_DIR
   : [resolve(HERE, '../..'), resolve(HERE, '../../../plugins/s1-secops-skills/skills')]
       .find(d => existsSync(join(d, 'powerquery', 'SKILL.md'))) || resolve(HERE, '../..');
 const BOOT = resolve(HERE, '../python/sandbox_boot.py');
+// What a script may read: the skill folders only (each folder under VENDOR with a SKILL.md), never
+// the rest of VENDOR, which on a desktop install is the repository root (.env, local data).
+export function skillRoots(vendor = VENDOR) {
+  try {
+    return readdirSync(vendor, { withFileTypes: true })
+      .filter(e => e.isDirectory() && existsSync(join(vendor, e.name, 'SKILL.md')))
+      .map(e => join(vendor, e.name));
+  } catch { return []; }
+}
 const ALLOWLIST = JSON.parse(readFileSync(resolve(HERE, '../script-allowlist.json'), 'utf8')).scripts;
 
 export const LIMITS = {
@@ -103,14 +112,32 @@ function decodeInput(f) {
 
 let running = 0;
 const waiting = [];
-function acquire(max) {
+function acquire(max, signal) {
+  const cancelled = () => new ScriptError('The script run was cancelled before it started.');
+  if (signal?.aborted) return Promise.reject(cancelled());
   if (running < max) { running++; return Promise.resolve(); }
   if (waiting.length >= max * 5) return Promise.reject(new ScriptError('The script runner is busy. Try again in a moment.'));
-  return new Promise(res => waiting.push(res));
+  // A queued run leaves the queue when its caller cancels or disconnects, and frees its caller slot.
+  return new Promise((res, rej) => {
+    const onAbort = () => {
+      const i = waiting.indexOf(start);
+      if (i >= 0) waiting.splice(i, 1);
+      rej(cancelled());
+    };
+    const start = () => { signal?.removeEventListener('abort', onAbort); res(); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    waiting.push(start);
+  });
 }
 function release() {
   const next = waiting.shift();
   if (next) next(); else running--;
+}
+const perCaller = new Map();   // caller -> runs in progress (running or queued)
+function releaseCaller(key) {
+  if (key === null) return;
+  const n = (perCaller.get(key) || 1) - 1;
+  if (n > 0) perCaller.set(key, n); else perCaller.delete(key);
 }
 
 function snapshot(root) {
@@ -137,7 +164,7 @@ function capped(buf, max) {
  * Run one allowlisted script.
  * @returns {{ exitCode, signal, timedOut, ms, stdout, stderr, stdoutTruncated, stderrTruncated, files, skippedFiles }}
  */
-export async function runScript({ script, args = [], files = [], timeoutSeconds }, { env = process.env, testEntry } = {}) {
+export async function runScript({ script, args = [], files = [], timeoutSeconds }, { env = process.env, testEntry, caller, signal } = {}) {
   // testEntry: an absolute script path the tests add to the allowlist. Not reachable from MCP.
   const allow = testEntry ? [...ALLOWLIST, ...[].concat(testEntry)] : ALLOWLIST;
   const entry = allow.find(s => s.id === script);
@@ -151,7 +178,21 @@ export async function runScript({ script, args = [], files = [], timeoutSeconds 
   const inputs = files.map(f => [f.name, decodeInput(f)]);
   const timeout = Math.min(Math.max(1, Number(timeoutSeconds) || LIMITS.defaultTimeout), LIMITS.maxTimeout);
 
-  await acquire(Number(env.MCP_SCRIPT_CONCURRENCY) || 2);
+  // One caller (a remote access key or signed-in user) may hold only MCP_SCRIPT_PER_CALLER runs at
+  // once, running or queued, so one caller cannot take every slot and lock the others out.
+  const callerKey = caller === undefined || caller === null || caller === '' ? null : String(caller);
+  if (callerKey !== null) {
+    const limit = Math.max(1, Number(env.MCP_SCRIPT_PER_CALLER) || 1);
+    const mine = perCaller.get(callerKey) || 0;
+    if (mine >= limit) throw new ScriptError(`You already have ${mine} script run${mine === 1 ? '' : 's'} in progress on this server. Wait for ${mine === 1 ? 'it' : 'them'} to finish, then try again.`);
+    perCaller.set(callerKey, mine + 1);
+  }
+  try {
+    await acquire(Number(env.MCP_SCRIPT_CONCURRENCY) || 2, signal);
+  } catch (e) {
+    releaseCaller(callerKey);
+    throw e;
+  }
   let work;
   try {
     work = mkdtempSync(join(env.MCP_SCRIPT_TMPDIR || tmpdir(), 's1-script-'));
@@ -174,7 +215,7 @@ export async function runScript({ script, args = [], files = [], timeoutSeconds 
       MPLBACKEND: 'Agg',
       MPLCONFIGDIR: join(work, '.mpl'),
       S1_SANDBOX_WORKDIR: work,
-      S1_SANDBOX_READ_ROOTS: VENDOR,
+      S1_SANDBOX_READ_ROOTS: skillRoots().join(delimiter),
       S1_SANDBOX_SCRIPTS: allow.map(pathOf).join(':'),
       S1_SANDBOX_EXTRA_PATH: py.extraPath.join(':'),
       S1_SANDBOX_CPU_SECONDS: String(timeout + 5),
@@ -190,6 +231,10 @@ export async function runScript({ script, args = [], files = [], timeoutSeconds 
       child.stderr.on('data', c => { if (errLen <= LIMITS.maxStderr) err.push(c); errLen += c.length; });
       const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } } };
       const timer = setTimeout(() => { timedOut = true; kill(); }, timeout * 1000);
+      // The call was cancelled, the client disconnected or the server is stopping: stop the script.
+      const onAbort = () => kill();
+      if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+      child.on('close', () => signal?.removeEventListener('abort', onAbort));
       child.on('error', (e) => { clearTimeout(timer); resolveRun({ exitCode: null, signal: null, timedOut, spawnError: e.message, out, err, outLen, errLen }); });
       child.on('close', (code, signal) => { clearTimeout(timer); kill(); resolveRun({ exitCode: code, signal, timedOut, out, err, outLen, errLen }); });
     });
@@ -224,6 +269,7 @@ export async function runScript({ script, args = [], files = [], timeoutSeconds 
   } finally {
     if (work) rmSync(work, { recursive: true, force: true });
     release();
+    releaseCaller(callerKey);
   }
 }
 

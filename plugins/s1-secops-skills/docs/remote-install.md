@@ -34,7 +34,7 @@ Use a clone of this repository, or the repository zip (**Code** > **Download ZIP
 
 ## Install in three steps
 
-1. **Open the `remote` folder** of your copy of the repository.
+1. **Open the `mcp/remote/` folder** of your copy of the repository.
 2. **Double-click** the installer for your system:
 
    | macOS | Windows |
@@ -73,7 +73,7 @@ Run `mcp/remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPoli
 | Option | Effect |
 |---|---|
 | `--port N` | Serve on this local port (default 8080) |
-| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.7`, is pulled and used as it is, not built. The installer starts it with `serve` |
+| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.8`, is pulled and used as it is, not built. The installer starts it with `serve` |
 | `--skip-build` | Run the local image already built |
 | `--read-write` | Install with write access in one step |
 | `--enable-write`, `--disable-write` | Restart the server with write access, or back to read-only |

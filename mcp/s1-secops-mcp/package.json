@@ -1,6 +1,6 @@
 {
   "name": "@pmoses-s1/s1-secops-mcp",
-  "version": "1.7.7",
+  "version": "1.7.8",
   "description": "MCP server orchestrating SentinelOne skills, APIs, and SOC analyst context. Stdio transport, plus a Streamable HTTP edition (http/) for remote MCP clients. Credentials come from environment variables, the OS keychain or a mounted secrets file, never a plaintext config.",
   "type": "module",
   "main": "index.js",

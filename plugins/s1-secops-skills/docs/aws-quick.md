@@ -187,7 +187,11 @@ For the server's own startup lines, run the launcher by hand: [docker.md → Tro
 2. **Skills.** Upload the ZIPs that changed in the release (the release notes list them, or replace all ten). For a skill you own, edit it, replace its files from the new ZIP, test it with **Try it** and **Publish**: everyone you shared it with moves to the update. Deleting a skill you own removes it for everyone it is shared with.
 3. **Persona.** Replace `soc-analyst-operating-guide.md` in the agent's reference documents and publish the agent.
 
-If you are several releases behind, [upgrading.md](./upgrading.md) lists what changed in each release.
+If you are several releases behind, [upgrading.md](./upgrading.md) lists what changed in each release. If you installed the earlier separate Quick package, see [Moving from the earlier Copilot or AWS Quick packages](./upgrading.md#moving-from-the-earlier-copilot-or-aws-quick-packages).
+
+## Uninstall
+
+In the Quick desktop app, remove the `s1-secops-mcp` connector under **Customize** > **Connectors**, delete the ten skills under **Customize** > **Skills**, and remove the persona file from your agent. Then remove the launcher, the Docker image and the stored credentials as in [installation.md](./installation.md#uninstall), and delete `~/s1-secops-mcp/aws-quick/` (Windows: `$HOME\s1-secops-mcp\aws-quick\`).
 
 ---
 

@@ -41,3 +41,5 @@ Every route starts **read-only**. Write access is a separate, deliberate step, a
 - [copilot-user-guide.md](copilot-user-guide.md): what to ask, worked examples and troubleshooting.
 - [remote-limits.md](remote-limits.md): where Copilot works differently from Claude, and what to do about it.
 - [upgrading.md](upgrading.md#remote-edition): keeping the server, the skills and the Copilot Studio agent current.
+- [Moving from the earlier Copilot package](upgrading.md#moving-from-the-earlier-copilot-or-aws-quick-packages): if you installed the earlier separate Copilot package.
+- Uninstall: [remote-install.md](remote-install.md#uninstall) for the local remote edition, [installation.md](installation.md#uninstall) for the local launcher.

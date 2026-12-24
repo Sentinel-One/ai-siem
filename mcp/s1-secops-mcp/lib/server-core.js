@@ -27,7 +27,7 @@ import { tools as assetTools }      from '../tools/asset-inventory.js';
 import { tools as caseTools }       from '../tools/cases.js';
 import { tools as detectionLabTools } from '../tools/detection-lab.js';
 import { tools as skillTools }      from '../tools/skills.js';
-import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials } from './credentials.js';
+import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials, secretValues } from './credentials.js';
 import { hasHecCreds } from './uam-ingest.js';
 import { redact } from './redact.js';
 import { VERSION } from './version.js';
@@ -183,13 +183,27 @@ export function progressReporter(token) {
 // SIGTERM) through abortInFlight. Tools that hold tenant state (detection_prove) watch it and
 // clean up before returning; the others ignore it.
 
-const inFlightCalls = new Map();   // String(request id) -> { controller, done }
+// Each call gets its own entry, so two calls that share a request id (two sessions of one caller
+// that both start at id 1) never overwrite each other: both stay abortable at shutdown.
+const inFlightCalls = new Map();   // unique call key -> { requestId, controller, done }
+let callSeq = 0;
+// Set once shutdown starts: a tool call that arrives after that is refused before its handler
+// runs, so nothing new (a temporary rule) is created that the exit could leave behind.
+let stopping = null;
 
-/** Abort one in-flight tools/call (notifications/cancelled). Returns true when it was found. */
+/**
+ * Abort one in-flight tools/call (notifications/cancelled). Returns true when it was found.
+ * When more than one running call has that request id, the cancellation is ambiguous and none is
+ * aborted, so a cancel meant for one call never stops another.
+ */
 export function cancelRequest(requestId, reason) {
-  const c = inFlightCalls.get(String(requestId));
-  if (!c) return false;
-  c.controller.abort(reason ? `cancelled by the client: ${String(reason).slice(0, 200)}` : 'cancelled by the client');
+  const want = String(requestId);
+  const matches = [...inFlightCalls.values()].filter(c => c.requestId === want);
+  if (matches.length !== 1) {
+    if (matches.length > 1) log(`Cancellation ignored: ${matches.length} running calls share that request id`);
+    return false;
+  }
+  matches[0].controller.abort(reason ? `cancelled by the client: ${String(reason).slice(0, 200)}` : 'cancelled by the client');
   return true;
 }
 
@@ -199,6 +213,11 @@ export function inFlightCount() { return inFlightCalls.size; }
  * Abort every in-flight tools/call and wait for them to finish (their cleanup), at most graceMs.
  * Returns { calls, settled }: settled is false when the grace period ran out first.
  */
+/** Refuse every tool call that arrives from now on (the process is stopping). */
+export function beginShutdown(reason) {
+  stopping = String(reason || 'the server is stopping');
+}
+
 export async function abortInFlight(reason, graceMs = 60000) {
   const calls = [...inFlightCalls.values()];
   for (const c of calls) c.controller.abort(reason);
@@ -212,7 +231,30 @@ export async function abortInFlight(reason, graceMs = 60000) {
 
 // ─── dispatch ────────────────────────────────────────────────────────────────
 
-export async function dispatch(method, params, id) {
+/**
+ * Content items a handler passes through whole (skill_script_run: images and files). Text is
+ * redacted in place. Binary items (an image, or a file returned as a base64 blob, which includes
+ * text files over the inline limit) cannot be edited safely, so one that holds a configured secret
+ * is withheld and replaced by a short note.
+ */
+export function redactPassthrough(c) {
+  if (c?.type === 'text') return { ...c, text: redact(c.text, { patterns: false }) };
+  if (c?.type === 'resource' && typeof c.resource?.text === 'string') {
+    return { ...c, resource: { ...c.resource, text: redact(c.resource.text, { patterns: false }) } };
+  }
+  const b64 = c?.type === 'image' || c?.type === 'audio' ? c.data
+    : c?.type === 'resource' && typeof c.resource?.blob === 'string' ? c.resource.blob : null;
+  if (typeof b64 !== 'string') return c;
+  let secrets = [];
+  try { secrets = secretValues().filter(Boolean); } catch { /* never let redaction throw */ }
+  if (!secrets.length) return c;
+  const buf = Buffer.from(b64, 'base64');
+  if (!secrets.some(v => buf.includes(Buffer.from(String(v), 'utf8')))) return c;
+  const name = c.type === 'resource' ? String(c.resource.uri || 'a file') : `an ${c.type}`;
+  return { type: 'text', text: `[Withheld ${name.slice(0, 200)}: it contains a configured secret value.]` };
+}
+
+export async function dispatch(method, params, id, { signal, caller } = {}) {
   switch (method) {
 
     case 'initialize': {
@@ -346,20 +388,24 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
       if (!handler) {
         return err(id, -32602, `Tool not found: ${toolName}`);
       }
+      if (stopping) {
+        return err(id, -32000, `Not started: ${stopping}. Try again in a moment.`);
+      }
 
       const controller = new AbortController();
-      const key = id === undefined || id === null ? null : String(id);
-      const running = Promise.resolve().then(() => handler(args, { progress: progressReporter(params?._meta?.progressToken), signal: controller.signal }));
-      if (key !== null) inFlightCalls.set(key, { controller, done: running.catch(() => {}) });
+      // An outside signal (the HTTP transport's: the client disconnected) aborts the call too.
+      const onOuterAbort = () => controller.abort(signal.reason || 'the client disconnected');
+      if (signal) { if (signal.aborted) onOuterAbort(); else signal.addEventListener('abort', onOuterAbort, { once: true }); }
+      const key = `${++callSeq}`;
+      const running = Promise.resolve().then(() => handler(args, { progress: progressReporter(params?._meta?.progressToken), signal: controller.signal, caller }));
+      inFlightCalls.set(key, { requestId: id === undefined || id === null ? null : String(id), controller, done: running.catch(() => {}) });
       try {
         const output = await running;
         // A handler that returns a whole MCP result (skill_script_run: text plus output files).
         if (output && typeof output === 'object' && output.__mcpResult) {
           const r = output.__mcpResult;
           return ok(id, {
-            content: (r.content || []).map(c => (c.type === 'text' ? { ...c, text: redact(c.text, { patterns: false }) }
-              : c.type === 'resource' && typeof c.resource?.text === 'string' ? { ...c, resource: { ...c.resource, text: redact(c.resource.text, { patterns: false }) } }
-                : c)),
+            content: (r.content || []).map(redactPassthrough),
             isError: !!r.isError,
           });
         }
@@ -377,7 +423,8 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
           isError: true,
         });
       } finally {
-        if (key !== null && inFlightCalls.get(key)?.controller === controller) inFlightCalls.delete(key);
+        inFlightCalls.delete(key);
+        if (signal) signal.removeEventListener('abort', onOuterAbort);
       }
     }
 

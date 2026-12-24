@@ -16,13 +16,20 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Messages name this script and install.sh the way they were run, so they are right from any folder.
+SELF="$0"
+INSTALL="$(dirname "$0")/install.sh"
+usage() {
+  awk -v self="$SELF" -v inst="$INSTALL" 'NR == 1 { next } /^set -euo/ { exit } {
+    sub(/^# ?/, ""); gsub(/install\/studio-tunnel\.sh/, self); gsub(/install\/install\.sh/, inst); print }' "$0"
+}
 CMD="${1:-status}"; [ $# -gt 0 ] && shift
-case "$CMD" in -h|--help) awk 'NR == 1 { next } /^set -euo/ { exit } { print }' "$0"; exit 0 ;; esac
+case "$CMD" in -h|--help) usage; exit 0 ;; esac
 EXPIRATION=7d
 while [ $# -gt 0 ]; do
   case "$1" in
     --expiration) EXPIRATION="$2"; shift 2 ;;
-    -h|--help) awk 'NR == 1 { next } /^set -euo/ { exit } { print }' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "Unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -43,7 +50,7 @@ running() {
 }
 
 need_install() {
-  [ -f "$SECRETS" ] && [ -f "$STATE" ] || { echo "Install the server first: install/install.sh" >&2; exit 1; }
+  [ -f "$SECRETS" ] && [ -f "$STATE" ] || { echo "Install the server first: $INSTALL" >&2; exit 1; }
 }
 
 need_devtunnel() {
@@ -147,9 +154,9 @@ In Copilot Studio, add a tool > Model Context Protocol, with:
   Parameter type  Header
   Header name     x-api-key
   Key value       $([ -n "$copied" ] && echo "the access key, now on your clipboard" || echo "the value of MCP_BEARER_TOKENS in $SECRETS")
-$([ "$mode" = write ] || printf '\n%s\n%s\n%s\n' "Read-only: the tools that change the tenant are not listed. Copilot Studio keeps the tool list" "it sees first for up to 24 hours, so to let the agent create content, run install/install.sh" "--enable-write before you add the server in Copilot Studio.")
+$([ "$mode" = write ] || printf '\n%s\n%s\n%s\n' "Read-only: the tools that change the tenant are not listed. Copilot Studio keeps the tool list" "it sees first for up to 24 hours, so to let the agent create content, run $INSTALL" "--enable-write before you add the server in Copilot Studio.")
 
-The tunnel runs in the background until you run: install/studio-tunnel.sh down
+The tunnel runs in the background until you run: $SELF down
 EOF
     ;;
   down)
@@ -167,8 +174,8 @@ EOF
   status)
     id="$(saved "$TUNNEL_STATE" id)"
     url="$(saved "$STATE" public_url)"
-    if [ -z "$id" ]; then say "No tunnel. Start one with: install/studio-tunnel.sh up"; exit 0; fi
-    if running; then say "Serving $url/mcp (tunnel $id)."; else say "Tunnel $id exists but is not being served. Run: install/studio-tunnel.sh up"; fi
+    if [ -z "$id" ]; then say "No tunnel. Start one with: $SELF up"; exit 0; fi
+    if running; then say "Serving $url/mcp (tunnel $id)."; else say "Tunnel $id exists but is not being served. Run: $SELF up"; fi
     ;;
-  *) echo "Usage: install/studio-tunnel.sh up|down|status|delete [--expiration 7d]" >&2; exit 2 ;;
+  *) echo "Usage: $SELF up|down|status|delete [--expiration 7d]" >&2; exit 2 ;;
 esac

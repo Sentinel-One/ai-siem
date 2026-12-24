@@ -13,7 +13,7 @@ The base is `cgr.dev/chainguard/python`, pinned by digest, with the Node 24 runt
 - **Checked at build time.** `__image_setup` writes `versions.json` and asserts Node 24 and the server version; `__image_verify` proves crypto, TLS and zlib work, loads every server module and runs one skill script in the sandbox.
 - **Runs as `nonroot`** (uid/gid 65532, home `/home/nonroot`). On stdio the server speaks JSON-RPC and writes nothing inside the container. Over HTTP each script run gets a work folder in `/tmp`, so a read-only root filesystem needs a `tmpfs` at `/tmp` (the local installers mount one). Node handles SIGINT and SIGTERM itself, so no init is needed.
 
-Docker Scout, 2026-12-24 (image 1.7.7): 124 packages, 0 critical, 0 high, 0 medium, 0 low. Trivy finds no vulnerabilities. Image size: about 315 MB unpacked. The remote security model is in [remote-security.md](../../plugins/s1-secops-skills/docs/remote-security.md).
+Docker Scout, 2026-12-24 (image 1.7.8): 124 packages, 0 critical, 0 high, 0 medium, 0 low. Trivy finds no vulnerabilities. Image size: about 315 MB unpacked. The remote security model is in [remote-security.md](../../plugins/s1-secops-skills/docs/remote-security.md).
 
 [`mcp/docker/vex/secops-mcps.openvex.json`](vex/secops-mcps.openvex.json) holds the VEX statements for earlier 1.5.x images; pass it with `docker scout cves --vex-location mcp/docker/vex` or `trivy image --vex mcp/docker/vex/secops-mcps.openvex.json` when scanning those tags.
 
@@ -51,11 +51,11 @@ The dispatcher accepts `s1-secops-mcp` (alias `s1`, the default command), `serve
 
 ```bash
 # stdio: what the host launcher runs for Claude, Copilot CLI, VS Code and AWS Quick
-docker run -i --rm -e S1_SECRETS_STDIN=1 sentinelone/secops-mcps:1.7.7
+docker run -i --rm -e S1_SECRETS_STDIN=1 sentinelone/secops-mcps:1.7.8
 
 # Streamable HTTP on port 8080: remote clients, behind TLS
 docker run --rm -p 127.0.0.1:8080:8080 --env-file secrets.env \
-  -e MCP_AUTH=bearer sentinelone/secops-mcps:1.7.7 serve
+  -e MCP_AUTH=bearer sentinelone/secops-mcps:1.7.8 serve
 ```
 
 `serve` reads its settings from environment variables ([`plugins/s1-secops-skills/docs/remote-configuration.md`](../../plugins/s1-secops-skills/docs/remote-configuration.md)). The cloud kits and the local installers start the container with `serve`.
@@ -118,9 +118,9 @@ The image is published to `sentinelone/secops-mcps`. Tags are semver only, one t
 
 ## Verify before you run
 
-- **Pull by digest, not just by tag.** Tags are immutable, but a digest is the strongest pin: `docker pull sentinelone/secops-mcps@sha256:<digest>`. Find the digest with `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.7`.
-- **Check where it came from.** The image labels record the source repository and commit: `docker inspect --format '{{json .Config.Labels}}' sentinelone/secops-mcps:1.7.7` (see `org.opencontainers.image.source` and `org.opencontainers.image.revision`).
-- **Inspect the provenance and SBOM** attached to the index: `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.7 --format '{{ json .Provenance }}'` and `--format '{{ json .SBOM }}'`. Images published before this was enabled do not carry them.
+- **Pull by digest, not just by tag.** Tags are immutable, but a digest is the strongest pin: `docker pull sentinelone/secops-mcps@sha256:<digest>`. Find the digest with `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.8`.
+- **Check where it came from.** The image labels record the source repository and commit: `docker inspect --format '{{json .Config.Labels}}' sentinelone/secops-mcps:1.7.8` (see `org.opencontainers.image.source` and `org.opencontainers.image.revision`).
+- **Inspect the provenance and SBOM** attached to the index: `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.8 --format '{{ json .Provenance }}'` and `--format '{{ json .SBOM }}'`.
 - **Report a problem privately.** See [SECURITY.md](../../SECURITY.md); do not open a public issue for a vulnerability.
 
 ## Pins
@@ -129,7 +129,7 @@ The two base images and the image version are pinned in `mcp/docker/build.sh`. T
 
 | What | Source | Current pin |
 |---|---|---|
-| Image version (`IMAGE_VERSION`) | this repo | `1.7.7` |
+| Image version (`IMAGE_VERSION`) | this repo | `1.7.8` |
 | Runtime base (`PYTHON_IMAGE`) | `cgr.dev/chainguard/python` | pinned by index digest; `build.sh` rejects anything that is not `cgr.dev/chainguard/python*@sha256:...` |
 | Node runtime (`NODE_IMAGE`) | `gcr.io/distroless/nodejs24-debian13` | pinned by index digest; `build.sh` rejects anything that is not `gcr.io/distroless/nodejs24-*@sha256:...`, and the setup step asserts Node major 24 |
 | `s1-secops-mcp` | local `COPY` from this repo | whatever commit you build |
@@ -145,7 +145,7 @@ The package directory can also contain a git-ignored `data/` tree that holds onl
 Because the number does not encode what is inside, verify rather than infer:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.7 versions
+docker run --rm sentinelone/secops-mcps:1.7.8 versions
 ```
 
 `versions.json` records `image_version`, `node`, `python`, the two `base` images, the one entry under `servers`, the `modes` (stdio and `serve`), the `builtin_tools`, and `shell: false`, `npm: false`.
@@ -161,21 +161,21 @@ docker build -f mcp/docker/Dockerfile -t secops-mcps:local .
 # Full smoke suite, both modes; exit code is the failure count. T17 checks the
 # registry manifest: it skips on a local reference (no slash) and fails on a
 # Docker Hub reference that is not pushed yet. Before the push, test a local tag:
-#   docker tag sentinelone/secops-mcps:1.7.7 secops-mcps:1.7.7-local
-mcp/docker/smoke-test.sh secops-mcps:1.7.7-local --expect-version 1.7.7   # T17 skipped
+#   docker tag sentinelone/secops-mcps:1.7.8 secops-mcps:1.7.8-local
+mcp/docker/smoke-test.sh secops-mcps:1.7.8-local --expect-version 1.7.8   # T17 skipped
 # After the push, the registry reference runs T17 too; --platform picks one architecture:
-mcp/docker/smoke-test.sh sentinelone/secops-mcps:1.7.7 --expect-version 1.7.7 --platform linux/arm64
+mcp/docker/smoke-test.sh sentinelone/secops-mcps:1.7.8 --expect-version 1.7.8 --platform linux/arm64
 
 # Or spot-check by hand:
-docker run -i --rm sentinelone/secops-mcps:1.7.7 help      # the server, its modes and built-in tools
-docker run -i --rm sentinelone/secops-mcps:1.7.7 versions
-docker run --rm sentinelone/secops-mcps:1.7.7 notices      # third-party notices and licenses
+docker run -i --rm sentinelone/secops-mcps:1.7.8 help      # the server, its modes and built-in tools
+docker run -i --rm sentinelone/secops-mcps:1.7.8 versions
+docker run --rm sentinelone/secops-mcps:1.7.8 notices      # third-party notices and licenses
 ```
 
 There is no shell to debug with. Run Node instead:
 
 ```bash
-docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.7 \
+docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.8 \
   -e 'console.log(process.version, require("fs").readdirSync("/app/s1-secops-mcp"))'
 ```
 
@@ -196,7 +196,7 @@ The HTTP checks (H), with the container started by `serve` and no tenant:
 
 - H01 and H02: `serve` listens on 8080 and labels the expected version; `/healthz` answers without a key.
 - H03 to H05: `/mcp` refuses a missing or wrong key with 401; `initialize` reports the expected version.
-- H06 to H09: read-only by default; with write on, a read key lists the 42 read tools and a write key lists 76 (every tool except `s1_api_download`), and a write call with the read key is refused.
+- H06 to H09: read-only by default; with write on, a read key lists the read tools and a write key lists every tool except `s1_api_download`, and a write call with the read key is refused. The test stores no threat-intelligence key, so it expects 42 and 76. With a VirusTotal key the counts are 44 and 78, and with both VirusTotal and Shodan keys 46 and 80 ([mcp-tools.md](../../plugins/s1-secops-skills/docs/mcp-tools.md#what-the-remote-edition-changes)).
 - H10 to H12: `skill_script_run` lists every allowlisted script, one runs in the sandbox, and `s1_api_search_endpoints` answers from the bundled API reference.
 - H13 to H15: a body over 1 MiB gets 413; write on with no write keys refuses to start unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`; SIGTERM stops the container within 10 seconds.
 
@@ -206,8 +206,8 @@ The HTTP checks (H), with the container started by `serve` and no tenant:
 - `mcp/docker/build.sh` and the release pipeline build with `--provenance=mode=max --sbom=true`, so a pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists the attestation manifests as an extra `unknown/unknown` platform; pulls ignore it. Build arguments appear in the provenance, which is public, so never pass a secret as a `--build-arg`.
 
 ```bash
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.7 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.7 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.8 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.8 --format '{{ json .Provenance }}'
 ```
 
 ## Push manually

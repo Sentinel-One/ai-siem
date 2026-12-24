@@ -22,7 +22,7 @@ Or install the full plugin (recommended) to get all the SentinelOne SecOps skill
 
 ## Usage
 
-Dashboards are authored as JSON and deployed through the `s1-secops-mcp` MCP server (`sdl_create_dashboard` on first create, then `sdl_put_file` by `udoId` with `expectedVersion`; see `s1-secops-mcp/README.md` in the s1-secops-skills source repo, not shipped in the plugin). The server runs on your machine and reads credentials from environment variables or the OS keychain (`s1-secops-mcp setup`), so it works from a client sandbox too. Use alongside:
+Dashboards are authored as JSON and deployed through the `s1-secops-mcp` MCP server (`sdl_create_dashboard` on first create, then `sdl_put_file` by `udoId` with `expectedVersion`; see the s1-secops-mcp README: `s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped in the plugin). The server runs on your machine and reads credentials from environment variables or the OS keychain (`s1-secops-mcp setup`), so it works from a client sandbox too. Use alongside:
 
 - **`sdl-api`**: config-file addressing rules (udoId, CAS guard) for the deploy
 - **`powerquery`**: to validate and compose the queries inside panels before embedding them (`powerquery_run`)

@@ -43,7 +43,7 @@ The installer also sets up Copilot and the skills on that host. That does no har
 Pull the published image, or build it from the repository:
 
 ```bash
-docker pull sentinelone/secops-mcps:1.7.7
+docker pull sentinelone/secops-mcps:1.7.8
 # or
 docker build -f mcp/docker/Dockerfile -t s1-secops-mcp-http:local .
 ```
@@ -234,6 +234,25 @@ If you turn on `MCP_AUDIT_CLIENT_IP`, the server takes the client address from t
 - **Option B:** pull the new tag or update the copy and build again, then `docker rm -f s1-secops-mcp` and run the same `docker run` command again.
 
 See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio files that change with a release.
+
+## Remove it
+
+Take it down in the reverse order of the setup:
+
+1. **Stop the clients.** Remove the server's URL and key from each client config (`~/.copilot/mcp-config.json`, `.vscode/mcp.json`), and delete or disconnect the Copilot Studio tool or agent that uses it.
+2. **Remove the proxy site.** Delete the `server` block for the server's name from the proxy configuration, reload the proxy, and delete its TLS certificate and key if nothing else uses them. Remove the DNS record for the name.
+3. **Remove the server.**
+   - **Option A:** `mcp/remote/install/install.sh --uninstall` (`mcp\remote\install\install.ps1 -Uninstall` on Windows). It removes the container, the stored credentials, the access key and what the installer set up for Copilot on that host ([remote-install.md](remote-install.md#uninstall)).
+   - **Option B:** remove the container, the network and the secrets file:
+
+     ```bash
+     docker rm -f s1-secops-mcp
+     docker network rm s1mcp
+     sudo rm -r /etc/s1-secops-mcp
+     ```
+
+4. **Remove the image** if you no longer need it: `docker image rm sentinelone/secops-mcps:<tag>`, or `docker image rm s1-secops-mcp-http:local` for a local build.
+5. **Revoke the credentials.** Every access key stops working once the server is gone. Revoke the console API token of the service user in the SentinelOne console, and the AI SIEM Log Write Key if the audit trail used one.
 
 ## License and support
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Deploy the SentinelOne SecOps MCP server to Amazon ECS Fargate behind an Application Load
-# Balancer, with the credentials in AWS Secrets Manager. See deploy/aws/README.md.
+# Balancer, with the credentials in AWS Secrets Manager. See README.md in this folder.
 #
-#   deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <zone-id>
-#   deploy/aws/deploy.sh status | key | down | leftovers
+#   ./deploy.sh up --domain mcp.example.com --hosted-zone-id <zone-id>
+#   ./deploy.sh status | key | down | leftovers
 #
 # Works with bash 3.2 (macOS) and later.
 set -euo pipefail
@@ -128,12 +128,12 @@ stage_build_context() { # <empty folder>
 }
 
 usage() {
+  printf 'Usage: %s <command> [options]\n' "$0"
   cat <<'EOF'
-Usage: deploy/aws/deploy.sh <command> [options]
 
 Commands:
   up          Build and push the image, store the secrets, deploy the stack, print the URL
-  status      Run the four checks from docs/self-hosting-reverse-proxy.md against the URL
+  status      Run the four reverse-proxy checks against the URL (README.md in this folder)
   key         Print the API key, for pasting into a client
   down        Delete everything the kit created
   leftovers   List anything with the kit's name or tag that is still there
@@ -168,7 +168,7 @@ Options:
                             Offer the skill script tools (default on)
   --tool-allowlist LIST     Offer only these tools, comma separated
   --readonly-rootfs | --no-readonly-rootfs
-                            Read-only root filesystem with a /tmp task volume (not tested live)
+                            Read-only root filesystem with a /tmp task volume (default off)
   --log-retention-days N    CloudWatch Logs retention (default 30)
   --audit-siem | --no-audit-siem
                             Send the audit trail to AI SIEM over HEC (default on)
@@ -839,7 +839,7 @@ cmd_up() {
     UPDATE_ROLLBACK_FAILED)
       die "stack $NAME is in UPDATE_ROLLBACK_FAILED. Fix the cause in its events, run 'aws cloudformation continue-update-rollback --stack-name $NAME --region $REGION', wait for UPDATE_ROLLBACK_COMPLETE, then run up again" ;;
     *_IN_PROGRESS) die "stack $NAME is busy ($status). Wait for it to finish, then run up again" ;;
-    *) die "stack $NAME is in $status. Run 'deploy/aws/deploy.sh down' first, then up again" ;;
+    *) die "stack $NAME is in $status. Run '$0 down' first, then up again" ;;
   esac
 
   resolve_settings
@@ -972,7 +972,7 @@ cmd_up() {
       file="$(secret_file bearer "$value")"
       bearer_arn="$(store_secret mcp-bearer-tokens "$file" "API key(s) callers send to $NAME" "$bearer_state")" \
         || die "could not store $(secret_id mcp-bearer-tokens)"
-      note "A new API key is stored in Secrets Manager. Print it with: deploy/aws/deploy.sh key"
+      note "A new API key is stored in Secrets Manager. Print it with: $0 key"
     fi
   fi
 
@@ -1075,8 +1075,8 @@ EOF
   if [ -z "$ZONE_ID" ]; then
     echo "Point $DOMAIN at $lb_dns (CNAME, or an alias record in Route 53) before clients connect."
   fi
-  if [ "$AUTH" = bearer ]; then echo "API key: deploy/aws/deploy.sh key --name $NAME --region $REGION"; fi
-  echo "Checks:  deploy/aws/deploy.sh status --name $NAME --region $REGION"
+  if [ "$AUTH" = bearer ]; then echo "API key: $0 key --name $NAME --region $REGION"; fi
+  echo "Checks:  $0 status --name $NAME --region $REGION"
   if [ "$AUDIT_SIEM" = true ]; then
     echo "Audit:   AI SIEM, dataSource.name='SelfHosted SecOps MCP Audit Logs' (status shows whether records are arriving)"
   else
@@ -1105,7 +1105,7 @@ cmd_key() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# status: the four checks from docs/self-hosting-reverse-proxy.md. The URL is always https.
+# status: the four reverse-proxy checks (README.md, Check it). The URL is always https.
 
 # The audit trail, for information: each running task's latest "audit sink:" line from its own
 # log stream, and the AI SIEM query that proves the records arrive. A Log Write Key minted for

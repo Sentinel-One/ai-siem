@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Image: base unchanged; no critical, high or medium finding in Docker Scout.
 - Release notes: [s1-secops-skills 1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md).
 
+### Added - grades and a Suricata flow sample for the Zeek and Suricata OCSF transforms
+
+- pipelines/community/transform_ocsf: `grade` blocks for `zeek_conn`, `zeek_dns` and `suricata_eve` (in `<transform>.json` and `metadata.yaml`), from the Purple-Pipeline-Parser-Eater harness (no parser config; Orion review not run), and their rows in `GRADES.md`. `suricata_eve/sample_flow.json` adds a flow event next to the alert in `sample.json`.
+
+### Fixed - Corelight conn parser: VLAN tags
+
+- parsers/sentinelone/marketplace-corelight-conn-latest: the outer VLAN tag (`vlan`) now goes to both `src_endpoint.vlan_uid` and `dst_endpoint.vlan_uid`, since it describes the link rather than one endpoint. This matches the `zeek_conn` transform in `pipelines/community/transform_ocsf/`. `inner_vlan` (the inner Q-in-Q tag) moves to `unmapped.inner_vlan`; it was mapped to `src_endpoint.vlan_uid`.
+
 ### Added - community OCSF transforms for Zeek and Suricata
 
 - pipelines/community/transform_ocsf: `zeek_conn` (Network Activity 4001), `zeek_dns` (DNS Activity 4003) and `suricata_eve` (alert to Detection Finding 2004, flow to Network Activity 4001) Lua serializers, OCSF 1.3.0.

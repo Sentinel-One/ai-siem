@@ -162,8 +162,9 @@ test('a client that disconnects mid-proof aborts it, and the temporary rule is d
     assert.ok(await until(() => [...stub.rules.values()].some(r => r.status === 'Activating')));
     call.req.destroy();
     assert.ok(await until(() => stub.rules.size === 0 && stub.deletes.length === 1), 'the rule was deleted after the disconnect');
+    // The server logs the cleanup after it reads the rule back, a moment after the stub sees the delete.
+    assert.ok(await until(() => /deleted temporary rule/.test(s.stderr())), 'the cleanup was logged');
     assert.equal(s.child.exitCode, null, 'the server is still running');
-    assert.match(s.stderr(), /deleted temporary rule/);
   } finally { s.child.kill('SIGKILL'); stub.srv.close(); }
 });
 
@@ -178,7 +179,7 @@ test('two calls with the same request id stay separate: an ambiguous cancel abor
     assert.equal(cancel.status, 202);
     await new Promise(r => setTimeout(r, 1500));
     assert.equal(stub.deletes.length, 0, 'an ambiguous cancel aborts neither call');
-    assert.match(s.stderr(), /Cancellation ignored: 2 running calls share that request id/);
+    assert.ok(await until(() => /Cancellation ignored: 2 running calls share that request id/.test(s.stderr())), 'the ignored cancel was logged');
     s.child.kill('SIGTERM');
     const [ra, rb] = await Promise.all([a.done, b.done]);
     for (const r of [ra, rb]) assert.equal(proofOut(r).outcome, 'ABORTED');

@@ -1,0 +1,76 @@
+# Remote edition of s1-secops-mcp
+
+The remote edition is s1-secops-mcp served over the network, as an MCP Streamable HTTP server, instead of as a local stdio process. It exists for clients that cannot start a local process, Microsoft Copilot Studio above all, and for teams that want one shared, audited server rather than one per laptop.
+
+It is the same server code and the same tools, with an HTTP front end ([`s1-secops-mcp/http/`](../../../mcp/s1-secops-mcp/http)) that adds caller authentication, transport checks, an audit trail and five tools that run the skills' offline scripts.
+
+## How it differs from the stdio server
+
+| | stdio server | Remote edition |
+|---|---|---|
+| How a client reaches it | The client starts it as a local process ([installation.md](installation.md)) | The client calls `https://<host>/mcp` (or `http://127.0.0.1:8080/mcp` locally) |
+| Who it serves | One user, on that user's machine | Any authenticated caller: one user locally, or a team |
+| Caller authentication | None needed: only the local user can start it | Entra ID tokens or access keys, checked on every request |
+| Credentials | Environment variables or the OS keychain | Environment variables, a mounted secrets file, or the cloud's secret store. No keychain |
+| Tools | 77 ([mcp-tools.md](mcp-tools.md)) | The same 77 plus five script tools, 82 in all. No `s1_api_download` and no file-path arguments, because a remote server has no folder of the caller's to write to ([list](mcp-tools.md#remote-edition-skill-and-script-tools)) |
+| Skill scripts | The assistant runs them on the user's machine | The server runs the 50 audited offline scripts in a sandbox, so the client needs no Python |
+| Audit trail | Not built in | One OCSF record per MCP message, on standard output and in AI SIEM, hash-chained ([audit-trail.md](audit-trail.md)) |
+| Image | `sentinelone/secops-mcps:1.7.5` | `sentinelone/secops-mcps:1.7.5-http`, or `:1.7.5-http-reports` with the document libraries for the report scripts |
+| Read-only by default | Yes | Yes |
+
+Both editions talk to the tenant through the same guardrails: the read-only gate, the scope guard for tokens that reach several accounts, the PowerQuery lint, the exclusion of ingest-metering rows and redaction of secrets.
+
+## Security model in brief
+
+- **Two identities.** The caller proves who they are to the server. The server reaches the tenant as the service user that owns its console API token, whoever the caller is. The token's role is therefore the real limit: give it a read-only role, scoped to the accounts or sites the agent should see.
+- **Read-only first.** Write tools are not listed and write calls are refused until an operator sets `S1_READ_ONLY=false`.
+- **No unauthenticated network listener.** The server refuses to start without caller authentication unless it listens on loopback only. Entra ID mode also requires an allowed client id or app role, so tokens from other apps in the directory are refused.
+- **Hardened transport and container.** `Host` and `Origin` allowlists, body and batch limits, a per-caller rate limit; a distroless, non-root image pinned by digest.
+- **Sandboxed scripts.** Only audited offline scripts run, with no network, no credentials and a fresh work folder per run.
+- **Tamper-evident audit.** Records carry no names, e-mail addresses or IP addresses by default, and a hash chain shows a changed, missing or reordered record.
+
+The full model, with its known limits: [remote-security.md](remote-security.md).
+
+## Where to run it
+
+| Route | Use it for | Guide |
+|---|---|---|
+| Local install | One person, with VS Code or the Copilot CLI on the same machine; or a Copilot Studio trial through a dev tunnel | [remote-install.md](remote-install.md) |
+| Behind your own reverse proxy | A VM or host you manage, with your own TLS certificate | [self-hosting-reverse-proxy.md](self-hosting-reverse-proxy.md) |
+| A cloud kit | A team or Copilot Studio in production, on Azure Container Apps, AWS ECS Fargate or Google Cloud Run, with one script | [self-hosting-cloud.md](self-hosting-cloud.md) |
+
+Which Copilot client fits which route: [copilot.md](copilot.md).
+
+## Run it directly
+
+For development, or under your own process manager:
+
+```bash
+cd s1-secops-mcp
+npm ci
+S1_CONSOLE_URL=https://<console>.sentinelone.net S1_CONSOLE_API_TOKEN=<token> \
+  MCP_AUTH=none npm run start:http          # http://127.0.0.1:8080/mcp, loopback only
+node http/index.js --check                  # validate the configuration and exit
+```
+
+Or the image, which listens on `0.0.0.0:8080`:
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 --env-file secrets.env \
+  -e MCP_AUTH=bearer sentinelone/secops-mcps:1.7.5-http
+curl -s http://127.0.0.1:8080/healthz
+```
+
+Here `secrets.env` holds `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN` and `MCP_BEARER_TOKENS` (a key of at least 32 characters). To build the images yourself, use `docker build -f docker/Dockerfile.http [--target reports] .`, or `EDITION=http`, `http-reports` or `all` with [`docker/build.sh`](../../../mcp/docker/build.sh).
+
+## Reference
+
+| Page | What it covers |
+|---|---|
+| [remote-configuration.md](remote-configuration.md) | Every environment variable, the image variants and build arguments, and the endpoints |
+| [remote-security.md](remote-security.md) | The security layers, the script sandbox, logging, write access and known limits |
+| [audit-trail.md](audit-trail.md) | What each audit record holds, how it reaches AI SIEM, queries, and the hash-chain verifier |
+| [remote-limits.md](remote-limits.md) | Where Copilot through the remote edition works differently from Claude, and what to do about it |
+| [mcp-tools.md](mcp-tools.md#remote-edition-skill-and-script-tools) | The five remote-edition tools and their inputs |
+| [upgrading.md](upgrading.md#remote-edition) | Upgrading a local install, a cloud deployment and the Copilot Studio agent |
+| [testing.md](testing.md#remote-edition) | Tests, the script allowlist and local HTTPS for development |

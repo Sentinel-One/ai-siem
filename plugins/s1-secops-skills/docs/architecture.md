@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the four orchestrator skills (`sdl-solutions`, `soc-investigator`, `threat-hunter` and `detection-lab`), the primitive Claude skills, and the MCP server that reaches the live APIs.
+This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the four orchestrator skills (`sdl-solutions`, `soc-investigator`, `threat-hunter` and `detection-lab`), the primitive skills, and the MCP server that reaches the live APIs.
 
 ---
 
@@ -25,7 +25,7 @@ flowchart TD
         HUNT -->|a proven hunt becomes a rule| LAB
     end
 
-    subgraph PRIM["Primitive skills (SKILL.md): procedural knowledge Claude reads when a request triggers them"]
+    subgraph PRIM["Primitive skills (SKILL.md): procedural knowledge the assistant reads when a request triggers them"]
         PQ["<b>powerquery</b><br/>PowerQuery authoring and execution"]
         DASH["<b>sdl-dashboard</b><br/>Dashboard JSON authoring and deployment"]
         PARSER["<b>sdl-log-parser</b><br/>Parser authoring and validation"]
@@ -61,7 +61,7 @@ flowchart TD
 - Alert classification rules (no CRITICAL verdict without independent threat intel confirmation)
 - Anomaly detection checklist (frequency, timing, geolocation, privilege, chain anomalies)
 
-`s1-secops-mcp` exposes `CLAUDE.md` as an MCP resource (`sentinelone://soc-context`) and prompt (`soc_analyst`). Claude reads it at session start. The file lives in `s1-secops-skills/CLAUDE.md`; editing it and restarting the MCP server immediately changes Claude's operating behaviour.
+`s1-secops-mcp` exposes `CLAUDE.md` as an MCP resource (`sentinelone://soc-context`) and prompt (`soc_analyst`). The assistant reads it at session start. The file lives in `s1-secops-skills/CLAUDE.md`; editing it and restarting the MCP server immediately changes the assistant's operating behaviour.
 
 ### s1-secops-mcp
 
@@ -108,14 +108,14 @@ Any other MCP server runs next to s1-secops-mcp as its own entry in the client, 
 
 ### Skills (SKILL.md files)
 
-Each skill folder contains a `SKILL.md` that Claude reads when a relevant request triggers the skill. SKILL.md files encode:
+Each skill folder contains a `SKILL.md` that the assistant reads when a relevant request triggers the skill. SKILL.md files encode:
 
 - API endpoint paths and required field schemas (confirmed against live API, not just swagger)
 - Non-obvious requirements and exact field names, confirmed by testing
 - MCP tool guidance (which tool to use for which operation); the MCP tools are the primary path
 - Host-only Python script reference for Claude Code or terminal use, where the scripts read the same environment variables or keychain entries
 
-The skills are read-only procedural knowledge. They do not execute API calls directly when loaded: they instruct Claude on *how* to use the MCP tools (and, on the host, the scripts) to execute operations correctly.
+The skills are read-only procedural knowledge. They do not execute API calls directly when loaded: they instruct the assistant on *how* to use the MCP tools (and, on the host, the scripts) to execute operations correctly.
 
 `sdl-solutions` is the umbrella skill in this layer: for a request to deploy one of the 16 packaged solutions ([list](./solutions/README.md)) it runs first, collects parameters, previews, and orchestrates the primitive skills in dependency order, instead of each skill being invoked independently.
 
@@ -169,36 +169,36 @@ The Cowork sandbox runs API calls through a proxy that blocks outbound HTTPS to 
 ```mermaid
 sequenceDiagram
     actor User
-    participant Claude
+    participant AI as AI assistant
     participant MCP as s1-secops-mcp
 
-    User->>Claude: "Investigate alert abc-123"
-    Note over Claude: reads CLAUDE.md instructions for investigation protocol
-    Claude->>MCP: uam_get_alert(abc-123)
-    MCP-->>Claude: alert details, notes, history
-    Claude->>MCP: s1_api_get(/agents, uuid)
-    MCP-->>Claude: asset context
-    Claude->>MCP: s1_api_get(/threats, filter=alert)
-    MCP-->>Claude: threat context
+    User->>AI: "Investigate alert abc-123"
+    Note over AI: reads CLAUDE.md instructions for investigation protocol
+    AI->>MCP: uam_get_alert(abc-123)
+    MCP-->>AI: alert details, notes, history
+    AI->>MCP: s1_api_get(/agents, uuid)
+    MCP-->>AI: asset context
+    AI->>MCP: s1_api_get(/threats, filter=alert)
+    MCP-->>AI: threat context
 
-    Note over Claude: reads powerquery SKILL.md, writes hunt query
-    Claude->>MCP: powerquery_enumerate_sources
-    MCP-->>Claude: confirm data sources present
-    Claude->>MCP: purple_ai_query(question) (optional)
-    MCP-->>Claude: suggested PowerQuery
-    Claude->>MCP: powerquery_run(hunt_query)
-    MCP-->>Claude: corroborating telemetry
+    Note over AI: reads powerquery SKILL.md, writes hunt query
+    AI->>MCP: powerquery_enumerate_sources
+    MCP-->>AI: confirm data sources present
+    AI->>MCP: purple_ai_query(question) (optional)
+    MCP-->>AI: suggested PowerQuery
+    AI->>MCP: powerquery_run(hunt_query)
+    MCP-->>AI: corroborating telemetry
 
-    Note over Claude: IOC extracted from telemetry
-    Claude->>MCP: ti_vt_lookup(hash)
-    MCP-->>Claude: multi-engine verdict
-    Claude->>MCP: ti_vt_relationship(ip, related_threat_actors)
-    MCP-->>Claude: attribution
-    Claude->>MCP: ti_shodan_host(ip)
-    MCP-->>Claude: exposed ports, services, host CVEs
+    Note over AI: IOC extracted from telemetry
+    AI->>MCP: ti_vt_lookup(hash)
+    MCP-->>AI: multi-engine verdict
+    AI->>MCP: ti_vt_relationship(ip, related_threat_actors)
+    MCP-->>AI: attribution
+    AI->>MCP: ti_shodan_host(ip)
+    MCP-->>AI: exposed ports, services, host CVEs
     Note over MCP: or your org's approved threat-intel MCP,<br/>connected next to s1-secops-mcp
 
-    Note over Claude: generates SOC report (.docx) with verdict,<br/>MITRE mapping, IOC table, and recommendations
+    Note over AI: generates SOC report (.docx) with verdict,<br/>MITRE mapping, IOC table, and recommendations
 ```
 
 ---

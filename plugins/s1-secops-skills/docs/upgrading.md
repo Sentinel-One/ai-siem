@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.4`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.3 to 1.7.4](#173-to-174-plugin-1414).
+`-Image`). The current release is image `1.7.5`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.4 to 1.7.5](#174-to-175-plugin-1414).
 
-- [1.7.3 to 1.7.4 (plugin 1.4.14)](#173-to-174-plugin-1414) (current release: image `1.7.4`, s1-secops-mcp `1.7.4`, plugin `1.4.14`)
+- [1.7.4 to 1.7.5 (plugin 1.4.14)](#174-to-175-plugin-1414) (current release: image `1.7.5`, s1-secops-mcp `1.7.5`, plugin `1.4.14`)
+- [1.7.3 to 1.7.4 (plugin 1.4.14)](#173-to-174-plugin-1414)
 - [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413)
 - [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413)
 - [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412)
@@ -37,7 +38,39 @@ sections in between for what changed, then follow [1.7.3 to 1.7.4](#173-to-174-p
 - [1.5.0, 1.5.1 or 1.5.2 to 1.5.3](#150-151-or-152-to-153)
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
+- [Remote edition](#remote-edition)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.4 to 1.7.5 (plugin 1.4.14)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.5 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.5` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Plugin:** stays at `1.4.14`; nothing to install.
+3. **Quit and reopen** your MCP client.
+
+The local (stdio) server has the same 77 tools and the same behaviour as 1.7.4.
+
+**What you get:**
+
+- **Remote edition.** The same tools over Streamable HTTP for clients that connect over the network,
+  such as Microsoft Copilot Studio and VS Code: images `1.7.5-http` and `1.7.5-http-reports`, bearer
+  or Microsoft Entra ID sign-in, read-only by default, a write tier for named callers, and an audit
+  trail to the Data Lake ([remote-server.md](./remote-server.md)).
+- **Self-hosting.** Deploy kits for AWS, Azure and Google Cloud, local installers for macOS and
+  Windows, and a reverse proxy guide ([self-hosting-cloud.md](./self-hosting-cloud.md),
+  [remote-install.md](./remote-install.md),
+  [self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md)).
+- **Client guides** for Copilot Studio, VS Code, GitHub Copilot and AWS Quick
+  ([copilot.md](./copilot.md), [aws-quick.md](./aws-quick.md)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.5 versions` shows `image_version` `1.7.5`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.5`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.5`.
 
 ---
 
@@ -48,7 +81,7 @@ sections in between for what changed, then follow [1.7.3 to 1.7.4](#173-to-174-p
 1. **Point the launcher at the 1.7.4 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
    install --image sentinelone/secops-mcps:1.7.4` (Windows `-Image`). To use the server from GitHub
    Copilot CLI, VS Code or AWS Quick instead, add `--copilot`, `--vscode` or `--quick`
-   ([installation.md](./installation.md#other-clients-github-copilot-and-aws-quick)).
+   ([installation.md](./installation.md#microsoft-copilot-and-aws-quick)).
 2. **Install plugin `1.4.14`** from this release (Cowork → Customize → Browse plugins →
    upload → **Replace**).
 3. **Quit and reopen** your MCP client.
@@ -1241,6 +1274,38 @@ Delete those lines. Nothing replaces them; the client uses the console token for
 Per-MCP logs: `~/Library/Logs/Claude/mcp-server-<name>.log` on macOS; on Windows, the `logs` folder next to the config Claude Desktop reads (for an MSIX install, `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\logs\`).
 
 ---
+
+## Remote edition
+
+The remote (HTTP) edition ([remote-server.md](./remote-server.md)) upgrades in one step that covers the server and the skills, and keeps your settings: the console URL and token, the access key, the port, read-only or write mode, and the public URL.
+
+**Local install.** Update your copy of the repository, or leave a clone as it is (the upgrade pulls it), then double-click `remote/Upgrade-macOS.command` or `remote/Upgrade-Windows.cmd`, or run:
+
+```bash
+remote/install/install.sh --upgrade
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File remote\install\install.ps1 -Upgrade
+```
+
+The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the image, restarts the server in the same mode, replaces the 10 skills in `~/.copilot/skills` and the `sentinelone-soc` agent, prints the version and lists the Copilot Studio files that changed. A copy made by the one-command install updates when you run that command again. Then quit VS Code completely and open it again, so it reads the new skills and tool list.
+
+**Cloud kits.** From a checkout of the new version, run the same `up` command you deployed with (`deploy/azure/deploy.sh up`, `deploy/aws/deploy.sh up` or `deploy/gcp/deploy.sh up`), with the same `--name` and, on Google Cloud, the same `--project`. It builds and deploys the new image and keeps your other settings ([self-hosting-cloud.md](./self-hosting-cloud.md)).
+
+**Your own reverse proxy.** Pull the new `sentinelone/secops-mcps:<version>-http` tag or rebuild from [`docker/Dockerfile.http`](../../../mcp/docker/Dockerfile.http), then recreate the container with the same settings ([self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md#upgrade)).
+
+**Copilot Studio.** The server URL and access key stay the same, so the connection keeps working; a dev tunnel keeps its URL until it expires. Copilot Studio keeps its own copies of the agent instructions, the skills and the knowledge file, from `s1-secops-skills-plugin/dist/copilot/studio/`. A local upgrade names the ones that changed, and those to remove; for a cloud or proxy deployment, compare that folder between the old and new versions. Update each in the agent on the **Build** tab:
+
+| Changed file | What to do |
+|---|---|
+| `studio/skills/<skill>.zip` | Under **Skills**, select the skill, choose **...** then **Replace**, and pick the new zip |
+| `studio/agent-instructions.md` | Replace all the text under **Instructions** with the new file, or choose **Upload** and pick it |
+| `studio/knowledge/00-soc-analyst-operating-guide.md` | Under **Knowledge**, remove the file, then add the new one with **+** |
+
+Keep only the knowledge files that `studio/knowledge/` holds. Save the agent, and publish it again if others use it. When the tool list changes, Copilot Studio shows the new list within a day; to see it at once, create a new connection ([Refresh the tool list](./copilot-studio.md#refresh-the-tool-list)).
+
+**Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
 
 ## Rolling back
 

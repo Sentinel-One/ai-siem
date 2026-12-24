@@ -6,7 +6,7 @@ evidence that shows why the rule is right. The idea can be a behaviour described
 hunt query, a rule from detections.ai, Sigma or another library, an SDL monitor to migrate, or an
 existing rule that fires too often.
 
-This page is for people deciding whether to use it and how. The procedure Claude follows is
+This page is for people deciding whether to use it and how. The procedure the assistant follows is
 `detection-lab/SKILL.md`; the details are in `detection-lab/references/`. For community content
 from detections.ai, see [detections.ai to SentinelOne](detections-ai.md).
 
@@ -47,7 +47,7 @@ ship.
 
 ## Principles
 
-1. **AI proposes, evidence decides.** Claude writes the logic, the ATT&CK mapping and the benign
+1. **AI proposes, evidence decides.** The assistant writes the logic, the ATT&CK mapping and the benign
    twins. Scripts count, lint, classify and score. A claim is reported as done only with the query
    id, tool output or alert id behind it.
 2. **Discover, never assume, field names.** Every field a rule reads is read off the tenant's schema
@@ -72,7 +72,7 @@ ship.
 
 ```mermaid
 flowchart LR
-    U["Detection engineer"] --> C["Claude<br/>with the detection-lab skill"]
+    U["Detection engineer"] --> C["AI assistant<br/>with the detection-lab skill"]
 
     subgraph Skill["detection-lab skill"]
         direction TB
@@ -125,9 +125,9 @@ Three design choices hold this together:
 
 - **Scripts never touch the network.** Every script under `scripts/` is offline: it reads JSON and
   writes JSON. When a step needs the tenant, the script prints the exact queries or API calls, and
-  Claude runs them through s1-secops-mcp. That keeps every tenant call visible, subject to the MCP
+  the assistant runs them through s1-secops-mcp. That keeps every tenant call visible, subject to the MCP
   server's read-only mode and scope guard, and keeps credentials out of the skill.
-- **Judgment and arithmetic are split.** Claude does the parts that need reasoning: attacker intent,
+- **Judgment and arithmetic are split.** The assistant does the parts that need reasoning: attacker intent,
   logic, false positives, verdicts. Scripts do the parts that must be repeatable: field gates, lint,
   rule-type classification, payloads, seeded events, timing and scoring.
 - **Evidence is kept and reused.** What a stage proved (a source profile, a field check, a Diff, a
@@ -189,7 +189,7 @@ The alert proof is what sets Detection Lab apart. It runs on a test account or s
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as Claude and scripts
+    participant C as AI assistant and scripts
     participant M as s1-secops-mcp
     participant T as Test account
     participant A as UAM

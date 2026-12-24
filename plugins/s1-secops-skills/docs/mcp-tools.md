@@ -378,6 +378,27 @@ Resolve up to 25 `hostnames` to IP addresses, or reverse-resolve up to 25 `ips` 
 
 ---
 
+## Remote edition: skill and script tools
+
+The remote (HTTP) edition of s1-secops-mcp ([remote-server.md](./remote-server.md)) registers the 77 tools above plus five of its own, 82 in all. It does not offer `s1_api_download`, and it removes the file-path arguments (`outputFile`, `outputDir`, `inputFile`, `repoDir`, `deploymentsFile`, the `case_files` upload path) from the schemas, because a remote server has no folder of the caller's to write to. The five run the skills' offline Python scripts on the server, so a client with no Python, such as Copilot Studio, still gets what the scripts do. Each runs in the script sandbox described in [remote-security.md](./remote-security.md#skill-script-sandbox): no network, no credentials, no tenant access, and a fresh work folder per run. They are offered in read-only mode, and `MCP_SKILL_SCRIPTS=false` removes them ([remote-configuration.md](./remote-configuration.md#skill-scripts)). The stdio server does not list them, because there the skills run their scripts directly.
+
+**`skill_script_run`** [Read]
+Runs one of the 50 allowlisted offline skill scripts, the way the skill instructions describe. `script` is the script id, such as `detection-lab/dl_classify.py` or `threat-hunter/cve_rank.py`, or `list` to list every id with what it does. `args` is the command-line argument list (add `--help` to see a script's usage). `files` places input files in the work folder: each has a relative `name`, its `content`, and an optional `encoding` (`utf-8` by default, or `base64` for binary files); refer to them by name in `args`. `timeoutSeconds` sets the time limit (default 60, at most 300). Files the script writes come back in the result: images as images, text as text, anything else as a base64 resource. Fetch tenant data with the other tools first and pass it in as files.
+
+**`s1_api_search_endpoints`** [Read]
+Searches the bundled Management Console REST API spec for operations, through `mgmt-console-api/scripts/search_endpoints.py`. Filters: `query` (keywords, such as `isolate agent`), `tag` (an exact API tag, such as `Threats`), `method` (`GET`, `POST`, `PUT`, `PATCH` or `DELETE`), `path` (a substring of the endpoint path), `param` (a substring of a query or path parameter name) and `field` (a substring of a request-body field path). `limit` caps the results (default 30, at most 100). Returns each match's method, path and summary. Use it to find the endpoint before an `s1_api_*` call.
+
+**`s1_api_describe_endpoint`** [Read]
+Describes one operation from the bundled API spec, through `mgmt-console-api/scripts/describe_endpoint.py`: its parameters, request body fields and response. Takes `method` (`GET`, `POST`, `PUT`, `PATCH` or `DELETE`) and `path`, such as `/web/api/v2.1/agents/actions/disconnect`. Use it to build a correct `s1_api_*` call after `s1_api_search_endpoints` found the endpoint.
+
+**`ha_find_action`** [Read]
+Searches the bundled Hyperautomation action library for the actions a workflow needs, through `hyperautomation/scripts/find_action.py`, and returns each action's integration, action id, URL and payload. `terms` is a list of words that must all appear, such as `["create", "ticket"]`. `integration` limits the search to integrations whose name, product key or id contains the value. `actionId` looks up one action by its public action id. `templates: true` searches the marketplace workflow templates instead, and `listIntegrations: true` lists the integrations. `limit` caps the results (default 20, `0` for all, at most 200).
+
+**`sdl_dashboard_check`** [Read]
+Checks dashboard JSON for panel definitions known to render blank, time out or error, through `sdl-dashboard/scripts/panel_safety_check.py`, and returns each finding with its rule id and the fix. `dashboard` is the dashboard JSON as text. `siteId` names the site the dashboard is deployed to and turns on the check that every query is site-scoped; `allowAccountScopeQueries: true` accepts account-wide queries on a site dashboard, for when that is intended. `ignore` takes comma-separated rule ids to skip. It runs the static checks only; `sdl_dashboard_validate` also replays the panel queries on the tenant.
+
+---
+
 ## Which tool to use for what
 
 | Task | Tool |

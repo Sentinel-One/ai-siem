@@ -289,7 +289,7 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.4` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.5` runs 33 checks against the distroless image. It has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among them:
   - T04 to T06: no shell, no npm, no package manager, Python or git in the image;
   - T12 and T13: `tools/list` returns 73 tools with no threat-intel keys and 77 with both keys;
   - T22: retired server names exit 78 with the update instruction;
@@ -299,6 +299,52 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
   - T35 and T36: the notices and the AGPL LICENSE ship in the image.
 
   The full list is in [`docker/README.md`](../../../mcp/docker/README.md#build-locally).
+
+
+### Remote edition
+
+The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested offline, with no tenant, as part of `npm test` (`s1-secops-mcp/tests/http/`). Python 3.10 or later is needed for the skill script tests.
+
+- **`http.test.mjs`:** Entra ID token validation with a locally generated key, and the 503 when the identity provider is down; the access key; protocol negotiation; body, host, origin and rate limits, including batches; the remote file policy (no `s1_api_download`, no file-path arguments); the Copilot Studio schema rules; the entry point starting and logging its start-up summary.
+- **`scripts.test.mjs`:** the script allowlist matches the skills, every allowed script starts in the sandbox, and the sandbox refuses network, programs, native code, secret files and writes outside its work folder. The report scripts are tested only when the document libraries are installed.
+- **`audit.test.mjs`, `audit-hec.test.mjs`, `audit-verify.test.mjs`:** the audit records, delivery to AI SIEM over HEC with retries, the queue and fail modes, and the hash-chain verifier.
+- **`docs-sync-1.7.4.test.mjs`:** every remote-edition tool has its own entry in [mcp-tools.md](./mcp-tools.md#remote-edition-skill-and-script-tools), with every argument described.
+
+**Script allowlist.** [`s1-secops-mcp/scripts/audit_scripts.py`](../../../mcp/s1-secops-mcp/scripts/audit_scripts.py) reads the imports and calls of every skill script and writes the allowlist the server runs from:
+
+```bash
+cd s1-secops-mcp
+python3 scripts/audit_scripts.py                    # the report, script by script
+python3 scripts/audit_scripts.py --write-allowlist  # regenerate http/script-allowlist.json
+npm run check:allowlist                             # fail if it is out of date
+```
+
+Run `--write-allowlist` after a skills change and review the diff: a script that gains network or native-code use drops out of the list, and a new offline script is added. The typed tools in `http/lib/skill-tools.js` are listed only when their script is in the allowlist.
+
+**Configuration check.** `node s1-secops-mcp/http/index.js --check` validates the environment and exits without listening.
+
+**Local HTTPS.** [`remote/dev/local-https.sh`](../../../mcp/remote/dev/local-https.sh) serves `https://localhost:8443/mcp` with a self-signed certificate, created once in `remote/dev/certs/` (ignored by git). Authentication is off, which the server allows only on loopback. Credentials come from the environment, or from the OS keychain with `node s1-secops-mcp/index.js exec -- remote/dev/local-https.sh`. The script allows the MCP Inspector's origin, `http://localhost:6274`:
+
+```bash
+NODE_EXTRA_CA_CERTS=remote/dev/certs/localhost.crt npx @modelcontextprotocol/inspector --cli https://localhost:8443/mcp --transport http --method tools/list
+NODE_EXTRA_CA_CERTS=remote/dev/certs/localhost.crt npx @modelcontextprotocol/inspector --cli https://localhost:8443/mcp --transport http --method tools/call --tool-name asset_inventory_counts
+```
+
+For the browser UI, start `npx @modelcontextprotocol/inspector` with the same `NODE_EXTRA_CA_CERTS`, choose transport **Streamable HTTP** and enter the URL.
+
+**Images.**
+
+```bash
+docker build -f docker/Dockerfile.http -t s1-secops-mcp-http:local .
+docker build -f docker/Dockerfile.http --target reports -t s1-secops-mcp-http:local-reports .
+EDITION=all docker/build.sh                         # stdio, http and http-reports, tagged for publishing
+```
+
+The build fails if a server module does not load, if `--check` fails or if a skill script cannot run, and the `reports` build fails if the document libraries do not load. To update the report libraries, edit `docker/reports-requirements.in` and regenerate the hash-locked file:
+
+```bash
+uv pip compile docker/reports-requirements.in --universal --generate-hashes --python-version 3.13 -o docker/reports-requirements.txt
+```
 
 ---
 

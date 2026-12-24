@@ -1,6 +1,6 @@
 # Example prompts
 
-These are real questions you can ask. Claude will pick the right skill automatically.
+These are real questions you can ask. The assistant picks the right skill automatically.
 
 **Keep them short.** The skills carry the constraints, so you do not have to. You never need to write "put the predicate in `where (...)`", "`now()` is nanoseconds", "use chained group not `estimate_distinct`", or "validate before deploying". Those are defaults. If you find yourself typing a constraint into a prompt, that is a gap in the skill, not a habit worth keeping, so raise it.
 

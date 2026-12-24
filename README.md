@@ -36,7 +36,7 @@ ai-siem/                # AI SIEM core structure (400+ components)
   │   ├── community/   # 153 community parsers (*.conf + metadata)
   │   └── sentinelone/ # 18 official marketplace parsers (*.conf + metadata)
   ├── workflows/       # Automated playbooks and responses (25+ workflows with metadata)
-  ├── plugins/         # Claude plugins (skills bundled for Cowork / Claude Code)
+  ├── plugins/         # Agent skills plugins (Claude, Microsoft Copilot and AWS Quick builds)
   │   └── s1-secops-skills/  # 10 SentinelOne SecOps skills + built .plugin/.skill bundles
   └── mcp/             # SentinelOne MCP server (Node.js) + container build
 ```
@@ -187,17 +187,19 @@ See [`workflows/community/README.md`](workflows/community/README.md) for the ful
 
 ## SentinelOne SecOps skills
 
-Orchestrate the entire SentinelOne platform in natural language. Ten Claude skills and the
+Orchestrate the entire SentinelOne platform in natural language. Ten agent skills and the
 `s1-secops-mcp` server, bundled in [`plugins/s1-secops-skills/`](plugins/s1-secops-skills/README.md)
-for Cowork and Claude Code, give Claude the console, the Singularity Data Lake, Hyperautomation,
-Purple AI and threat intelligence. Ask in plain English and Claude investigates alerts, hunts
-threats, writes detections, builds dashboards and parsers, and automates response on your tenant.
+for Claude, Microsoft Copilot and AWS Quick, give your AI assistant the console, the Singularity
+Data Lake, Hyperautomation, Purple AI and threat intelligence. Ask in plain English and it
+investigates alerts, hunts threats, writes detections, builds dashboards and parsers, and automates
+response on your tenant.
 
-- **Start here:** [plugin README](plugins/s1-secops-skills/README.md#quick-start) for what it does and the quick start.
+- **Start here:** [plugin README](plugins/s1-secops-skills/README.md#quick-start) for what it does, and [supported clients](plugins/s1-secops-skills/docs/clients.md) for a quick start in each client.
 - **What's included:** [the ten skills](plugins/s1-secops-skills/docs/skills.md), [sixteen packaged solutions](plugins/s1-secops-skills/docs/solutions/README.md) and [example prompts](plugins/s1-secops-skills/docs/example-prompts.md).
 - **Install and upgrade:** [installation guide](plugins/s1-secops-skills/docs/installation.md) and [upgrading](plugins/s1-secops-skills/docs/upgrading.md).
+- **Other clients and self-hosting:** [GitHub Copilot, VS Code and Copilot Studio](plugins/s1-secops-skills/docs/copilot.md), [AWS Quick](plugins/s1-secops-skills/docs/aws-quick.md), and the [remote edition](plugins/s1-secops-skills/docs/remote-server.md) with [deploy kits for AWS, Azure and Google Cloud](plugins/s1-secops-skills/docs/self-hosting-cloud.md).
 
-**Current release:** plugin **1.4.14** and Docker image **`sentinelone/secops-mcps:1.7.4`**. What changed: [release notes 1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md).
+**Current release:** plugin **1.4.14** and Docker image **`sentinelone/secops-mcps:1.7.5`** (remote edition: `1.7.5-http`). What changed: [release notes 1.7.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.5.md).
 
 ## Getting help
 Open an issue. Office hours TBD based on requests.

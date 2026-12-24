@@ -13,7 +13,7 @@ The base is `gcr.io/distroless/nodejs24-debian13`, pinned by digest (Node v24.24
 - **Four unused base packages are removed at build time:** `libssl3t64`, `zlib1g`, `libzstd1` and `libgomp1`. The official Node binary compiles in its own OpenSSL and zlib, so nothing loads them, and they carried the base image's only scanner findings. The build step deletes their files and dpkg records, then `__image_verify` proves crypto, TLS and zlib still work and that none of the removed libraries is mapped.
 - **Runs as `nonroot`** (uid/gid 65532, home `/home/nonroot`). Nothing writes inside the container; the server reads its code from `/opt` and speaks JSON-RPC over stdio. Node handles SIGINT and SIGTERM itself, so no init is needed.
 
-Docker Scout, 2026-12-24 (image 1.7.4): 12 packages, 0 critical, 0 high, 0 medium, 7 low, all older disputed glibc entries with no fix. Trivy finds no fixable HIGH or CRITICAL. Image size: 224 MB.
+Docker Scout, 2026-12-24 (image 1.7.5): 12 packages, 0 critical, 0 high, 0 medium, 7 low, all older disputed glibc entries with no fix. Trivy finds no fixable HIGH or CRITICAL. Image size: 225 MB. The remote images (`-http`, `-http-reports`) are built from [`Dockerfile.http`](Dockerfile.http) on Chainguard Python; see [remote-security.md](../../plugins/s1-secops-skills/docs/remote-security.md).
 
 [`docker/vex/secops-mcps.openvex.json`](vex/secops-mcps.openvex.json) holds the VEX statements for earlier 1.5.x images; pass it with `docker scout cves --vex-location docker/vex` or `trivy image --vex docker/vex/secops-mcps.openvex.json` when scanning those tags.
 
@@ -104,9 +104,9 @@ The image is published to `sentinelone/secops-mcps`. Tags are semver only. There
 
 ## Verify before you run
 
-- **Pull by digest, not just by tag.** Tags are immutable, but a digest is the strongest pin: `docker pull sentinelone/secops-mcps@sha256:<digest>`. Find the digest with `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4`.
-- **Check where it came from.** The image labels record the source repository and commit: `docker inspect --format '{{json .Config.Labels}}' sentinelone/secops-mcps:1.7.4` (see `org.opencontainers.image.source` and `org.opencontainers.image.revision`).
-- **Inspect the provenance and SBOM** attached to the index: `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .Provenance }}'` and `--format '{{ json .SBOM }}'`. Images published before this was enabled do not carry them.
+- **Pull by digest, not just by tag.** Tags are immutable, but a digest is the strongest pin: `docker pull sentinelone/secops-mcps@sha256:<digest>`. Find the digest with `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.5`.
+- **Check where it came from.** The image labels record the source repository and commit: `docker inspect --format '{{json .Config.Labels}}' sentinelone/secops-mcps:1.7.5` (see `org.opencontainers.image.source` and `org.opencontainers.image.revision`).
+- **Inspect the provenance and SBOM** attached to the index: `docker buildx imagetools inspect sentinelone/secops-mcps:1.7.5 --format '{{ json .Provenance }}'` and `--format '{{ json .SBOM }}'`. Images published before this was enabled do not carry them.
 - **Report a problem privately.** See [SECURITY.md](../../SECURITY.md); do not open a public issue for a vulnerability.
 
 ## Pins
@@ -115,7 +115,7 @@ Two values are pinned: the image version and the base image digest. Both live in
 
 | What | Source | Current pin |
 |---|---|---|
-| Image version (`IMAGE_VERSION`) | this repo | `1.7.4` |
+| Image version (`IMAGE_VERSION`) | this repo | `1.7.5` |
 | Base image (`BASE_IMAGE`) | `gcr.io/distroless/nodejs24-debian13` | pinned by index digest; `build.sh` rejects anything that is not `gcr.io/distroless/nodejs24-*@sha256:...`, and the setup step asserts Node major 24 |
 | `s1-secops-mcp` | local `COPY` from this repo | whatever commit you build |
 
@@ -131,7 +131,7 @@ The package directory can also contain a git-ignored `data/` tree that holds onl
 Because the number does not encode what is inside, verify rather than infer:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.4 versions
+docker run --rm sentinelone/secops-mcps:1.7.5 versions
 ```
 
 `versions.json` records `image_version`, `node`, `base`, the one entry under `servers`, the `builtin_tools`, the `removed_base_packages`, and `shell: false`, `npm: false`.
@@ -145,21 +145,21 @@ docker/build.sh
 # Full smoke suite, exit code is the failure count. T17 checks the registry
 # manifest: it skips on a local reference (no slash) and fails on a Docker Hub
 # reference that is not pushed yet. Before the push, test a local tag:
-#   docker tag sentinelone/secops-mcps:1.7.4 secops-mcps:1.7.4-local
-docker/smoke-test.sh secops-mcps:1.7.4-local --expect-version 1.7.4   # T17 skipped
+#   docker tag sentinelone/secops-mcps:1.7.5 secops-mcps:1.7.5-local
+docker/smoke-test.sh secops-mcps:1.7.5-local --expect-version 1.7.5   # T17 skipped
 # After the push, the registry reference runs T17 too:
-docker/smoke-test.sh sentinelone/secops-mcps:1.7.4 --expect-version 1.7.4
+docker/smoke-test.sh sentinelone/secops-mcps:1.7.5 --expect-version 1.7.5
 
 # Or spot-check by hand:
-docker run -i --rm sentinelone/secops-mcps:1.7.4 help      # the server and its built-in tools
-docker run -i --rm sentinelone/secops-mcps:1.7.4 versions
-docker run --rm sentinelone/secops-mcps:1.7.4 notices      # third-party notices and licenses
+docker run -i --rm sentinelone/secops-mcps:1.7.5 help      # the server and its built-in tools
+docker run -i --rm sentinelone/secops-mcps:1.7.5 versions
+docker run --rm sentinelone/secops-mcps:1.7.5 notices      # third-party notices and licenses
 ```
 
 There is no shell to debug with. Run Node instead:
 
 ```bash
-docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.4 \
+docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.5 \
   -e 'console.log(process.version, require("fs").readdirSync("/opt/s1-secops-mcp"))'
 ```
 
@@ -181,8 +181,8 @@ What the smoke suite asserts, by group:
 - `docker/build.sh` and the CI workflow build with `--provenance=mode=max --sbom=true`, so a pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists the attestation manifests as an extra `unknown/unknown` platform; pulls ignore it. Build arguments appear in the provenance, which is public, so never pass a secret as a `--build-arg`.
 
 ```bash
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.5 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.5 --format '{{ json .Provenance }}'
 ```
 
 ## Push manually

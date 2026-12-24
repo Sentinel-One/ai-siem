@@ -1,8 +1,8 @@
 # SentinelOne MCP Server
 
-Model Context Protocol server orchestrating the SentinelOne Management Console, Singularity Data Lake, UAM Alert Interface, and Hyperautomation APIs. Pure Node.js, zero required dependencies, stdio transport (Claude Desktop, Cowork, Claude Code, and any client that launches the server as a subprocess).
+Model Context Protocol server orchestrating the SentinelOne Management Console, Singularity Data Lake, UAM Alert Interface, and Hyperautomation APIs. Pure Node.js, zero required dependencies, stdio transport for any client that launches the server as a subprocess: Claude Desktop, Cowork, Claude Code, GitHub Copilot CLI, VS Code and the AWS Quick desktop app.
 
-Each user runs their own instance on their own machine, with their own credentials, which resolve from environment variables and then the OS keychain. There is no credentials file, no HTTP transport, and no shared team server.
+Each user runs their own instance on their own machine, with their own credentials, which resolve from environment variables and then the OS keychain. There is no credentials file. For clients that connect over the network, such as Copilot Studio, the remote edition in [`http/`](./http/) serves the same tools over Streamable HTTP with caller authentication and an audit trail: see [docs/remote-server.md](../../plugins/s1-secops-skills/docs/remote-server.md).
 
 ## What this exposes
 
@@ -124,7 +124,7 @@ Per-tool parameters and usage notes are in **[docs/mcp-tools.md](../../plugins/s
 
 ## Quick install
 
-For the end-user install paths, see the **[installation guide](../../plugins/s1-secops-skills/docs/installation.md)**; every credential value, the keychain model and its limits are in **[docs/credentials.md](../../plugins/s1-secops-skills/docs/credentials.md)**. This section is the MCP-server-specific reference.
+For the end-user install paths, see **[Supported clients](../../plugins/s1-secops-skills/docs/clients.md)** (a quick start per client) and the **[installation guide](../../plugins/s1-secops-skills/docs/installation.md)**; every credential value, the keychain model and its limits are in **[docs/credentials.md](../../plugins/s1-secops-skills/docs/credentials.md)**. This section is the MCP-server-specific reference.
 
 ### A. Docker, through the keychain launcher (recommended)
 

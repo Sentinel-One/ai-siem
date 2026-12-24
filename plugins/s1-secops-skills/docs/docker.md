@@ -7,14 +7,14 @@ This page is the full Docker reference for everything beyond those steps: the la
 One Docker image runs one MCP server, `s1-secops-mcp`, so you only need Docker and the launcher script on the host: no Node, Python, or `uv`. It works on machines where IT policy blocks host-level package installs. Purple AI questions (`purple_ai_query`) and the VirusTotal (`ti_vt_lookup`, `ti_vt_relationship`) and Shodan (`ti_shodan_host`, `ti_shodan_dns`) lookups are built-in tools of that server. The VirusTotal and Shodan tools are listed only when their API keys are stored. Other MCP servers are your choice and install from their official sources: [connect-optional-tools.md](./connect-optional-tools.md).
 
 Image: `sentinelone/secops-mcps`
-Tags: full semver only. `1.7.4` is the current tag; earlier tags stay published. There is no `latest`, no rolling `1` or `1.6`, and no `sha-<short>`: the repository has immutable tags enabled, so a published tag can never be repointed at different bytes. Every install is therefore pinned and reproducible by construction, and an upgrade is something you do deliberately.
+Tags: full semver only. `1.7.5` is the current tag; earlier tags stay published. There is no `latest`, no rolling `1` or `1.6`, and no `sha-<short>`: the repository has immutable tags enabled, so a published tag can never be repointed at different bytes. Every install is therefore pinned and reproducible by construction, and an upgrade is something you do deliberately.
 
 The image is built on a distroless Node 24 base (`gcr.io/distroless/nodejs24-debian13`, pinned by digest). It contains Node and the server code and nothing else: no shell, no package manager, no npm, no Python, and no init. Nothing in the build resolves a package from any registry, because `s1-secops-mcp` has no runtime dependencies. It runs as the unprivileged `nonroot` user (uid 65532). This matters if you are reviewing the supply chain of what runs in your environment.
 
-The image version is its own counter and does not encode the versions inside it: image `1.7.4` bundles s1-secops-mcp 1.7.4. A version tag strictly increases and is never republished, so a pin is stable (for very old tags, see [upgrading.md](./upgrading.md#older-12x--13x-to-14x)). To know what you have, ask the image:
+The image version is its own counter and does not encode the versions inside it: image `1.7.5` bundles s1-secops-mcp 1.7.5. A version tag strictly increases and is never republished, so a pin is stable (for very old tags, see [upgrading.md](./upgrading.md#older-12x--13x-to-14x)). To know what you have, ask the image:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.4 versions
+docker run --rm sentinelone/secops-mcps:1.7.5 versions
 ```
 
 The output includes the image version, the server version, the Node version (`node`), the base image and the list of built-in tools.
@@ -28,6 +28,7 @@ The output includes the image version, the server version, the Node version (`no
 - [Troubleshooting](#troubleshooting)
 - [CLAUDE.md customization](#claudemd-customization)
 - [Upgrading](#upgrading)
+- [Trade-offs vs the Node path](#trade-offs-vs-the-node-path)
 - [Building from source](#building-from-source)
 
 Credential values, the keychain model and its limits: [credentials.md](./credentials.md).
@@ -72,7 +73,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/Sentinel-O
 
 The launcher must live outside `~/Documents`, `~/Desktop` and `~/Downloads` on macOS: privacy protection blocks Claude Desktop's `/bin/sh` from executing a script stored there, and the MCP log shows `/bin/sh: .../s1-secops-mcp-launch.sh: Operation not permitted`. `install` takes care of that; `config` warns when run from one of those folders.
 
-Launcher options go **before** the server name; everything after the server name is passed to the server inside the container. Environment: `S1_MCP_IMAGE` (default image, `sentinelone/secops-mcps:1.7.4`), `S1_PROFILE` (keychain profile, default `default`), `S1_OUTPUT_DIR` (host directory for `outputFile`), `S1_CLAUDE_MD_PATH` (host CLAUDE.md, mounted read-only), `S1_READ_ONLY` (forwarded to the container only when the client config sets it), `S1_KEYCHAIN_TIMEOUT` (keychain call timeout in **seconds**, default 15). The native Node server and the Python clients read `S1_KEYCHAIN_TIMEOUT_MS` (milliseconds, default 15000) instead; the launcher does not read the `_MS` name. The Windows launcher takes `-Image` and `-Profile`, reads `S1_MCP_IMAGE`, `S1_PROFILE`, `S1_OUTPUT_DIR`, `S1_CLAUDE_MD_PATH` and `S1_READ_ONLY`, and supports `setup`, `status`, `versions`, `notices`, `help`, `install`, `config` and the `s1-secops-mcp` server name. Its `install` copies it to `%USERPROFILE%\bin\`, unblocks it, and writes `%APPDATA%\Claude\claude_desktop_config.json` plus, when Claude Desktop is the MSIX package the claude.ai installer ships, the copy that package reads under `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\` (options `-Image`, `-Profile`, `-OutputDir`, `-ClaudeMd`, `-ReadWrite`, `-ConfigPath`). One command, no clone:
+Launcher options go **before** the server name; everything after the server name is passed to the server inside the container. Environment: `S1_MCP_IMAGE` (default image, `sentinelone/secops-mcps:1.7.5`), `S1_PROFILE` (keychain profile, default `default`), `S1_OUTPUT_DIR` (host directory for `outputFile`), `S1_CLAUDE_MD_PATH` (host CLAUDE.md, mounted read-only), `S1_READ_ONLY` (forwarded to the container only when the client config sets it), `S1_KEYCHAIN_TIMEOUT` (keychain call timeout in **seconds**, default 15). The native Node server and the Python clients read `S1_KEYCHAIN_TIMEOUT_MS` (milliseconds, default 15000) instead; the launcher does not read the `_MS` name. The Windows launcher takes `-Image` and `-Profile`, reads `S1_MCP_IMAGE`, `S1_PROFILE`, `S1_OUTPUT_DIR`, `S1_CLAUDE_MD_PATH` and `S1_READ_ONLY`, and supports `setup`, `status`, `versions`, `notices`, `help`, `install`, `config` and the `s1-secops-mcp` server name. Its `install` copies it to `%USERPROFILE%\bin\`, unblocks it, and writes `%APPDATA%\Claude\claude_desktop_config.json` plus, when Claude Desktop is the MSIX package the claude.ai installer ships, the copy that package reads under `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\` (options `-Image`, `-Profile`, `-OutputDir`, `-ClaudeMd`, `-ReadWrite`, `-ConfigPath`). One command, no clone:
 
 ```powershell
 $f = "$env:TEMP\s1-secops-mcp-launch.ps1"; Invoke-WebRequest https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/docker/s1-secops-mcp-launch.ps1 -OutFile $f -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File $f install
@@ -85,7 +86,7 @@ Claude Desktop config, as `install` writes it and `config` prints it (`<home>` i
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.4", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.5", "s1-secops-mcp"] }
   }
 }
 ```
@@ -113,7 +114,7 @@ The command for every install path, accepted values, refused tools, the controls
 Print the third-party notices, licenses and service terms with either command:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.4 notices    # aliases: licenses, license
+docker run --rm sentinelone/secops-mcps:1.7.5 notices    # aliases: licenses, license
 ~/.local/bin/s1-secops-mcp-launch.sh notices             # Windows: s1-secops-mcp-launch.ps1 notices
 ```
 
@@ -122,8 +123,8 @@ In the image, [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) is at `/usr/sh
 Each pushed image carries SLSA provenance and an SPDX SBOM attestation on its index. Docker Hub lists these as an extra `unknown/unknown` platform entry; `docker pull` ignores it. To inspect them:
 
 ```bash
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect sentinelone/secops-mcps:1.7.4 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.5 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect sentinelone/secops-mcps:1.7.5 --format '{{ json .Provenance }}'
 ```
 
 ## Prerequisites
@@ -165,7 +166,7 @@ Claude Desktop writes one log file per MCP server. Watch it while you start a ne
 tail -F ~/Library/Logs/Claude/mcp-server-s1-secops-mcp.log
 ```
 
-Common signatures:
+Common signatures (other clients show the same lines in their own MCP log or connector status; for AWS Quick, see [aws-quick.md](./aws-quick.md#troubleshooting)):
 
 | Log line | Meaning |
 |---|---|
@@ -179,13 +180,15 @@ Common signatures:
 | `ENOENT`, `No such file or directory` or `spawn ... s1-secops-mcp-launch` | The `command` path in the config does not exist, usually a hand-typed `/Users/you/...`. Run `install` again, which writes the real path. |
 | Windows: Settings → Developer shows "No servers added" after the config was edited | Claude Desktop from the claude.ai installer is an MSIX package that reads `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\`, not the `%APPDATA%\Claude\` file that **Edit config** opens. Some builds keep user data in `%LOCALAPPDATA%\Claude-Data\<package id>\` instead. Run `install` again: it writes all three locations. If the servers still do not appear, open **Edit config**, note the path of the file it opens, and run `install -ConfigPath "<that path>"`. |
 | `Unable to find image ... pulling from docker.io` | First-launch pull, normal, takes 30 to 90 s |
-| `denied` or `manifest unknown` from docker.io | Normally a typo in the image name or tag, or a proxy intercepting Docker Hub. The reference must be exactly `sentinelone/secops-mcps:1.7.4`. Check with `docker manifest inspect sentinelone/secops-mcps:1.7.4`. |
+| `denied` or `manifest unknown` from docker.io | Normally a typo in the image name or tag, or a proxy intercepting Docker Hub. The reference must be exactly `sentinelone/secops-mcps:1.7.5`. Check with `docker manifest inspect sentinelone/secops-mcps:1.7.5`. |
 | A tool returns `s1-secops-mcp is in read-only mode (S1_READ_ONLY)` | Expected for any call that changes the tenant. To allow writes, run `install --read-write` (Windows: `-ReadWrite`) and restart Claude Desktop. See [read-only.md](./read-only.md). |
 | `purple-mcp`, `virustotal` or `shodan` shows failed after upgrading | The entry belongs to an older release of the launcher. Run `install` again: it removes the old entries and writes the `s1-secops-mcp` entry. Then restart Claude Desktop. To keep using one of those servers, install it from its official source: [connect-optional-tools.md](./connect-optional-tools.md). |
 | `Threat intel: ... VirusTotal off (no VIRUSTOTAL_API_KEY)` or `Shodan off (no SHODAN_API_KEY)`, and the `ti_vt_*` or `ti_shodan_*` tools are missing | The key is not in the keychain, or the launcher could not read it. Check with `~/.local/bin/s1-secops-mcp-launch.sh status` (or `s1-secops-mcp status`), which shows a stored secret as a length only, then run the launcher's `setup` and restart Claude Desktop. |
 | `Purple AI off (no console token)` | `S1_CONSOLE_URL` or `S1_CONSOLE_API_TOKEN` did not reach the container; `purple_ai_query` needs both. Same check as above. |
 | `outputFile ... refused: no output folder is shared with this container`, or `... is outside the allowed output directories` | Under Docker, run `~/.local/bin/s1-secops-mcp-launch.sh install --output-dir <folder>` (Windows: `-OutputDir`), restart Claude Desktop, and write inside that folder (Windows: under `/output`). `S1_OUTPUT_DIRS` in the client config has no effect under Docker. With the Node server, write inside your home or temp directory, or set `S1_OUTPUT_DIRS`. |
 | `S1 Mgmt API: NOT configured` | s1-secops-mcp boots but no console token reached it; check the keychain entries for `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` and the `S1_PROFILE` in use. |
+| `entrypoint: unknown command '<name>'` | The last argument of the entry is not a command the image knows. It must be `s1-secops-mcp` (the image also accepts `versions`, `notices` and `help`). Run `install` again, or fix the argument by hand. |
+| A tool returns `scope_required` | The token reaches more than one account and the call named none. Name the account or site in the request, or store a default `S1_SCOPE`. See [scope.md](./scope.md). |
 | `OS keychain unavailable` / `secret-tool not found` / D-Bus errors | Linux without an unlocked Secret Service. Unlock the keyring, install libsecret tools, or use environment variables from a secret manager. |
 
 ### 3. Run the MCP container by hand
@@ -193,11 +196,11 @@ Common signatures:
 This bypasses Claude Desktop entirely and confirms the image works. The initialize handshake needs no credentials:
 
 ```bash
-docker run -i --rm --pull=missing sentinelone/secops-mcps:1.7.4 s1-secops-mcp \
+docker run -i --rm --pull=missing sentinelone/secops-mcps:1.7.5 s1-secops-mcp \
   <<< '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0.1"}}}'
 ```
 
-Expected: a single JSON line back on stdout with `serverInfo.name = "s1-secops-mcp-server"` and the bundled MCP version (`1.7.4`). Stderr shows a `Threat intel:` line, a `Tools:` line (69 listed of 73 registered here, because no threat-intel keys were supplied; 71 with a VirusTotal key, 73 with both keys), a `Mode:` line (read-only unless `S1_READ_ONLY=false` was passed) and a `NOT configured` summary per API surface, because no credentials were supplied.
+Expected: a single JSON line back on stdout with `serverInfo.name = "s1-secops-mcp-server"` and the bundled MCP version (`1.7.5`). Stderr shows a `Threat intel:` line, a `Tools:` line (73 listed of 77 registered here, because no threat-intel keys were supplied; 75 with a VirusTotal key, 77 with both keys), a `Mode:` line (read-only unless `S1_READ_ONLY=false` was passed) and a `NOT configured` summary per API surface, because no credentials were supplied.
 
 To test with your real credentials, run the launcher by hand instead of `docker run -e`, so the token never lands on a command line or in `docker inspect`:
 
@@ -211,7 +214,7 @@ Stderr should now show `configured` for each surface whose values are in the key
 The image has no shell, so `docker run --entrypoint sh` does not work. To look inside, run Node instead:
 
 ```bash
-docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.4 -e 'console.log(process.version)'
+docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.5 -e 'console.log(process.version)'
 ```
 
 ### 4. Force a fresh pull
@@ -219,8 +222,8 @@ docker run --rm --entrypoint /nodejs/bin/node sentinelone/secops-mcps:1.7.4 -e '
 If you suspect a corrupted local image:
 
 ```bash
-docker rmi sentinelone/secops-mcps:1.7.4
-docker pull sentinelone/secops-mcps:1.7.4
+docker rmi sentinelone/secops-mcps:1.7.5
+docker pull sentinelone/secops-mcps:1.7.5
 ```
 
 ---
@@ -240,7 +243,7 @@ On Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File $HOME\bin\s1-se
 ```json
 "s1-secops-mcp": {
   "command": "<home>/.local/bin/s1-secops-mcp-launch.sh",
-  "args": ["--image", "sentinelone/secops-mcps:1.7.4", "s1-secops-mcp"],
+  "args": ["--image", "sentinelone/secops-mcps:1.7.5", "s1-secops-mcp"],
   "env": {"S1_CLAUDE_MD_PATH": "<home>/Documents/PrincipalSOCAnalyst/CLAUDE.md"}
 }
 ```
@@ -255,7 +258,7 @@ Confirm the override took effect by reading the `sentinelone://soc-context` reso
 
 Upgrading is deliberate: run the install command again (macOS/Linux one-liner above, or the Windows one) and restart Claude Desktop. It fetches the current launcher, whose default image is the current release, rewrites the `s1-secops-mcp` entry with that tag, removes entries from older releases that ran this launcher, pulls the image, and keeps your credentials. `install` rewrites the `s1-secops-mcp` entry, so pass `--read-write` again if you use write access. To pick a specific tag, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`.
 
-The documented config pins the release you installed (`1.7.4` today), so restarting does **not** move you to a newer image, by design. An immutable tag cannot change underneath you, which is what makes a pin forensically meaningful: the bytes you validated are the bytes you keep running. The trade is that nothing upgrades on its own, so watch the releases rather than expecting a restart to do it.
+The documented config pins the release you installed (`1.7.5` today), so restarting does **not** move you to a newer image, by design. An immutable tag cannot change underneath you, which is what makes a pin forensically meaningful: the bytes you validated are the bytes you keep running. The trade is that nothing upgrades on its own, so watch the releases rather than expecting a restart to do it.
 
 If you are several releases behind, follow the checklist for each step in [upgrading.md](./upgrading.md).
 
@@ -267,6 +270,22 @@ docker image prune -a --filter "until=168h"
 
 ---
 
+## Trade-offs vs the Node path
+
+The same server also runs straight from a checkout with Node ([s1-secops-mcp README, option B](../../../mcp/s1-secops-mcp/README.md#b-node)). Both paths read the same keychain entries, so you can switch between them without storing your credentials again.
+
+| | Docker path (launcher) | Node path |
+|---|---|---|
+| Host dependencies | Docker only | Node 24 or later, plus `@napi-rs/keyring` on Windows |
+| Version | One pinned, immutable image tag | Whatever the checkout holds |
+| Credentials | OS keychain, read on the host by the launcher and passed over stdin | OS keychain, read directly by the server |
+| What runs | Distroless image, no shell, unprivileged `nonroot` user | Your host's Node install, as your user |
+| Upgrade | `install` again, or a new `--image` tag | `git pull` in the checkout |
+| Offline | Works once the image is pulled | Works once the checkout is on disk |
+| Restricted hosts | Suits machines where host package installs are blocked | Needs Node on the host |
+
+---
+
 ## Building from source
 
 The image is built and published by the maintainers; end users never need to build it. This repo carries the exact [`Dockerfile`](../../../mcp/docker/Dockerfile), [`build.sh`](../../../mcp/docker/build.sh) and [`container-entry.mjs`](../../../mcp/docker/container-entry.mjs) used for each release, so the build is reviewable, and every version pin lives in `build.sh`.
@@ -274,7 +293,7 @@ The image is built and published by the maintainers; end users never need to bui
 To confirm what a published image contains, ask the image itself. It reports the repository and commit the server was built from, the Node version and the base packages removed at build time:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.4 versions
+docker run --rm sentinelone/secops-mcps:1.7.5 versions
 ```
 
 The image version and the base image digest are pinned in [`mcp/docker/build.sh`](../../../mcp/docker/build.sh). The release pipeline that publishes the image is maintained outside this repository and keeps its own copy of both pins. The server itself is copied from the working tree, so there is no source pin for it.

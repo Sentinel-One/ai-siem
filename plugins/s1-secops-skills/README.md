@@ -1,13 +1,16 @@
-# SentinelOne AI Analyst: Claude Skills
+# SentinelOne SecOps Skills
 
-Orchestrate the entire SentinelOne platform in natural language. Ten Claude skills and one MCP
-server (`s1-secops-mcp`) give Claude the console, the Singularity Data Lake, Hyperautomation,
-Purple AI and threat intelligence. Ask in plain English and Claude investigates alerts, hunts
-threats, writes detections, builds dashboards and parsers, and automates response on your tenant.
-A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method to every request.
+Orchestrate the entire SentinelOne platform in natural language from Claude, Microsoft Copilot or
+AWS Quick. Ten skills and one MCP server (`s1-secops-mcp`) give your AI assistant the console, the
+Singularity Data Lake, Hyperautomation, Purple AI and threat intelligence. Ask in plain English and
+it investigates alerts, hunts threats, writes detections, builds dashboards and parsers, and
+automates response on your tenant. A Principal SOC Analyst persona, shipped for every client
+(`CLAUDE.md` for Claude, an agent file for Copilot, an operating guide for AWS Quick), brings a
+senior analyst's method to every request.
 
-**Get started:** [Quick start](#quick-start) · [Installation guide](./docs/installation.md) ·
-[Zero to Hero guide](./docs/zero-to-hero.md) · [Upgrading](./docs/upgrading.md)
+**Get started:** [Quick start](#quick-start) · [Supported clients](./docs/clients.md) ·
+[Installation guide](./docs/installation.md) · [Zero to Hero guide](./docs/zero-to-hero.md) ·
+[Upgrading](./docs/upgrading.md)
 
 > **Before you start**
 >
@@ -16,10 +19,10 @@ A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method t
 > - **Read-only by default.** Investigation, hunting and reporting work out of the box. Tools that
 >   change your tenant are refused until you turn on write access, and then they act with your API
 >   token's console permissions. Read [docs/read-only.md](./docs/read-only.md) first.
-> - **Check what Claude tells you.** Verdicts, queries and changes come from an AI model and can be
+> - **Check what the assistant tells you.** Verdicts, queries and changes come from an AI model and can be
 >   wrong. Review them before you act on them or deploy them.
 > - **Your data goes to your AI client.** Tool results, including tenant data, are sent to the
->   Claude client and model you use. Your organisation's AI policy applies.
+>   AI client and model you use. Your organisation's AI policy applies.
 > - **Credentials stay in the OS keychain**, never in a file or an MCP client config. See
 >   [docs/credentials.md](./docs/credentials.md).
 > - **Licence and third-party terms.** AGPL-3.0 ([LICENSE](../../LICENSE)). VirusTotal and Shodan
@@ -30,7 +33,7 @@ A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method t
 
 ## What it does
 
-| Capability | What Claude does | Learn more |
+| Capability | What it does | Learn more |
 |---|---|---|
 | **Investigate alerts** | Works an alert or case to a verdict: context, threat-intel enrichment of every indicator, cross-source correlation, MITRE ATT&CK mapping, and a report for SOC leaders | [soc-investigator](./docs/skills.md#soc-investigator) |
 | **Hunt with no alert** | Hunts every ATT&CK tactic across every connected source, plus the tenant's own exploited and KEV-listed CVEs, and reports only what is new | [docs/threat-hunter.md](./docs/threat-hunter.md) |
@@ -59,28 +62,37 @@ A Principal SOC Analyst persona (`CLAUDE.md`) brings a senior analyst's method t
 
 ## How it works
 
-`CLAUDE.md` sets the analyst persona and decides what to do. The skills carry confirmed API
-behaviour and field schemas, so Claude does not guess. The `s1-secops-mcp` server runs on your
-machine, reads credentials from the OS keychain and calls the SentinelOne APIs, with built-in
-Purple AI, VirusTotal and Shodan tools. Claude chains them in one conversation, so Purple AI works
-alongside enrichment, cross-source correlation and response. Details:
+The persona sets the analyst method and decides what to do. The skills carry confirmed API
+behaviour and field schemas, so the assistant does not guess. The `s1-secops-mcp` server runs on
+your machine, reads credentials from the OS keychain and calls the SentinelOne APIs, with built-in
+Purple AI, VirusTotal and Shodan tools. The assistant chains them in one conversation, so Purple AI
+works alongside enrichment, cross-source correlation and response. Details:
 [docs/architecture.md](./docs/architecture.md).
 
 ## Quick start
 
-1. **Install the MCP server.** Install Docker, then run the one-line installer for your OS. It adds
-   `s1-secops-mcp` to Claude Desktop, pulls the image and stores your credentials in the OS
-   keychain. Restart Claude Desktop
-   ([Steps 1 and 2](./docs/installation.md#step-1-install-the-launcher-and-store-credentials)).
-2. **Install the skills.** Upload the plugin in Claude Desktop
-   ([Step 3](./docs/installation.md#step-3-install-the-plugin)).
-3. **Create the project and verify.** Create the `PrincipalSOCAnalyst` project and run the smoke
-   test ([Steps 4 and 5](./docs/installation.md#step-4-create-the-cowork-project)).
-4. **Optional: turn on write access** so Claude can deploy content and triage alerts. Run `install`
-   again with `--read-write` (Windows: `-ReadWrite`) and restart Claude Desktop
-   ([Enabling write access](./docs/read-only.md#2-enabling-write-access)).
+1. **Install Docker**, then run the one-line installer with your client's flag. It adds
+   `s1-secops-mcp` to the client, pulls the image and stores your credentials in the OS keychain.
+2. **Add the skills and the persona** for your client.
+3. **Optional: turn on write access** so the assistant can deploy content and triage alerts. Run
+   `install` again with `--read-write` (Windows: `-ReadWrite`) after reading
+   [docs/read-only.md](./docs/read-only.md#2-enabling-write-access), then restart your client.
 
-Other ways to install (Node, a single skill, Claude Code, Windsurf, other MCP servers):
+The commands for each client are on **[Supported clients](./docs/clients.md)**:
+
+| Client | Installer flag | Quick start |
+|---|---|---|
+| Claude Desktop and Cowork | none | [Claude Desktop](./docs/clients.md#claude-desktop-and-cowork) |
+| Claude Code | `--claude-code` | [Claude Code](./docs/clients.md#claude-code) |
+| GitHub Copilot CLI | `--copilot` (Windows `-Copilot`) | [Copilot CLI](./docs/clients.md#github-copilot-cli) |
+| VS Code with GitHub Copilot | `--vscode` (Windows `-VSCode`) | [VS Code](./docs/clients.md#vs-code-with-github-copilot) |
+| Microsoft Copilot Studio | remote edition over HTTPS | [Copilot Studio](./docs/clients.md#microsoft-copilot-studio) |
+| AWS Quick | `--quick` (Windows `-Quick`) | [AWS Quick](./docs/clients.md#aws-quick) |
+
+Clients that connect over the network use the remote edition: run it on your machine, behind your
+own reverse proxy, or in AWS, Azure or Google Cloud with one command
+([docs/remote-server.md](./docs/remote-server.md), [docs/self-hosting-cloud.md](./docs/self-hosting-cloud.md)).
+Other ways to install (Node, a single skill, Windsurf, other MCP servers):
 [docs/installation.md](./docs/installation.md).
 
 ## Try it
@@ -99,10 +111,11 @@ More prompts by use case: [docs/example-prompts.md](./docs/example-prompts.md).
 | [Zero to Hero](./docs/zero-to-hero.md) | [Example prompts](./docs/example-prompts.md) | [Skills](./docs/skills.md) |
 | [Installation](./docs/installation.md) | [Packaged solutions](./docs/solutions/README.md) | [MCP tools](./docs/mcp-tools.md) |
 | [Upgrading](./docs/upgrading.md) | [Threat hunter](./docs/threat-hunter.md) | [Architecture](./docs/architecture.md) |
-| | [Detection lab](./docs/detection-lab.md) | [detections.ai to SentinelOne](./docs/detections-ai.md) |
+| [Supported clients](./docs/clients.md) | [Detection lab](./docs/detection-lab.md) | [detections.ai to SentinelOne](./docs/detections-ai.md) |
 | [Credentials](./docs/credentials.md) | [Dashboards](./docs/sdl-dashboard.md) | [Detection rule types](./docs/detection-rule-types.md) |
 | [Read-only mode](./docs/read-only.md) | [Optional tools](./docs/connect-optional-tools.md) | [Docker reference](./docs/docker.md) |
-| | | [Testing](./docs/testing.md) |
+| [Microsoft Copilot](./docs/copilot.md) | [Remote edition](./docs/remote-server.md) | [Testing](./docs/testing.md) |
+| [AWS Quick](./docs/aws-quick.md) | [Self-hosting in the cloud](./docs/self-hosting-cloud.md) | [Audit trail](./docs/audit-trail.md) |
 
 ## Contributing
 

@@ -1,6 +1,6 @@
 # SentinelOne SecOps skills for GitHub Copilot
 
-s1-secops-skills 1.7.4. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.5. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 | Path | What it is | Used by |
 |---|---|---|
@@ -33,7 +33,7 @@ Store your credentials once with the launcher's `setup` first: [installation gui
 
 ## Copilot Studio
 
-Copilot Studio connects only to MCP servers over HTTPS, so it needs the remote edition of s1-secops-mcp, deployed at an endpoint you control. It cannot start the stdio launcher. Ask your SentinelOne team for access.
+Copilot Studio connects only to MCP servers over HTTPS, so it needs the remote edition of s1-secops-mcp, deployed at an endpoint you control. It cannot start the stdio launcher. To run your own, see [Remote edition](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/remote-server.md) and [Self-hosting in the cloud](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/self-hosting-cloud.md).
 
 1. Create the agent and paste `studio/agent-instructions.md` as its instructions.
 2. Upload each ZIP in `studio/skills/` with **Skills > Upload a skill**.

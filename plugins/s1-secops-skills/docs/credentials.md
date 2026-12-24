@@ -92,6 +92,28 @@ Never paste a token into a chat with Claude, and never ask Claude to write one t
 
 ---
 
+## Verifying the keychain actually serves the credentials
+
+The usual mistake is believing the keychain is wired when the values really come from your shell environment, which the MCP client never sees. Run the launcher with a **cleared environment** (`env -i`), so the keychain is the only place it can read credentials from:
+
+```bash
+printf '%s' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0.1"}}}' \
+  | env -i HOME="$HOME" PATH="$PATH" ~/.local/bin/s1-secops-mcp-launch.sh s1-secops-mcp
+```
+
+Add `--profile <name>` before `s1-secops-mcp` to test another profile. Read the startup lines on stderr:
+
+- `S1 Mgmt API`, `SDL API` and `UAM Ingest` each print `configured`: the keychain serves those values, and the client config needs no tokens.
+- A line prints `NOT configured`: that value is not stored for this profile. Run `setup` again; on Linux, check that the Secret Service is unlocked.
+- `Threat intel:` shows `VirusTotal off` or `Shodan off` when that key is not stored, and the matching tools are not listed.
+- `Credentials:  env, then keychain (none: unavailable, disabled by S1_KEYCHAIN=off)` is expected under the launcher. The launcher reads the keychain on the host and hands the values to the container, so the server inside reports them as environment values and does not open a keychain of its own.
+
+On Windows there is no `env -i`: open a new PowerShell window, check that `Get-ChildItem Env:S1_*` returns nothing, then run the PowerShell launcher's `status`.
+
+To check the whole chain from your AI client, start a new conversation and ask `smoke test s1 secops skills`.
+
+---
+
 ## Changing credentials in the keychain
 
 Every change below happens in a terminal on your own machine. **Restart the MCP client afterwards** (quit and reopen Claude Desktop, or start a new Claude Code session): the servers read the keychain when they start, so a running server keeps the old value until it restarts.
@@ -196,8 +218,8 @@ Use the host launcher instead. It reads the keychain on the host and hands the v
 
 | Host | Launcher |
 |---|---|
-| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.4] [--profile P] s1-secops-mcp` |
-| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.4] [-Profile P] s1-secops-mcp` |
+| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.5] [--profile P] s1-secops-mcp` |
+| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.5] [-Profile P] s1-secops-mcp` |
 
 Launcher options go before the server name; anything after it is passed to the server inside the container.
 
@@ -214,7 +236,7 @@ The resulting Claude Desktop config (`~/.local/bin/s1-secops-mcp-launch.sh confi
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.4", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.5", "s1-secops-mcp"] }
   }
 }
 ```
@@ -238,6 +260,7 @@ An `env` block in an MCP client configuration file is plaintext on disk and is c
 | Claude Desktop Extension | The optional `.mcpb` bundle in `mcp/s1-secops-mcp/mcpb/` declares its tokens as `user_config` with `"sensitive": true`, so Claude Desktop stores them in the OS keychain. |
 | Claude Code | Register the server with no `env` (`claude mcp add s1-secops-mcp -- s1-secops-mcp`) and let it read the keychain. Use `${VAR}` expansion in `.mcp.json` only when the variable itself comes from a secret manager. |
 | VS Code | Use `inputs` with `"password": true`, which VS Code keeps in its secret storage. |
+| AWS Quick (desktop app) | Import the entry `install --quick` writes, which runs the launcher. Keep the connector's **Environment variables** to settings such as `S1_READ_ONLY`, `S1_OUTPUT_DIR` and `S1_PROFILE`, never tokens. See [aws-quick.md](./aws-quick.md). |
 | Cursor, Windsurf, Zed | No secret store for MCP env values: use the keychain (no `env` block) or the Docker launcher. |
 
 ---

@@ -1,0 +1,139 @@
+# Supported clients
+
+The ten SecOps skills and the `s1-secops-mcp` server give every client below the same tools and skills. Pick
+yours, follow its quick start, then use its full guide for options, write access and
+troubleshooting.
+
+| Client | Quick start | Full guide |
+|---|---|---|
+| Claude Desktop and Cowork | [Claude Desktop](#claude-desktop-and-cowork) | [Installation](installation.md) |
+| Claude Code | [Claude Code](#claude-code) | [Installation: Claude Code](installation.md#claude-code) |
+| GitHub Copilot CLI | [Copilot CLI](#github-copilot-cli) | [Installation: Copilot CLI](installation.md#github-copilot-cli) |
+| VS Code with GitHub Copilot | [VS Code](#vs-code-with-github-copilot) | [Installation: VS Code](installation.md#vs-code-github-copilot) |
+| Microsoft Copilot Studio | [Copilot Studio](#microsoft-copilot-studio) | [Copilot Studio](copilot-studio.md) |
+| AWS Quick | [AWS Quick](#aws-quick) | [AWS Quick](aws-quick.md) |
+| Any client over the network | [Remote edition](#remote-edition-for-network-clients) | [Remote edition](remote-server.md) |
+
+Not sure which Microsoft client fits? [Microsoft Copilot](copilot.md) compares them.
+
+## Before you start
+
+Every local client uses the same launcher. It runs the server in Docker, keeps your credentials in
+the OS keychain and writes the client's MCP entry, so the client config holds no secrets. Install
+[Docker](https://docs.docker.com/get-docker/), then run the installer below with your client's
+flag. It prompts once for your console URL, API token and the other values in
+[Credentials](credentials.md#the-values).
+
+macOS or Linux:
+
+```bash
+mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/docker/s1-secops-mcp-launch.sh -o ~/.local/bin/s1-secops-mcp-launch.sh && sh ~/.local/bin/s1-secops-mcp-launch.sh install
+```
+
+Windows (PowerShell):
+
+```powershell
+$f = "$env:TEMP\s1-secops-mcp-launch.ps1"; Invoke-WebRequest https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/docker/s1-secops-mcp-launch.ps1 -OutFile $f -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File $f install
+```
+
+The server is read-only by default. Add `--read-write` (Windows `-ReadWrite`) to the install
+command to let it change your tenant, after reading [read-only.md](read-only.md).
+
+## Claude Desktop and Cowork
+
+1. Run the installer above with no flag. It adds `s1-secops-mcp` to Claude Desktop.
+2. Quit Claude Desktop completely and open it again.
+3. Upload the plugin and create the `PrincipalSOCAnalyst` project
+   ([Steps 3 and 4](installation.md#step-3-install-the-plugin)).
+4. Run the smoke test ([Step 5](installation.md#step-5-verify-the-install)).
+
+## Claude Code
+
+macOS, Linux and WSL.
+
+1. In your own terminal, run the macOS or Linux installer with `install --claude-code`. It
+   registers the server with `claude mcp add-json --scope user`.
+2. Add the skills:
+
+   ```text
+   /plugin marketplace add Sentinel-One/ai-siem
+   /plugin install s1-secops-skills@sentinelone
+   ```
+
+3. Restart Claude Code. `/mcp` lists `s1-secops-mcp`.
+
+## GitHub Copilot CLI
+
+1. Run the installer with `install --copilot` (Windows `install -Copilot`). It adds the server to
+   `~/.copilot/mcp-config.json`.
+2. Add the skills:
+
+   ```bash
+   copilot plugin marketplace add Sentinel-One/ai-siem
+   copilot plugin install s1-secops-skills@sentinelone
+   ```
+
+3. Add the `sentinelone-soc` agent: copy the plugin's `dist/copilot/agents/sentinelone-soc.agent.md`
+   to `~/.copilot/agents/`.
+4. Start a new Copilot session and pick the `sentinelone-soc` agent.
+
+## VS Code with GitHub Copilot
+
+1. Run the installer with `install --vscode` (Windows `install -VSCode`). It adds the server to your
+   VS Code user `mcp.json`.
+2. Add the skills and the `sentinelone-soc` agent: copy the folders in the plugin's
+   `dist/copilot/skills/` to `~/.copilot/skills/` and `dist/copilot/agents/sentinelone-soc.agent.md`
+   to `~/.copilot/agents/`. Or register the plugin folder with `chat.pluginLocations`
+   ([details](installation.md#vs-code-github-copilot)).
+3. Reload the window and pick the `sentinelone-soc` agent in Copilot Chat.
+
+## Microsoft Copilot Studio
+
+Copilot Studio reaches MCP servers only over HTTPS, so it uses the
+[remote edition](#remote-edition-for-network-clients) instead of the launcher.
+
+1. Run the remote edition where Copilot Studio can reach it: in AWS, Azure or Google Cloud with
+   one command ([cloud self-hosting](self-hosting-cloud.md)), behind your own reverse proxy
+   ([reverse proxy](self-hosting-reverse-proxy.md)), or on your machine through a dev tunnel for a
+   trial ([local install](remote-install.md)).
+2. Create the agent and paste `dist/copilot/studio/agent-instructions.md` as its instructions.
+3. Next to **Tools**, choose **+**, then **+ Add** and **Model Context Protocol**, and connect the
+   server.
+4. Next to **Skills**, choose **+**, then **Upload a skill**, for each ZIP in
+   `dist/copilot/studio/skills/`. Add `dist/copilot/studio/knowledge/00-soc-analyst-operating-guide.md`
+   under **Knowledge**.
+
+Step-by-step with screenshots: [Copilot Studio](copilot-studio.md).
+
+## AWS Quick
+
+1. Run the installer with `install --quick` (Windows `install -Quick`). It writes an `mcp.json` and
+   prints its path.
+2. In the AWS Quick desktop app, open **Customize**, choose **Connectors**, then **Create**,
+   **Local connector** and **Import**, and enter that path.
+3. Open **Customize**, choose the **Skills** tab, then **Create** and **From file**, and upload each
+   ZIP from the plugin's `dist/quick/`.
+4. Attach `dist/quick/soc-analyst-operating-guide.md` to your agent as a reference document.
+
+AWS Quick's cloud connectors (web, mobile and shared use) need the
+[remote edition](#remote-edition-for-network-clients) over HTTPS. Full guide: [AWS Quick](aws-quick.md).
+
+## Remote edition for network clients
+
+Clients that connect over the network get the same tools from the remote edition: access keys or
+Microsoft Entra ID sign-in, read-only by default, and an audit record for every call.
+
+| Where | How | Guide |
+|---|---|---|
+| AWS, Azure or Google Cloud | `deploy/<cloud>/deploy.sh up` | [Cloud self-hosting](self-hosting-cloud.md) |
+| Your own reverse proxy | `sentinelone/secops-mcps:1.7.5-http` behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
+| Your machine (macOS, Linux, Windows) | One-line or double-click installer | [Local install](remote-install.md) |
+
+Overview, configuration and security: [Remote edition](remote-server.md).
+
+## Where the skills come from
+
+The plugin's `dist/` folder carries a build for each client
+([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)):
+the Claude `.plugin` and `.skill` files, `dist/copilot/` for GitHub Copilot and Copilot Studio, and
+`dist/quick/` for AWS Quick. Every skill is self-contained, so each one installs on its own.

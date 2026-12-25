@@ -2,7 +2,8 @@
 # Offline tests for bootstrap.sh and bootstrap.ps1: the folder safety checks, install and update
 # from a local stand-in for the repository, and that a failed clone or download removes its
 # temporary folder. Network access is cut with an unreachable proxy, so nothing is fetched from the
-# internet. The PowerShell cases run when pwsh is installed and are skipped otherwise.
+# internet. The PowerShell cases run when pwsh is installed and are skipped otherwise; with
+# REQUIRE_PWSH=1, as in CI, a skipped PowerShell case fails the run.
 #
 #   bash remote/install/test-bootstrap.sh
 set -u
@@ -104,11 +105,18 @@ for mode in git nogit; do
   else bad "sh ($mode): install, then update the same copy, with nothing left behind"; sed 's/^/      /' "$WORK/out"; fi
 done
 
+# skip_ps REASON: a skipped PowerShell case fails instead when REQUIRE_PWSH=1 (set in CI).
+skip_ps() {
+  if [ "${REQUIRE_PWSH:-}" = 1 ]; then bad "ps: $1 (REQUIRE_PWSH=1)"; else echo "SKIP  ps: $1"; fi
+}
+
 # PowerShell: the same cases for bootstrap.ps1, without git (an empty PATH hides it).
 if command -v pwsh >/dev/null; then
   PS_BIN="$(command -v pwsh)"
+  # Kept through env -i: PowerShell needs it on a machine without ICU libraries (see ci.yml).
+  PS_ICU="DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=${DOTNET_SYSTEM_GLOBALIZATION_INVARIANT:-0}"
   run_ps() {
-    env -i HOME="$WORK/home" PATH="$WORK/empty-bin" S1_AI_SIEM_DIR="$1" \
+    env -i HOME="$WORK/home" PATH="$WORK/empty-bin" S1_AI_SIEM_DIR="$1" "$PS_ICU" \
       https_proxy="$DEAD_PROXY" HTTPS_PROXY="$DEAD_PROXY" \
       "$PS_BIN" -NoProfile -NonInteractive -File "$HERE/bootstrap.ps1" >"$WORK/out" 2>&1
   }
@@ -133,7 +141,7 @@ s.serve_forever()' "$WORK" "$WORK/port" >/dev/null 2>&1 &
     for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$WORK/port" ] && break; sleep 0.5; done
     sed -e "s#^\$ZipUrl = .*#\$ZipUrl = 'http://127.0.0.1:$(cat "$WORK/port")/src.zip'#" "$HERE/bootstrap.ps1" >"$WORK/bootstrap-local.ps1"
     run_ps_local() {
-      env -i HOME="$WORK/home" PATH="$WORK/empty-bin" S1_AI_SIEM_DIR="$1" \
+      env -i HOME="$WORK/home" PATH="$WORK/empty-bin" S1_AI_SIEM_DIR="$1" "$PS_ICU" \
         "$PS_BIN" -NoProfile -NonInteractive -File "$WORK/bootstrap-local.ps1" -Yes >"$WORK/out" 2>&1
     }
     parent="$WORK/ps-ok"; mkdir -p "$parent"
@@ -143,10 +151,10 @@ s.serve_forever()' "$WORK" "$WORK/port" >/dev/null 2>&1 &
       ok "ps: install, then update the same copy, with nothing left behind"
     else bad "ps: install, then update the same copy, with nothing left behind"; sed 's/^/      /' "$WORK/out"; fi
   else
-    echo "SKIP  ps: install and update need python3 and zip"
+    skip_ps "install and update need python3 and zip"
   fi
 else
-  echo "SKIP  ps: pwsh is not installed"
+  skip_ps "pwsh is not installed"
 fi
 
 echo "$PASS passed, $FAIL failed"

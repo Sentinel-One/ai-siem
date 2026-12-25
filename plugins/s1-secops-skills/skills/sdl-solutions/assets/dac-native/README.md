@@ -53,7 +53,7 @@ Environment for `diff` and `apply`:
 
 Keep `GITHUB_REPOSITORY_ID` and `GITHUB_REPOSITORY` fixed for the life of the repository: the
 console records which repository owns each rule it manages. Use the same values when running
-`dac_diff` from Claude.
+`dac_diff` from an MCP client.
 
 ### GitLab CI
 

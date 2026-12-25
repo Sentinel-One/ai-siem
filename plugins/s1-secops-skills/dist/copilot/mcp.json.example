@@ -1,0 +1,19 @@
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "s1-secops-mcp-key",
+      "description": "SentinelOne SecOps MCP access key (MCP_BEARER_TOKENS in the server's secrets file)",
+      "password": true
+    }
+  ],
+  "servers": {
+    "s1-secops": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:s1-secops-mcp-key}"
+      }
+    }
+  }
+}

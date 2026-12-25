@@ -825,6 +825,8 @@ Every option on the rule's Overview page maps to a field in the `POST/PUT /cloud
 
 The query string goes inside `data.scheduledParams.query`, not in `data.s1ql`. The `s1ql` field is for `queryType: "events"` rules.
 
+**Checks on save.** A rule created or updated through `s1_api_post` / `s1_api_put` is checked before anything is sent. The payload checks refuse an invalid `queryLang`, a scheduled or correlation rule not on `"2.0"`, and a scheduled rule without `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false`. With `queryLang: "2.0"`, the scheduled body, the `s1ql` filter and every correlation sub-query get the same lint as `powerquery_run`, and a lint error refuses the request. The refusal names the field and the fix; nothing is rewritten. `skipRuleChecks: true` overrides only the payload checks and `skipLint: true` only the lint. Details: `mgmt-console-api/references/detection-rules.md`.
+
 ### Canonical body for a PowerQuery scheduled detection rule
 
 ```json
@@ -837,6 +839,8 @@ The query string goes inside `data.scheduledParams.query`, not in `data.s1ql`. T
     "severity": "High",
     "status": "Disabled",
     "expirationMode": "Permanent",
+    "treatAsThreat": "UNDEFINED",
+    "networkQuarantine": false,
     "scheduledParams": {
       "query": "<your PowerQuery here>",
       "runIntervalMinutes": 60,
@@ -865,7 +869,7 @@ Notes on the shape:
 - **The cadence is also the floor on any end-to-end test.** There is no run-now for a scheduled rule, so validating that one fires costs at least one interval (15 min on a daily lookback). No amount of parallelism removes it; budget for it.
 - **`status`:** follow every create with an enable call and poll until `Active` (see "Activation and test timing" below). A `status: "Disabled"` create lands as `Draft`.
 - **No `disableAgentMitigation` field:** that property is not part of the scheduled-rule schema. Including it returns HTTP 400 `Unknown field`. Cloud-source PQ rules do not need it.
-- **No `treatAsThreat: "Malicious"`:** scheduled rules accept `treatAsThreat: "UNDEFINED"` (or omit) and `networkQuarantine: false`. Inline (on-rule) mitigation is not supported on scheduled rules; drive mitigation from a Hyperautomation flow triggered by the alert instead.
+- **No `treatAsThreat: "Malicious"`:** set `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false` on scheduled rules. The API also accepts both omitted, but `s1_api_post` / `s1_api_put` refuse a scheduled rule without them. Inline (on-rule) mitigation is not supported on scheduled rules; drive mitigation from a Hyperautomation flow triggered by the alert instead.
 
 ### If creation fails with `feature not enabled` or equivalent
 
@@ -889,7 +893,7 @@ PUT /web/api/v2.1/cloud-detection/rules/enable      # body: {"filter": {"ids": [
 PUT /web/api/v2.1/cloud-detection/rules/disable     # same shape
 ```
 
-`GET /cloud-detection/rules?ids=...&accountIds=...&isLegacy=false` requires `isLegacy=false` for scheduled rules, without it the list call returns zero results even when the rules exist and the POST response gave you their IDs.
+`GET /cloud-detection/rules?ids=...&accountIds=...&isLegacy=false` requires `isLegacy=false` for scheduled rules, without it the list call returns zero results even when the rules exist and the POST response gave you their IDs. `s1_api_get` adds it unless you set `isLegacy` yourself; send it explicitly from any other client.
 
 `isLegacy` is a GET-listing query parameter ONLY. Do NOT put it in the `enable` / `disable` PUT body: `{"filter": {"ids": [...], "isLegacy": false}}` returns `400 filter: isLegacy: Unknown field`. The enable/disable filter accepts `ids` plus an optional scope (`accountIds` / `siteIds`); `ids` alone is sufficient because rule IDs are globally unique. `PUT /cloud-detection/rules/enable` with `{"filter": {"ids": [...]}}` returns `{"affected": N}`.
 
@@ -911,7 +915,7 @@ Do not judge a rule "not firing", and do not strip attributes to debug binding, 
 
 ## Testing a rule body before deploying
 
-1. Run it with `powerquery_run` over the last 24 hours. Confirm it parses and returns 0-N rows (not an error, not thousands).
+1. Check it with `powerquery_lint` (and `scripts/pq_lint.py --type scheduled` where Python runs, for the scheduled-rule checks), then run it with `powerquery_run` over the last 24 hours. Confirm it parses and returns 0-N rows (not an error, not thousands).
 2. Confirm the threshold (`filter count >= N`) doesn't zero out the result for a known-good example, walk `N` down until you see a row, then set `N` slightly above what a benign environment would produce.
 3. Run it over 7 days for baseline volume: expected row count × 7 ≈ what a week of alerting will look like.
 4. If the `group`-intermediate ever exceeds 1,000 rows in a 24-hour window, tighten the initial filter.

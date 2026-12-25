@@ -4,7 +4,7 @@ PowerQuery patterns that fail or render badly inside dashboard JSON, the pattern
 
 ## PowerQuery feature gaps to design around
 
-The patterns below produce HTTP 500s, or renderer failures with no error, inside dashboard panels. Some of them run in other PowerQuery contexts, but they are not safe inside dashboard JSON. Treat them as red flags during code review. `scripts/panel_safety_check.py` scans for them automatically.
+The patterns below produce HTTP 500s, or renderer failures with no error, inside dashboard panels. Some of them run in other PowerQuery contexts, but they are not safe inside dashboard JSON. Treat them as red flags during code review. `sdl_dashboard_validate` (offline: `scripts/panel_safety_check.py`) scans for the ones it can detect, and a dashboard save refuses those, naming the tab, panel and fix.
 
 | Pattern | Failure mode |
 |---|---|

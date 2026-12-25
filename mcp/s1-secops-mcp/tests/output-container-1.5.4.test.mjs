@@ -34,7 +34,7 @@ async function withEnv(vars, fn) {
   }
 }
 
-const INSTALL_ADVICE = /install --output-dir <folder>.*Windows: -OutputDir.*restart Claude Desktop/;
+const INSTALL_ADVICE = /install --output-dir <folder>.*Windows: -OutputDir.*restart the MCP client/;
 
 function stubFetch(body) {
   const calls = [];

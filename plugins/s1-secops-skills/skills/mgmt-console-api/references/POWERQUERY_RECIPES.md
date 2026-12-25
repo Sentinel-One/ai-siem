@@ -156,9 +156,9 @@ report seconds. A gap > 3600 is worth investigating.
 
 Run any recipe with the `powerquery_run` MCP tool from `s1-secops-mcp`
 (pass the recipe as `query` and a window with `hours`, or `startTime` /
-`endTime`). The tool runs on the user's machine, so it works from Cowork.
+`endTime`). The tool runs on the user's machine, so it works from a client sandbox too.
 
-On the user's host (Claude Code or a terminal), the `sdl-api` skill's
+On the user's host (a local shell), the `sdl-api` skill's
 Python client is an alternative. It reads `S1_CONSOLE_API_TOKEN` from the
 environment or the OS keychain:
 

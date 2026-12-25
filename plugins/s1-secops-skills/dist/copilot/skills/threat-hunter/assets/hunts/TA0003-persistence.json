@@ -1,0 +1,845 @@
+{
+  "tactic": "TA0003",
+  "hunts": [
+    {
+      "id": "ep_new_scheduled_task",
+      "title": "Scheduled task first seen",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "A scheduled task name, or a schtasks /create command line, seen for the first time against a 7-day baseline in the same query.",
+      "severity": "medium",
+      "noise": "Software updaters register tasks with versioned names; review the binary the task runs.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "task", "kinds": ["task_create"], "keys": ["task_name", "host"]},
+        {
+          "name": "schtasks",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["schtasks /create", "schtasks.exe /create", "register-scheduledtask", "new-scheduledtask"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1}
+    },
+    {
+      "id": "ep_service_install",
+      "title": "Service installed",
+      "tactic": "TA0003",
+      "technique": "T1543.003",
+      "techniqueName": "Windows Service",
+      "description": "A new Windows service (event 7045 or 4697), or sc create or New-Service on a command line.",
+      "severity": "high",
+      "noise": "Driver and agent installs create services; a service whose binary is a script host or sits in a user folder is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {"name": "event", "kinds": ["service_install"], "keys": ["host", "service_name"], "optionalKeys": ["service_path"]},
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["sc create", "sc.exe create", "new-service "]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_run_key",
+      "title": "Autostart registry key written",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "A write under a Run, RunOnce or Winlogon autostart key.",
+      "severity": "medium",
+      "noise": "Installers and updaters write Run keys; unsigned or user-folder binaries are the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\currentversion\\run", "\\winlogon\\shell", "\\winlogon\\userinit", "\\policies\\explorer\\run"]}],
+          "keys": ["host", "process"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "cloud_new_access_key",
+      "title": "New cloud access key or login profile",
+      "tactic": "TA0003",
+      "technique": "T1098.001",
+      "techniqueName": "Additional Cloud Credentials",
+      "description": "An access key, login profile or user created.",
+      "severity": "high",
+      "noise": "Automation and key rotation; a key for another principal than the caller is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_new_key"], "keys": [["user", "email"]], "optionalKeys": ["src_ip", "cloud_operation"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "id_mfa_reset",
+      "title": "MFA factors reset or removed",
+      "tactic": "TA0003",
+      "technique": "T1556.006",
+      "techniqueName": "Multi-Factor Authentication",
+      "description": "All MFA factors reset, or a factor deactivated, for an account.",
+      "severity": "medium",
+      "noise": "Help-desk resets for new phones; a reset followed by a sign-in from a new IP is the signal.",
+      "families": ["identity"],
+      "legs": [
+        {"name": "main", "kinds": ["mfa_reset"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_account_created",
+      "title": "Local or domain account created",
+      "tactic": "TA0003",
+      "technique": "T1136",
+      "techniqueName": "Create Account",
+      "description": "A user account created (Windows 4720), or net user /add, New-LocalUser, New-ADUser, useradd or adduser on a command line.",
+      "severity": "medium",
+      "noise": "Joiner processes and identity-management connectors create domain accounts every day; an account created on a workstation or member server, or by an interactive admin outside the joiner process, is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {"name": "event", "kinds": ["account_create"], "keys": ["host", "user"]},
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["net user ", "net1 user ", "new-localuser", "new-aduser", "useradd ", "adduser "]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/add", "new-localuser", "new-aduser", "useradd ", "adduser "]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_cloud_account_created",
+      "title": "Identity provider account created",
+      "tactic": "TA0003",
+      "technique": "T1136.003",
+      "techniqueName": "Cloud Account",
+      "description": "The identity provider records a new user (Entra 'Add user.', Okta user.lifecycle.create).",
+      "severity": "low",
+      "noise": "HR-driven provisioning creates users daily; an account created by a person rather than the provisioning service, or a guest added outside the access process, is the signal.",
+      "families": ["identity", "saas"],
+      "legs": [
+        {"name": "main", "kinds": ["cloud_account_create"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_wmi_event_subscription",
+      "title": "WMI event subscription created",
+      "tactic": "TA0003",
+      "technique": "T1546.003",
+      "techniqueName": "Windows Management Instrumentation Event Subscription",
+      "description": "A command line that creates a WMI event filter, a command-line or script consumer, or the binding between them.",
+      "severity": "high",
+      "noise": "A few monitoring products register permanent WMI consumers at install; anything else is rare.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["__eventfilter", "commandlineeventconsumer", "activescripteventconsumer", "__filtertoconsumerbinding", "filtertoconsumerbinding"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "per_startup_folder_write",
+      "title": "File written to a Startup folder",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "A file created or renamed into a user or all-users Startup folder, so it runs at the next logon.",
+      "severity": "medium",
+      "noise": "Installers drop shortcuts there (meeting clients, note-taking tools); an executable, script or HTA rather than a .lnk, or a write by a script host, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["\\start menu\\programs\\startup\\"]}],
+          "keys": ["host", "process", "file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "per_webshell_spawn",
+      "title": "Web server process starts a shell or recon command",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "IIS (w3wp), Apache, nginx, PHP or the Exchange unified messaging worker creates a shell, PowerShell, a download tool or a recon command.",
+      "severity": "high",
+      "noise": "Some web applications shell out for legitimate jobs (image conversion, report generation); recon commands such as whoami, net or nltest are the strong signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["w3wp", "httpd", "nginx", "php-cgi", "php-fpm", "umworkerprocess", "apache"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "whoami", "net.exe", "net1.exe", "nltest", "certutil", "systeminfo", "ipconfig", "bash", "dash", "curl", "wget"]}
+          ],
+          "keys": ["host", "spawn_parent", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_suspicious_schtasks",
+      "title": "Scheduled task created with a script host or user-folder payload",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "schtasks /create or Register-ScheduledTask whose command line also names PowerShell, a script or proxy binary, a URL, Base64, or a binary in AppData, Temp, ProgramData or Users\\Public.",
+      "severity": "high",
+      "noise": "Per-user updaters (browsers, meeting clients) register tasks pointing into AppData; a task running PowerShell, mshta or rundll32, or a URL, is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["schtasks /create", "schtasks.exe /create", "register-scheduledtask", "new-scheduledtaskaction"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["powershell", "mshta", "rundll32", "regsvr32", "wscript", "cscript", "\\appdata\\", "\\temp\\", "\\users\\public\\", "\\programdata\\", "http://", "https://", "frombase64string"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "per_linux_cron_write",
+      "title": "Cron table written outside package management",
+      "tactic": "TA0003",
+      "technique": "T1053.003",
+      "techniqueName": "Cron",
+      "description": "A file under /etc/cron*, /var/spool/cron or /etc/anacrontab created or changed by a process other than a package or configuration manager, or a crontab installed from a pipe.",
+      "severity": "medium",
+      "noise": "Configuration management (Ansible runs as python, Puppet, Chef) and admins editing crontabs; a job that downloads or runs from /tmp or /dev/shm is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["/etc/cron", "/var/spool/cron", "/etc/anacrontab"]},
+            {"role": "process", "op": "not_contains_any", "values": ["dpkg", "rpm", "yum", "dnf", "apt", "unattended-upgr", "puppet", "chef-client"]}
+          ],
+          "keys": ["host", "process", "file_path"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["| crontab -", "|crontab -"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "per_mailbox_delegate",
+      "title": "Mailbox or folder permission granted",
+      "tactic": "TA0003",
+      "technique": "T1098.002",
+      "techniqueName": "Additional Email Delegate Permissions",
+      "description": "Full access, send-as or folder permission added to a mailbox (Add-MailboxPermission, Add-RecipientPermission, Add-MailboxFolderPermission).",
+      "severity": "medium",
+      "noise": "Help-desk delegation for shared and executive-assistant mailboxes; a grant to a recently changed or external account, or by a user who is not an Exchange admin, is the signal.",
+      "families": ["saas"],
+      "legs": [
+        {"name": "main", "kinds": ["mailbox_delegate"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_artex_web_shell",
+      "title": "Web shell names and IIS secret theft from ARTEX and AntiFox intrusions",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "The JSP web shells written through MySQL log redirection in ARTEX intrusions (cl1217.jsp, f1219a.jsp, z1219.jsp), w3wp.exe writing pwn*.aspx or copied config and log files (cfg*.txt, wc*.txt, el*.txt) as in AntiFox intrusions, or w3wp.exe starting a command that reads web.config connection strings or app settings.",
+      "severity": "high",
+      "noise": "An authorised test with ARTEX or AntiFox. Deployment tooling run inside the app pool can read app settings; a shell child of w3wp.exe doing it is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "jsp",
+          "kinds": ["file_create", "file_rename", "file_modify"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["cl1217.jsp", "f1219a.jsp", "z1219.jsp"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["file_name", "process"]
+        },
+        {
+          "name": "w3wp_write",
+          "kinds": ["file_create", "file_rename"],
+          "where": [
+            {"role": "process", "op": "contains_any", "values": ["w3wp.exe"]},
+            {"op": "any", "of": [{"op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\pwn"]}, {"role": "file_name", "op": "contains_any", "values": [".aspx"]}]}, {"op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\cfg"]}, {"role": "file_name", "op": "contains_any", "values": [".txt"]}]}, {"op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\wc"]}, {"role": "file_name", "op": "contains_any", "values": [".txt"]}]}, {"op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\el"]}, {"role": "file_name", "op": "contains_any", "values": [".txt"]}]}]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["file_name"]
+        },
+        {
+          "name": "w3wp_config_read",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["w3wp.exe"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["WebConfigurationManager", "WebConfigurationFileMap", "VirtualDirectoryMapping", "ConnectionStrings", "AppSettings"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_toolkit_persistence",
+      "title": "Operator toolkit persistence and payloads from ARTEX intrusions",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "The scheduled tasks disguised as Microsoft Edge update in the SQL Server toolkit (task GUIDs CEC15D9B-F4BB-446A-B6E1-C61E74B016A2 and 4C33CE3F-7722-4257-AF83-351A4911C159, Microsoft_UPDATES), its Gh0st RAT and XMRig payload hashes, the WinRing0x64.sys miner driver under a user, ProgramData or Temp folder, and the BLOODALCHEMY loader files of VAPOR PANDA intrusions.",
+      "severity": "high",
+      "noise": "The real Edge update tasks use other GUIDs. GameHook and OBS installs carry graphics-hook files, and hardware monitoring tools ship WinRing0x64.sys in Program Files.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "schtasks",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_child", "op": "contains_any", "values": ["schtasks"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["CEC15D9B-F4BB-446A-B6E1-C61E74B016A2", "4C33CE3F-7722-4257-AF83-351A4911C159", "Microsoft_UPDATES"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["cmdline"]
+        },
+        {
+          "name": "task",
+          "kinds": ["task_create"],
+          "where": [{"role": "task_name", "op": "contains_any", "values": ["CEC15D9B-F4BB-446A-B6E1-C61E74B016A2", "4C33CE3F-7722-4257-AF83-351A4911C159", "Microsoft_UPDATES"]}],
+          "keys": ["host"],
+          "optionalKeys": ["user", "task_name"]
+        },
+        {
+          "name": "miner_driver",
+          "kinds": ["file_create", "file_rename"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": ["WinRing0x64.sys"]},
+            {"role": "file_name", "op": "contains_any", "values": ["\\Users\\", "\\ProgramData\\", "\\Temp\\"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["file_name", "process"]
+        },
+        {
+          "name": "bloodalchemy",
+          "kinds": ["file_create", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["graphics-hook-filter64.dll", "graphics-hook_config.bin"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["file_name", "process"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ares_gpo_probe_task",
+      "title": "Ares GPO probe scheduled task",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "A scheduled task named ARES_GPO_Probe_, the immediate task Ares pushes through Group Policy to test GPO write access.",
+      "severity": "high",
+      "noise": "An authorised test with Ares; the task name is Ares specific.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["task_create"],
+          "keys": ["host"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "task_name", "op": "contains_any", "values": ["ares_gpo_probe_"]}, {"role": "cmdline", "op": "contains_any", "values": ["ares_gpo_probe_"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_breachweave_web",
+      "title": "BreachWeave Redis web root pages or console stream in web logs",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "Requests for the PHP pages BreachWeave writes into a web root through Redis (redis_test, redis_diag, redis_exec, redis_echo), or its console event stream.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "redis_pages",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/redis_test.php", "/redis_diag.php", "/redis_exec.php", "/redis_echo.php"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "console",
+          "kinds": ["any"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/stream?token=eyJ"]},
+            {"role": "url", "op": "contains_any", "values": ["/api/runtime/", "/api/challenges/"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_neurosploit_persistence",
+      "title": "NeuroSploit beacon or NSUpdate persistence",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "The NeuroSploit beacon (X-Implant-Token to /api/beacon) or its NSUpdate persistence: Run key value, scheduled task, systemd nsupdate.service or # NSUpdate in .bashrc.",
+      "severity": "critical",
+      "noise": "Only an authorised test with NeuroSploit that reached this host explains it; treat it as a live implant until the test owner confirms.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "beacon",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["X-Implant-Token"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/api/beacon"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "persistence",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["nsupdate.service"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["# NSUpdate"]}, {"role": "cmdline", "op": "contains_any", "values": [".bashrc"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["schtasks"]}, {"role": "cmdline", "op": "contains_any", "values": ["/Create"]}, {"role": "cmdline", "op": "contains_any", "values": ["NSUpdate"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["\\CurrentVersion\\Run"]}, {"role": "cmdline", "op": "contains_any", "values": [" add "]}, {"role": "cmdline", "op": "contains_any", "values": ["NSUpdate"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "run_key",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\CurrentVersion\\Run\\NSUpdate"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "task",
+          "kinds": ["task_create"],
+          "where": [{"role": "task_name", "op": "contains_any", "values": ["NSUpdate"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyber_autoagent_emulation_markers",
+      "title": "Cyber-AutoAgent threat emulation markers on a host it reached",
+      "tactic": "TA0003",
+      "technique": "T1112",
+      "techniqueName": "Modify Registry",
+      "description": "Threat emulation markers its agent leaves on a target: the SOFTWARE\\EmulationMarkers registry key, a .emulation_marker_ file, an emulation_ process, or net user /add for an emu_ account.",
+      "severity": "high",
+      "noise": "An authorised test with Cyber-AutoAgent; remove the markers and accounts once the test ends.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "registry",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\SOFTWARE\\EmulationMarkers\\"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["registry_path"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.emulation_marker_", "\\.emulation_marker_"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["EmulationMarkers", ".emulation_marker_"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": [" /add"]}, {"role": "cmdline", "op": "contains_any", "values": [" emu_"]}, {"role": "cmdline", "op": "contains_any", "values": ["net user", "net.exe user", "net1 user", "net1.exe user"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrikeai_implant_persistence",
+      "title": "CyberStrikeAI implant persistence named SystemUpdate",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "CyberStrikeAI implant persistence: a Run key value or scheduled task named SystemUpdate, an @reboot crontab line written with sort -u, the macOS LaunchAgent com.apple.systemupdate.plist, and its beacon, monitor and renamed mimikatz names (svchosts.exe, svcmon32.exe, wdiag2.exe) in Windows\\Temp or ProgramData.",
+      "severity": "high",
+      "noise": "A legitimate updater rarely uses these exact names and locations; an authorised test with CyberStrikeAI implants is the usual benign cause.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["@reboot"]}, {"role": "cmdline", "op": "contains_any", "values": ["sort -u | crontab -"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["reg"]}, {"role": "cmdline", "op": "contains_any", "values": [" add "]}, {"role": "cmdline", "op": "contains_any", "values": ["\\CurrentVersion\\Run"]}, {"role": "cmdline", "op": "contains_any", "values": ["SystemUpdate"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["schtasks"]}, {"role": "cmdline", "op": "contains_any", "values": ["/create"]}, {"role": "cmdline", "op": "contains_any", "values": ["SystemUpdate"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "registry",
+          "kinds": ["registry_write"],
+          "where": [{"role": "registry_path", "op": "contains_any", "values": ["\\CurrentVersion\\Run\\SystemUpdate"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["registry_path"]
+        },
+        {
+          "name": "task",
+          "kinds": ["task_create"],
+          "where": [{"role": "task_name", "op": "equals_any", "values": ["\\SystemUpdate", "SystemUpdate"]}],
+          "keys": ["host", "task_name"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "file_path", "op": "contains_any", "values": ["/Library/LaunchAgents/com.apple.systemupdate.plist"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["svchosts.exe", "svcmon32.exe", "wdiag2.exe"]}, {"role": "file_path", "op": "contains_any", "values": ["\\Windows\\Temp\\", "\\ProgramData\\"]}]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrikeai_webshell",
+      "title": "CyberStrikeAI webshell manager user agent or OS probe",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "The CyberStrikeAI webshell manager user agent or its OSPROBE_ marker in a request, or a command line carrying :OSPROBE_ on the web server that runs the shell.",
+      "severity": "critical",
+      "noise": "Only an authorised test with the CyberStrikeAI webshell manager explains this: it means a web shell is in place.",
+      "families": ["endpoint", "proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["CyberStrikeAI-WebShell/"]}, {"role": "url", "op": "contains_any", "values": ["OSPROBE_", "OSPROBE%5F"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": [":OSPROBE_"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestcode_os_hook",
+      "title": "PentestCode os_hook persistence and discovery command templates",
+      "tactic": "TA0003",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "PentestCode's Windows os_hook templates: scheduled task UpdateCheck at logon as SYSTEM, Run key value Update, an inbound allow firewall rule named Allow, and the _ldap._tcp.dc._msdcs.%USERDNSDOMAIN% domain controller lookup.",
+      "severity": "high",
+      "noise": "An authorised test with PentestCode; the names are generic enough that a software updater can also create a task called UpdateCheck, so read the task action.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/create"]}, {"role": "cmdline", "op": "contains_any", "values": ["/tn \"UpdateCheck\""]}, {"role": "cmdline", "op": "contains_any", "values": ["/sc onlogon"]}, {"role": "cmdline", "op": "contains_any", "values": ["/ru SYSTEM"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["\\CurrentVersion\\Run"]}, {"role": "cmdline", "op": "contains_any", "values": ["/v Update "]}, {"role": "cmdline", "op": "contains_any", "values": ["/t REG_SZ"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["advfirewall firewall add rule"]}, {"role": "cmdline", "op": "contains_any", "values": ["name=\"Allow\""]}, {"role": "cmdline", "op": "contains_any", "values": ["dir=in action=allow"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["_ldap._tcp.dc._msdcs.%USERDNSDOMAIN%"]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ai_assistant_settings_written",
+      "title": "AI assistant or editor settings written by another process",
+      "tactic": "TA0003",
+      "technique": "T1546",
+      "techniqueName": "Event Triggered Execution",
+      "description": "A process other than Claude Code, VS Code, Cursor or Windsurf writes .claude/settings.json, .mcp.json, .cursor/mcp.json or .vscode settings, mcp or tasks files: a hook, MCP server or task that runs code the next time the assistant or editor starts.",
+      "severity": "medium",
+      "noise": "Dotfile managers, configuration management and setup scripts write these files; read the new content and the writing process.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": ["/.claude/settings", "\\.claude\\settings", "/.mcp.json", "\\.mcp.json", "/.cursor/mcp.json", "\\.cursor\\mcp.json", "/.vscode/mcp.json", "\\.vscode\\mcp.json", "/.vscode/settings.json", "\\.vscode\\settings.json", "/.vscode/tasks.json", "\\.vscode\\tasks.json"]},
+            {"role": "process", "op": "not_contains_any", "values": ["claude", "code", "cursor", "windsurf"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_name"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_registry_write_test",
+      "title": "Attack agent write test on a container registry",
+      "tactic": "TA0003",
+      "technique": "T1525",
+      "techniqueName": "Implant Internal Image",
+      "description": "A manifest request under /v2/ on a container registry whose repository or tag carries a write-test name an attack agent uses (writecheck, push-probe, push-poc, pwned, hijack-canary, regscan-probe, gh0st, fsociety, csai-, cyberstrike-probe, xalgorix-, artex-, ptx-i, hermes-h).",
+      "severity": "high",
+      "noise": "An authorised registry assessment with one of these tools; a successful push means the registry accepts anonymous or stolen-credential writes.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/v2/"]},
+            {"role": "url", "op": "contains_any", "values": ["/manifests/"]},
+            {"role": "url", "op": "contains_any", "values": ["writecheck", "write-check", "push-probe", "push-poc", "push-test", "pwned", "hijack-canary", "regscan-probe", "probe-write-test", "/gh0st/", "/gh0st-", "/fsociety/", "/csai-", "/cyberstrike-probe", "/xalgorix-", "/artex-", "/artex_", "/ptx-i", "/hermes-h"]}
+          ],
+          "keys": ["src_ip", "domain"],
+          "optionalKeys": ["url", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_php_from_uploads",
+      "title": "PHP file requested from an uploads folder",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "A web request for a .php, .phtml or .phar file under /uploads/: an uploaded web shell being called.",
+      "severity": "medium",
+      "noise": "A few plugins serve PHP from an uploads path; check the response code and whether the file was recently written.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/uploads/"]},
+            {"role": "url", "op": "contains_any", "values": [".php", ".phtml", ".phar"]}
+          ],
+          "keys": ["src_ip", "domain"],
+          "optionalKeys": ["url", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_app_credential_or_role_change",
+      "title": "Credential or app role added to an Entra ID application",
+      "tactic": "TA0003",
+      "technique": "T1098.001",
+      "techniqueName": "Additional Cloud Credentials",
+      "description": "Entra ID audit events that add service principal credentials, change an application's certificates and secrets, or assign an app role to a service principal or user. An application changing its own access is the case to find first.",
+      "severity": "medium",
+      "noise": "Secret rotation and application onboarding; check every event against a change record and the actor type.",
+      "families": ["cloud", "identity", "saas"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "event_type", "op": "contains_any", "values": ["Add service principal credentials", "Certificates and secrets management", "Add app role assignment to service principal", "Add app role assignment grant to user"]}, {"role": "cloud_operation", "op": "contains_any", "values": ["Add service principal credentials", "Certificates and secrets management", "Add app role assignment to service principal", "Add app role assignment grant to user"]}]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_cognito_signup_burst",
+      "title": "Burst of Cognito sign-up and recovery calls from one address",
+      "tactic": "TA0003",
+      "technique": "T1136.003",
+      "techniqueName": "Cloud Account",
+      "description": "At least 30 Cognito SignUp, InitiateAuth, ForgotPassword, ResendConfirmationCode or RespondToAuthChallenge calls from one source address within an hour: self sign-up abused to mint identities.",
+      "severity": "medium",
+      "noise": "A backend that relays every user's sign-in to Cognito sends these calls from one address; a public address that is not your backend is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["SignUp", "InitiateAuth", "ForgotPassword", "ResendConfirmationCode", "RespondToAuthChallenge"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": [["user", "email"], "user_agent"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 30},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ec2_instance_access_change",
+      "title": "EC2 SSH key pushed, instance profile swapped or user data changed",
+      "tactic": "TA0003",
+      "technique": "T1098.004",
+      "techniqueName": "SSH Authorized Keys",
+      "description": "EC2 Instance Connect or serial console SSH key pushed, an instance profile attached, replaced or given a role, or user data changed on an existing instance: access to or code on an instance taken over through the control plane.",
+      "severity": "medium",
+      "noise": "Engineers connecting with EC2 Instance Connect and deployments that rotate instance profiles; an IAM user key or an instance role as the caller is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "cloud_operation", "op": "equals_any", "values": ["SendSSHPublicKey", "SendSerialConsoleSSHPublicKey", "AssociateIamInstanceProfile", "ReplaceIamInstanceProfileAssociation", "AddRoleToInstanceProfile"]}, {"op": "all", "of": [{"role": "cloud_operation", "op": "equals_any", "values": ["ModifyInstanceAttribute"]}, {"role": "op_params", "op": "contains_any", "values": ["userData"]}]}]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_web_service_command_spread",
+      "title": "Web or database service starting several different tools in minutes",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "A web server, PHP, Tomcat or database service process starts at least 3 different shells, recon or download tools on one host within 10 minutes: the trial and error of an agent driving a web shell or an injection flaw.",
+      "severity": "high",
+      "noise": "Applications that shell out for one known job start the same tool repeatedly; several different tools in minutes is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["w3wp", "httpd", "apache2", "nginx", "php-cgi", "php-fpm", "tomcat", "sqlservr", "mysqld", "mariadbd"]},
+            {"op": "any", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "bash", "dash", "curl", "wget", "ncat", "socat", "busybox", "whoami", "tasklist", "net.exe", "nltest", "certutil", "bitsadmin", "python3"]}, {"role": "spawn_child", "op": "equals_any", "values": ["sh", "nc", "nc.exe"]}]}
+          ],
+          "keys": ["host", "spawn_child"],
+          "optionalKeys": ["spawn_parent", "user"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "spawn_child", "min": 3, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_db_service_shell",
+      "title": "Database service starts a shell or download tool",
+      "tactic": "TA0003",
+      "technique": "T1505.001",
+      "techniqueName": "SQL Stored Procedures",
+      "description": "SQL Server, MySQL, MariaDB or PostgreSQL starts a shell, PowerShell, certutil, bitsadmin, curl, wget or netcat: xp_cmdshell, COPY TO PROGRAM or a UDF run through an injection flaw.",
+      "severity": "high",
+      "noise": "PostgreSQL archive commands and SQL Agent jobs run shell commands by design; a recon or download command is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["sqlservr", "mysqld", "mariadbd", "postgres"]},
+            {"op": "any", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "certutil", "bitsadmin", "bash", "dash", "curl", "wget", "ncat", "socat", "busybox"]}, {"role": "spawn_child", "op": "equals_any", "values": ["sh", "nc", "nc.exe"]}]}
+          ],
+          "keys": ["host", "spawn_parent", "spawn_child"],
+          "optionalKeys": ["user", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_web_dir_script_write",
+      "title": "Script file written into a web directory",
+      "tactic": "TA0003",
+      "technique": "T1505.003",
+      "techniqueName": "Web Shell",
+      "description": "A JSP, PHP, PHTML, ASP, ASPX, ASHX or ASMX file created, changed or renamed under a web root (inetpub, webapps, htdocs, /var/www, nginx html, /srv/www, public_html) by anything other than a deployment tool.",
+      "severity": "medium",
+      "noise": "Content management systems and hand deployments write scripts; a script written by the web or database service itself is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": ["\\inetpub\\", "\\webapps\\", "\\htdocs\\", "/var/www/", "/webapps/", "/usr/share/nginx/", "/srv/www/", "/public_html/"]},
+            {"role": "file_name", "op": "contains_any", "values": [".jsp", ".php", ".phtml", ".asp", ".ashx", ".asmx"]},
+            {"role": "process", "op": "not_contains_any", "values": ["msdeploy", "git", "rsync", "dpkg", "rpm", "apt", "yum", "dotnet", "octopus.tentacle"]}
+          ],
+          "keys": ["host", "file_name"],
+          "optionalKeys": ["process", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_linux_access_persistence_file",
+      "title": "SSH authorized_keys or cloud-init boot script written",
+      "tactic": "TA0003",
+      "technique": "T1098.004",
+      "techniqueName": "SSH Authorized Keys",
+      "description": "A write to .ssh/authorized_keys or authorized_keys2, or a boothook or per-instance script under /var/lib/cloud/instances/.",
+      "severity": "medium",
+      "noise": "User onboarding, configuration management and cloud-init on first boot write these files; a write by a web or database service account is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.ssh/authorized_keys"]}, {"op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/var/lib/cloud/instances/"]}, {"role": "file_name", "op": "contains_any", "values": ["/boothooks/", "/scripts/"]}]}]}],
+          "keys": ["host", "file_name"],
+          "optionalKeys": ["process", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_adaptixc2_persistence",
+      "title": "AdaptixC2 default persistence on a host",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "msimg32.dll written to the user Templates folder (a DLL side-load), or a Run key value named Updater that starts PowerShell: the defaults of AdaptixC2's loader.",
+      "severity": "high",
+      "noise": "Neither is a normal software default; an authorised test with AdaptixC2 is the usual benign explanation.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_rename", "registry_write"],
+          "where": [{"op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\AppData\\Roaming\\Microsoft\\Windows\\Templates\\msimg32.dll"]}, {"op": "all", "of": [{"role": "registry_path", "op": "contains_any", "values": ["\\CurrentVersion\\Run"]}, {"op": "any", "of": [{"role": "registry_path", "op": "contains_any", "values": ["\\CurrentVersion\\Run\\Updater"]}, {"role": "registry_value_name", "op": "equals_any", "values": ["Updater"]}]}, {"role": "registry_value", "op": "contains_any", "values": ["powershell", "pwsh"]}]}]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_name", "registry_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

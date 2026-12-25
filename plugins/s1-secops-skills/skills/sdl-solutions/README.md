@@ -70,11 +70,11 @@ Misconfigurations, Open alerts, Cloud). Everything else is auto-derived and show
 Pick the solution, collect parameters with a short prompt set (sensible defaults), confirm the
 target site, preview the rendered config, deploy in dependency order, validate against live data,
 and summarise the deployed artifacts. Full loop and conventions are in
-[`SKILL.md`](SKILL.md) (the file Claude loads).
+[`SKILL.md`](SKILL.md) (the file the agent loads).
 
 ## Layout
 
-- `SKILL.md` - what Claude reads: the router, the deployment loop, conventions, dependencies.
+- `SKILL.md` - what the agent reads: the router, the deployment loop, conventions, dependencies.
 - `references/` - one self-contained playbook per solution (execution detail).
 - `assets/` - parameterized templates (savelookup queries, parser, dashboard, detection, workflows) with `{{TOKEN}}` placeholders.
 

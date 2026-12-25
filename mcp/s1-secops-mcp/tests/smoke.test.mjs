@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { ALL_TOOLS, TOOL_DEFS, SERVER_INFO } from '../lib/server-core.js';
+import { ALL_TOOLS, TOOL_DEFS, SERVER_INFO, isListed } from '../lib/server-core.js';
 
 // Single source of truth for the expected version: package.json. This keeps
 // the test from going stale on every release bump.
@@ -20,6 +20,7 @@ const EXPECTED_TOOLS = [
   'powerquery_enumerate_sources',
   'powerquery_run',
   'powerquery_schema_discover',
+  'powerquery_lint',
   // Mgmt Console (15)
   's1_api_get',
   's1_api_post',
@@ -48,6 +49,9 @@ const EXPECTED_TOOLS = [
   'sdl_share_dashboard',
   'sdl_save_dashboard_layout',
   'sdl_delete_dashboard',
+  // SDL checks with no write: offline parser lint, dashboard validation (2)
+  'sdl_parser_lint',
+  'sdl_dashboard_validate',
   // SDL API: datatables REST (8)
   'sdl_datatable_list',
   'sdl_datatable_get',
@@ -101,6 +105,13 @@ const EXPECTED_TOOLS = [
   'case_assets',
   'case_rule_apply',
   'case_rules_scope',
+  // Detection Lab (1)
+  'detection_prove',
+  // Skill reference data and helper scripts, no tenant call (4)
+  's1_api_search_endpoints',
+  's1_api_describe_endpoint',
+  'ha_find_action',
+  'skill_script_run',
 ];
 const KEY_GATED = new Set(['ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns']);
 
@@ -108,8 +119,8 @@ test('server version matches package.json', () => {
   assert.equal(SERVER_INFO.version, PKG_VERSION);
 });
 
-test('ALL_TOOLS registers exactly 73 tools', () => {
-  assert.equal(ALL_TOOLS.length, 73, `expected 73, got ${ALL_TOOLS.length}`);
+test('ALL_TOOLS registers exactly 81 tools', () => {
+  assert.equal(ALL_TOOLS.length, 81, `expected 81, got ${ALL_TOOLS.length}`);
 });
 
 test('every expected tool is registered, no extras', () => {
@@ -130,7 +141,8 @@ test('every tool has name, description, inputSchema, handler', () => {
 
 test('TOOL_DEFS lists every tool except key-gated ones without a key, and excludes handlers', () => {
   // The suite runs with no VirusTotal or Shodan key (setup.mjs turns the keychain off).
-  assert.equal(TOOL_DEFS.length, ALL_TOOLS.filter(t => !KEY_GATED.has(t.name)).length);
+  // skill_script_run is listed only where Python 3.10+ runs; the count follows what this host has.
+  assert.equal(TOOL_DEFS.length, ALL_TOOLS.filter(t => !KEY_GATED.has(t.name) && isListed(t)).length);
   assert.ok(!TOOL_DEFS.some(d => KEY_GATED.has(d.name)));
   for (const def of TOOL_DEFS) {
     assert.ok(def.name);

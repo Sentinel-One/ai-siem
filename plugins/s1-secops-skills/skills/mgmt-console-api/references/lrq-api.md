@@ -2,7 +2,7 @@
 
 The LRQ API is the **default** programmatic path for every PowerQuery this skill runs. It is async, survives long queries, supports cursor paging to effectively unlimited rows, and is the only endpoint that stays supported after Feb 15 2027 when `/api/powerQuery` and `/web/api/v2.1/dv/events/pq` are retired.
 
-**You do not call this API by hand.** The `powerquery_run` MCP tool from `s1-secops-mcp` implements everything on this page: launch, forward-tag, polling, cancel, 429 backoff, `queryType: "LOG"` (`logLimit` up to 5000, `truncatedByServerCap` on a capped slice), `slices` (2-15) with `merge` (`keys` / `sum` / `min` / `max`, non-additive aggregates refused), `edrStrict` (top-level `scheme: "edr"`), and `outputFile` for bulk results. It runs on the user's machine, so it works from Cowork. This page documents the wire behaviour for debugging and for host-only Python runners (`scripts/pq.py` in `mgmt-console-api`).
+**You do not call this API by hand.** The `powerquery_run` MCP tool from `s1-secops-mcp` implements everything on this page: launch, forward-tag, polling, cancel, 429 backoff, `queryType: "LOG"` (`logLimit` up to 5000, `truncatedByServerCap` on a capped slice), `slices` (2-15) with `merge` (`keys` / `sum` / `min` / `max`, non-additive aggregates refused), `edrStrict` (top-level `scheme: "edr"`), and `outputFile` for bulk results. It runs on the user's machine, so it works from a client sandbox too. This page documents the wire behaviour for debugging and for host-only Python runners (`scripts/pq.py` in `mgmt-console-api`).
 
 ## Endpoints (all on the tenant's own console host)
 
@@ -233,7 +233,7 @@ The reference implementation (`merge_aggregate` in the runner) handles sum/min/m
 
 ## Canonical Python runner (host only)
 
-`powerquery_run` is the runner to use from Cowork and any MCP client. A host-only Python runner (Claude Code or a terminal, credentials from environment variables or the OS keychain) is built from these key pieces, in order of importance:
+`powerquery_run` is the runner to use from any MCP client. A host-only Python runner (a local shell, credentials from environment variables or the OS keychain) is built from these key pieces, in order of importance:
 
 1. **RateLimiter** - token bucket with `rps` and `burst` (about 25 rps per token), acquire before every API call. One per client.
 2. **LRQClient** - wraps one `requests.Session()` with `HTTPAdapter(pool_maxsize=N)` and `Authorization: Bearer <jwt>`. Exposes `launch(body)`, `poll(qid, forward_tag, last_seen)`, `cancel(qid, forward_tag)`. Auto-retries 429 with exponential backoff.

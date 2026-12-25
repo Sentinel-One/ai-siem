@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.7.8 and s1-secops-skills plugin 1.4.17: one image for local and remote clients, checks before a save, GitHub Copilot and AWS Quick
+
+- Brings s1-secops-skills from MCP 1.7.3 and plugin 1.4.13 to MCP 1.7.8 and plugin 1.4.17, rolling up releases 1.7.4 to 1.7.8.
+- One image, `sentinelone/secops-mcps:1.7.8` for linux/amd64 and linux/arm64: it runs on a desktop by default and as a shared service with `serve`, for assistants that connect over the network such as Microsoft Copilot Studio and VS Code. Both list the same 81 tools.
+- The shared service signs callers in with an access key or Microsoft Entra ID, is read-only until write is turned on for the callers you name, and records every request in a tamper-evident audit trail in the Data Lake.
+- A disconnect or a shutdown cancels the task in progress and cleans up after it. Helper scripts read only the skills, one caller cannot hold every script slot, and stored secrets are never sent back in a result.
+- Kits to run it on AWS, Azure or Google Cloud, installers for macOS, Linux and Windows, and a reverse proxy guide.
+- The Google Cloud kit redeploys under the same name after a teardown. The Windows installer works from deep folders and directly under a drive root, and a failed download leaves no temporary folder behind.
+- Detection rules, dashboards and parsers are checked before they are saved, and anything that would not work comes back with the fix. New tools check a query or parser, test a dashboard, and prove a detection raises a real alert.
+- The skills install into GitHub Copilot, VS Code and AWS Quick as well as Claude: see [clients.md](plugins/s1-secops-skills/docs/clients.md).
+- Release notes: [1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md), [1.7.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.5.md), [1.7.6](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.6.md), [1.7.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.7.md), [1.7.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.8.md).
+
 ### Added - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
 
 - `detections/community/linux_selinux_context_change_on_temp_path-latest/`: STAR rule for SentinelOne EDR process events (T1222.002, T1562.001). Converted from a Sigma rule that is tested against recorded attack and benign data.

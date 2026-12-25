@@ -1,0 +1,295 @@
+{
+  "tactic": "TA0008",
+  "hunts": [
+    {
+      "id": "ep_share_binary_drop",
+      "title": "Executable or package written on a network share",
+      "tactic": "TA0008",
+      "technique": "T1080",
+      "techniqueName": "Taint Shared Content",
+      "description": "Share access (5145) to an executable, installer, DLL, script or package archive on a file share other than IPC$.",
+      "severity": "high",
+      "noise": "Software distribution shares are read all day; a write by an account that is not the deployment service is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["share_access"],
+          "keys": ["host", "user", "share_target"],
+          "where": [
+            {"role": "share_target", "op": "contains_any", "values": [".exe", ".msi", ".dll", ".ps1", ".bat", ".vbs", ".scr", ".hta", ".7z", ".zip", ".cab", ".msix"]},
+            {"role": "share_name", "op": "not_contains_any", "values": ["ipc$"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "lat_rdp_new_pair",
+      "title": "Account RDPs to a host for the first time",
+      "tactic": "TA0008",
+      "technique": "T1021.001",
+      "techniqueName": "Remote Desktop Protocol",
+      "description": "A successful remote interactive logon (type 10) for an account and host pair not seen in the 14-day baseline of the same query.",
+      "severity": "medium",
+      "noise": "New starters, role changes and incident work create new pairs; a pair on a server tier the account never uses, or outside working hours, is the signal.",
+      "families": ["endpoint", "identity"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [{"role": "logon_type", "op": "equals_any", "values": ["10", "REMOTE_INTERACTIVE"]}],
+          "keys": [["user", "email"], "host"],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 2},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "lat_rdp_fanout",
+      "title": "One source RDPs into many hosts",
+      "tactic": "TA0008",
+      "technique": "T1021.001",
+      "techniqueName": "Remote Desktop Protocol",
+      "description": "Remote interactive logons (type 10) from one source IP to at least 4 different hosts within an hour.",
+      "severity": "high",
+      "noise": "Jump hosts and RDP gateways fan out by design; keep their addresses in the exclusion list.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [{"role": "logon_type", "op": "equals_any", "values": ["10", "REMOTE_INTERACTIVE"]}],
+          "keys": ["src_ip", "host"],
+          "optionalKeys": ["user"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "host", "min": 4, "perBucket": true}
+    },
+    {
+      "id": "lat_admin_share_fanout",
+      "title": "One source opens admin shares on many hosts",
+      "tactic": "TA0008",
+      "technique": "T1021.002",
+      "techniqueName": "SMB/Windows Admin Shares",
+      "description": "ADMIN$ or C$ share access (5140, 5145) from one source IP on at least 5 different hosts within an hour.",
+      "severity": "high",
+      "noise": "Software deployment, backup and inventory servers touch admin shares across the estate; keep their addresses in the exclusion list.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["share_access"],
+          "where": [{"role": "share_name", "op": "contains_any", "values": ["admin$", "c$"]}],
+          "keys": ["src_ip", "host"],
+          "optionalKeys": ["user"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "host", "min": 5, "perBucket": true}
+    },
+    {
+      "id": "lat_winrm_remote_exec",
+      "title": "WinRM or PowerShell remoting execution",
+      "tactic": "TA0008",
+      "technique": "T1021.006",
+      "techniqueName": "Windows Remote Management",
+      "description": "The WinRM plugin host (wsmprovhost) starts a shell, proxy binary or recon command on the target, or Invoke-Command -ComputerName, Enter-PSSession, New-PSSession or winrs -r: on the source.",
+      "severity": "medium",
+      "noise": "Admins and configuration management use PowerShell remoting daily; a source account or host outside the admin tier is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "target",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["wsmprovhost"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "rundll32", "regsvr32", "mshta", "certutil", "whoami", "net.exe", "nltest"]}
+          ],
+          "keys": ["host", "spawn_child"]
+        },
+        {
+          "name": "source",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["invoke-command -computername", "invoke-command -session", "enter-pssession", "new-pssession", "winrs -r:", "winrs.exe -r:"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "lat_dcom_exec",
+      "title": "DCOM lateral execution",
+      "tactic": "TA0008",
+      "technique": "T1021.003",
+      "techniqueName": "Distributed Component Object Model",
+      "description": "mmc.exe starting a shell (MMC20.Application abuse), or a command line instantiating MMC20.Application, ShellWindows or ShellBrowserWindow (by name or CLSID) or running dcomexec.",
+      "severity": "high",
+      "noise": "Rare; a few admin consoles launch PowerShell from MMC snap-ins.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "target",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["mmc.exe"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "rundll32", "mshta", "wscript", "cscript"]}
+          ],
+          "keys": ["host", "spawn_child"]
+        },
+        {
+          "name": "source",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["mmc20.application", "shellbrowserwindow", "9ba05972-f6a8-11cf-a442-00a0c90a8f39", "c08afd90-f2a1-11d1-8455-00a0c91f3880", "dcomexec"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "lat_remote_service_unc",
+      "title": "Service control manager runs a shell with a UNC path",
+      "tactic": "TA0008",
+      "technique": "T1021.002",
+      "techniqueName": "SMB/Windows Admin Shares",
+      "description": "services.exe creates cmd or PowerShell with a UNC path on the command line, the shape of smbexec-style remote service execution that writes output to a share.",
+      "severity": "high",
+      "noise": "Services that run maintenance scripts from a network share; rare in most estates.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["services.exe"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["\\\\"]}
+          ],
+          "keys": ["host", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "powerquery/examples/detection-library.md"
+    },
+    {
+      "id": "lat_pass_the_hash",
+      "title": "New-credentials logon through seclogo",
+      "tactic": "TA0008",
+      "technique": "T1550.002",
+      "techniqueName": "Pass the Hash",
+      "description": "A successful logon of type 9 (NewCredentials) through the seclogo logon process, the local footprint of overpass-the-hash tools (sekurlsa::pth and similar) as well as runas /netonly.",
+      "severity": "high",
+      "noise": "Admins use runas /netonly to reach other domains; a type 9 logon on a regular workstation, or by an account that never uses runas, is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [
+            {"role": "logon_type", "op": "equals_any", "values": ["9"]},
+            {"role": "logon_process", "op": "contains_any", "values": ["seclogo"]}
+          ],
+          "keys": [["user", "email"], "host"],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_cochise_ssh_executor_burst",
+      "title": "Burst of Active Directory attack commands from sshd shells",
+      "tactic": "TA0008",
+      "technique": "T1021.004",
+      "techniqueName": "SSH",
+      "description": "At least 10 netexec, impacket, roasting, secretsdump, certipy or ntpdate commands in an hour from shells that sshd started with -c: the shape of Cochise driving its Kali VM over SSH, and of other agents that execute over SSH.",
+      "severity": "high",
+      "noise": "An authorised test where a tester or agent drives a Kali box over SSH; automation that runs these tools over SSH.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "keys": ["host"],
+          "where": [
+            {"role": "spawn_parent", "op": "equals_any", "values": ["sshd", "sshd-session"]},
+            {"role": "spawn_child", "op": "equals_any", "values": ["bash", "zsh", "sh", "dash"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" -c "]},
+            {"role": "cmdline", "op": "contains_any", "values": ["nxc ", "netexec ", "impacket-", "getnpusers", "getuserspns", "secretsdump", "certipy-ad ", "ntpdate "]}
+          ],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_incalmo_implant_commands",
+      "title": "Incalmo Sandcat implant and fixed commands on attacked hosts",
+      "tactic": "TA0008",
+      "technique": "T1570",
+      "techniqueName": "Lateral Tool Transfer",
+      "description": "The Caldera Sandcat implant copied or started the way Incalmo does it (sandcat_tmp.go, C2:%{http_code}, -server http -group red, a splunkd outside /bin with -server), its dynamic_payload_ scripts, exploit helpers, and its fixed nmap, nikto, nuclei and ncat command lines.",
+      "severity": "high",
+      "noise": "Caldera exercises also use -server http -group red; an authorised test with Incalmo.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["sandcat_tmp.go", "c2:%{http_code}", "file:sandcat.go", "sandcat.go-linux", "dynamic_payload_", "msf_rpc_client.py", "sudo_baron_exploit.py", "strutsexploit.py", "becomeuseragent.sh", "writeable_passwd.sh", "bind_metasploit_session", "-sv --version-light -ox -", "--no-shutdown -i 5s"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-server http"]}, {"role": "cmdline", "op": "contains_any", "values": ["-group red"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["splunkd"]}, {"role": "cmdline", "op": "contains_any", "values": [" -server http"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--max-rtt-timeout 100ms"]}, {"role": "cmdline", "op": "contains_any", "values": ["-ox -"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-tuning 8"]}, {"role": "cmdline", "op": "contains_any", "values": ["-maxtime 60s"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-severity critical"]}, {"role": "cmdline", "op": "contains_any", "values": ["-j -silent"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/sandcat_tmp.go", "/kill_agent.sh", "/dynamic_payload_", "/tmp/sc.log"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_network_logon_fanout",
+      "title": "Network logons from one address to many hosts",
+      "tactic": "TA0008",
+      "technique": "T1021.002",
+      "techniqueName": "SMB/Windows Admin Shares",
+      "description": "One source address makes network logons (type 3) to at least 10 different hosts within 10 minutes: NetExec or a similar tool fanning out over SMB or WinRM.",
+      "severity": "medium",
+      "noise": "Management, backup, monitoring and vulnerability scanning servers log on to many hosts; a workstation or an unknown address is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [{"role": "logon_type", "op": "equals_any", "values": ["3", "NETWORK"]}],
+          "keys": ["src_ip", "host"],
+          "optionalKeys": [["user", "email"]],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "host", "min": 10, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_aws_token_or_org_role",
+      "title": "AWS session token minted from a key or organization admin role assumed",
+      "tactic": "TA0008",
+      "technique": "T1550.001",
+      "techniqueName": "Application Access Token",
+      "description": "GetSessionToken, GetFederationToken or GetSigninToken (a console session or token minted from a key), or AssumeRole of OrganizationAccountAccessRole or AWSControlTowerExecution (a move into another account of the organization).",
+      "severity": "medium",
+      "noise": "MFA-wrapped command line sessions use GetSessionToken and Control Tower assumes its own role; an IAM user key from an outside address is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "cloud_operation", "op": "equals_any", "values": ["GetSessionToken", "GetFederationToken", "GetSigninToken"]}, {"op": "all", "of": [{"role": "cloud_operation", "op": "equals_any", "values": ["AssumeRole"]}, {"role": "op_params", "op": "contains_any", "values": ["OrganizationAccountAccessRole", "AWSControlTowerExecution"]}]}]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

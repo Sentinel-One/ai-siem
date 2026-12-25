@@ -1,0 +1,164 @@
+{
+  "schema": "dl-source-profile/1",
+  "id": "slack",
+  "family": "Messaging",
+  "source": {
+    "name": "Slack",
+    "aliases": []
+  },
+  "template": true,
+  "claims": [
+    {
+      "kind": "selector",
+      "name": "selector",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "parser_name",
+      "name": "parser_name",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "schema_version",
+      "name": "schema_version",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "parser_version",
+      "name": "parser_version",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "event_semantics",
+      "name": "event_semantics",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "actor",
+      "name": "actor",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "target",
+      "name": "target",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "application",
+      "name": "application",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "delegation",
+      "name": "delegation",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "event_time",
+      "name": "event_time",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "ingest_time",
+      "name": "ingest_time",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "latency",
+      "name": "latency",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "identity_key",
+      "name": "identity_key",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "device_key",
+      "name": "device_key",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "document_key",
+      "name": "document_key",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "session_key",
+      "name": "session_key",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "ocsf_mapping",
+      "name": "ocsf_mapping",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "benign_pattern",
+      "name": "benign_pattern",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "limitation",
+      "name": "limitation",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "monitor",
+      "name": "monitor",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    },
+    {
+      "kind": "detection",
+      "name": "detection",
+      "value": null,
+      "status": "UNKNOWN",
+      "evidence": null
+    }
+  ],
+  "verificationQuestions": [
+    "Which audit or DLP stream is present?",
+    "What identifies a message or file across events?",
+    "Can bot, app and human initiated actions be separated?"
+  ]
+}

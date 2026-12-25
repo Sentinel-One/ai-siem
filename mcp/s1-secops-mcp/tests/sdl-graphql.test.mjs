@@ -58,6 +58,11 @@ test('correlationId is surfaced from per-error extensions too', async () => {
   await assert.rejects(configFiles(), /abc123/);
 });
 
+test('error details (reason, line, column) are surfaced with the message', async () => {
+  stubFetch([{ body: { errors: [{ message: 'Content is invalid json', details: { content: 'Unknown pattern "ts"', lineNumber: 1, columnNumber: 60, nested: { x: 1 } } }] } }]);
+  await assert.rejects(configFiles(), err => /Content is invalid json \[content=Unknown pattern "ts", lineNumber=1, columnNumber=60\]/.test(err.message) && !/nested/.test(err.message));
+});
+
 test('mutations are NOT retried on 5xx (a retried create duplicates a dashboard)', async () => {
   const calls = stubFetch([
     // Non-empty listing so the duplicate guard passes and we reach the mutation.

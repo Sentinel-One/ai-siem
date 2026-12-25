@@ -1,6 +1,6 @@
-# hyperautomation (Claude skill)
+# hyperautomation (agent skill)
 
-A Claude skill for designing and generating SentinelOne Hyperautomation workflow JSON, with optional live console import via API.
+An agent skill for designing and generating SentinelOne Hyperautomation workflow JSON, with optional live console import via API.
 
 ## What it does
 
@@ -23,9 +23,11 @@ To install individually, copy this folder into your user skills directory:
 cp -r hyperautomation ~/.claude/skills/
 ```
 
+This path is for Claude. For GitHub Copilot (CLI and VS Code) and AWS Quick, follow the installation guide (`docs/installation.md` in the s1-secops-skills source repo, `plugins/s1-secops-skills/docs/installation.md` in ai-siem).
+
 ## Configure
 
-Live import, export and activation run through the `s1-secops-mcp` MCP server (`ha_*` and `s1_api_*` tools; see `s1-secops-mcp/README.md` in the s1-secops-skills source repo, not shipped in the plugin). It runs on your machine, so it works from Cowork.
+Live import, export and activation run through the `s1-secops-mcp` MCP server (`ha_*` and `s1_api_*` tools; see the s1-secops-mcp README: `s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped in the plugin). It runs on your machine, so it works from a client sandbox too.
 
 Credentials live in environment variables or the OS keychain, not in a file and not in an MCP client config `env` block (that is plaintext). Store them once:
 
@@ -45,11 +47,11 @@ Just describe the workflow in plain language:
 - "Generate a Hyperautomation workflow that enriches alerts with VirusTotal lookups"
 - "Suspend the user in Okta and open a Jira ticket when an identity alert fires"
 
-Claude will ask clarifying questions if needed, warn about any integrations that require pre-configuration, generate the workflow JSON, and optionally push it directly to your console.
+The agent asks clarifying questions if needed, warn about any integrations that require pre-configuration, generate the workflow JSON, and optionally push it directly to your console.
 
 ### Autonomous SOC (auto-investigate and respond)
 
-Describe an end-to-end auto-response flow and Claude builds the canonical alert to investigate to triage to decide to respond shape, with reusable response snippets and dynamic dispatch:
+Describe an end-to-end auto-response flow and the agent builds the canonical alert to investigate to triage to decide to respond shape, with reusable response snippets and dynamic dispatch:
 
 - "Build an autonomous SOC workflow that investigates and responds to alerts on its own"
 - "Auto-triage every high/critical alert, add a verdict note, open a ticket, and remediate"
@@ -60,7 +62,7 @@ Full pattern and the reusable-snippet library: [`references/autonomous-soc-templ
 
 ## Layout
 
-- `SKILL.md`: instructions Claude reads when the skill triggers
+- `SKILL.md`: instructions the agent reads when the skill triggers
 - `references/workflow-schema.md`: envelope and action structure
 - `references/building-blocks.md`: exact shape of every action type
 - `references/building-blocks-catalog.md`: which block to use for a given step, composite idioms, end-to-end recipes, and anti-patterns, mined from 1,205 production workflows

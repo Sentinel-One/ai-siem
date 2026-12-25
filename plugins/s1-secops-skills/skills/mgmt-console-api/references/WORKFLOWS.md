@@ -1,6 +1,6 @@
 # Common workflows
 
-Ready-to-adapt multi-step recipes for the most common pre-sales / SecOps requests. Each lists the minimum set of endpoints you need to orchestrate, with the params that actually matter. The snippets use the Python client's call shape (`c.get`, `c.post`, `c.put`, `c.iter_items`) because it reads compactly. In Cowork or any MCP client, run each call with the matching `s1-secops-mcp` tool: `c.get(path, params=...)` is `s1_api_get` with `path` and `params`, `c.post(path, json_body=...)` is `s1_api_post` with `path` and `body`, and so on; follow `pagination.nextCursor` for `iter_items`. The Python client itself (`S1Client`, `scripts/call_endpoint.py`) is host-only: it runs from Claude Code or a terminal on the user's machine with credentials from environment variables or the OS keychain.
+Ready-to-adapt multi-step recipes for the most common pre-sales / SecOps requests. Each lists the minimum set of endpoints you need to orchestrate, with the params that actually matter. The snippets use the Python client's call shape (`c.get`, `c.post`, `c.put`, `c.iter_items`) because it reads compactly. In any MCP client, run each call with the matching `s1-secops-mcp` tool: `c.get(path, params=...)` is `s1_api_get` with `path` and `params`, `c.post(path, json_body=...)` is `s1_api_post` with `path` and `body`, and so on; follow `pagination.nextCursor` for `iter_items`. The Python client itself (`S1Client`, `scripts/call_endpoint.py`) is host-only: it runs from a local shell on the user's machine with credentials from environment variables or the OS keychain.
 
 ---
 
@@ -217,7 +217,7 @@ Exclusions v2.1 (`/exclusions-v2`) is the current API; prefer it where the conso
 
 ## 9. Report a tenant's capability snapshot (perfect for pre-sales demos)
 
-Run the read-only smoke test sweep from the user's host (it calls the tenant directly, so it does not run in the Cowork sandbox) and capture which endpoints are reachable on this tenant:
+Run the read-only smoke test sweep from the user's host (it calls the tenant directly, so it does not run in a client sandbox such as Claude Cowork's) and capture which endpoints are reachable on this tenant:
 
 ```bash
 python scripts/smoke_test_queries.py --workers 12
@@ -248,6 +248,8 @@ rule_body = {
         "severity": "High",         # Critical | High | Medium | Low
         "status": "Disabled",       # new rules land as Draft; enable separately via PUT
         "expirationMode": "Permanent",
+        "treatAsThreat": "UNDEFINED",  # required on scheduled rules by the MCP payload checks
+        "networkQuarantine": False,
         "scheduledParams": {
             "query": (
                 "dataSource.name='MySource' event.type=*\n"
@@ -283,13 +285,14 @@ c.put(
 Key points:
 
 - `queryType: "scheduled"` + `queryLang: "2.0"` is the supported PowerQuery detection path. `queryType: "events"` rejects pipe syntax; `queryLang: "2.1"` is not in the enum.
+- Through the MCP, send the same body with `s1_api_post`. It checks the payload and lints `scheduledParams.query` before sending, and refuses a problem with the fix rather than rewriting the body (`skipRuleChecks` / `skipLint` override their own check only). See "Checks on save" in [detection-rules.md](detection-rules.md). Check the query first with `powerquery_lint`.
 - The query string lives in `data.scheduledParams.query`. The `data.s1ql` field is for `queryType: "events"` (S1QL log-search) rules.
 - Do NOT include `disableAgentMitigation`, `treatAsThreat: "Malicious"`, or `activeResponse` on scheduled rules. `disableAgentMitigation` returns HTTP 400 `Unknown field`. Mitigation actions are not supported on scheduled rules; the verdict surfaces via severity.
 - **Asset/entity binding:** a scheduled-rule alert shows "Unknown Device" unless you set `data.entityMappings: [{"columnName": "<output column>"}]` (the UI's "Entity column mapping") referencing column(s) the query outputs from its `| group`, e.g. `| group count = count() by endpoint.name = device.hostname, src_ip = src_endpoint.ip` (a body with `| columns` and no `group` is rejected at save: `must include a 'group' command`). Projecting the columns alone is not enough; the `entityMappings` declaration is what binds the asset. Confirmed live. Other full-rule options (UI ↔ API field) are catalogued in `powerquery/references/detection-rules.md`.
 - **Enable after create.** A new rule can be stored as `Draft` whatever `status` the POST sent. Always follow the create with `PUT /web/api/v2.1/cloud-detection/rules/enable` (`{"filter": {"ids": [...]}}`); it is harmless on a rule that is already activating. Then poll `status` (and `statusReason`) until `Active`, which can take up to an hour.
 - **When test events must arrive.** An `events` or `correlation` rule evaluates only events that arrive after it is `Active`. A `scheduled` rule reads its lookback window on each run, so events sent earlier count if they are still inside the lookback at the first run after activation; keep the lookback long enough, or send the events again while the rule activates.
 - **If the POST returns a feature-not-enabled / unlicensed response, stop and tell the user to enable Scheduled Detections on the tenant.** Do not downgrade to S1QL or retry as `queryType: "events"` on your own.
-- To list scheduled rules: `GET /web/api/v2.1/cloud-detection/rules?accountIds=...&isLegacy=false`. The `isLegacy=false` is required or the list call returns zero results for scheduled rules.
+- To list scheduled rules: `GET /web/api/v2.1/cloud-detection/rules?accountIds=...&isLegacy=false`. The `isLegacy=false` is required or the list call returns zero results for scheduled rules. `s1_api_get` and `scripts/s1_client.py` add it when you leave `isLegacy` unset; send it explicitly from any other client.
 - To delete rules: `DELETE /web/api/v2.1/cloud-detection/rules` with body `{"filter": {"ids": [...], "accountIds": [...]}}`.
 - When sources lack fully mapped OCSF fields, use `| parse "pattern=$var$ " from message` to extract fields from raw syslog/CEF message strings before grouping.
 

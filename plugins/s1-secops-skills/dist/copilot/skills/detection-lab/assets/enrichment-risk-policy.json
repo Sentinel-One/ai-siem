@@ -1,0 +1,99 @@
+{
+  "schema": "dl-enrichment-risk-policy/1",
+  "version": "1",
+  "note": "Policy parameters for the Google Workspace download enrichment pipeline. Every number here is a policy parameter, not a value validated against a tenant baseline, and the record says so. Change a value, bump version. Nothing here is tenant data.",
+  "parametersValidated": false,
+  "sensitiveLabels": [
+    "Highly Confidential",
+    "Confidential"
+  ],
+  "baseline": {
+    "lookbackDays": 30,
+    "minActiveDays": 7,
+    "spikeRatio": 5,
+    "routineHeavyRatio": 4,
+    "note": "Lookback is capped at 30 days: that is the history confirmed on the tenant. spikeRatio 5 and routineHeavyRatio 4 come from the 7-day measurement in WS3 and are not validated. Peer baselines are not computed."
+  },
+  "tiers": {
+    "sensitiveDocs": 10,
+    "othersOwnedDocs": 25,
+    "externalShareDocs": 5,
+    "uploadRequests": 1
+  },
+  "freshness": {
+    "maxLookupAgeDays": {
+      "identity": 2,
+      "device": 1,
+      "deviceManagement": 1
+    },
+    "note": "Taken from the maxStaleness of ENR-IDENTITY and ENR-DEVICE. A lookup with no recorded refresh time is UNKNOWN freshness, which caps confidence at LOW."
+  },
+  "network": {
+    "corporateProxyAsns": [],
+    "note": "Empty on purpose: list the corporate proxy ASNs for this deployment. Until a list is supplied, off-path network is UNKNOWN and never scored."
+  },
+  "weights": {
+    "SENSITIVE_COLLECTION": 2,
+    "VOLUME_ABOVE_BASELINE": 2,
+    "OFF_CORPORATE_NETWORK": 1,
+    "NO_MANAGED_DEVICE_ASSOCIATED": 1,
+    "EXTERNAL_SHARE_FOLLOWON": 2,
+    "UPLOAD_TO_NONAPPROVED_CLASS": 1,
+    "CONFIRMED_EXTERNAL_TRANSFER": 5,
+    "ROUTINE_HEAVY_USER": -2
+  },
+  "levels": {
+    "LOW": 1,
+    "MEDIUM": 3,
+    "HIGH": 5,
+    "highRequiresTransferEvidence": true,
+    "note": "HIGH needs at least one of external share, upload to a non-approved class, or confirmed transfer, on top of collection. Collection alone is capped at MEDIUM."
+  },
+  "departureModifier": {
+    "enabled": false,
+    "mode": "PRIORITY_ONLY",
+    "maxLevelRaise": 1,
+    "requiresBaseLevelAtLeast": "MEDIUM",
+    "requiresVerifiedAuthorizedContext": true,
+    "approval": null,
+    "note": "Departure status is context, not proof of malicious activity. It never fires a signal and never creates a finding. This modifier is OFF. Even with enabled=true and a complete approval record it stays blocked while ENR-IDENTITY-HR does not allow a TRIAGE_PRIORITY consumer for departure fields; the specs must be amended first, with approval. See references/enrichment-pipeline.md."
+  },
+  "destinationReference": {
+    "status": "UNREVIEWED_PUBLIC_REFERENCE",
+    "note": "A small public-service list used only to label follow-on upload destinations as a lead. It has no owner and no approval status, so it never proves a destination is unapproved and the corporate and approved-partner classes are never assigned from it. ai_service hosts are listed for labelling only: without an approved-AI-tool list they never raise priority. Gmail hosts are deliberately absent: corporate and personal Gmail share a hostname, so it cannot be classified from the proxy log alone.",
+    "classes": {
+      "personal_email": [
+        "outlook.live.com",
+        "mail.yahoo.com",
+        "mail.proton.me",
+        "proton.me"
+      ],
+      "personal_cloud_storage": [
+        "dropbox.com",
+        "mega.nz",
+        "mega.io",
+        "box.com",
+        "icloud.com"
+      ],
+      "file_transfer": [
+        "wetransfer.com",
+        "transfer.sh",
+        "file.io",
+        "sendspace.com"
+      ],
+      "ai_service": [
+        "api.anthropic.com",
+        "claude.ai",
+        "chatgpt.com",
+        "chat.openai.com",
+        "api.openai.com",
+        "gemini.google.com"
+      ]
+    },
+    "firingClasses": [
+      "personal_email",
+      "personal_cloud_storage",
+      "file_transfer"
+    ]
+  }
+}

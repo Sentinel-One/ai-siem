@@ -2,7 +2,7 @@
 
 Deployment via the SDL API (udoId and CAS guard, duplicate handling), the pre-deploy parallel load test and verification, the escalation ladder for a hung dashboard, and the full pre-deploy checklist. Referenced from `SKILL.md`.
 
-Every step below runs through the `s1-secops-mcp` MCP tools, which run on the user's machine and work from Cowork. The `sdl-api` skill's Python client (`SDLClient`) exposes the same operations under snake_case names for host-only scripts (Claude Code or a terminal); it cannot reach the tenant from the Cowork sandbox.
+Every step below runs through the `s1-secops-mcp` MCP tools, which run on the user's machine and work from a client sandbox too. The `sdl-api` skill's Python client (`SDLClient`) exposes the same operations under snake_case names for host-only scripts (a local shell); it cannot reach the tenant from a client sandbox such as Claude Cowork's.
 
 ## Choosing a deployment route
 
@@ -88,7 +88,7 @@ Deploy with the `sdl_*` MCP tools. Dashboard config files live at paths like `/d
 
 2a. One match (update):
     sdl_get_file { udoId: <udoId> }                  -> content, version
-    Write the current content to a backup file (Write tool) before changing anything.
+    Write the current content to a backup file (your client's file-write tool) before changing anything.
     sdl_put_file { udoId: <udoId>, content: <new JSON>, expectedVersion: <version> }
 
 2b. No match (first create only):
@@ -168,9 +168,9 @@ The learnings below let you predict and eliminate renderer failures before deplo
 
 ### Parallel load test (run before every `sdl_put_file`)
 
-The browser fires all panel queries in parallel on load. Total dashboard load time ≈ slowest single panel + small per-panel render overhead. Always run a parallel load test before deploying a new or significantly modified dashboard: issue one `powerquery_run` call per non-markdown panel (the panel's exact `query`, the dashboard's time range and `scope`, a small `maxRows`) as parallel tool calls in the same turn, about 10 at a time. Note any call that errors and any panel that is visibly slow to return; those are the panels to rewrite.
+The browser fires all panel queries in parallel on load. Total dashboard load time ≈ slowest single panel + small per-panel render overhead. Always run a parallel load test before deploying a new or significantly modified dashboard. Run `sdl_dashboard_validate` with the dashboard JSON as `config` (or a deployed dashboard's `udoId`) and the deployment `scope`. It runs the static dashboard checks, then replays every runnable panel query about 10 at a time with a 60 s limit per panel, and returns each panel's `status` (`ok`, `empty`, `slow` over 2 s, `error`, `skipped`), `verdict`, row count and elapsed time, plus `summary.slowestPanel`, `summary.wallClockMs` and `summary.acceptance`, which applies the thresholds below. Rewrite every panel that errors or comes back `slow`. Set `replay: false` for the static checks alone, with no tenant call.
 
-On the user's host, a Python harness can time each panel precisely: run the same queries through `SDLClient().power_query(...)` in a `ThreadPoolExecutor(max_workers=10)` and record per-panel elapsed time and the total wall clock.
+Without the tool, issue one `powerquery_run` call per non-markdown panel (the panel's exact `query`, the dashboard's time range and `scope`, a small `maxRows`) as parallel tool calls in the same turn, about 10 at a time, and note any call that errors or is visibly slow to return. On the user's host, a Python harness can time each panel precisely: run the same queries through `SDLClient().power_query(...)` in a `ThreadPoolExecutor(max_workers=10)` and record per-panel elapsed time and the total wall clock.
 
 **Acceptance thresholds:** slowest single panel ≤ 2s, wall-clock parallel ≤ 5s, zero failures. If the slowest panel exceeds 2s, identify it and rewrite: replace `group` with `top K`, narrow the initial filter, raise the timebucket granularity, or split the dashboard.
 
@@ -196,7 +196,7 @@ Without the wait, verification looks like a deploy failure even when the deploy 
 
 ## Pre-deploy checklist
 
-Run this before every `sdl_put_file`. Items marked **[scripted]** are checked automatically by `scripts/panel_safety_check.py`.
+Run this before every `sdl_put_file`. Items marked **[scripted]** are checked automatically by `sdl_dashboard_validate` (offline: `scripts/panel_safety_check.py`, which runs the same rules except timebucket sizing and table panel height). The save runs the same checks: a problem that stops a panel loading or rendering (P01 to P08, Q01, M01) refuses the save and names the tab, panel and fix; layout, limits, site scoping, table height and bucket sizing (L01, N01, N02, S01, S02, T01, B01) come back as warnings under `dashboardChecks`.
 
 ```text
 PRE-AUTHORING
@@ -208,6 +208,7 @@ PRE-AUTHORING
 
 JSON STRUCTURE (scripted)
 [ ] Every panel has explicit x, y, w, h in layout                                  [scripted]
+[ ] Every table panel has a layout h of at least 10                                [scripted]
 [ ] When appending to existing dashboard, next y = max(existing_y + existing_h)
 [ ] No panel uses `transpose <field> on timestamp` where <field> values may contain hyphens
 [ ] No `graphStyle: "area"` panel with a `query:` field (must use `plots:`)        [scripted]
@@ -218,7 +219,7 @@ JSON STRUCTURE (scripted)
 QUERY HYGIENE (scripted)
 [ ] All number panels end with `| limit 1`                                         [scripted]
 [ ] All table panels end with explicit `| limit N`                                 [scripted]
-[ ] All time-series panels use a timebucket appropriate for duration
+[ ] All time-series panels use a timebucket appropriate for duration              [scripted]
 [ ] min/max(timestamp) columns wrapped in simpledateformat(...) with tz
 [ ] Any millisecond-typed time field multiplied by 1000000 before simpledateformat
 [ ] Hostname/value-list filters use `field in (...)` not `field matches '(...)'`
@@ -238,7 +239,7 @@ NAMING & SEMANTICS
 [ ] Machine-account filter applied on user-facing panels
 
 PERFORMANCE & LOAD
-[ ] Parallel load test passes: wall-clock <= 5s, slowest panel <= 2s, zero failures
+[ ] Parallel load test passes: wall-clock <= 5s, slowest panel <= 2s, zero failures (sdl_dashboard_validate summary.acceptance.pass)
 [ ] All time-series panels obey the timebucket-vs-duration table
 
 DEPLOYMENT
@@ -249,7 +250,7 @@ DEPLOYMENT
 [ ] Existing dashboard addressed by udoId from sdl_list_files, not by name (name-addressed writes are for the first create only)
 
 POST-DEPLOY (MANDATORY)
-[ ] Every panel replayed with powerquery_run (or scripts/validate_dashboard.py on the host); per-panel evidence JSON persisted
+[ ] Every panel replayed with sdl_dashboard_validate (or parallel powerquery_run calls, or scripts/validate_dashboard.py on the host); per-panel evidence JSON persisted
 [ ] Markdown evidence file emitted alongside the JSON
 [ ] scripts/render_validation_pdf.py run; PDF report delivered with the dashboard
 [ ] PDF Appendix lists every empty-result panel with a SOC-meaningful interpretation

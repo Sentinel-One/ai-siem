@@ -227,7 +227,12 @@ async function sdlGraphql(opname, query, variables, { readOnly = false, scope } 
   if (payload.errors) {
     const errs = Array.isArray(payload.errors) ? payload.errors : [payload.errors];
     const correlationId = payload.extensions?.correlationId ?? errs[0]?.extensions?.correlationId;
-    const msg = errs[0]?.message || 'unknown GraphQL error';
+    // The server's details (reason, lineNumber, columnNumber) say what a rejected config file got wrong.
+    const details = errs[0]?.details && typeof errs[0].details === 'object'
+      ? Object.entries(errs[0].details).filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object')
+        .map(([k, v]) => `${k}=${String(v).slice(0, 200)}`).join(', ')
+      : '';
+    const msg = (errs[0]?.message || 'unknown GraphQL error') + (details ? ` [${details}]` : '');
     throw new SdlGraphqlError(`SDL GraphQL ${opname} → ${msg}${correlationId ? ` (correlationId=${correlationId})` : ''}`);
   }
   if (!('data' in payload)) {

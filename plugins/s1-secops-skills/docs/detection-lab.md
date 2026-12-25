@@ -6,7 +6,7 @@ evidence that shows why the rule is right. The idea can be a behaviour described
 hunt query, a rule from detections.ai, Sigma or another library, an SDL monitor to migrate, or an
 existing rule that fires too often.
 
-This page is for people deciding whether to use it and how. The procedure Claude follows is
+This page is for people deciding whether to use it and how. The procedure the assistant follows is
 `detection-lab/SKILL.md`; the details are in `detection-lab/references/`. For community content
 from detections.ai, see [detections.ai to SentinelOne](detections-ai.md).
 
@@ -47,7 +47,7 @@ ship.
 
 ## Principles
 
-1. **AI proposes, evidence decides.** Claude writes the logic, the ATT&CK mapping and the benign
+1. **AI proposes, evidence decides.** The assistant writes the logic, the ATT&CK mapping and the benign
    twins. Scripts count, lint, classify and score. A claim is reported as done only with the query
    id, tool output or alert id behind it.
 2. **Discover, never assume, field names.** Every field a rule reads is read off the tenant's schema
@@ -72,7 +72,7 @@ ship.
 
 ```mermaid
 flowchart LR
-    U["Detection engineer"] --> C["Claude<br/>with the detection-lab skill"]
+    U["Detection engineer"] --> C["AI assistant<br/>with the detection-lab skill"]
 
     subgraph Skill["detection-lab skill"]
         direction TB
@@ -125,9 +125,9 @@ Three design choices hold this together:
 
 - **Scripts never touch the network.** Every script under `scripts/` is offline: it reads JSON and
   writes JSON. When a step needs the tenant, the script prints the exact queries or API calls, and
-  Claude runs them through s1-secops-mcp. That keeps every tenant call visible, subject to the MCP
+  the assistant runs them through s1-secops-mcp. That keeps every tenant call visible, subject to the MCP
   server's read-only mode and scope guard, and keeps credentials out of the skill.
-- **Judgment and arithmetic are split.** Claude does the parts that need reasoning: attacker intent,
+- **Judgment and arithmetic are split.** The assistant does the parts that need reasoning: attacker intent,
   logic, false positives, verdicts. Scripts do the parts that must be repeatable: field gates, lint,
   rule-type classification, payloads, seeded events, timing and scoring.
 - **Evidence is kept and reused.** What a stage proved (a source profile, a field check, a Diff, a
@@ -158,7 +158,7 @@ flowchart TD
     L7 -- yes --> T["L7 Tune<br/>Diff and evidence gates"]
     L7 -- no --> L8
     T --> L8["L8 Query proof<br/>seeded positives and twins"]
-    L8 --> L9["L9 Alert proof<br/>temporary DLTEST- rule,<br/>UAM alert, cleanup, score"]
+    L8 --> L9["L9 Alert proof<br/>detection_prove: temporary DLTEST- rule,<br/>UAM alert, cleanup, then score"]
     L9 --> L10["L10 Review<br/>CISO, app owner, SOC analyst,<br/>SOC leader"]
     L10 --> L11["L11 Deploy<br/>on a yes, one rule at a time"]
     L11 --> L12["L12 Learn<br/>measured lessons, on approval"]
@@ -177,7 +177,7 @@ flowchart TD
 | L6 Backtest | The body runs over 7 to 30 days of real data with test events excluded. The spread of matches over entities and days decides where the logic belongs: alert, tuned alert, correlation signal or investigation aid | The placement |
 | L7 Tune | Only when tuning: the event-level Detection Diff, or the aggregate comparison when only grouped counts exist, then the evidence gates | Whether the change ships |
 | L8 Query proof | Positives and negative twins are sent with a `dtest_run` tag and checked to land and match as designed | Approve the sends |
-| L9 Alert proof | A temporary rule proves the alert, then is deleted and read back | Approve the temporary rule |
+| L9 Alert proof | After a preflight for overlapping rules, one `detection_prove` call ([mcp-tools.md](mcp-tools.md#detection-lab-tools)) creates a temporary rule, proves the alert, then deletes the rule and reads back that it is gone | Approve the temporary rule |
 | L10 Review | A packet with the verdict, every check, attribution and limitations, reviewed through four lenses | Whether it is ready |
 | L11 Deploy | Create, enable, read back, one rule at a time | Where it goes |
 | L12 Learn | New measured platform facts are proposed as lessons | Whether to keep them |
@@ -186,28 +186,35 @@ flowchart TD
 
 The alert proof is what sets Detection Lab apart. It runs on a test account or site that you name.
 
+The proof is one s1-secops-mcp call, `detection_prove` ([mcp-tools.md](mcp-tools.md#detection-lab-tools)).
+It is a write tool, so write mode must be on. The server runs the whole sequence from create to
+cleanup, enforces the timings, and always runs the cleanup (disable, delete, read back), even when
+the call is cancelled. It returns an evidence record that `dl_prove_plan.py score` turns into the verdict.
+
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as Claude and scripts
+    participant C as AI assistant and scripts
     participant M as s1-secops-mcp
     participant T as Test account
     participant A as UAM
 
+    C->>C: dl_prove_plan.py preflight for overlapping rules and asset identifiers
     C->>C: dl_seed.py builds tagged positives and benign twins
-    C->>C: dl_prove_plan.py preflight and plan
-    C->>M: create DLTEST-tag rule, scoped to the tag
-    M->>T: rule created as Draft
-    C->>M: enable, then poll until Active
-    C->>M: hec_ingest the negatives, then the positives
-    M->>T: events indexed with dtest_run = tag
+    C->>M: detection_prove with the rule, the seed, the tag and the account
+    M->>T: probe event confirms the Log Write Key lands in this scope
+    M->>T: create the DLTEST-tag rule, scoped to the tag, and enable it
+    M->>T: poll until Active
+    M->>T: send the negatives, hold the quiet period, send the positives
     T->>A: rule matches the positive case
-    C->>M: read the alert record
-    M-->>C: alert id, entities, rule id
-    C->>M: delete the DLTEST rule
-    C->>M: read back: no DLTEST rules left
+    M->>A: read the alert record and any collateral alerts
+    M->>T: disable and delete the DLTEST rule, read back that none is left
+    M-->>C: evidence record with the outcome, each case and the cleanup
     C->>C: dl_prove_plan.py score
 ```
+
+For the enrichment parser route, or a client whose tool timeout is shorter than a run,
+`dl_prove_plan.py plan` prints the same protocol as separate tool calls.
 
 The temporary rule is named `DLTEST-<tag> <title>` and its body is limited to events that carry
 `dtest_run = '<tag>'`, so it cannot alert on real activity. The score reads:
@@ -415,7 +422,7 @@ building blocks and the fleet-wide jobs.
 |---|---|
 | Python unit tests (`python3 -m unittest discover -s detection-lab/tests -p 'test_*.py'`) | 874 tests |
 | Node tests for the Diff bridge (`node --test detection-lab/tests/`) | 12 tests |
-| Behaviour evals (`detection-lab/evals/evals.json`, run by `tools/run_evals.py`) | 7 cases |
+| Behaviour evals (`detection-lab/evals/evals.json`, run by the maintainer tool `tools/run_evals.py`, not shipped in this repository) | 7 cases |
 | Trigger prompts (`detection-lab/evals/triggers.json`) | 40 prompts |
 | Golden detections (`detection-lab/assets/golden/`) | 4, one per rule type: single event, scheduled, correlation, First Seen |
 

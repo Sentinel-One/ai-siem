@@ -28,6 +28,7 @@ const TOOL_SKILL = {
   powerquery_enumerate_sources:  'powerquery',
   powerquery_run:                'powerquery / threat-hunter',
   powerquery_schema_discover:    'powerquery / threat-hunter',
+  powerquery_lint:               'powerquery / detection-lab / sdl-dashboard',
   // Mgmt Console
   s1_api_get:                    'mgmt-console-api',
   s1_api_post:                   'mgmt-console-api / threat-hunter',
@@ -49,6 +50,7 @@ const TOOL_SKILL = {
   sdl_get_file:                  'sdl-api / sdl-dashboard / sdl-log-parser',
   sdl_put_file:                  'sdl-api / sdl-dashboard / sdl-log-parser',
   sdl_delete_file:               'sdl-api',
+  sdl_parser_lint:               'sdl-log-parser / sdl-api',
   // SDL dashboard lifecycle (dashboardsV2)
   sdl_list_dashboards:           'sdl-api / sdl-dashboard',
   sdl_get_dashboard:             'sdl-api / sdl-dashboard',
@@ -56,6 +58,7 @@ const TOOL_SKILL = {
   sdl_share_dashboard:           'sdl-api / sdl-dashboard',
   sdl_save_dashboard_layout:     'sdl-api / sdl-dashboard',
   sdl_delete_dashboard:          'sdl-api / sdl-dashboard',
+  sdl_dashboard_validate:        'sdl-dashboard / sdl-api / powerquery',
   // SDL datatables (REST /sdl/v2/api/datatables)
   sdl_datatable_list:            'sdl-api / powerquery',
   sdl_datatable_get:             'sdl-api / powerquery',
@@ -108,9 +111,19 @@ const TOOL_SKILL = {
   ti_vt_relationship:            'soc-investigator / threat-hunter (VIRUSTOTAL_API_KEY)',
   ti_shodan_host:                'soc-investigator (SHODAN_API_KEY)',
   ti_shodan_dns:                 'soc-investigator (SHODAN_API_KEY)',
+  // Detection Lab
+  detection_prove:               'detection-lab',
+  // Skill reference and script tools
+  s1_api_search_endpoints:       'mgmt-console-api',
+  s1_api_describe_endpoint:      'mgmt-console-api',
+  ha_find_action:                'hyperautomation',
+  skill_script_run:              'every skill with offline scripts (Python 3.10+)',
 };
 
+const SKILL_TOOLS = new Set(['s1_api_search_endpoints', 's1_api_describe_endpoint', 'ha_find_action', 'skill_script_run']);
+
 const GROUPS = [
+  { label: 'Skill reference and scripts', test: n => SKILL_TOOLS.has(n) },
   { label: 'PowerQuery',       prefix: 'powerquery_' },
   { label: 'Mgmt Console',     test: n => /^(s1_api_|purple_ai_|uam_(list|get|add|set|assign|available))/.test(n) },
   { label: 'SDL API',          test: n => n.startsWith('sdl_') || n === 'hec_ingest' },
@@ -119,6 +132,7 @@ const GROUPS = [
   { label: 'Detection as Code', prefix: 'dac_' },
   { label: 'Asset Inventory',  prefix: 'asset_inventory_' },
   { label: 'Case Management',  prefix: 'case_' },
+  { label: 'Detection Lab',    prefix: 'detection_' },
   { label: 'Threat Intel',     prefix: 'ti_' },
 ];
 
@@ -143,7 +157,7 @@ function buildTable() {
     });
 
   const lines = [];
-  lines.push(`**${ALL_TOOLS.length} tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and Threat Intel (the Threat Intel tools are listed only when their key is stored):`);
+  lines.push(`**${ALL_TOOLS.length} tools** across PowerQuery, Mgmt Console, SDL API, Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management, Detection Lab and Threat Intel (the Threat Intel tools are listed only when their key is stored):`);
   lines.push('');
   lines.push('| Group | Tool | Skill |');
   lines.push('|-------|------|-------|');

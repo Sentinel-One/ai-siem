@@ -40,7 +40,7 @@ export const ALL = 'all';
 // Each guarded family names where the scope lives in the tool's arguments.
 
 /** `scope: "<accountId>[:<siteId>]"` or a comma-separated account list (LRQ: tenant:false + accountIds). */
-export const LRQ_TOOLS = new Set(['powerquery_run', 'powerquery_enumerate_sources']);
+export const LRQ_TOOLS = new Set(['powerquery_run', 'powerquery_enumerate_sources', 'sdl_dashboard_validate']);
 
 /** `scope: "<accountId>[:<siteId>]"`, one account or site (S1-Scope header). */
 export const SCOPE_STRING_TOOLS = new Set([
@@ -77,6 +77,12 @@ export const SCOPE_FREE = Object.freeze({
   s1_api_download: 'one file download',
   purple_ai_alert_summary: 'summarises one alert',
   purple_ai_query: 'drafts a PowerQuery and does not run it',
+  powerquery_lint: 'checks query text locally and makes no tenant call',
+  sdl_parser_lint: 'checks parser text locally and makes no tenant call',
+  s1_api_search_endpoints: 'searches the bundled API reference and makes no tenant call',
+  s1_api_describe_endpoint: 'reads the bundled API reference and makes no tenant call',
+  ha_find_action: 'searches the bundled Hyperautomation action library and makes no tenant call',
+  skill_script_run: 'runs a skill script in a sandbox with no network or tenant access',
   uam_get_alert: 'one alert by id',
   uam_add_note: 'one alert by id',
   uam_set_status: 'one alert by id; its own account is resolved from the alert',
@@ -112,6 +118,7 @@ export const SCOPE_FREE = Object.freeze({
   case_assets: 'one case by id',
   case_rule_apply: 'resolves to one account and refuses otherwise',
   case_rules_scope: 'resolves to one account and refuses otherwise',
+  detection_prove: 'accountId is a required argument (one account, optional siteId); "all" and S1_SCOPE are never used',
 });
 
 export function familyOf(name) {
@@ -432,6 +439,8 @@ export async function scopeGate(name, args = {}) {
   const fam = familyOf(name);
   if (name === 's1_api_post') { await restLrqGate(args); return { args, applied: null }; }
   if (fam === 'free') return { args, applied: null };
+  // sdl_dashboard_validate with replay false on a config it was given makes no tenant call.
+  if (name === 'sdl_dashboard_validate' && args.replay === false && !args.udoId && !args.path) return { args, applied: null };
   if (fam === 'unclassified') throw new Error(`${name} is not classified in lib/scope-guard.js; refusing to run it.`);
   const call = inspectCall(name, args);
   const max = maxTenantAccounts();

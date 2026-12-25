@@ -6,12 +6,15 @@
 #   docker/build.sh                   # local single-arch build, tag secops-mcps:<version>
 #   PUSH=true docker/build.sh         # multi-arch build + push to Docker Hub
 #   TAG=dev docker/build.sh           # override tag
-#   BASE_IMAGE=<ref@digest> docker/build.sh  # override the base image pin
+#   PLATFORM=linux/amd64 docker/build.sh   # local build for another platform (emulated)
+#   PYTHON_IMAGE=<ref@digest> NODE_IMAGE=<ref@digest> docker/build.sh  # override the base pins
 #
-# From 1.6.0 the image carries one server, s1-secops-mcp, COPYed from this working
-# tree, on a distroless Node 24 base. Purple AI, VirusTotal and Shodan are built-in
-# tools of that server; there are no third-party MCP sources to pin. The image has
-# no shell, no package manager and no npm.
+# In an ai-siem checkout run mcp/docker/build.sh; it finds the folders itself.
+#
+# One image: s1-secops-mcp, COPYed from this working tree with the skills, on Chainguard
+# Python with the Node 24 runtime copied in. It runs the server on stdio by default and over
+# MCP Streamable HTTP with the `serve` command. Purple AI, VirusTotal and Shodan are built-in
+# tools of that server. The image has no shell, no package manager and no npm.
 #
 set -euo pipefail
 
@@ -19,25 +22,26 @@ set -euo pipefail
 # commit you are building. S1_MCP_VERSION below is therefore a LABEL, not an
 # install target: keep it equal to the version in s1-secops-mcp/package.json so
 # the image label does not lie about what it carries.
-S1_MCP_VERSION="${S1_MCP_VERSION:-1.7.3}"
+S1_MCP_VERSION="${S1_MCP_VERSION:-1.7.8}"
 
-# ── Base image ───────────────────────────────────────────────────────────────
-# Distroless Node 24 (Debian 13), pinned by index digest so a rebuild cannot
-# silently pick up different bytes. Chosen in 1.6.0 for the smallest attack
-# surface. With the four base packages Node never loads removed at build time
-# (see the Dockerfile), the 1.6.0 image scanned at 12 packages, 0 critical,
-# 0 high, 0 medium and 7 low (disputed glibc entries with no fix) in Docker Scout
-# on 2026-11-05, against 397 packages and 4 high / 3 medium / 23 low for the
-# 1.5.7 image on node:24-trixie-slim. The image's setup step asserts Node 24.
-# To move to a newer build: `docker buildx imagetools inspect
-# gcr.io/distroless/nodejs24-debian13:latest`, copy the index digest here and
-# into any release pipeline that keeps its own copy.
-# Resolved 2026-12-11: Node v24.24.0.
-BASE_IMAGE="${BASE_IMAGE:-gcr.io/distroless/nodejs24-debian13@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55}"
+# ── Base images ──────────────────────────────────────────────────────────────
+# Both pinned by index digest so a rebuild cannot silently pick up different bytes.
+# Chainguard Python is the runtime base (no shell, no package manager, packages patched
+# ahead of Debian's); the Node 24 runtime is copied in from distroless Node, and the
+# image's setup step asserts Node 24. To move to newer builds:
+#   docker buildx imagetools inspect cgr.dev/chainguard/python:latest
+#   docker buildx imagetools inspect gcr.io/distroless/nodejs24-debian13:latest
+# copy each index digest here and into any release pipeline that keeps its own copy.
+PYTHON_IMAGE="${PYTHON_IMAGE:-cgr.dev/chainguard/python@sha256:e4f5806c31dcca9ad007ed4a938c2631db164e0e8947a20e086607ca772c668f}"
+NODE_IMAGE="${NODE_IMAGE:-gcr.io/distroless/nodejs24-debian13@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55}"
 
-case "${BASE_IMAGE}" in
+case "${PYTHON_IMAGE}" in
+  cgr.dev/chainguard/python*@sha256:*) ;;
+  *) echo "error: PYTHON_IMAGE must be cgr.dev/chainguard/python pinned by digest, got '${PYTHON_IMAGE}'." >&2; exit 1 ;;
+esac
+case "${NODE_IMAGE}" in
   gcr.io/distroless/nodejs24-*@sha256:*) ;;
-  *) echo "error: BASE_IMAGE must be gcr.io/distroless/nodejs24-* pinned by digest, got '${BASE_IMAGE}'." >&2; exit 1 ;;
+  *) echo "error: NODE_IMAGE must be gcr.io/distroless/nodejs24-* pinned by digest, got '${NODE_IMAGE}'." >&2; exit 1 ;;
 esac
 
 # ── Image version ────────────────────────────────────────────────────────────
@@ -52,7 +56,7 @@ esac
 #   docker run --rm <image> versions
 # (That replaces the old `--entrypoint npm <image> ls -g --depth=0`. There is
 # no npm in the image any more, so that command now fails with "not found".)
-IMAGE_VERSION="${IMAGE_VERSION:-1.7.3}"
+IMAGE_VERSION="${IMAGE_VERSION:-1.7.8}"
 
 # ── Image identity ───────────────────────────────────────────────────────────
 REGISTRY="${REGISTRY:-docker.io/sentinelone}"
@@ -67,6 +71,17 @@ PUSH="${PUSH:-false}"
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+# The same build runs from this repository and from the public ai-siem repository, which
+# keeps the files in other folders (mcp/docker/, mcp/s1-secops-mcp/, plugins/s1-secops-skills/).
+if [ -f docker/Dockerfile ] && [ -d s1-secops-skills-plugin ]; then
+  DOCKER_DIR=docker; MCP_DIR=s1-secops-mcp; SKILLS_DIR=.; PLUGIN_DIR=.
+elif [ -f mcp/docker/Dockerfile ] && [ -d plugins/s1-secops-skills ]; then
+  DOCKER_DIR=mcp/docker; MCP_DIR=mcp/s1-secops-mcp; SKILLS_DIR=plugins/s1-secops-skills/skills; PLUGIN_DIR=plugins/s1-secops-skills
+else
+  echo "build.sh: found neither docker/Dockerfile nor mcp/docker/Dockerfile under $REPO_ROOT" >&2
+  exit 1
+fi
+
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 VCS_REF="$(git rev-parse --short HEAD)"
 
@@ -74,7 +89,8 @@ echo "Image:         ${REGISTRY}/${IMAGE_NAME}:${TAG}"
 echo "Image version: ${IMAGE_VERSION}"
 echo "Platforms:     ${PLATFORMS}"
 echo "Server:        s1-secops-mcp, local source @ ${VCS_REF} (labelled ${S1_MCP_VERSION}); no npm registry"
-echo "Base image:    ${BASE_IMAGE}"
+echo "Base images:   ${PYTHON_IMAGE}
+               ${NODE_IMAGE} (Node runtime)"
 echo "Build date: ${BUILD_DATE}"
 echo "VCS ref:    ${VCS_REF}"
 echo
@@ -101,14 +117,10 @@ else
   docker buildx use "$BUILDER_NAME" >/dev/null
 fi
 
-ARGS=(
+COMMON_ARGS=(
   --build-arg "IMAGE_VERSION=${IMAGE_VERSION}"
-  --build-arg "S1_MCP_VERSION=${S1_MCP_VERSION}"
-  --build-arg "BASE_IMAGE=${BASE_IMAGE}"
   --build-arg "BUILD_DATE=${BUILD_DATE}"
   --build-arg "VCS_REF=${VCS_REF}"
-  --tag "${REGISTRY}/${IMAGE_NAME}:${TAG}"
-  --file docker/Dockerfile
   # Build attestations (1.5.5): SLSA provenance and an SPDX SBOM, attached to
   # the pushed index as one attestation manifest per platform (Docker Hub lists
   # it as "unknown/unknown"; pulls ignore it). mode=max records every
@@ -118,20 +130,26 @@ ARGS=(
   --sbom=true
 )
 
-if [ "${PUSH}" = "true" ]; then
-  echo "Building multi-arch (${PLATFORMS}) and pushing..."
-  # Attach build provenance and an SBOM to the published index so consumers can
-  # verify what source and builder produced the image. Not supported with --load,
-  # so this applies to pushes only. The SBOM is generated by BuildKit's default
-  # scanner image; pin it with --sbom=generator=<image>@sha256:... if you need
-  # that to be fixed as well.
-  docker buildx build "${ARGS[@]}" --platform "${PLATFORMS}" \
-    --provenance=mode=max --sbom=true --push .
-else
-  echo "Building local single-arch image (set PUSH=true for multi-arch + push)..."
-  docker buildx build "${ARGS[@]}" --load .
+build_one() {
+  local ref="$1"; shift
+  echo "==> ${ref}"
+  if [ "${PUSH}" = "true" ]; then
+    docker buildx build "${COMMON_ARGS[@]}" "$@" --tag "${ref}" --platform "${PLATFORMS}" --push .
+  else
+    docker buildx build "${COMMON_ARGS[@]}" "$@" ${PLATFORM:+--platform "$PLATFORM"} --tag "${ref}" --load .
+  fi
+}
+
+REF="${REGISTRY}/${IMAGE_NAME}:${TAG}"
+build_one "${REF}" --file "${DOCKER_DIR}/Dockerfile" \
+  --build-arg "MCP_DIR=${MCP_DIR}" --build-arg "DOCKER_DIR=${DOCKER_DIR}" \
+  --build-arg "SKILLS_DIR=${SKILLS_DIR}" --build-arg "PLUGIN_DIR=${PLUGIN_DIR}" \
+  --build-arg "S1_MCP_VERSION=${S1_MCP_VERSION}" \
+  --build-arg "PYTHON_IMAGE=${PYTHON_IMAGE}" --build-arg "NODE_IMAGE=${NODE_IMAGE}"
+
+if [ "${PUSH}" != "true" ]; then
   echo
-  echo "Smoke test:"
-  echo "  docker run -i --rm ${REGISTRY}/${IMAGE_NAME}:${TAG} help"
-  echo "  docker run -i --rm ${REGISTRY}/${IMAGE_NAME}:${TAG} versions"
+  echo "Smoke test:  ${DOCKER_DIR}/smoke-test.sh ${REF}"
+  echo "  docker run -i --rm ${REF} help"
+  echo "  docker run --rm -p 127.0.0.1:8080:8080 -e MCP_AUTH=none -e MCP_HOST=0.0.0.0 ${REF} serve   # then GET http://127.0.0.1:8080/healthz"
 fi

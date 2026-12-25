@@ -35,7 +35,7 @@ export function allowedRoots() {
 // S1_OUTPUT_DIRS in the MCP client config never reaches the container: only the
 // launcher's `install --output-dir` mounts a host folder and sets it.
 const CONTAINER_ADVICE = 'outputFile needs a folder shared with this container. Ask the user to run '
-  + '"s1-secops-mcp-launch.sh install --output-dir <folder>" (Windows: -OutputDir) and restart Claude Desktop, '
+  + '"s1-secops-mcp-launch.sh install --output-dir <folder>" (Windows: -OutputDir) and restart the MCP client, '
   + 'then write inside that folder (Windows: under /output). Setting S1_OUTPUT_DIRS in the client config has no effect under Docker.';
 
 function within(child, root) {

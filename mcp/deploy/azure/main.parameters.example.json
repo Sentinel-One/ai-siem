@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "image": { "value": "<registry>.azurecr.io/s1-secops-mcp-http@sha256:<digest>" },
+    "acrName": { "value": "<registry>" },
+    "keyVaultName": { "value": "<key-vault-name>" },
+    "authMode": { "value": "entra" },
+    "entraAudience": { "value": "api://<server-app-client-id>,<server-app-client-id>" },
+    "entraRequiredScopes": { "value": "mcp.access" },
+    "entraAllowedClientIds": { "value": "<copilot-studio-client-app-id>" },
+    "s1Scope": { "value": "" },
+    "readOnly": { "value": true },
+    "auditSiem": { "value": true },
+    "auditHecUrl": { "value": "https://ingest.<region>.sentinelone.net" },
+    "auditHecTokenSecretName": { "value": "s1-audit-hec-token" },
+    "auditFailMode": { "value": "open" }
+  }
+}

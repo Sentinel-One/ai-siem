@@ -15,7 +15,7 @@ without it.
 |---|---|---|
 | **Desktop Extension** (this folder) | You use Claude Desktop only and want a GUI install with no Node or Docker setup. | Claude Desktop's secure storage (see below). |
 | **Keychain CLI** (`s1-secops-mcp setup`) | You run the server with Node from Claude Code, Cowork, Claude Desktop config, or several clients that should share one set of credentials. `s1-secops-mcp exec` also starts an MCP server you installed yourself with these credentials. | OS keychain, service `sentinelone-mcp`, account `<profile>:<NAME>`. |
-| **Docker launcher** | You want the pinned, scanned, distroless container image. | OS keychain, read by the launcher and handed to the container on stdin. |
+| **Docker launcher** | You want the pinned, scanned, minimal container image (no shell, no package manager). | OS keychain, read by the launcher and handed to the container on stdin. |
 
 The extension does not read the `sentinelone-mcp` keychain items written by
 `s1-secops-mcp setup`. The two stores are separate; enter the values in the
@@ -24,17 +24,20 @@ extension settings even if they are already in the keychain.
 ## Build
 
 ```bash
-cd s1-secops-mcp
+cd mcp/s1-secops-mcp
 bash mcpb/build-mcpb.sh
 # output: dist/s1-secops-mcp-<version>.mcpb  (dist/ is git-ignored)
 ```
 
 The script checks that `manifest.json` and `package.json` carry the same
-version and that the manifest's `tools` list matches the 73 tools the server
-registers, stages only `index.js`, `lib/`, `tools/`, `package.json`,
-`README.md` and `CHANGELOG.md` under `server/` (plus `manifest.json`,
-`CLAUDE.md` and `LICENSE` at the root), normalises file modes, and refuses to
-pack anything that looks like a credential, test or data file.
+version and that the manifest's `tools` list matches the server registry (80
+tools: every tool except `skill_script_run`, because skill scripts are not
+bundled). It stages only `index.js`, `lib/`, `tools/`, `package.json`,
+`README.md`, `CHANGELOG.md` and `script-allowlist.json` under `server/`, the
+API reference and action library the reference tools read under `skills/`,
+and `manifest.json`, `CLAUDE.md` and `LICENSE` at the root. It normalises file
+modes and refuses to pack anything that looks like a credential, test or data
+file.
 
 Packing uses the official CLI (`@anthropic-ai/mcpb`) to run `mcpb validate`,
 `mcpb pack` and `mcpb info`:

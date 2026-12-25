@@ -1,5 +1,89 @@
 # Changelog
 
+## 1.7.8 (image `sentinelone/secops-mcps:1.7.8`)
+
+- Cancelling a call works end to end on the remote edition. A client that disconnects cancels its running tool call, and `SIGTERM` cancels every running call and gives it `MCP_SHUTDOWN_GRACE_MS` (default 4000) to clean up before the server exits, so `detection_prove` still disables, deletes and reads back its temporary rule. A tool call that arrives after the stop begins is refused before it starts. The hard exit allows for the larger of the audit drain and the grace period.
+- Running calls are tracked by a server-side key, not the client's request id. A cancel that matches more than one running call is ignored and logged instead of hitting the wrong call.
+- Content a tool returns as a full MCP result is redacted in every part: text and resource text as before, and an image, audio or resource blob that contains a configured secret is withheld and replaced by a short note.
+- Skill scripts read only the skill folders (the folders that hold a `SKILL.md`), not every file next to them.
+- Entra ID: when both `MCP_ENTRA_REQUIRED_SCOPES` and `MCP_ENTRA_REQUIRED_ROLES` are set, a user token must carry the roles as well as the scopes, so roles can narrow which users may call. An app-only token is still accepted on its roles.
+- `MCP_SCRIPT_PER_CALLER` (default 1) caps the script runs one remote caller can have running or queued, so one caller cannot hold every slot. A queued run leaves the queue when its caller cancels or disconnects.
+- The audit trail names a write tool called on a read-only server (outcome `read_only_refused`, the tool name in clear) instead of recording an unknown tool. The client's reply is unchanged.
+- The remote edition builds URLs from the `Host` header only when it is a valid host name, and accepts `X-Forwarded-Proto` only as `http` or `https`.
+- The one-command installers refuse to update a folder that is a git copy of another repository. They compare the configured remote URL (not one rewritten by `insteadOf`) in any of its usual forms, and never print credentials it contains.
+
+## 1.7.7 (image `sentinelone/secops-mcps:1.7.7`)
+
+- One image for both editions: no command (or `s1-secops-mcp`) runs the server on stdio, `serve` runs it over MCP Streamable HTTP. Built from `mcp/docker/Dockerfile` on Chainguard Python with the Node 24 runtime copied in; there is no `-http` tag. `mcp/docker/smoke-test.sh` checks both modes.
+- One tool list: `s1_api_search_endpoints`, `s1_api_describe_endpoint` and `ha_find_action` (native, from the bundled API reference and action library) and `skill_script_run` (46 audited offline skill scripts in a sandbox, Python 3.10 or later) are in the shared server, so stdio and HTTP list the same tools. 81 registered; stdio lists 77, 79 or 81 by threat-intelligence keys; the remote edition omits `s1_api_download`. `sdl_dashboard_check` is removed: use `sdl_dashboard_validate` with `replay: false`.
+- The HTTP server refuses to start when write is on and no `MCP_WRITE_BEARER_TOKENS` or `MCP_ENTRA_WRITE_ROLES` names the callers that may write, unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`. The cloud kits and local installers set it in their write mode.
+- The `.mcpb` extension bundles the API reference and action library and lists 80 tools. Its build stages the JSON data the server reads at start (`lib/pq-lint-rules.json`, `script-allowlist.json`) and checks the tool list by importing the staged copy, so a file missing from the archive fails the build.
+- A tool handler can return a full MCP result (text, images and resources) through the dispatcher, with the same redaction.
+
+## 1.7.6 (images `sentinelone/secops-mcps:1.7.6` and `1.7.6-http`)
+
+- Parser lint rule R23: a field matcher that names a pattern which is neither predefined nor defined under `patterns:` (for example `$timestamp=timestamp$`) is an error, which the platform refuses on save with `Unknown pattern "<name>"`. It runs in `sdl_parser_lint` and in the checks before an `sdl_put_file` save to `/logParsers/`, with the same messages as `sdl-log-parser/scripts/parser_rules.py`.
+- Remote edition counts in the docs state what a caller sees: 82 registered, 77 for a write key with no threat-intelligence key, up to 81 with both keys.
+
+## 1.7.5 (images `sentinelone/secops-mcps:1.7.5` and `1.7.5-http`)
+
+### s1-secops-mcp: remote edition
+
+- `http/` is a Streamable HTTP front end for the same 77 tools, for MCP clients that connect over the network, such as Microsoft Copilot Studio and VS Code. Run it with `node http/index.js` or the `s1-secops-mcp-http` command, or from the `1.7.5-http` image. Guide: `docs/remote-server.md`.
+- Clients authenticate with a bearer access key or a Microsoft Entra ID token. The server is read-only unless it runs with `S1_READ_ONLY=false`; the local installers turn write on only after a typed confirmation. With write on, `MCP_WRITE_BEARER_TOKENS` or `MCP_ENTRA_WRITE_ROLES` limits changes to the callers you name, and everyone else stays read-only. Tools that read or write the server's own disk (`outputFile` and similar) are refused, and results come back in the response.
+- Load limits: `MCP_MAX_CONCURRENT_REQUESTS` (default 32) and an optional `MCP_MAX_CONNECTIONS` per replica, an oversized upload is answered `413` and its connection closed, and a caller can cancel only its own calls. Entra ID signing keys are trusted for at most 24 hours after the last successful fetch.
+- Five tools only the remote edition has, for clients that cannot run the skills' Python scripts themselves: `skill_script_run` runs an allowlisted skill script in a Python sandbox, and `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action` and `sdl_dashboard_check` call one script each with typed arguments. 82 tools in all; remote callers are never offered `s1_api_download`, which only writes to the server's disk. The allowlist (`http/script-allowlist.json`) is generated by `scripts/audit_scripts.py --write-allowlist`; `npm run check:allowlist` checks it, and so does CI.
+- Audit trail: every tool call is written as an OCSF record to standard output and, when a HEC key is set, to the Singularity Data Lake as `dataSource.name='SelfHosted SecOps MCP Audit Logs'`. Records are hash-chained; `http/tools/audit-verify.mjs` verifies the chain and compares it with the Data Lake copy. Guide: `docs/audit-trail.md`.
+
+### Self-hosting
+
+- `mcp/deploy/aws`, `mcp/deploy/azure` and `mcp/deploy/gcp`: one script per cloud deploys the remote edition behind TLS with secrets in the cloud's secret store, and removes everything it created with `down`. Guide: `plugins/s1-secops-skills/docs/self-hosting-cloud.md`.
+- `mcp/remote/`: local installers for macOS, Linux and Windows that run the remote edition in a hardened container, with an access key, optional write, upgrade and uninstall.
+- Reverse proxy: `docs/self-hosting-reverse-proxy.md` covers TLS termination, streaming and the headers the server expects.
+
+### Clients
+
+- Copilot Studio, VS Code and GitHub Copilot get their own guides: `docs/copilot.md`, `docs/copilot-studio.md`, `docs/copilot-vscode.md` and `docs/copilot-user-guide.md`.
+- AWS Quick: `docs/aws-quick.md` covers install, the check step, troubleshooting and upgrades.
+
+### Build
+
+- `mcp/docker/build.sh` takes `EDITION=stdio|http|all`; the stdio image is unchanged and stays the default.
+- The remote images run on Chainguard Python 3.15 with the Node 24 runtime, both pinned by digest: no shell, no package manager, non-root, and no critical or high scanner finding.
+- CI parses the remote edition, checks the script allowlist, runs its tests with the MCP suite, and lints the cloud kits (shellcheck, Bicep, CloudFormation).
+
+## 1.7.4 (image `sentinelone/secops-mcps:1.7.4`, plugin 1.4.14)
+
+### s1-secops-mcp: added
+
+- `powerquery_lint` checks a query with the same rules `powerquery_run` applies, without running it, and says whether `powerquery_run` would refuse it.
+- Lint on save. Creating or updating a detection rule (`s1_api_post` / `s1_api_put` on `/web/api/v2.1/cloud-detection/rules`) lints its PowerQuery bodies: scheduled, events and correlation. Saving a dashboard (`sdl_create_dashboard`, `sdl_put_file`) lints every panel query and runs the dashboard checks. Saving a parser (`sdl_put_file` to `/logParsers/`) runs the parser linter. An error refuses the save before anything is sent and names the field or panel, the rule and the fix; `skipLint` (and `skipDashboardChecks` for dashboards) saves anyway. On dashboards only problems that stop a panel loading or rendering refuse; layout, limit, site-scoping and sizing findings come back as warnings.
+- Rule payload checks. A rule with an invalid `queryLang`, a scheduled or correlation rule not on `"2.0"`, or a scheduled rule without `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false` is refused with the fix, never rewritten. `skipRuleChecks` overrides these checks only.
+- `sdl_parser_lint`: the SDL parser linter in the server, the same 22 rules and messages as `sdl-log-parser/scripts/parser_rules.py`.
+- `sdl_dashboard_validate`: static dashboard checks, then a replay of every panel query in your scope, with rows, time and a verdict per panel.
+- `detection_prove` (write): the detection-lab alert proof in one call, from a temporary `DLTEST-` rule to a real UAM alert, with the quiet period measured from timestamps and cleanup that always runs and reads back, also when the client cancels the call, the server is stopped or the client disconnects. Before creating the rule it checks that the Log Write Key lands events in the scope you named. It returns the evidence record `dl_prove_plan.py score` reads.
+- `powerquery_run` `summary`: column statistics and a small sample instead of the rows, so large results stay out of the conversation; the full rows still go to `outputFile`.
+
+### s1-secops-mcp: changed
+
+- `s1_api_get` on `/cloud-detection/rules` adds `isLegacy=false` unless you set it, so scheduled rules are listed; the tool description says so.
+- Server text works for any MCP client.
+- `sdl_put_file` by udoId picks the parser or dashboard checks from the content's top-level keys; content of neither kind is saved unchecked and the response says so.
+- An SDL config-file error carries the server's reason, line and column, for example `Unknown pattern "ts"`.
+- 77 tools: 38 read, 34 write and 5 that depend on their arguments.
+
+### Launcher
+
+- `install --copilot`, `--vscode` and `--quick` (Windows `-Copilot`, `-VSCode`, `-Quick`) write the server entry for GitHub Copilot CLI, VS Code and AWS Quick. Other servers and keys in those files are kept, with a backup; an entry the launcher did not write, or a file with comments, is left untouched.
+- `--default-output-dir` shares `~/s1-secops-mcp/output` with the server so `outputFile` works from the container.
+
+### Skills (plugin 1.4.14)
+
+- The plugin build makes three distributions from one source: the Claude `.skill` and `.plugin` files at the top of `dist/`, `dist/copilot` (skills, an agent file, and Copilot Studio skill ZIPs and instructions) and `dist/quick` (AWS Quick skill ZIPs and the operating guide). `build.sh --check` fails when `dist/` does not match a fresh build.
+- Skill text works for any MCP client, and `docs/installation.md` covers GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick.
+- The Python tenant clients are documented as a host-only fallback; the MCP tools are the supported route.
+- CI runs the identical-copy check for the shared scripts, the frontmatter check, the MCP tests and `build.sh --check`.
+
 ## 1.7.3 (image `sentinelone/secops-mcps:1.7.3`, plugin 1.4.13)
 
 ### s1-secops-mcp: changed

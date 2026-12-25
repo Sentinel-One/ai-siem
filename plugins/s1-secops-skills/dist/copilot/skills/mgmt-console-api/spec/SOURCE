@@ -1,0 +1,7 @@
+release=S-26.4.2
+build=23
+downloaded=2026-12-15
+downloaded_sha256=b3c18240a641e92d3150382d3eff599b4a1792c81ac7822ce5df7b7c12802a83
+sha256=aec595cf008f5484907a7747d0614aee8d679f55c6b23ccc3e8d258fc6b8b71f
+source=/apidoc/swagger_2_1.json on the Management Console (Help > API Doc > Download API Swagger File)
+additions=saved table filters (/saved-filters/filters), Hyperautomation connections, the scope field on saved endpoint filters, the Tag Manager type value, and route notes on /xdr/filters and /xdr/assets/tags/rules, each confirmed against a live console

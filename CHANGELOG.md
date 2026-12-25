@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
+
+- `detections/community/linux_selinux_context_change_on_temp_path-latest/`: text only, the query is unchanged. The description no longer says that the Rekoobe report shows these commands, and names relative paths and BusyBox applets as not covered. ATT&CK is now T1222.002 and T1685 (the successor of T1562.001).
+
 ### Added - s1-secops-mcp 1.7.8 and s1-secops-skills plugin 1.4.17: one image for local and remote clients, checks before a save, GitHub Copilot and AWS Quick
 
 - Brings s1-secops-skills from MCP 1.7.3 and plugin 1.4.13 to MCP 1.7.8 and plugin 1.4.17, rolling up releases 1.7.4 to 1.7.8.

@@ -6,32 +6,32 @@ Examples
 --------
 
     # List every configuration file
-    python scripts/sdl_cli.py list-files
+    python3 scripts/sdl_cli.py list-files
 
     # Read one
-    python scripts/sdl_cli.py get-file /logParsers/MyParser
+    python3 scripts/sdl_cli.py get-file /logParsers/MyParser
 
     # Power query
-    python scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h
+    python3 scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h
 
     # Raw query with filter
-    python scripts/sdl_cli.py query "error" --start 15m --max 50
+    python3 scripts/sdl_cli.py query "error" --start 15m --max 50
 
     # Facet (top N values of a field)
-    python scripts/sdl_cli.py facet-query srcIp --filter "status >= 400" --start 1h
+    python3 scripts/sdl_cli.py facet-query srcIp --filter "status >= 400" --start 1h
 
     # Timeseries
-    python scripts/sdl_cli.py timeseries-query --filter "*" --function count --buckets 60 --start 1h
+    python3 scripts/sdl_cli.py timeseries-query --filter "*" --function count --buckets 60 --start 1h
 
     # Numeric
-    python scripts/sdl_cli.py numeric-query --function count --filter "status >= 500" --start 1h --buckets 30
+    python3 scripts/sdl_cli.py numeric-query --function count --filter "status >= 500" --start 1h --buckets 30
 
     # Put file (create/update)
     # Parsers: use /logParsers/<name>; /parsers/ is API-accepted but invisible in the UI.
-    python scripts/sdl_cli.py put-file /logParsers/MyParser --content-file ./parser.txt
+    python3 scripts/sdl_cli.py put-file /logParsers/MyParser --content-file ./parser.txt
 
     # Delete file
-    python scripts/sdl_cli.py put-file /logParsers/Stale --delete
+    python3 scripts/sdl_cli.py put-file /logParsers/Stale --delete
 
 Every output is pretty-printed JSON on stdout. Errors exit non-zero with
 the parsed error body.

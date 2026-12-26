@@ -7,8 +7,8 @@ the renderer will silently fail on (or which produce HTTP 500 from PowerQuery).
 Each rule traces back to a row in SKILL.md / references/lessons-learned.md.
 
 Usage:
-    python panel_safety_check.py path/to/dashboard.json
-    python panel_safety_check.py dashboard.json --warn-only
+    python3 panel_safety_check.py path/to/dashboard.json
+    python3 panel_safety_check.py dashboard.json --warn-only
 
 Exit status:
     0  no issues

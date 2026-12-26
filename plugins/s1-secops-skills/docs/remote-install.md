@@ -73,7 +73,7 @@ Run `mcp/remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPoli
 | Option | Effect |
 |---|---|
 | `--port N` | Serve on this local port (default 8080) |
-| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.8`, is pulled and used as it is, not built. The installer starts it with `serve` |
+| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.9`, is pulled and used as it is, not built. The installer starts it with `serve` |
 | `--skip-build` | Run the local image already built |
 | `--read-write` | Install with write access in one step |
 | `--enable-write`, `--disable-write` | Restart the server with write access, or back to read-only |

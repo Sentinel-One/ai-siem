@@ -7,9 +7,9 @@ and prints a flat field list, so a write call can be built without reading the
 14 MB spec. Offline: reads only `spec/swagger_2_1.json`, never the tenant.
 
 Usage:
-    python scripts/describe_endpoint.py POST /web/api/v2.1/cloud-detection/rules
-    python scripts/describe_endpoint.py PUT /web/api/v2.1/cloud-detection/rules/123
-    python scripts/describe_endpoint.py GET /web/api/v2.1/agents --json
+    python3 scripts/describe_endpoint.py POST /web/api/v2.1/cloud-detection/rules
+    python3 scripts/describe_endpoint.py PUT /web/api/v2.1/cloud-detection/rules/123
+    python3 scripts/describe_endpoint.py GET /web/api/v2.1/agents --json
 
 A concrete path (ids instead of `{placeholders}`) is matched to its template.
 Hand-written notes for the operation, if any, are printed after the fields.
@@ -127,6 +127,7 @@ def param_type(p: Dict[str, Any]) -> str:
 
 def find_operation(spec: Dict[str, Any], method: str, path: str) -> Optional[Tuple[str, Dict[str, Any]]]:
     method = method.lower()
+    path = "/" + path.lstrip("/")  # Copilot CLI refuses an argument that looks like an absolute file path
     paths = spec.get("paths", {})
     if path in paths and method in paths[path]:
         return path, paths[path][method]

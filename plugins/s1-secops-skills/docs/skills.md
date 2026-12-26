@@ -36,7 +36,7 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 **API field requirements validated through live testing (examples):**
 
-- `queryType=scheduled` detection rules require `isLegacy=false` on GET (`s1_api_get` and `s1_client.py` add it to `/cloud-detection/rules` and `/cloud-detection/rules/<id>` only)
+- `queryType=scheduled` detection rules require `isLegacy=false` on GET (`s1_api_get` and `s1_client.py` add it to `/cloud-detection/rules`; read one rule with `ids=<id>`)
 - Unified Exclusions POST requires 7 fields including `modeType`, `type`, `engines`, `scopeLevel`, `scopeLevelId`, `value`, and `recommendation`; returns `data` as a list
 - Hyperautomation: list response uses nested `workflow.id`, `nextCursor` returns string `"null"` (truthy in Python)
 - UAM `addAlertNote` returns `mgmt_note_id` required for `deleteAlertNote`

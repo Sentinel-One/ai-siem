@@ -11,9 +11,9 @@ The PDF contains:
   printed as a TODO line for the operator to fill in).
 
 Usage:
-    python render_validation_pdf.py path/to/dashboard.evidence.json
-    python render_validation_pdf.py evidence.json --out report.pdf --title "SOC Overview"
-    python render_validation_pdf.py evidence.json --interpretations interpretations.json
+    python3 render_validation_pdf.py path/to/dashboard.evidence.json
+    python3 render_validation_pdf.py evidence.json --out report.pdf --title "SOC Overview"
+    python3 render_validation_pdf.py evidence.json --interpretations interpretations.json
 
 `interpretations.json` is a flat object keyed on the same `tab::title` keys the
 evidence JSON uses, with a string value containing the SOC interpretation

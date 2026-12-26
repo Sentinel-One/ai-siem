@@ -46,6 +46,10 @@ bug in the skill, not a habit to keep.
 - Clone `UQL Query Template Library` and add `misconfigurations` and `metering` patterns.
 - Add MTTA and MTTR panels to the SOC dashboard.
 
+### Share
+
+- Would this dashboard help other customers? If so, prepare it for the ai-siem community dashboards.
+
 ### Debug
 
 - Fix the broken panels on `<dashboard>`.

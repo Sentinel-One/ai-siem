@@ -43,7 +43,7 @@ The installer also sets up Copilot and the skills on that host. That does no har
 Pull the published image, or build it from the repository:
 
 ```bash
-docker pull sentinelone/secops-mcps:1.7.8
+docker pull sentinelone/secops-mcps:1.7.9
 # or
 docker build -f mcp/docker/Dockerfile -t s1-secops-mcp-http:local .
 ```
@@ -85,8 +85,8 @@ Option B uses the installer's container name and image tag. Do not use both opti
 | `MCP_PUBLIC_URL` | `https://<name>[:port]` | Its host is accepted in the `Host` header, and it builds the OAuth metadata URLs. Anything other than `https://host[:port]` stops the server at start |
 | `MCP_ALLOWED_HOSTS` | `<name>`, plus any other name the proxy sends as `Host` | Never leave this and `MCP_PUBLIC_URL` both empty: the server then accepts any `Host` |
 | `MCP_TRUST_PROXY` | `true` | When `MCP_PUBLIC_URL` is empty, URLs the server builds take the proxy's scheme and host from `X-Forwarded-Proto` and `X-Forwarded-Host`. With `MCP_AUDIT_CLIENT_IP` on, the audit record's client address is the last `X-Forwarded-For` entry, the one the proxy adds. The installer sets it. Keep the server reachable only through the proxy, or a client that bypasses it chooses the address recorded |
-| `MCP_AUTH` | `bearer` or `entra` | Keep the server's own authentication on, even when the proxy authenticates too. `none` is refused on any address other than loopback |
-| `S1_READ_ONLY` | `true` (the image default) | Write access is a separate step: see [Write access](remote-security.md#write-access). With `false`, set `MCP_WRITE_BEARER_TOKENS` (or `MCP_ENTRA_WRITE_ROLES`) for the callers that may write, or `MCP_ALLOW_ALL_CALLERS_WRITE=true`, or the server does not start |
+| `MCP_AUTH` | `bearer`, `entra` or `okta` | Keep the server's own authentication on, even when the proxy authenticates too. `none` is refused on any address other than loopback |
+| `S1_READ_ONLY` | `true` (the image default) | Write access is a separate step: see [Write access](remote-security.md#write-access). With `false`, set `MCP_WRITE_BEARER_TOKENS` (or `MCP_ENTRA_WRITE_ROLES`, or `MCP_OKTA_WRITE_GROUPS`) for the callers that may write, or `MCP_ALLOW_ALL_CALLERS_WRITE=true`, or the server does not start |
 
 Every setting is in [remote-configuration.md](remote-configuration.md).
 
@@ -132,6 +132,9 @@ Health checks: `GET /healthz` (liveness) and `GET /readyz` (readiness). Neither 
 
 - **Access key (`MCP_AUTH=bearer`).** Clients send the key as `Authorization: Bearer <key>` or in the `x-api-key` header; Copilot Studio uses `x-api-key`. The rate limit (`MCP_RATE_LIMIT_PER_MIN`, 120 a minute) counts per key, so clients that share a key share the limit. Give each client its own key, or rate limit at the proxy.
 - **Entra ID (`MCP_AUTH=entra`).** Each caller signs in, and the server validates the token on every request. It does not start unless `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES` is set: required scopes alone are not enough. The app registrations are in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20), and the settings in [remote-configuration.md](remote-configuration.md#caller-authentication). Set `MCP_PUBLIC_URL`: clients find the sign-in details from URLs built from it.
+- **Okta (`MCP_AUTH=okta`).** The same, with tokens from an Okta custom authorization server and access by Okta group. Set `MCP_PUBLIC_URL` here too.
+
+When the proxy signs people in and calls the server with one access key, the server sees the key and not the person, so everyone has the same access and the audit trail records the key. The server does not read the caller from a header the proxy adds. For access and audit per person, use Entra ID or Okta: [identity-providers.md](identity-providers.md).
 
 ## Check it
 
@@ -170,6 +173,7 @@ Expect `403`, with a proxy that passes `Host` through as above. If this returns 
 ## Connect the clients
 
 - **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with `https://mcp.example.com/mcp` as the server URL.
+- **Gemini web app:** follow [gemini.md](gemini.md) with `https://mcp.example.com/mcp` as the server URL. Set `MCP_AUTH=okta`.
 - **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with URL `https://mcp.example.com/mcp` and the header `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, with the key in that user's `S1_SECOPS_MCP_KEY` environment variable. This is the entry the installer writes for a local server (see [What the installer does](copilot-vscode.md#what-the-installer-does)).
 - **`.vscode/mcp.json`:** VS Code can prompt for the key once and keep it in its secret storage:
 
@@ -233,7 +237,7 @@ If you turn on `MCP_AUDIT_CLIENT_IP`, the server takes the client address from t
 - **Option A:** `mcp/remote/install/install.sh --upgrade` (`mcp\remote\install\install.ps1 -Upgrade` on Windows) keeps the public URL, the credentials and the mode.
 - **Option B:** pull the new tag or update the copy and build again, then `docker rm -f s1-secops-mcp` and run the same `docker run` command again.
 
-See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio files that change with a release.
+See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio and Gemini files that change with a release.
 
 ## Remove it
 

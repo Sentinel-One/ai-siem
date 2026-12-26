@@ -285,6 +285,52 @@ class ScheduledDetectionTemplatesStayLegal(unittest.TestCase):
                 f"account-level, so a rule reading one cannot be site-scoped")
 
 
+class WorkflowTemplatesReferenceRealSteps(unittest.TestCase):
+    """The console derives a step's slug from its name: lowercase, spaces to hyphens, everything
+    else dropped. A reference to any other spelling imports cleanly and fails at run time."""
+
+    def _workflows(self):
+        def find(o):
+            if isinstance(o, dict):
+                acts = o.get("actions")
+                if isinstance(acts, list) and acts and isinstance(acts[0], dict) and "export_id" in acts[0]:
+                    yield acts
+                for v in o.values():
+                    yield from find(v)
+            elif isinstance(o, list):
+                for v in o:
+                    yield from find(v)
+        for path in sorted((SKILL_DIR / "assets").rglob("*.json")):
+            # Some templates leave a number or list placeholder unquoted; fill those so every file parses.
+            text = re.sub(r'(?<!["\w])\{\{[A-Z0-9_]+\}\}(?!["\w])', "0", path.read_text(encoding="utf-8"))
+            for acts in find(json.loads(text)):
+                yield path.name, acts
+
+    def test_every_step_reference_resolves(self):
+        seen = 0
+        for name, acts in self._workflows():
+            slugs = {re.sub(r"\s+", "-", re.sub(r"[^a-z0-9 ]", "", a["action"]["data"].get("name", "").lower()).strip())
+                     for a in acts}
+            for a in acts:
+                for expr in re.findall(r"\{\{(.*?)\}\}", json.dumps(a["action"]["data"])):
+                    for ref in re.findall(r"(?<![\w.\"'-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)\.", expr):
+                        seen += 1
+                        self.assertIn(ref, slugs, f"{name}: {a['action']['data']['name']} refers to a missing step")
+        self.assertGreater(seen, 10)
+
+    def test_conditions_compare_with_a_value_and_put_true_on_the_right(self):
+        for name, acts in self._workflows():
+            pos = {a["export_id"]: a["action"]["client_data"]["position"]["x"] for a in acts}
+            for a in (x for x in acts if x["action"]["type"] == "condition"):
+                label = f"{name}: {a['action']['data']['name']}"
+                for c in a["action"]["data"].get("conditions") or []:
+                    self.assertNotEqual(c["compared_value"], "", label)
+                x = {c["custom_handle"]: pos[c["target"]] for c in a["connected_to"]
+                     if c.get("custom_handle") in ("true", "false")}
+                if len(x) == 2:
+                    self.assertLessEqual(x["false"], x["true"], label)
+
+
 class RbaCollectorCredentialSplit(unittest.TestCase):
     def test_the_ingest_credential_is_named(self):
         self.assertRegex(RBA, r"(?i)SDL Log Write Key")

@@ -72,7 +72,8 @@ const RULE_CHECK_PROPS = {
  * has no scheduled detections". Exported for unit testing.
  *
  * Applies only to the rule listing (`/cloud-detection/rules`) and the
- * single-rule form (`/cloud-detection/rules/<id>`). Other sub-paths
+ * single-rule form (`/cloud-detection/rules/<id>`, which the API answers with
+ * HTTP 405; read one rule with the listing and `ids=<id>`). Other sub-paths
  * (`/rules/export-vcs`, `/rules/parse-vcs`, `/rules/enable`, `/rules/disable`)
  * are left alone: export-vcs rejects the parameter with HTTP 400
  * `isLegacy: Unknown field`, and the others are action endpoints that do not
@@ -133,7 +134,7 @@ export const tools = [
     name: 's1_api_get',
     description: `Generic GET request to the SentinelOne Management Console REST API (v2.1). Use for ALL read operations: listing, counting, and exporting. The S1 API uses GET for every read: listing, counting, and exporting are always GET, never POST. The path starts with /web/api/v2.1/. Paths under /sdl/v2/api/ (the SDL REST API: datatables, saved searches) also work: the server sends them with "Bearer" auth, which that API requires, and "ApiToken" everywhere else. Returns raw JSON response. For paginated endpoints, use the cursor or skip/limit params. Count examples: path="/web/api/v2.1/agents/count" returns {"data":{"total":N}}; path="/web/api/v2.1/threats" params={"countOnly":true} returns pagination.totalItems. Export example: path="/web/api/v2.1/threats/export" (no extra params). Get agents by IDs: path="/web/api/v2.1/agents" params={"ids":"<id1>,<id2>"} (comma-separated query param).
 
-CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API lists only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error, so an empty or small listing is easily misread as "the tenant has no scheduled detections". On a GET to /web/api/v2.1/cloud-detection/rules (the listing, with any name, queryType or scope filter) or /cloud-detection/rules/<id>, this tool adds isLegacy=false to the query parameters unless the caller already set isLegacy (in params or in the path query string), in which case the caller's value is sent unchanged. Other sub-paths such as /rules/export-vcs reject the parameter and are left alone. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
+CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API lists only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error, so an empty or small listing is easily misread as "the tenant has no scheduled detections". To read one rule, use the listing with params={"ids":"<rule id>"}: GET /cloud-detection/rules/<id> returns HTTP 405. On a GET to /web/api/v2.1/cloud-detection/rules (the listing, with any ids, name, queryType or scope filter), this tool adds isLegacy=false to the query parameters unless the caller already set isLegacy (in params or in the path query string), in which case the caller's value is sent unchanged. Other sub-paths such as /rules/export-vcs reject the parameter and are left alone. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
     inputSchema: {
       type: 'object',
       properties: {

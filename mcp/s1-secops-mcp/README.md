@@ -2,7 +2,7 @@
 
 Model Context Protocol server orchestrating the SentinelOne Management Console, Singularity Data Lake, UAM Alert Interface, and Hyperautomation APIs. Pure Node.js, zero required dependencies (Python 3.10 or later is optional, for `skill_script_run`), stdio transport for any client that launches the server as a subprocess: Claude Desktop, Cowork, Claude Code, GitHub Copilot CLI, VS Code and the AWS Quick desktop app.
 
-Each user runs their own instance on their own machine, with their own credentials, which resolve from environment variables and then the OS keychain. There is no credentials file. For clients that connect over the network, such as Copilot Studio, the remote edition in [`http/`](./http/) serves the same tools over Streamable HTTP with caller authentication and an audit trail: see [docs/remote-server.md](../../plugins/s1-secops-skills/docs/remote-server.md).
+Each user runs their own instance on their own machine, with their own credentials, which resolve from environment variables and then the OS keychain. There is no credentials file. For clients that connect over the network, such as Copilot Studio and the Gemini web app, the remote edition in [`http/`](./http/) serves the same tools over Streamable HTTP with caller authentication and an audit trail: see [docs/remote-server.md](../../plugins/s1-secops-skills/docs/remote-server.md).
 
 ## What this exposes
 

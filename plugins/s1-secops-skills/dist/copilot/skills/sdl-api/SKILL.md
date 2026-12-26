@@ -165,7 +165,7 @@ If a tool reports a missing credential, stop and ask the user to run `s1-secops-
 When the user asks for something involving the SDL API:
 
 1. **Pick the operation.** Check `references/methods.md` for the semantics. For **configuration files**, use the GraphQL-backed MCP tools (`sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`), never the legacy REST ones, see the STOP section above and `references/config-file-graphql.md`. Raw-log ingestion is `hec_ingest`. For **queries**, use `powerquery_run` (LRQ); the V1 query methods are deprecated.
-2. **Call the MCP tool.** On the user's host only (a local shell), `from sdl_client import SDLClient` gives the same operations as Python methods (`config_files`, `config_file`, `put_config_file`, `delete_config_file`, plus the deprecated V1 `query`, `power_query`, `facet_query`, `timeseries_query`, `numeric_query`), and `python scripts/sdl_cli.py <method> [args]` mirrors the client.
+2. **Call the MCP tool.** On the user's host only (a local shell), `from sdl_client import SDLClient` gives the same operations as Python methods (`config_files`, `config_file`, `put_config_file`, `delete_config_file`, plus the deprecated V1 `query`, `power_query`, `facet_query`, `timeseries_query`, `numeric_query`), and `python3 scripts/sdl_cli.py <method> [args]` mirrors the client.
 3. **Summarize for the user.** Don't dump raw JSON unless asked. For query results, prefer a concise table or CSV; for ingestion, confirm `bytesCharged` and the session ID; for config files, show path + version + (truncated) content.
 
 ## Schema discovery: the right way
@@ -251,7 +251,7 @@ When injecting events into the data lake to validate a detection, these behaviou
 ## Files in this skill
 
 - `scripts/sdl_client.py`: host-only importable Python client (`SDLClient`). Reads credentials from environment variables or the OS keychain, retries with exponential backoff, exposes ergonomic method names.
-- `scripts/sdl_cli.py`: host-only CLI runner: `python scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h`.
+- `scripts/sdl_cli.py`: host-only CLI runner: `python3 scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h`.
 - `references/methods.md`: single per-method reference (parameters, defaults, response shape, common errors) for the SDL query and configuration-file endpoints.
 - `references/auth_and_limits.md`: key matrix, console-token rules, S1-Scope, leaky-bucket CPU rate-limit model, retry guidance, daily caps.
 

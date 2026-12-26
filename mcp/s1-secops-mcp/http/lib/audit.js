@@ -24,6 +24,7 @@ import { argsHmac, assertAuditValue, canonical, sha256hex, ZERO_HASH } from './a
 import { createHecSink } from './audit-hec.js';
 import { redact as vendorRedact } from '../../lib/redact.js';
 import { ALL_TOOLS } from '../../lib/server-core.js';
+import { resolvedPostPath, stripGraphqlStringsAndComments } from '../../lib/access.js';
 
 export const OCSF_VERSION = '1.10.0';
 const STDOUT_CAP = 32 * 1024 * 1024;
@@ -35,7 +36,9 @@ const READ_METHODS = new Set(['resources/read', 'prompts/get']);
 // resources/read URIs and prompts/get names the server offers; anything else is recorded as a hash.
 const KNOWN_TARGETS = new Set(['sentinelone://soc-context', 'sentinelone://credentials-status', 'soc_analyst', 'session_init']);
 // Write-call arguments that name the object changed (the shared server's WRITE line, minus free text).
-const TARGET_KEYS = ['path', 'udoId', 'id', 'alertId', 'caseId', 'ruleId', 'action', 'workflowId', 'scope', 'accountIds', 'siteIds'];
+const TARGET_KEYS = ['path', 'udoId', 'id', 'alertId', 'caseId', 'ruleId', 'action', 'workflowId', 'workflowIds', 'scope', 'accountIds', 'siteIds'];
+const TARGET_MAX = 200;
+const TARGET_LIST_MAX = 1000;
 const SECRET_KEY = /token|secret|password|passwd|api[-_]?key|authorization|credential/i;
 // JSON-RPC ids kept as sent: numbers, digit strings and UUIDs. Any other id is caller-chosen text
 // (it could be a name) and is recorded as a hash.
@@ -75,15 +78,94 @@ function packageVersion() {
   try { return JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || 'unknown'; } catch { return 'unknown'; }
 }
 
+// The last word of a console API path whose POST creates something, for paths with no verb in them.
+// tests/http/audit.test.mjs checks this list against every POST in the bundled API reference.
+const CREATE_COLLECTIONS = new Set(['accounts', 'bulk', 'collection-profiles', 'config-override', 'connections', 'cred-groups',
+  'csv-filter', 'datatables', 'destination-profiles', 'details', 'device-control', 'dv-add-to-blacklist', 'estimator', 'exclusions',
+  'file', 'firewall-control', 'groups', 'iocs', 'locations', 'maintenance-windows', 'notes', 'policy', 'remote-scripts',
+  'report-tasks', 'restrictions', 'role', 'rules', 'scanner-policy', 'service-users', 'sites', 'software', 'stix', 'tag-manager',
+  'tags', 'token', 'unified-exclusions', 'user-config', 'users']);
+const NOT_CREATE = /\/ranger\/tags$|\/upgrade-policy\/policy\/[^/]+$/;
+
+/** 4 Delete, 1 Create or 0 for the verb in a name such as deleteAlertNote, copy-rules or delete-users. */
+function verbActivity(name) {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().split(/[-_]/);
+  if (words[0] === 'batch' || words[0] === 'bulk') words.shift();
+  if (words[0] === 'delete' || words[0] === 'remove') return 4;
+  return ['create', 'add', 'import', 'upload', 'generate', 'copy', 'clone', 'duplicate'].includes(words[0]) ? 1 : 0;
+}
+
+/**
+ * Names of the top-level fields of every mutation in a GraphQL document. Aliases, arguments and
+ * directives are not fields; a fragment spread stands for the fields of its fragment.
+ */
+function mutationFields(query) {
+  const text = typeof query === 'string' ? stripGraphqlStringsAndComments(query.slice(0, 100_000)) : null;
+  if (!text) return [];
+  let doc = '';                         // the document without its (arguments)
+  let parens = 0;
+  for (const c of text) {
+    if (c === '(') parens += 1;
+    else if (c === ')') parens = Math.max(0, parens - 1);
+    else if (!parens) doc += c;
+  }
+  const tokens = [...doc.replace(/@\s*\w+/g, ' ').matchAll(/\.\.\.|[{}:]|\w+/g)].map(m => m[0]);
+  const out = [];
+  const fragments = new Map();
+  const open = [];                      // one entry per open brace: the list its fields go to, or null
+  let head = [];                        // the words before a top-level brace
+  let inline = false;                   // the next brace opens an inline fragment
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const list = open.at(-1);
+    if (t === '{') {
+      if (open.length) open.push(inline ? list : null);
+      else if (head[0] === 'mutation') open.push(out);
+      else if (head[0] === 'fragment') { const own = []; fragments.set(head[1], own); open.push(own); } else open.push(null);
+      inline = false;
+      head = [];
+    } else if (t === '}') open.pop();
+    else if (t === '...') {
+      if (tokens[i + 1] === 'on') { i += 2; inline = true; } else if (tokens[i + 1] === '{') inline = true;
+      else { i += 1; list?.push({ spread: tokens[i] }); }
+    } else if (!open.length) head.push(t);
+    else if (tokens[i + 1] === ':') i += 1;
+    else if (t !== ':') list?.push(t);
+  }
+  const names = [];
+  const seen = new Set();
+  const todo = [out];                   // a loop, so a long chain of fragments cannot exhaust the stack
+  while (todo.length) {
+    for (const f of todo.pop()) {
+      if (typeof f === 'string') names.push(f);
+      else if (!seen.has(f.spread)) { seen.add(f.spread); todo.push(fragments.get(f.spread) || []); }
+    }
+  }
+  return names;
+}
+
+/** activity_id for a write sent through s1_api_post, from its path or its GraphQL mutation. */
+function postActivity(args) {
+  const path = resolvedPostPath(args?.path)?.replace(/\/+$/, '');
+  if (!path) return 3;
+  if (path.endsWith('/graphql')) {
+    const kinds = new Set([args.body].flat().flatMap(b => mutationFields(b?.query)).map(verbActivity));
+    return kinds.size === 1 ? ([...kinds][0] || 3) : 3;
+  }
+  // Ids in a path are not words: /accounts/<id>/uninstall-password/generate is named by its last word.
+  const last = path.split('/').filter(x => x && !/^(\d+|\{.*\}|[0-9a-f-]{36})$/i.test(x)).at(-1) || '';
+  return verbActivity(last) || (CREATE_COLLECTIONS.has(last) && !NOT_CREATE.test(path) ? 1 : 3);
+}
+
 /** OCSF activity_id for a JSON-RPC method (and, for tools/call, whether and how it writes). */
-export function activityFor(method, { writes = false, tool = '' } = {}) {
+export function activityFor(method, { writes = false, tool = '', args } = {}) {
   if (LIST_METHODS.has(method)) return 5;
   if (READ_METHODS.has(method)) return 2;
   if (method === 'tools/call') {
     if (!writes) return 2;
     if (/_delete|delete_/.test(tool)) return 4;
     if (/_create|create_|_import|_ingest|post_alert|add_note|post_message/.test(tool)) return 1;
-    return 3;
+    return tool === 's1_api_post' ? postActivity(args) : 3;
   }
   return 99;
 }
@@ -328,6 +410,17 @@ export function createAudit(cfg, deps = {}) {
     };
   }
 
+  /** Ids joined with commas, up to TARGET_LIST_MAX characters. No id is cut: the rest are counted as +N. */
+  function idList(ids) {
+    let out = '';
+    for (let i = 0; i < ids.length; i++) {
+      const id = String(ids[i]).slice(0, TARGET_MAX);
+      if (out.length + id.length + 1 > TARGET_LIST_MAX) return `${out},+${ids.length - i}`;
+      out += (i ? ',' : '') + id;
+    }
+    return out;
+  }
+
   /** Argument summary per MCP_AUDIT_ARGS. */
   function argsSummary(args, writes, tool, toolKnown) {
     const obj = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
@@ -345,14 +438,16 @@ export function createAudit(cfg, deps = {}) {
     if (writes) {
       const t = {};
       for (const k of TARGET_KEYS) {
-        let v = obj[k];
+        const v = obj[k];
         if (v === undefined || v === null) continue;
-        if (Array.isArray(v)) v = v.every(x => ['string', 'number'].includes(typeof x)) ? v.join(',') : undefined;
-        else if (typeof v === 'object') v = undefined;
-        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          if (v.length && v.every(x => ['string', 'number'].includes(typeof x))) t[k] = idList(v);
+          continue;
+        }
+        if (typeof v === 'object') continue;
         let s = String(v);
         if (k === 'path') s = s.split(/[?#]/)[0];
-        t[k] = s.slice(0, 200);
+        t[k] = s.slice(0, TARGET_MAX);
       }
       if (Array.isArray(obj.alertIds)) t.alertIds = String(obj.alertIds.length);
       if (Array.isArray(obj.caseIds)) t.caseIds = String(obj.caseIds.length);
@@ -402,9 +497,9 @@ export function createAudit(cfg, deps = {}) {
   }
   /**
    * True when this refusal is over MCP_AUDIT_AUTH_FAIL_PER_MIN for its bucket in the current minute
-   * (it is then only counted, in one audit_suppressed record per minute). Refusals before
-   * authentication share one bucket; refusals after it (rate limit, transport) have one bucket per
-   * caller, so one caller's flood cannot hide another caller's records or the auth refusals.
+   * (it is then only counted, in one audit_suppressed record per minute). Refusals that name nobody
+   * share one bucket; the others (a known caller refused at sign-in, rate limit, transport) have one
+   * bucket per caller, so one flood cannot hide another caller's records.
    */
   function capped(bucket = 'unauthenticated') {
     const t = now();
@@ -457,8 +552,9 @@ export function createAudit(cfg, deps = {}) {
     /** The caller as recorded, built once per request from the authenticator's result. */
     actor(who) {
       const mode = who?.mode || 'none';
-      if (mode === 'entra') {
-        const user = { type_id: who.appOnly ? 4 : 1, uid: hashId(who.subject || 'unknown') };
+      if (mode === 'entra' || mode === 'okta') {
+        const typeId = who.appOnly ? 4 : 1;
+        const user = { type_id: who.kindUnknown ? 0 : typeId, uid: hashId(who.subject || 'unknown') };
         if (who.tenant) user.org = { uid: who.tenant };
         const actor = { user };
         if (who.client) actor.application = { uid: who.client };
@@ -466,7 +562,7 @@ export function createAudit(cfg, deps = {}) {
         const mcp = {};
         if (who.grants) mcp.grants = who.grants.slice(0, 256);
         if (who.uti) mcp.token_uti = hashId(who.uti);
-        return { actor, mcp, authMode: 'entra' };
+        return { actor, mcp, authMode: mode };
       }
       if (mode === 'bearer') return { actor: { user: { type_id: 0, uid: who.subject } }, mcp: {}, authMode: 'bearer' };
       return { actor: { user: { type_id: 0, uid: 'loopback' } }, mcp: {}, authMode: 'none' };
@@ -498,6 +594,7 @@ export function createAudit(cfg, deps = {}) {
         hec_key_shared: a.hecKeyShared,
         siem: a.siem,
         ...(cfg.auth === 'entra' && cfg.entra?.tenantId ? { entra_tenant: cfg.entra.tenantId } : {}),
+        ...(cfg.auth === 'okta' ? { okta_issuer: cfg.okta.issuer } : {}),
         ...summary,
       };
       const cleaned = clean(config, 'config');
@@ -518,12 +615,17 @@ export function createAudit(cfg, deps = {}) {
       }));
     },
 
-    /** Authentication failed. No actor: there is none. Rate-capped. */
-    authRefused({ http, reason, authMode, ...info }) {
-      if (capped()) return null;
+    /**
+     * Refused at sign-in. who is the caller from actor() when the identity provider vouched for the
+     * token and it was then refused (wrong group, scope, app or audience, or expired); without it the
+     * record names nobody. Rate-capped: named callers one by one, all others together, and apart from the
+     * records a signed-in caller leaves, so neither kind can hide the other.
+     */
+    authRefused({ http, reason, authMode, who, ...info }) {
+      if (who ? capped(`auth:${callerBucket(who)}`) : capped()) return null;
       return emit(base('auth_refused', {
         ...req(info), operation: 'mcp/http', http, outcome: authOutcome(http, reason),
-        severity_id: http === 403 ? 4 : 3, actor: UNAUTH_ACTOR, authMode,
+        severity_id: http === 403 ? 4 : 3, actor: who?.actor || UNAUTH_ACTOR, authMode, mcp: { ...(who?.mcp || {}) },
       }));
     },
 

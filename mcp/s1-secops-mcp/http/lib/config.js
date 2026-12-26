@@ -197,7 +197,7 @@ export function loadConfig(env = process.env) {
 
   const host = env.MCP_HOST || '127.0.0.1';
   const auth = (env.MCP_AUTH || 'entra').trim().toLowerCase();
-  if (!['entra', 'bearer', 'none'].includes(auth)) throw new Error(`MCP_AUTH must be entra, bearer or none (got "${auth.slice(0, 20)}")`);
+  if (!['entra', 'okta', 'bearer', 'none'].includes(auth)) throw new Error(`MCP_AUTH must be entra, okta, bearer or none (got "${auth.slice(0, 20)}")`);
   if (auth === 'none' && !LOOPBACK.has(host)) {
     throw new Error('MCP_AUTH=none is allowed only when MCP_HOST is a loopback address (127.0.0.1, ::1 or localhost)');
   }
@@ -238,6 +238,17 @@ export function loadConfig(env = process.env) {
       writeRoles: list(env.MCP_ENTRA_WRITE_ROLES),
       authority: (env.MCP_ENTRA_AUTHORITY || 'https://login.microsoftonline.com').replace(/\/+$/, ''),
     },
+    okta: {
+      issuer: (env.MCP_OKTA_ISSUER || '').trim().replace(/\/+$/, ''),
+      audiences: list(env.MCP_OKTA_AUDIENCE),
+      requiredScopes: list(env.MCP_OKTA_REQUIRED_SCOPES),
+      allowedClientIds: list(env.MCP_OKTA_ALLOWED_CLIENT_IDS),
+      groupsClaim: (env.MCP_OKTA_GROUPS_CLAIM || 'groups').trim(),
+      // Callers must be in one of these, or in a write group. Empty: groups do not limit who may call.
+      readGroups: list(env.MCP_OKTA_READ_GROUPS),
+      // Groups that may make changes when write is on. Empty: every accepted caller may.
+      writeGroups: list(env.MCP_OKTA_WRITE_GROUPS),
+    },
   };
 
   if (!cfg.path.startsWith('/')) throw new Error('MCP_PATH must start with /');
@@ -259,6 +270,16 @@ export function loadConfig(env = process.env) {
       throw new Error('MCP_AUTH=entra needs MCP_ENTRA_ALLOWED_CLIENT_IDS (the calling apps, for example the Copilot Studio client) or MCP_ENTRA_REQUIRED_ROLES');
     }
   }
+  if (auth === 'okta') {
+    if (!oktaIssuer(cfg.okta.issuer)) {
+      throw new Error('MCP_AUTH=okta needs MCP_OKTA_ISSUER, the issuer of a custom authorization server: https://<okta domain>/oauth2/<id>, for example https://example.okta.com/oauth2/default');
+    }
+    if (cfg.okta.audiences.length === 0) throw new Error('MCP_AUTH=okta needs MCP_OKTA_AUDIENCE (the audience of that authorization server)');
+    if (cfg.okta.requiredScopes.length === 0) throw new Error('MCP_AUTH=okta needs MCP_OKTA_REQUIRED_SCOPES, so a token for another purpose is not accepted');
+    if (cfg.okta.allowedClientIds.length === 0 && cfg.okta.readGroups.length === 0) {
+      throw new Error('MCP_AUTH=okta needs MCP_OKTA_ALLOWED_CLIENT_IDS (the calling apps) or MCP_OKTA_READ_GROUPS (the groups that may call)');
+    }
+  }
   cfg.allowAllCallersWrite = read('MCP_ALLOW_ALL_CALLERS_WRITE', v => bool(v, false));
   // Write on, but no key or role set apart for it: every accepted caller could make changes. Refuse
   // to start unless the operator says that is intended.
@@ -272,6 +293,14 @@ export function loadConfig(env = process.env) {
   return cfg;
 }
 
+/** An Okta custom authorization server's issuer: https, with no query, fragment or credentials. */
+function oktaIssuer(v) {
+  let u;
+  try { u = new URL(v); } catch { return false; }
+  return u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash
+    && /^\/oauth2\/[A-Za-z0-9_-]+$/.test(u.pathname) && v === `${u.origin}${u.pathname}`;
+}
+
 /** True when the server lets callers write (S1_READ_ONLY set to a false value). */
 function writeEnabled(env) {
   return WRITE_OFF.includes(String(env.S1_READ_ONLY ?? '').trim().toLowerCase());
@@ -279,13 +308,14 @@ function writeEnabled(env) {
 
 /**
  * When write is on and no caller is set apart for it, the variable that would do that
- * (MCP_WRITE_BEARER_TOKENS or MCP_ENTRA_WRITE_ROLES); otherwise null. MCP_AUTH=none serves
+ * (MCP_WRITE_BEARER_TOKENS, MCP_ENTRA_WRITE_ROLES or MCP_OKTA_WRITE_GROUPS); otherwise null. MCP_AUTH=none serves
  * loopback only, one local user, so it has nothing to set apart.
  */
 function writeOpenToAll(cfg, env) {
   if (!writeEnabled(env)) return null;
   if (cfg.auth === 'bearer' && cfg.writeBearerTokens.length === 0) return 'MCP_WRITE_BEARER_TOKENS';
   if (cfg.auth === 'entra' && cfg.entra.writeRoles.length === 0) return 'MCP_ENTRA_WRITE_ROLES';
+  if (cfg.auth === 'okta' && cfg.okta.writeGroups.length === 0) return 'MCP_OKTA_WRITE_GROUPS';
   return null;
 }
 

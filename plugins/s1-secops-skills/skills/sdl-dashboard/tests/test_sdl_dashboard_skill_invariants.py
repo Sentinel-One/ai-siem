@@ -343,5 +343,32 @@ class EvalSuiteIsGradable(unittest.TestCase):
                           f"is untested")
 
 
+class SharingADashboardIsOfferedSafely(unittest.TestCase):
+    """The skill offers dashboards to ai-siem, never without a yes or a scrub."""
+
+    def setUp(self):
+        self.skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        self.guide = (SKILL_DIR / "references" / "contributing-dashboards.md").read_text(encoding="utf-8")
+
+    def test_the_workflow_offers_to_share_and_links_the_guide(self):
+        self.assertIn("Offer to share it", self.skill)
+        self.assertIn("references/contributing-dashboards.md", self.skill)
+        self.assertRegex(self.skill, r"Never push or open the pull request until")
+
+    def test_the_guide_keeps_the_required_metadata_and_the_scrub_list(self):
+        for word in ("data_dependencies", "usecase_type", "usecase_action", "metadata.yaml",
+                     "CHANGELOG.md", "AGPL-3.0", "IP addresses", "site.id"):
+            self.assertIn(word, self.guide)
+
+    def test_shipped_examples_are_clean_and_pass_the_safety_check(self):
+        for path in sorted((SKILL_DIR / "examples").glob("*.json")):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text, r"\b\d{18,19}\b", "looks like an account or site id")
+                self.assertNotRegex(text, r"[\w.+-]+@[\w-]+\.\w+", "looks like an email address")
+        audit = json.loads((SKILL_DIR / "examples" / "mcp-audit-trail.json").read_text(encoding="utf-8"))
+        self.assertEqual(ids(psc.check(audit, [])), [])
+
+
 if __name__ == "__main__":
     unittest.main()

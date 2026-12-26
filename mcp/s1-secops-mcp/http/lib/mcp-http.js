@@ -10,7 +10,7 @@
  *   POST   <MCP_PATH>                              JSON-RPC (authenticated)
  *   GET    /healthz                                liveness, no auth, no detail
  *   GET    /readyz                                 readiness: S1 credentials present (booleans only)
- *   GET    /.well-known/oauth-protected-resource   RFC 9728 metadata (MCP_AUTH=entra)
+ *   GET    /.well-known/oauth-protected-resource   RFC 9728 metadata (MCP_AUTH=entra or okta)
  */
 
 import { randomUUID } from 'node:crypto';
@@ -18,14 +18,17 @@ import { dispatch } from '../../lib/server-core.js';
 import { accessOf, callWrites, readOnlyMode } from '../../lib/access.js';
 import { hasS1Creds } from '../../lib/credentials.js';
 import { redact } from '../../lib/redact.js';
-import { AuthError, createAuthenticator, protectedResourceMetadata, subjectLabel } from './auth.js';
+import { AuthError, createAuthenticator, protectedResourceMetadata, subjectLabel, usesOAuth } from './auth.js';
 import { REFUSAL_TEXT } from './audit.js';
 import {
-  remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HIDDEN, REMOTE_INSTRUCTIONS_READONLY, REMOTE_INSTRUCTIONS_WRITE,
+  remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HIDDEN, REMOTE_INSTRUCTIONS_READONLY, REMOTE_INSTRUCTIONS_READ_CALLER,
+  REMOTE_INSTRUCTIONS_WRITE,
 } from './remote-policy.js';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const LATEST = SUPPORTED_PROTOCOL_VERSIONS[0];
+// The MCP error a client reads to pick a version from data.supported and try again.
+const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 const PRM_PATH = '/.well-known/oauth-protected-resource';
 const MAX_BATCH = 10;
 // Resources that describe the server's own configuration: not for remote callers.
@@ -35,7 +38,8 @@ function logLine(fields) {
   process.stderr.write(redact(JSON.stringify({ ts: new Date().toISOString(), ...fields })) + '\n');
 }
 
-const WRITE_REFUSED_TEXT = 'Error: this caller may read but not make changes on this server. Ask the server administrator for a write-enabled key or role.';
+const WRITE_REFUSED_TEXT = 'Error: this caller may read but not make changes on this server. The group, role or access key used to sign in decides this. '
+  + 'Ask the server administrator for write access, then sign in again. Do not look for another way to make the change.';
 
 /**
  * The request id the shared dispatcher sees for a caller's tools/call. It is keyed by caller so
@@ -99,13 +103,13 @@ export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env 
     // is treated as read-only even when the server allows writes.
     // Only an explicit grant counts: a missing canWrite (a custom authenticator) is read-only.
     const canWrite = ctx.canWrite === true;
-    const writesOn = !readOnlyMode() && canWrite;
     if (method === 'initialize') {
       const res = await inner(method, params, id);
       if (res?.result) {
         const asked = params?.protocolVersion;
         res.result.protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST;
-        res.result.instructions = writesOn ? REMOTE_INSTRUCTIONS_WRITE : REMOTE_INSTRUCTIONS_READONLY;
+        res.result.instructions = readOnlyMode() ? REMOTE_INSTRUCTIONS_READONLY
+          : canWrite ? REMOTE_INSTRUCTIONS_WRITE : REMOTE_INSTRUCTIONS_READ_CALLER;
       }
       return res;
     }
@@ -263,11 +267,24 @@ export function createHandler(cfg, deps = {}) {
     return `${proto}://${host}`;
   };
 
+  // One bad request must never stop the server: anything a request makes the code below throw is
+  // answered here with a 500 that says nothing about the cause.
   return async function handler(req, res) {
+    try {
+      return await handle(req, res);
+    } catch (e) {
+      logLine({ event: 'handler_error', method: req.method, error: e?.name || 'Error' });
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', connection: 'close' });
+      if (!res.writableEnded) res.end(JSON.stringify({ error: 'internal error' }));
+      return undefined;
+    }
+  };
+
+  async function handle(req, res) {
     const started = Date.now();
     const reqId = randomUUID();
-    const url = new URL(req.url, 'http://local');
-    const path = url.pathname;
+    let path = null;
+    try { path = new URL(req.url, 'http://local').pathname; } catch { /* answered with 400 below */ }
     const log = { reqId, method: req.method, path };
     const pvHeader = req.headers['mcp-protocol-version'];
     const info = audit ? {
@@ -290,6 +307,8 @@ export function createHandler(cfg, deps = {}) {
       }
       logLine({ ...log, status, ms: Date.now() - started });
     };
+
+    if (path === null) return send(400, { error: 'bad request' }, { connection: 'close' });
 
     // Origin check (DNS-rebinding protection) and CORS for an allowlisted browser client.
     const origin = req.headers.origin;
@@ -319,7 +338,7 @@ export function createHandler(cfg, deps = {}) {
       const ready = hasS1Creds();
       return send(ready ? 200 : 503, { ready }, cors);
     }
-    if (req.method === 'GET' && cfg.auth === 'entra' && (path === PRM_PATH || path === `${PRM_PATH}${cfg.path}`)) {
+    if (req.method === 'GET' && usesOAuth(cfg) && (path === PRM_PATH || path === `${PRM_PATH}${cfg.path}`)) {
       return send(200, protectedResourceMetadata(cfg, baseUrl(req)), cors);
     }
 
@@ -339,12 +358,15 @@ export function createHandler(cfg, deps = {}) {
       const status = known ? e.status : 401;
       const err = known ? e.error : 'invalid_token';
       const description = known ? e.message : 'invalid token';
-      const challenge = cfg.auth === 'entra'
+      const challenge = usesOAuth(cfg)
         ? `Bearer error="${err}", resource_metadata="${baseUrl(req)}${PRM_PATH}"`
         : `Bearer error="${err}"`;
       log.auth = 'refused';
       log.reason = description;
-      audit?.authRefused({ ...info, http: status, reason: known ? e.message : '', authMode: cfg.auth });
+      // Whose token it was, when the identity provider vouched for it: for the logs, never the reply.
+      const refused = known && e.who ? { ...e.who, mode: cfg.auth } : null;
+      if (refused) log.caller = subjectLabel(refused.subject);
+      audit?.authRefused({ ...info, http: status, reason: known ? e.message : '', authMode: cfg.auth, who: refused ? audit.actor(refused) : null });
       return send(status, { error: err, error_description: description }, { ...cors, 'www-authenticate': challenge });
     }
     log.caller = who.mode === 'none' ? 'loopback' : subjectLabel(who.subject);
@@ -354,8 +376,13 @@ export function createHandler(cfg, deps = {}) {
       return send(status, body, headers);
     };
 
-    const pv = req.headers['mcp-protocol-version'];
-    if (pv && !SUPPORTED_PROTOCOL_VERSIONS.includes(pv)) return refuse('bad_protocol_version', 400, { error: `unsupported MCP-Protocol-Version ${String(pv).slice(0, 20)}` }, cors);
+    // Every message counts against the caller's limit: the first before its body is read, so a
+    // refused body costs the caller too, and the rest of a batch once their number is known.
+    const limited = (count) => {
+      audit?.rateLimited(caller, { ...info, count });
+      return send(429, { error: 'rate limited' }, { ...cors, 'retry-after': '60' });
+    };
+    if (!allowed(who.subject)) return limited(1);
 
     const ctype = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (ctype !== 'application/json') return refuse('bad_content_type', 415, rpcError(null, -32700, 'Content-Type must be application/json'), cors);
@@ -375,12 +402,19 @@ export function createHandler(cfg, deps = {}) {
     const batch = Array.isArray(msg);
     const messages = batch ? msg : [msg];
     if (messages.length === 0 || messages.length > MAX_BATCH) return refuse('invalid_request', 400, rpcError(null, -32600, `Invalid Request (1 to ${MAX_BATCH} messages)`), cors);
-    // Every message counts against the caller's limit, so a batch cannot multiply the quota.
-    for (let i = 0; i < messages.length; i++) {
-      if (!allowed(who.subject)) {
-        audit?.rateLimited(caller, { ...info, count: messages.length });
-        return send(429, { error: 'rate limited' }, { ...cors, 'retry-after': '60' });
-      }
+    // The header binds only the requests after initialize. An initialize that proposes a version this
+    // server does not know is answered with one it does (createRemoteDispatch), not refused.
+    if (pvHeader && !SUPPORTED_PROTOCOL_VERSIONS.includes(pvHeader) && (batch || msg?.method !== 'initialize')) {
+      const requested = /^[\w.-]{1,20}$/.test(pvHeader) ? pvHeader : 'invalid';
+      log.reason = `unsupported MCP-Protocol-Version ${requested}`;
+      return refuse('bad_protocol_version', 400, {
+        jsonrpc: '2.0',
+        id: !batch && ['string', 'number'].includes(typeof msg?.id) ? msg.id : null,
+        error: { code: UNSUPPORTED_PROTOCOL_VERSION, message: 'Unsupported protocol version', data: { supported: SUPPORTED_PROTOCOL_VERSIONS, requested } },
+      }, cors);
+    }
+    for (let i = 1; i < messages.length; i++) {
+      if (!allowed(who.subject)) return limited(messages.length);
     }
 
     if (active >= maxActive) return refuse('busy', 503, { error: 'server busy' }, { ...cors, 'retry-after': '5' });
@@ -403,16 +437,25 @@ export function createHandler(cfg, deps = {}) {
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
       const at = { ...info, batchIndex: i, batchSize: messages.length, http: httpStatus };
-      if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') {
+      if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0' || (m.method !== undefined && typeof m.method !== 'string')) {
         replies.push(rpcError(m?.id, -32600, 'Invalid Request'));
         audit?.rpc(caller, { ...at, method: 'invalid', id: m?.id, outcome: 'invalid_request', rpcCode: -32600 });
         continue;
       }
       if (m.method === undefined) continue;                 // a response from the client: nothing to do
       const isNotification = m.id === undefined;
-      const entry = { reqId, event: 'rpc', caller: log.caller, rpc: String(m.method).slice(0, 64) };
+      const entry = { reqId, event: 'rpc', caller: log.caller, rpc: m.method.slice(0, 64) };
       if (m.method === 'tools/call') entry.tool = typeof m.params?.name === 'string' ? m.params.name.slice(0, 64) : '';
-      const call = audit ? classifyCall(cfg, m.method, m.params, deps.env, { canWrite: who.canWrite === true }) : null;
+      let call = null;
+      try {
+        if (audit) call = classifyCall(cfg, m.method, m.params, deps.env, { canWrite: who.canWrite === true });
+      } catch {
+        // Arguments of the wrong type (an object where text belongs): the call does not run.
+        if (!isNotification) replies.push(rpcError(m.id, -32602, 'Invalid params'));
+        audit.rpc(caller, { ...at, method: m.method, id: m.id, outcome: 'invalid_request', rpcCode: -32602 });
+        logLine({ ...entry, rpcError: -32602 });
+        continue;
+      }
       const fields = call ? { ...at, method: m.method, id: m.id, tool: call.tool, toolKnown: call.known, access: call.access, writes: call.writes, args: call.args, target: call.target } : null;
 
       // Writes (and in closed-all every tool call and resource read) record their intent first.

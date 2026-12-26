@@ -111,6 +111,8 @@ This workflow is mandatory for every new or modified dashboard. Steps 0, 1, and 
 
 8. **Screenshot review with the user (MANDATORY).** API validation proves each panel's query returns rows; it does NOT prove the panel RENDERS. Render-only failures happen in the browser, not the API, so query replay cannot see them: a panel showing "Couldn't load content", a markdown tile showing "Untitled", a number reading "34 principals" under a title that already says principals, an empty chart, or a broken legend. After EVERY deploy, ALWAYS ask the user to open the dashboard and send screenshots of each tab, then read them, diagnose each visual defect, fix the JSON, and re-deploy, without waiting to be asked. Prompt explicitly, e.g.: "The dashboard is deployed at `/dashboards/<name>`. Please open it and send screenshots of each tab so I can catch any render-only issues and fix them automatically." Treat this as part of deployment, not optional polish. Fixes for the common render-only defects are in the **Quick triage** table.
 
+9. **Offer to share it (once).** For every dashboard the user created or reworked by describing it to you, decide whether it would help other SentinelOne customers. If it would, suggest adding it to the community dashboards in [Sentinel-One/ai-siem](https://github.com/Sentinel-One/ai-siem) with a pull request, and offer to remove tenant-specific content and prepare the files. Skip the offer when the dashboard only makes sense for this customer, or a similar one is already there. Never push or open the pull request until the user has seen the scrubbed files and said yes: it is public. Criteria, scrub list, package layout and pull request steps: [`references/contributing-dashboards.md`](references/contributing-dashboards.md).
+
 ## Scope doctrine
 
 Deployment scope and query scope are two independent decisions. A site-deployed dashboard scopes its panels with `site.id`, never `site.name`, which drops alert and asset rows without an error. See [`references/scope-doctrine.md`](references/scope-doctrine.md).
@@ -392,6 +394,7 @@ Deployment via the `sdl_*` MCP tools (resolve the `udoId`, write with a CAS guar
 - `references/query-performance.md`: per-query performance rules for dashboard panels.
 - `references/deployment.md`: deploy via API, pre-deploy validation, escalation ladder, and the pre-deploy checklist.
 - `references/community-examples.md`: full real-world dashboard JSON examples (console audit, threat stats, alert investigation, O365, Fortinet).
+- `references/contributing-dashboards.md`: when and how to offer a dashboard to the ai-siem community: criteria, scrub list, quality bar, package layout, pull request steps.
 - `references/common-queries.md`: ready-to-paste PowerQuery snippets for common security use cases.
 - `references/lessons-learned.md`: source-agnostic patterns and common errors from production engagements (PowerQuery feature gaps, full-text cost, naming hygiene, discriminator handling, validation runner shape).
 - `references/evidence-report-template.md`: required format for the post-deploy log-evidence report (per-panel JSON, markdown, PDF appendix).

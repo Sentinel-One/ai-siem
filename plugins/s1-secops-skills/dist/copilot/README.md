@@ -1,6 +1,6 @@
 # SentinelOne SecOps skills for GitHub Copilot
 
-s1-secops-skills 1.7.8. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.9. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 | Path | What it is | Used by |
 |---|---|---|
@@ -24,6 +24,16 @@ Store your credentials once with the launcher's `setup` first: [installation gui
 
 2. Register the MCP server: `s1-secops-mcp-launch.sh install --copilot`. It adds the stdio launcher entry to `~/.copilot/mcp-config.json`. Add `--read-write` for write access.
 3. Start a new Copilot session.
+
+If `COPILOT_HOME` is set, use that folder in place of `~/.copilot`. To update, delete the ten skill folders first and then copy the new ones, so that no file from the earlier version stays behind.
+
+**Permissions.** In a normal session Copilot asks before it runs a script or calls a tool. With `copilot -p` there is nobody to ask, so it refuses anything you have not allowed. Name what the prompt needs:
+
+```bash
+copilot -p "List the data sources in my tenant" --allow-tool='shell(python3:*)' --allow-tool='s1-secops-mcp(powerquery_enumerate_sources)'
+```
+
+`shell(python3:*)` allows every Python command, so use it only in a folder you trust. Add one `s1-secops-mcp(<tool>)` rule for each tool.
 
 ## VS Code
 

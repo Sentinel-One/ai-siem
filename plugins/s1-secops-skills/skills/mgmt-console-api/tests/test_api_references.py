@@ -139,6 +139,11 @@ class LookupScripts(unittest.TestCase):
         self.assertIn("/cloud-detection/rules/{rule_id}", out)
         self.assertIn("data.severity", out)
 
+    def test_describe_endpoint_without_the_leading_slash(self):
+        """Copilot CLI refuses an argument that looks like an absolute file path."""
+        self.assertEqual(_run("describe_endpoint.py", "GET", "web/api/v2.1/agents"),
+                         _run("describe_endpoint.py", "GET", "/web/api/v2.1/agents"))
+
     def test_describe_endpoint_json(self):
         data = json.loads(_run("describe_endpoint.py", "--json", "GET", "/sdl/v2/api/datatables"))
         self.assertEqual(data["method"].upper(), "GET")

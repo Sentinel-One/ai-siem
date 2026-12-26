@@ -5,7 +5,7 @@ The console asks the Lab selector for an investigation plan. The Lab never runs 
 Code: `scripts/dl_console.py`. Tests: `tests/test_investigations.py` (`ConsoleContract`). The console itself was only read; none of its files was changed.
 
 ```powershell
-python scripts\dl_console.py capability_registry.json request.json --out response.json
+python3 scripts\dl_console.py capability_registry.json request.json --out response.json
 ```
 
 ## What the console already has, and what this uses

@@ -138,6 +138,14 @@ ENTRA_AUDIENCE="${MCP_ENTRA_AUDIENCE:--}"
 ENTRA_SCOPES="${MCP_ENTRA_REQUIRED_SCOPES:--}"
 ENTRA_CLIENT_IDS="${MCP_ENTRA_ALLOWED_CLIENT_IDS:--}"
 ENTRA_ROLES="${MCP_ENTRA_REQUIRED_ROLES:--}"
+ENTRA_WRITE_ROLES="${MCP_ENTRA_WRITE_ROLES:--}"
+OKTA_ISSUER="${MCP_OKTA_ISSUER:--}"
+OKTA_AUDIENCE="${MCP_OKTA_AUDIENCE:--}"
+OKTA_SCOPES="${MCP_OKTA_REQUIRED_SCOPES:--}"
+OKTA_CLIENT_IDS="${MCP_OKTA_ALLOWED_CLIENT_IDS:--}"
+OKTA_GROUPS_CLAIM="${MCP_OKTA_GROUPS_CLAIM:--}"
+OKTA_READ_GROUPS="${MCP_OKTA_READ_GROUPS:--}"
+OKTA_WRITE_GROUPS="${MCP_OKTA_WRITE_GROUPS:--}"
 READ_ONLY=-
 SKILL_SCRIPTS=-
 TOOL_ALLOWLIST="${MCP_TOOLS:--}"
@@ -211,13 +219,23 @@ Options:
   --location <region>      Azure region for a new deployment (env AZURE_LOCATION, default eastus)
   --subscription <id>      Subscription id or name (env AZURE_SUBSCRIPTION_ID, default: the CLI's
                            current subscription). The CLI's own defaults are never changed.
-  --auth bearer|entra      Caller authentication (env MCP_AUTH, default bearer)
+  --auth bearer|entra|okta Caller authentication (env MCP_AUTH, default bearer)
   --entra-tenant-id <id>   entra: directory id (default: the subscription's tenant)
   --entra-audience <list>  entra: accepted audiences, comma separated (required for entra)
   --entra-scopes <list>    entra: required delegated scopes (default mcp.access, or none when
                            --entra-roles is given without --entra-client-ids)
   --entra-client-ids <l>   entra: client ids allowed to call (this or --entra-roles is required)
   --entra-roles <list>     entra: app roles a caller must hold
+  --entra-write-roles <l>  entra: app roles that may make changes when --read-only is false.
+                           Without it every accepted caller may
+  --okta-issuer <url>      okta: https://<okta domain>/oauth2/<id>, a custom authorization server
+  --okta-audience <list>   okta: accepted audiences, comma separated (required for okta)
+  --okta-scopes <list>     okta: required scopes (default mcp.access)
+  --okta-client-ids <l>    okta: client ids allowed to call (this or --okta-read-groups is required)
+  --okta-groups-claim <n>  okta: the token claim that lists the groups (default groups)
+  --okta-read-groups <l>   okta: groups that may call, comma separated
+  --okta-write-groups <l>  okta: groups that may also make changes (required when --read-only is
+                           false)
   --read-only true|false   Keep the server read-only (default true)
   --skill-scripts true|false  Offer the skill script tools (default true)
   --tools <list>           Only offer these tools, comma separated (env MCP_TOOLS)
@@ -254,13 +272,14 @@ Options:
   --dry-run                Print the commands without running them. Secrets are never printed.
   -h, --help               Show this help
 
-Pass an empty value ('') to --entra-scopes, --entra-client-ids, --entra-roles, --tools or
+Pass an empty value ('') to --entra-scopes, --entra-client-ids, --entra-roles,
+--entra-write-roles, --okta-client-ids, --okta-read-groups, --okta-write-groups, --tools or
 --s1-scope to clear a setting kept from the existing deployment.
 
 Credentials come from S1_CONSOLE_URL and S1_CONSOLE_API_TOKEN, or a prompt on the first run.
 On later runs the values in Key Vault are kept unless you set new ones. Optional:
 VIRUSTOTAL_API_KEY, SHODAN_API_KEY. For status, MCP_STATUS_TOKEN overrides the key read from
-Key Vault; in entra mode, put an access token there to run the authenticated checks.
+Key Vault; in entra or okta mode, put an access token there to run the authenticated checks.
 
 The SDL Log Write Key for the audit records comes from MCP_AUDIT_HEC_TOKEN, which also replaces
 the key in Key Vault. When the vault has no key yet, S1_HEC_TOKEN is used if set, else a hidden
@@ -390,6 +409,14 @@ while [[ $# -gt 0 ]]; do
     --entra-scopes) need_list "$@"; ENTRA_SCOPES="$2"; shift 2;;
     --entra-client-ids) need_list "$@"; ENTRA_CLIENT_IDS="$2"; shift 2;;
     --entra-roles) need_list "$@"; ENTRA_ROLES="$2"; shift 2;;
+    --entra-write-roles) need_list "$@"; ENTRA_WRITE_ROLES="$2"; shift 2;;
+    --okta-issuer) need_arg "$@"; OKTA_ISSUER="$2"; shift 2;;
+    --okta-audience) need_arg "$@"; OKTA_AUDIENCE="$2"; shift 2;;
+    --okta-scopes) need_arg "$@"; OKTA_SCOPES="$2"; shift 2;;
+    --okta-client-ids) need_list "$@"; OKTA_CLIENT_IDS="$2"; shift 2;;
+    --okta-groups-claim) need_arg "$@"; OKTA_GROUPS_CLAIM="$2"; shift 2;;
+    --okta-read-groups) need_list "$@"; OKTA_READ_GROUPS="$2"; shift 2;;
+    --okta-write-groups) need_list "$@"; OKTA_WRITE_GROUPS="$2"; shift 2;;
     --read-only) need_arg "$@"; READ_ONLY="$2"; shift 2;;
     --skill-scripts) need_arg "$@"; SKILL_SCRIPTS="$2"; shift 2;;
     --tools) need_list "$@"; TOOL_ALLOWLIST="$2"; shift 2;;
@@ -421,7 +448,7 @@ done
 [[ "$NAME" =~ ^[a-z][a-z0-9-]{0,26}[a-z0-9]$ && "$NAME" != *--* ]] \
   || die "--name must be 2 to 28 lower case letters, digits or single hyphens, starting with a letter"
 [[ "$LOCATION" == - || "$LOCATION" =~ ^[a-z0-9]+$ ]] || die "--location must be a region name such as eastus"
-[[ "$AUTH_MODE" == - || "$AUTH_MODE" == bearer || "$AUTH_MODE" == entra ]] || die "--auth must be bearer or entra"
+[[ "$AUTH_MODE" == - || "$AUTH_MODE" == bearer || "$AUTH_MODE" == entra || "$AUTH_MODE" == okta ]] || die "--auth must be bearer, entra or okta"
 [[ "$ENTRA_TENANT_ID" == - ]] || is_guid "$ENTRA_TENANT_ID" \
   || die "--entra-tenant-id must be a directory id (a GUID), not a domain name"
 [[ "$READ_ONLY" == - ]] || is_bool "$READ_ONLY" || die "--read-only must be true or false"
@@ -627,7 +654,9 @@ delete_diag_settings() {
 
 # ---- up: settings ----
 # Previous values from the deployed app ("-" when unknown). Lists read "-" as empty.
-PREV_AUTH=-; PREV_TENANT=-; PREV_AUDIENCE=-; PREV_SCOPES=-; PREV_CLIENT_IDS=-; PREV_ROLES=-
+PREV_AUTH=-; PREV_TENANT=-; PREV_AUDIENCE=-; PREV_SCOPES=-; PREV_CLIENT_IDS=-; PREV_ROLES=-; PREV_WRITE_ROLES=-
+PREV_OKTA_ISSUER=-; PREV_OKTA_AUDIENCE=-; PREV_OKTA_SCOPES=-; PREV_OKTA_CLIENT_IDS=-
+PREV_OKTA_CLAIM=-; PREV_OKTA_READ=-; PREV_OKTA_WRITE=-
 PREV_READ_ONLY=-; PREV_SKILL_SCRIPTS=-; PREV_TOOLS=-; PREV_S1_SCOPE=-; PREV_SIZE=-; PREV_MAX_REPLICAS=-
 PREV_AUDIT_SIEM=-; PREV_AUDIT_URL=-; PREV_AUDIT_FAIL=-; PREV_AUDIT_TOKEN=0
 APP_EXISTS=0
@@ -641,7 +670,8 @@ load_previous() {
     q+="${e}[?name=='${v}'].value | [0] || '-', "
   done
   q+="properties.template.containers[0].resources.cpu || '-', properties.template.scale.maxReplicas || '-', "
-  for v in MCP_AUDIT_SIEM MCP_AUDIT_HEC_URL MCP_AUDIT_FAIL_MODE; do
+  for v in MCP_AUDIT_SIEM MCP_AUDIT_HEC_URL MCP_AUDIT_FAIL_MODE MCP_ENTRA_WRITE_ROLES MCP_OKTA_ISSUER MCP_OKTA_AUDIENCE \
+           MCP_OKTA_REQUIRED_SCOPES MCP_OKTA_ALLOWED_CLIENT_IDS MCP_OKTA_GROUPS_CLAIM MCP_OKTA_READ_GROUPS MCP_OKTA_WRITE_GROUPS; do
     q+="${e}[?name=='${v}'].value | [0] || '-', "
   done
   q="[${q}${e}[?name=='MCP_AUDIT_HEC_TOKEN'].secretRef | [0] || '-']"
@@ -650,7 +680,10 @@ load_previous() {
   { IFS= read -r PREV_AUTH; IFS= read -r PREV_TENANT; IFS= read -r PREV_AUDIENCE; IFS= read -r PREV_SCOPES
     IFS= read -r PREV_CLIENT_IDS; IFS= read -r PREV_ROLES; IFS= read -r PREV_READ_ONLY; IFS= read -r PREV_SKILL_SCRIPTS
     IFS= read -r PREV_TOOLS; IFS= read -r PREV_S1_SCOPE; IFS= read -r cpu; IFS= read -r PREV_MAX_REPLICAS
-    IFS= read -r PREV_AUDIT_SIEM; IFS= read -r PREV_AUDIT_URL; IFS= read -r PREV_AUDIT_FAIL; IFS= read -r token_ref; } <<<"$out" || true
+    IFS= read -r PREV_AUDIT_SIEM; IFS= read -r PREV_AUDIT_URL; IFS= read -r PREV_AUDIT_FAIL
+    IFS= read -r PREV_WRITE_ROLES; IFS= read -r PREV_OKTA_ISSUER; IFS= read -r PREV_OKTA_AUDIENCE; IFS= read -r PREV_OKTA_SCOPES
+    IFS= read -r PREV_OKTA_CLIENT_IDS; IFS= read -r PREV_OKTA_CLAIM; IFS= read -r PREV_OKTA_READ; IFS= read -r PREV_OKTA_WRITE
+    IFS= read -r token_ref; } <<<"$out" || true
   # An app without the audit settings gets the defaults.
   case "${PREV_AUDIT_SIEM:-}" in on) PREV_AUDIT_SIEM=1;; off) PREV_AUDIT_SIEM=0;; *) PREV_AUDIT_SIEM=-;; esac
   [[ "${PREV_AUDIT_URL:-}" =~ $HEC_URL_RE ]] || PREV_AUDIT_URL=-
@@ -659,15 +692,21 @@ load_previous() {
   # The app's own values for the lists; "-" there means empty.
   for v in PREV_TOOLS PREV_S1_SCOPE; do if [[ "${!v}" == - ]]; then printf -v "$v" '%s' ""; fi; done
   if [[ "$PREV_AUTH" == entra ]]; then
-    for v in PREV_AUDIENCE PREV_SCOPES PREV_CLIENT_IDS PREV_ROLES; do if [[ "${!v}" == - ]]; then printf -v "$v" '%s' ""; fi; done
+    for v in PREV_AUDIENCE PREV_SCOPES PREV_CLIENT_IDS PREV_ROLES PREV_WRITE_ROLES; do if [[ "${!v}" == - ]]; then printf -v "$v" '%s' ""; fi; done
   else
-    PREV_TENANT=-; PREV_AUDIENCE=-; PREV_SCOPES=-; PREV_CLIENT_IDS=-; PREV_ROLES=-
+    PREV_TENANT=-; PREV_AUDIENCE=-; PREV_SCOPES=-; PREV_CLIENT_IDS=-; PREV_ROLES=-; PREV_WRITE_ROLES=-
+  fi
+  if [[ "$PREV_AUTH" == okta ]]; then
+    for v in PREV_OKTA_CLIENT_IDS PREV_OKTA_READ PREV_OKTA_WRITE; do if [[ "${!v}" == - ]]; then printf -v "$v" '%s' ""; fi; done
+  else
+    PREV_OKTA_ISSUER=-; PREV_OKTA_AUDIENCE=-; PREV_OKTA_SCOPES=-; PREV_OKTA_CLIENT_IDS=-
+    PREV_OKTA_CLAIM=-; PREV_OKTA_READ=-; PREV_OKTA_WRITE=-
   fi
   case "${cpu:-}" in 0.5) PREV_SIZE=small;; 1|1.0) PREV_SIZE=medium;; *) PREV_SIZE=-;; esac
   [[ "$PREV_MAX_REPLICAS" =~ ^([1-9]|10)$ ]] || PREV_MAX_REPLICAS=-
   is_bool "$PREV_READ_ONLY" || PREV_READ_ONLY=-
   is_bool "$PREV_SKILL_SCRIPTS" || PREV_SKILL_SCRIPTS=-
-  [[ "$PREV_AUTH" == bearer || "$PREV_AUTH" == entra ]] || PREV_AUTH=-
+  [[ "$PREV_AUTH" == bearer || "$PREV_AUTH" == entra || "$PREV_AUTH" == okta ]] || PREV_AUTH=-
 }
 
 # setting <variable> <previous> <default>: a value given on this run wins, then the previous one.
@@ -677,7 +716,7 @@ setting() {
 }
 
 resolve_settings() {
-  local scopes_given=0 kept
+  local scopes_given=0 kept v
   [[ "$ENTRA_SCOPES" == - ]] || scopes_given=1
 
   if (( RG_EXISTS )); then
@@ -690,10 +729,30 @@ resolve_settings() {
   case "$RG_LOCAL_BUILD" in true) kept=1;; false) kept=0;; *) kept=-;; esac
   setting LOCAL_BUILD "$kept" 0
   setting AUTH_MODE "$PREV_AUTH" bearer
+  # A setting of another sign-in mode would be ignored, and with it the limit it asks for.
+  if [[ "$AUTH_MODE" != entra ]]; then
+    for v in ENTRA_TENANT_ID ENTRA_AUDIENCE ENTRA_SCOPES ENTRA_CLIENT_IDS ENTRA_ROLES ENTRA_WRITE_ROLES; do
+      [[ "${!v}" == - ]] || die "the --entra- options and MCP_ENTRA_ variables need --auth entra (this run uses --auth $AUTH_MODE)"
+    done
+  fi
+  if [[ "$AUTH_MODE" != okta ]]; then
+    for v in OKTA_ISSUER OKTA_AUDIENCE OKTA_SCOPES OKTA_CLIENT_IDS OKTA_GROUPS_CLAIM OKTA_READ_GROUPS OKTA_WRITE_GROUPS; do
+      [[ "${!v}" == - ]] || die "the --okta- options and MCP_OKTA_ variables need --auth okta (this run uses --auth $AUTH_MODE)"
+    done
+  fi
   setting ENTRA_TENANT_ID "$PREV_TENANT" "$TENANT_ID"
   setting ENTRA_AUDIENCE "$PREV_AUDIENCE" ""
   setting ENTRA_CLIENT_IDS "$PREV_CLIENT_IDS" ""
   setting ENTRA_ROLES "$PREV_ROLES" ""
+  setting ENTRA_WRITE_ROLES "$PREV_WRITE_ROLES" ""
+  setting OKTA_ISSUER "$PREV_OKTA_ISSUER" ""
+  OKTA_ISSUER="${OKTA_ISSUER%/}"
+  setting OKTA_AUDIENCE "$PREV_OKTA_AUDIENCE" ""
+  setting OKTA_SCOPES "$PREV_OKTA_SCOPES" mcp.access
+  setting OKTA_CLIENT_IDS "$PREV_OKTA_CLIENT_IDS" ""
+  setting OKTA_GROUPS_CLAIM "$PREV_OKTA_CLAIM" groups
+  setting OKTA_READ_GROUPS "$PREV_OKTA_READ" ""
+  setting OKTA_WRITE_GROUPS "$PREV_OKTA_WRITE" ""
   # With roles and no pinned client apps, the role is what limits callers. Do not add a default
   # scope then: a token that carries only the scope must not be enough.
   if [[ -z "$ENTRA_CLIENT_IDS" && -n "$ENTRA_ROLES" ]]; then
@@ -754,7 +813,15 @@ resolve_settings() {
   fi
   [[ "$TOOL_ALLOWLIST" =~ ^[A-Za-z0-9_.,\ -]*$ ]] || die "--tools must be tool names separated by commas"
   if (( ROTATE_KEY )) && [[ "$AUTH_MODE" != bearer ]]; then
-    die "--rotate-key applies to bearer mode only; with Entra ID there is no API key"
+    die "--rotate-key applies to bearer mode only; with Entra ID or Okta there is no API key"
+  fi
+  if [[ "$AUTH_MODE" == okta ]]; then
+    [[ "$OKTA_ISSUER" =~ ^https://[[:lower:][:digit:].-]+/oauth2/[A-Za-z0-9_-]+$ ]] \
+      || die "okta mode needs --okta-issuer, a custom authorization server: https://<okta domain>/oauth2/<id>, with the domain in lower case"
+    [[ -n "$OKTA_AUDIENCE" ]] || die "okta mode needs --okta-audience"
+    [[ -n "$OKTA_SCOPES" ]] || die "okta mode needs --okta-scopes"
+    [[ -n "$OKTA_CLIENT_IDS" || -n "$OKTA_READ_GROUPS" ]] || die "okta mode needs --okta-client-ids or --okta-read-groups"
+    [[ "$READ_ONLY" == true || -n "$OKTA_WRITE_GROUPS" ]] || die "okta mode with --read-only false needs --okta-write-groups"
   fi
   if [[ "$AUTH_MODE" == entra ]]; then
     (( DRY_RUN )) || is_guid "$ENTRA_TENANT_ID" || die "the Entra tenant id must be a GUID"
@@ -1079,6 +1146,15 @@ write_parameters() { # non-secret values only: secrets are referenced by name an
       printf '    "entraRequiredScopes": { "value": %s },\n' "$(json_str "$ENTRA_SCOPES")"
       printf '    "entraAllowedClientIds": { "value": %s },\n' "$(json_str "$ENTRA_CLIENT_IDS")"
       printf '    "entraRequiredRoles": { "value": %s },\n' "$(json_str "$ENTRA_ROLES")"
+      printf '    "entraWriteRoles": { "value": %s },\n' "$(json_str "$ENTRA_WRITE_ROLES")"
+    elif [[ "$AUTH_MODE" == okta ]]; then
+      printf '    "oktaIssuer": { "value": %s },\n' "$(json_str "$OKTA_ISSUER")"
+      printf '    "oktaAudience": { "value": %s },\n' "$(json_str "$OKTA_AUDIENCE")"
+      printf '    "oktaRequiredScopes": { "value": %s },\n' "$(json_str "$OKTA_SCOPES")"
+      printf '    "oktaAllowedClientIds": { "value": %s },\n' "$(json_str "$OKTA_CLIENT_IDS")"
+      printf '    "oktaGroupsClaim": { "value": %s },\n' "$(json_str "$OKTA_GROUPS_CLAIM")"
+      printf '    "oktaReadGroups": { "value": %s },\n' "$(json_str "$OKTA_READ_GROUPS")"
+      printf '    "oktaWriteGroups": { "value": %s },\n' "$(json_str "$OKTA_WRITE_GROUPS")"
     else
       printf '    "bearerSecretName": { "value": %s },\n' "$(json_str "$SECRET_KEY")"
     fi
@@ -1395,10 +1471,10 @@ lookup_app() {
   fi
 }
 
-# Load the key (bearer) or token (entra) into a mode-600 header file for curl. Returns 1 if none.
+# Load the key (bearer) or token (entra, okta) into a mode-600 header file for curl. Returns 1 if none.
 auth_header_file() {
   local cred=""
-  if [[ -n "${STATUS_TOKEN:-}" || "$STATUS_AUTH" == entra ]]; then
+  if [[ -n "${STATUS_TOKEN:-}" || "$STATUS_AUTH" == entra || "$STATUS_AUTH" == okta ]]; then
     cred="${STATUS_TOKEN:-}"
   elif (( DRY_RUN )); then
     show az keyvault secret show --vault-name "$KV" -n "$SECRET_KEY" --query value -o tsv ${AZ_SUB[@]+"${AZ_SUB[@]}"}
@@ -1535,6 +1611,7 @@ cmd_key() {
   if resource_exists Microsoft.App/containerApps "$APP" "$APP"; then
     auth=$(app_auth_mode) || die "could not read app $APP in $RG (see the error above)"
     [[ "$auth" != entra ]] || die "$APP uses Entra ID: there is no API key, clients sign in with Entra ID"
+    [[ "$auth" != okta ]] || die "$APP uses Okta: there is no API key, clients sign in with Okta"
   fi
   key=$(query "<api-key>" az keyvault secret show --vault-name "$KV" -n "$SECRET_KEY" --query value -o tsv ${AZ_SUB[@]+"${AZ_SUB[@]}"}) \
     || die "could not read the API key from Key Vault $KV (see the error above)"

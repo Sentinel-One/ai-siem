@@ -2,6 +2,7 @@
  * Caller authentication for the HTTPS front end.
  *
  *   entra   Microsoft Entra ID access token (OAuth 2.0), Authorization: Bearer <jwt>
+ *   okta    Okta access token from a custom authorization server, Authorization: Bearer <jwt>
  *   bearer  A static key, sent as Authorization: Bearer <key> or in the API key header
  *           (MCP_API_KEY_HEADER, default x-api-key). Compared in constant time.
  *   none    No caller authentication. Only on a loopback address (config.js enforces it).
@@ -11,9 +12,14 @@
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { AuthError, createEntraValidator } from './entra-jwt.js';
+import { AuthError } from './jwt-common.js';
+import { createEntraValidator } from './entra-jwt.js';
+import { createOktaValidator } from './okta-jwt.js';
 
 export { AuthError };
+
+/** Modes where callers sign in with an identity provider and present its access token. */
+export const usesOAuth = (cfg) => cfg.auth === 'entra' || cfg.auth === 'okta';
 
 const sha = (s) => createHash('sha256').update(String(s)).digest();
 
@@ -48,18 +54,28 @@ export function createAuthenticator(cfg, deps = {}) {
     };
   }
 
-  const validate = createEntraValidator(cfg.entra, deps);
+  const validate = cfg.auth === 'okta' ? createOktaValidator(cfg.okta, deps) : createEntraValidator(cfg.entra, deps);
   return async (req) => {
     const h = req.headers.authorization || '';
     const m = /^Bearer\s+(.+)$/i.exec(h);
     if (!m) throw new AuthError('missing bearer token', { error: 'invalid_request' });
     const who = await validate(m[1].trim());
-    return { ...who, mode: 'entra' };  // canWrite comes from the validator (MCP_ENTRA_WRITE_ROLES)
+    // canWrite comes from the validator (MCP_ENTRA_WRITE_ROLES or MCP_OKTA_WRITE_GROUPS).
+    return { ...who, mode: cfg.auth };
   };
 }
 
 /** RFC 9728 protected resource metadata, so OAuth clients can find the authorization server. */
 export function protectedResourceMetadata(cfg, baseUrl) {
+  if (cfg.auth === 'okta') {
+    return {
+      resource: `${baseUrl}${cfg.path}`,
+      authorization_servers: [cfg.okta.issuer],
+      scopes_supported: cfg.okta.requiredScopes,
+      bearer_methods_supported: ['header'],
+      resource_name: 'SentinelOne SecOps MCP',
+    };
+  }
   // A bare scope is qualified with the server app's identifier URI; a bare client id becomes api://<id>.
   const aud = cfg.entra.audiences.find(a => a.includes('://')) || `api://${cfg.entra.audiences[0]}`;
   const scopes = cfg.entra.requiredScopes.map(s => (s.includes('://') ? s : `${aud}/${s}`));

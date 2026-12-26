@@ -19,7 +19,9 @@ The list endpoint hides `queryType: "scheduled"` rules by default. **Without `is
 
 **Always pass `isLegacy=false` when listing.** The only time you can omit it is if you are 100% sure you only care about events-type STAR rules and want to filter scheduled rules out.
 
-`s1_api_get` on `/cloud-detection/rules` (the listing, with any filter) or `/cloud-detection/rules/<id>` adds `isLegacy=false` unless you set `isLegacy` yourself, in `params` or in the path's query string; your value is then sent unchanged. The host-only Python client (`scripts/s1_client.py`) does the same. Other sub-paths such as `/rules/export-vcs` are left alone, because they reject the parameter. Any other client must send it explicitly.
+To read one rule, list with `ids=<rule id>`: `GET /cloud-detection/rules/<id>` returns HTTP 405.
+
+`s1_api_get` on `/cloud-detection/rules` (the listing, with any filter) adds `isLegacy=false` unless you set `isLegacy` yourself, in `params` or in the path's query string; your value is then sent unchanged. The host-only Python client (`scripts/s1_client.py`) does the same. Other sub-paths such as `/rules/export-vcs` are left alone, because they reject the parameter. Any other client must send it explicitly.
 
 | Goal | Correct query | Anti-pattern (wrong, no error) |
 |---|---|---|

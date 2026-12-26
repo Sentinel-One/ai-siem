@@ -1,6 +1,6 @@
 # Installation and Upgrade Guide
 
-The full install for every client. Step 1 is the same everywhere: one command that installs the launcher, stores your credentials and adds `s1-secops-mcp` to your client. Step 2 covers Claude Code and Claude Desktop. Steps 3 to 5 finish the setup in Claude Desktop and Cowork; Claude Code adds the skills with `/plugin install` ([Claude Code](#claude-code)). For GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick, do Step 1, then follow [Microsoft Copilot and AWS Quick](#microsoft-copilot-and-aws-quick).
+The full install for every client. Step 1 is the same everywhere: one command that installs the launcher, stores your credentials and adds `s1-secops-mcp` to your client. Step 2 covers Claude Code and Claude Desktop. Steps 3 to 5 finish the setup in Claude Desktop and Cowork; Claude Code adds the skills with `/plugin install` ([Claude Code](#claude-code)). For GitHub Copilot CLI, VS Code, Copilot Studio and AWS Quick, do Step 1, then follow [Microsoft Copilot, AWS Quick and Gemini](#microsoft-copilot-aws-quick-and-gemini). The Gemini web app uses the remote edition, so it skips Step 1: go to [Gemini web app](#gemini-web-app).
 
 Want the short version? [Supported clients](./clients.md) has a quick start for each client.
 
@@ -18,7 +18,7 @@ The full Docker reference (tags, troubleshooting flowchart, CLAUDE.md override, 
 - [Step 5: Verify the install](#step-5-verify-the-install)
 - [Upgrading](#upgrading)
 - [Uninstall](#uninstall)
-- [Microsoft Copilot and AWS Quick](#microsoft-copilot-and-aws-quick)
+- [Microsoft Copilot, AWS Quick and Gemini](#microsoft-copilot-aws-quick-and-gemini)
 - [Configuration reference](#configuration-reference)
 - [Building from source](#building-from-source)
 
@@ -64,7 +64,7 @@ What `install` does, in order (safe to re-run):
 
 1. Copies the launcher to `~/.local/bin/s1-secops-mcp-launch.sh` (Windows: `%USERPROFILE%\bin\s1-secops-mcp-launch.ps1`) and clears the download quarantine flag. On macOS this keeps it out of `~/Documents`, `~/Desktop` and `~/Downloads`, where privacy protection stops Claude Desktop's `/bin/sh` from running it (`Operation not permitted` in the MCP log).
 2. Adds the `s1-secops-mcp` entry to `claude_desktop_config.json` (Step 2) with the launcher's real path, keeps every other server and setting, removes older `purple-mcp`, `virustotal` and `shodan` entries that ran this launcher (servers you added yourself with other commands are kept), and saves the previous file as `claude_desktop_config.json.bak-<date>`. A config that is not valid JSON is left untouched and reported.
-3. Pulls `sentinelone/secops-mcps:1.7.8`, or warns that Docker is not running.
+3. Pulls `sentinelone/secops-mcps:1.7.9`, or warns that Docker is not running.
 4. If no console token is stored for the profile, runs `setup`: it prompts for each value without echo and stores it in the OS keychain under service `sentinelone-mcp`, account `default:<NAME>`.
 5. Prints whether s1-secops-mcp is configured read-only (the default) or with write enabled, and which built-in tools are on, for example `Built-in tools: Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`.
 
@@ -121,7 +121,7 @@ On macOS the output looks like this, with your own home folder in place of `<hom
   "mcpServers": {
     "s1-secops-mcp": {
       "command": "<home>/.local/bin/s1-secops-mcp-launch.sh",
-      "args": ["--image", "sentinelone/secops-mcps:1.7.8", "s1-secops-mcp"]
+      "args": ["--image", "sentinelone/secops-mcps:1.7.9", "s1-secops-mcp"]
     }
   }
 }
@@ -138,7 +138,7 @@ On Windows the entry uses the PowerShell launcher (`powershell -NoProfile -Execu
   "command": "powershell.exe",
   "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
            "<home>\\bin\\s1-secops-mcp-launch.ps1",
-           "-Image", "sentinelone/secops-mcps:1.7.8", "s1-secops-mcp"]
+           "-Image", "sentinelone/secops-mcps:1.7.9", "s1-secops-mcp"]
 }
 ```
 
@@ -154,9 +154,9 @@ Optional: to get `outputFile` results (bulk query exports, binary downloads, wor
 - The built-in VirusTotal tools (`ti_vt_lookup`, `ti_vt_relationship`) use the stored `VIRUSTOTAL_API_KEY`, and the Shodan tools (`ti_shodan_host`, `ti_shodan_dns`) use `SHODAN_API_KEY`. Each pair is listed only when its key is stored. Tool details: [mcp-tools.md](./mcp-tools.md).
 - Region URLs vary. Look up your region in the [SentinelOne Endpoint URLs by Region](https://community.sentinelone.com/s/article/000004961) article.
 - Your organisation uses a different threat-intel provider? Add that provider's MCP from its official source next to `s1-secops-mcp`: [connect-optional-tools.md](./connect-optional-tools.md). The skills are written provider-agnostic.
-- Every install is pinned. There is no `:latest`, and the repository has immutable tags enabled, so `1.7.8` always means the same bytes.
+- Every install is pinned. There is no `:latest`, and the repository has immutable tags enabled, so `1.7.9` always means the same bytes.
 - s1-secops-mcp is read-only by default. `purple_ai_query` and the built-in threat-intel tools are read-only, so they always run. Details: [read-only.md](./read-only.md).
-- Third-party components, licenses and service terms: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), or `docker run --rm sentinelone/secops-mcps:1.7.8 notices`.
+- Third-party components, licenses and service terms: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), or `docker run --rm sentinelone/secops-mcps:1.7.9 notices`.
 
 ---
 
@@ -211,9 +211,9 @@ Claude verifies connectivity to `s1-secops-mcp` and its built-in tools (and any 
 You can also test the image straight from a terminal, with no Claude Desktop involved:
 
 ```bash
-docker run --rm sentinelone/secops-mcps:1.7.8 versions   # what is inside the image
+docker run --rm sentinelone/secops-mcps:1.7.9 versions   # what is inside the image
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0.1"}}}' \
-  | docker run -i --rm sentinelone/secops-mcps:1.7.8 s1-secops-mcp
+  | docker run -i --rm sentinelone/secops-mcps:1.7.9 s1-secops-mcp
 ```
 
 The second command needs no credentials. It returns one JSON line with `serverInfo.name = "s1-secops-mcp-server"`, and stderr shows a `Threat intel:` line, a `Tools:` line (73 listed of 77 registered with no threat-intel keys; 75 with a VirusTotal key, 77 with both) and a `Mode:` line (`READ-ONLY` by default). The `version` it reports is the bundled MCP's own version, not the image tag.
@@ -236,7 +236,7 @@ To confirm the active plugin version: `which version of s1-secops-skills is inst
 
 ## Upgrading
 
-**MCP server** (`s1-secops-mcp`): the config pins `1.7.8`, so restarting Claude Desktop keeps that exact image. To upgrade, run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again: it downloads the current launcher, whose default image is the current release, rewrites the entry with that tag, removes entries from older releases that ran this launcher, pulls the image and keeps your stored credentials. Pass `--read-write` (Windows: `-ReadWrite`) again if you use write access; without it the rewritten entry is read-only. To move to a specific tag instead, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`. Then restart Claude Desktop.
+**MCP server** (`s1-secops-mcp`): the config pins `1.7.9`, so restarting Claude Desktop keeps that exact image. To upgrade, run the [Step 1](#step-1-install-the-launcher-and-store-credentials) command again: it downloads the current launcher, whose default image is the current release, rewrites the entry with that tag, removes entries from older releases that ran this launcher, pulls the image and keeps your stored credentials. Pass `--read-write` (Windows: `-ReadWrite`) again if you use write access; without it the rewritten entry is read-only. To move to a specific tag instead, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`. Then restart Claude Desktop.
 
 **Plugin**: download the new `.plugin` from [the ai-siem `dist/` folder](../dist/), open Cowork → Customize → Browse plugins, upload, click **Replace** when prompted.
 
@@ -309,12 +309,13 @@ Finally, revoke the console API token in the SentinelOne console (the service us
 ---
 
 <a id="other-clients-github-copilot-and-aws-quick"></a>
+<a id="microsoft-copilot-and-aws-quick"></a>
 
-## Microsoft Copilot and AWS Quick
+## Microsoft Copilot, AWS Quick and Gemini
 
-The skills are plain Agent Skills folders and the MCP server is a standard stdio server, so the same skills and the same launcher work in GitHub Copilot CLI, VS Code and the AWS Quick desktop app. Copilot Studio uses the remote edition (below). Each client needs two things: the ten skills, and an `s1-secops-mcp` entry that runs the launcher. Store credentials once with [Step 1](#step-1-install-the-launcher-and-store-credentials) in every case; only the client target changes.
+The skills are plain Agent Skills folders and the MCP server is a standard stdio server, so the same skills and the same launcher work in GitHub Copilot CLI, VS Code and the AWS Quick desktop app. Copilot Studio and the Gemini web app use the remote edition (below). Each launcher client needs two things: the ten skills, and an `s1-secops-mcp` entry that runs the launcher. Store credentials once with [Step 1](#step-1-install-the-launcher-and-store-credentials) in every case; only the client target changes.
 
-Client builds of the skills live in the plugin's `dist/` folder ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)): `dist/copilot/` for GitHub Copilot and `dist/quick/` for AWS Quick, each with a short README.
+Client builds of the skills live in the plugin's `dist/` folder ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)): `dist/copilot/` for GitHub Copilot, `dist/quick/` for AWS Quick and `dist/gemini/` for the Gemini web app, each with a short README.
 
 ### GitHub Copilot CLI
 
@@ -325,9 +326,11 @@ copilot plugin marketplace add Sentinel-One/ai-siem
 copilot plugin install s1-secops-skills@sentinelone
 ```
 
-Or copy the ten folders from `dist/copilot/skills/` into `~/.copilot/skills/`, Copilot's personal skills folder.
+Or copy the ten folders from `dist/copilot/skills/` into `~/.copilot/skills/`, Copilot's personal skills folder (`$COPILOT_HOME/skills/` when that variable is set).
 
 MCP server: run the Step 1 command with `install --copilot` (Windows `install -Copilot`) instead of `install`. It adds the same stdio launcher entry to `~/.copilot/mcp-config.json` and leaves an `s1-secops-mcp` entry it did not write untouched. Add `--read-write` for write access, then start a new Copilot session.
+
+With `copilot -p`, Copilot refuses any script or tool you have not allowed. Add `--allow-tool='shell(python3:*)'` for the skills' scripts and `--allow-tool='s1-secops-mcp(<tool>)'` for each MCP tool the prompt needs.
 
 To connect the Copilot CLI to a shared server over HTTP instead, see [the remote edition](remote-server.md) and [Microsoft Copilot](copilot.md).
 
@@ -367,6 +370,23 @@ The desktop local connector serves only your own machine. Quick's cloud connecto
 
 Full guide: [AWS Quick](aws-quick.md).
 
+### Gemini web app
+
+Gemini connects only to MCP servers at a remote HTTPS URL, so it cannot start the stdio server this guide installs.
+
+1. **MCP server.** Run the remote edition of s1-secops-mcp with sign-in through an identity provider such as Okta, then add it in Gemini as a custom connector. The connector form shows a redirect URL to register in the Okta app, and takes the app's client ID and client secret.
+2. **Skills.** Open **Customize**, then **Skills**, choose **Create** and **Upload**, and upload each ZIP from `dist/gemini/`. Three skills have companion skills: upload those too.
+3. **Use.** Turn on **Task** mode, and pick the skill and the connector with `@` in every prompt.
+
+Full guides: [Gemini web app](gemini.md) for the setup, and the [Gemini user guide](gemini-user-guide.md) for what to ask.
+
+### Gemini CLI
+
+1. **MCP server.** Add the remote edition to `.gemini/settings.json` in your project folder, and sign in with Okta from `/mcp auth s1-secops`.
+2. **Skills.** Install the ten skill folders with `gemini skills install <path to the skill folder>`.
+
+Settings, steps and screenshots: [Gemini CLI with Okta sign-in](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick).
+
 ---
 
 ## Windsurf
@@ -388,7 +408,7 @@ Windsurf reads workflows from `.windsurf/workflows/` in your workspace; this rep
 - **`S1_OUTPUT_DIR`** (Docker launcher) / **`S1_OUTPUT_DIRS`** (server): where `outputFile` may write. The server default is your home and temp directories. Under Docker set it with `install --output-dir`; `S1_OUTPUT_DIRS` in the client config does not reach the container. Without it, files the server writes stay inside the container and are lost when it exits, so the server in the image refuses `outputFile` and says to run `install --output-dir`.
 - **`S1_CLAUDE_MD_PATH`:** points the server at a custom CLAUDE.md (both the macOS/Linux and the Windows launcher mount the host file read-only into the container).
 - **`S1_KEYCHAIN_TIMEOUT`** (sh launcher, seconds, default 15) / **`S1_KEYCHAIN_TIMEOUT_MS`** (native server and Python clients, milliseconds, default 15000): how long a keychain read may wait before it is treated as unavailable.
-- **`S1_MCP_IMAGE`:** the launcher's default image when no `--image` is passed (`sentinelone/secops-mcps:1.7.8`).
+- **`S1_MCP_IMAGE`:** the launcher's default image when no `--image` is passed (`sentinelone/secops-mcps:1.7.9`).
 - **`S1_READ_ONLY`:** read-only mode for s1-secops-mcp. Unset or `true` (the default) refuses every call that changes the tenant; `false` enables write. It lives in the client config, not the keychain. How to set it for each install type: [read-only.md](./read-only.md#2-enabling-write-access).
 
 The two values you always need are `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN`, which between them authorise parser and dashboard deployment and every other SDL operation; add `S1_HEC_INGEST_URL` for alert ingest and `S1_HEC_TOKEN` for raw log ingest. `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` are optional and turn on the built-in threat-intel tools.

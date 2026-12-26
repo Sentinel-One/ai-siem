@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.8`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.7 to 1.7.8](#177-to-178-plugin-1417).
+`-Image`). The current release is image `1.7.9`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.8 to 1.7.9](#178-to-179-plugin-1418).
 
-- [1.7.7 to 1.7.8 (plugin 1.4.17)](#177-to-178-plugin-1417) (current release: image `1.7.8`, s1-secops-mcp `1.7.8`, plugin `1.4.17`)
+- [1.7.8 to 1.7.9 (plugin 1.4.18)](#178-to-179-plugin-1418) (current release: image `1.7.9`, s1-secops-mcp `1.7.9`, plugin `1.4.18`)
+- [1.7.7 to 1.7.8 (plugin 1.4.17)](#177-to-178-plugin-1417)
 - [1.7.6 to 1.7.7 (plugin 1.4.16)](#176-to-177-plugin-1416)
 - [1.7.5 to 1.7.6 (plugin 1.4.15)](#175-to-176-plugin-1415)
 - [1.7.4 to 1.7.5 (plugin 1.4.14)](#174-to-175-plugin-1414)
@@ -44,6 +45,37 @@ sections in between for what changed, then follow [1.7.7 to 1.7.8](#177-to-178-p
 - [Remote edition](#remote-edition)
 - [Moving from the earlier Copilot or AWS Quick packages](#moving-from-the-earlier-copilot-or-aws-quick-packages)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.8 to 1.7.9 (plugin 1.4.18)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.9 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.9` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Remote edition:** run `sentinelone/secops-mcps:1.7.9 serve`, or run the local installer's
+   `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
+3. **Install plugin `1.4.18`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+4. **Hyperautomation threat response template:** if you deployed it, import the new copy and fill in
+   your connections again. The new copy looks up external destination addresses and acts on the result.
+5. **Quit and reopen** your MCP client.
+
+**What you get:**
+
+- **Okta sign-in and read or write by group.** The remote edition validates Okta access tokens,
+  and one group can read while another can write. Entra ID app roles do the same
+  ([identity-providers.md](./identity-providers.md)).
+- **Gemini.** Skill packages and guides for the Gemini web app and Gemini CLI
+  ([gemini.md](./gemini.md)).
+- **An audit trail that identifies people.** Records carry the Okta or Entra ID user id, including
+  people refused at sign-in, and a ready-made dashboard shows them ([audit-trail.md](./audit-trail.md)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.9 versions` shows `image_version` `1.7.9`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.9`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.9`.
 
 ---
 
@@ -1420,6 +1452,8 @@ The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the ima
 | `studio/knowledge/00-soc-analyst-operating-guide.md` | Under **Knowledge**, remove the file, then add the new one with **+** |
 
 Keep only the knowledge files that `studio/knowledge/` holds. Save the agent, and publish it again if others use it. When the tool list changes, Copilot Studio shows the new list within a day; to see it at once, create a new connection ([Refresh the tool list](./copilot-studio.md#refresh-the-tool-list)).
+
+**Gemini web app.** The server URL and the connector stay the same. Gemini keeps its own copies of the skills, from `plugins/s1-secops-skills/dist/gemini/`. Compare that folder between the old and new versions, then open each changed skill under **Customize** > **Skills**, choose **Replace** and pick the ZIP. Replace a skill and its companion skills together. Upload any ZIP you do not have yet. Then start a new chat ([Gemini web app: Upgrading](./gemini.md#upgrading)).
 
 **Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `mcp/remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
 

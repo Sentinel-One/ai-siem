@@ -39,6 +39,7 @@ All three need:
 - `curl` and `openssl`; Docker with Buildx for the AWS kit and for `--local-build`.
 - A SentinelOne console API token for a service user with a read-only role, scoped to the accounts or sites the agent should see.
 - For the audit trail in AI SIEM (on by default): the ingest URL of your region, `https://ingest.<region>.sentinelone.net`, and an SDL Log Write Key minted in a site of its own ([Setting up AI SIEM](audit-trail.md#setting-up-ai-siem)). Or pass `--no-audit-siem`.
+- For Okta authentication: the setup in [identity-providers.md](identity-providers.md#okta).
 - For Entra ID authentication: the two app registrations in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20).
 
 AWS also needs a host name and either a Route 53 public hosted zone for it (`--hosted-zone-id`) or an issued ACM certificate (`--certificate-arn`). Google Cloud needs a project with billing turned on (`--project`).
@@ -72,8 +73,11 @@ Add `--dry-run` to any command to print the cloud commands instead of running th
 |---|---|---|
 | Access key | `--auth bearer` (the default in every kit). `up` makes the key; `key` prints it; rotate it with the kit's rotation steps | Copilot Studio with API key, header `x-api-key`; VS Code and the Copilot CLI with `Authorization: Bearer` |
 | Entra ID | `--auth entra` with `--entra-tenant-id`, `--entra-audience`, and `--entra-client-ids` or `--entra-roles` (`--entra-scopes` defaults to `mcp.access`) | Copilot Studio with OAuth 2.0 (Manual); each user signs in |
+| Okta | `--auth okta` with `--okta-issuer`, `--okta-audience`, and `--okta-client-ids` or `--okta-read-groups` (`--okta-scopes` defaults to `mcp.access`) | Clients that sign in with OAuth 2.0, such as the [Gemini web app](gemini.md); each user signs in |
 
-The server refuses to start in Entra ID mode without an allowed client id or a required app role, so a token from any other app in the directory is never accepted. Settings: [remote-configuration.md](remote-configuration.md#caller-authentication).
+With Entra ID and Okta you can give one group read-only access and another read-write: add `--entra-write-roles` or `--okta-write-groups`. Steps: [identity-providers.md](identity-providers.md).
+
+The server refuses to start in Entra ID mode without an allowed client id or a required app role, so a token from any other app in the directory is never accepted. In Okta mode it needs an allowed client id or a read group. Settings: [remote-configuration.md](remote-configuration.md#caller-authentication).
 
 ## Audit trail
 
@@ -104,11 +108,12 @@ The write-once copy adds well under a cent a day at a few thousand calls a day i
 The `up` output gives the server URL; `key` gives the access key.
 
 - **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with that URL. On AWS, Copilot Studio calls from Microsoft's cloud, so it needs `--scheme internet-facing` and an `--allowed-cidr` that admits it.
+- **Gemini web app:** follow [gemini.md](gemini.md) with that URL. Use `--auth okta`.
 - **VS Code and Copilot CLI:** add the URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows.
 
 ## Upgrade
 
-From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent: see [upgrading.md](upgrading.md#remote-edition).
+From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent or the Gemini skills: see [upgrading.md](upgrading.md#remote-edition).
 
 ## License
 

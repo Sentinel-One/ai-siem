@@ -424,7 +424,7 @@ Use this when the workflow contains integration-backed actions:
 - ❌ Ingesting OCSF / structured events into AI SIEM via HEC (`/services/collector/event?isParsed=true`) without SentinelOne source-attribution fields. OCSF omits them, so events land with a null source (no attribution, degraded console rendering, and `dataSource.name`-based filters/detections miss).
   ✅ Include `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security`, required for AI SIEM to process custom OCSF sources), `event.type`, and `site_id`. Emit `event.type` as a FLAT dotted key (`"event.type": "..."`); a nested `event:{...}` object is dropped on ingest because `event` is a HEC-reserved key.
 - ❌ **Leaving every action's `client_data.position` at `{x:0,y:0}`.** The flow runs fine but the console renders every node stacked on top of itself, unreadable. ALWAYS lay out the graph.
-  ✅ Assign real coordinates: top-level nodes (`parent_action: null`) step DOWN the y-axis (~180px apart, x=0); a loop's child nodes (`parent_action` = the loop's `export_id`) sit INSIDE the loop container at an x offset (~210) stepping down (~180px). Give the `loop` a large `client_data.dimensions` (e.g. `{width:620,height:720}`) so it encloses its children. A one-pass layout after you build the action list is enough; see the reference `_layout(actions)` pattern:
+  ✅ Assign real coordinates: top-level nodes (`parent_action: null`) step DOWN the y-axis (~180px apart, x=0); a loop's child nodes (`parent_action` = the loop's `export_id`) sit INSIDE the loop container at an x offset (~210) stepping down (~180px). Put a condition's `"false"` target on the left and its `"true"` target on the right: the console draws the labels in that order, and the other way round the two lines cross and the flow reads backwards. Give the `loop` a large `client_data.dimensions` (e.g. `{width:620,height:720}`) so it encloses its children. A one-pass layout after you build the action list is enough; see the reference `_layout(actions)` pattern:
 
   ```python
   def _layout(actions):
@@ -439,6 +439,14 @@ Use this when the workflow contains integration-backed actions:
           else:
               y = child_y.get(a["parent_action"], 60)
               cd["position"] = {"x": 210, "y": y}; child_y[a["parent_action"]] = y + 180
+      by_id = {a["export_id"]: a for a in actions}
+      for a in actions:  # the console draws False on the left and True on the right
+          ends = {c["custom_handle"]: by_id[c["target"]]["action"]["client_data"]["position"]
+                  for c in a.get("connected_to") or [] if c.get("custom_handle") in ("true", "false")}
+          if len(ends) == 2:
+              y = min(p["y"] for p in ends.values())
+              ends["false"].update(x=ends["false"]["x"] - 150, y=y)
+              ends["true"].update(x=ends["true"]["x"] + 150, y=y)
   ```
 
 - ❌ **Binding an http_request action to a CONNECTION id.** Setting `action.integration_id` to a specific connection instance's id imports + activates fine (204) but FAILS AT RUNTIME with `"Must provide connection in order..."` (activation does not validate the binding; see below).

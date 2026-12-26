@@ -21,7 +21,7 @@ The Copilot builds of the skills, the `sentinelone-soc` agent and the Copilot St
 | **Remote edition, behind your reverse proxy** | The HTTP server on a host you manage, with your TLS certificate in front | A team, or Copilot Studio, on your own infrastructure |
 | **Remote edition, in a cloud** | The HTTP server on Azure Container Apps, AWS ECS Fargate or Google Cloud Run, deployed by one script | A team, or Copilot Studio in production, with the cloud's secret store and logs |
 
-Both routes run the same image and list the same tools, including `skill_script_run`, which runs the skills' offline scripts inside the container, so the user's machine needs no Python. The remote edition adds caller authentication (Entra ID or access keys) and an audit trail of every call. [remote-server.md](remote-server.md) explains it.
+Both routes run the same image and list the same tools, including `skill_script_run`, which runs the skills' offline scripts inside the container, so the user's machine needs no Python. The remote edition adds caller authentication (Entra ID, Okta or access keys) and an audit trail of every call. [remote-server.md](remote-server.md) explains it.
 
 ## Decide
 

@@ -1,6 +1,6 @@
 // SentinelOne SecOps MCP on Azure Container Apps, with managed TLS on the app's
 // *.azurecontainerapps.io name, credentials from Azure Key Vault and caller authentication by
-// Microsoft Entra ID (default) or an API key.
+// Microsoft Entra ID (default), Okta or an API key.
 //
 // Deploy from this folder (see README.md here):
 //   az deployment group create -g <resource-group> -f main.bicep -p @main.parameters.json
@@ -33,8 +33,8 @@ param shodanSecretName string = ''
 @description('Default S1 scope for SDL requests: <accountId> or <accountId>:<siteId>. Empty for none.')
 param s1Scope string = ''
 
-@allowed(['entra', 'bearer'])
-@description('How callers authenticate. entra: Entra ID access tokens. bearer: an API key held in Key Vault.')
+@allowed(['entra', 'okta', 'bearer'])
+@description('How callers authenticate. entra: Entra ID access tokens. okta: Okta access tokens. bearer: an API key held in Key Vault.')
 param authMode string = 'entra'
 
 @description('entra: directory (tenant) id.')
@@ -51,6 +51,30 @@ param entraAllowedClientIds string = ''
 
 @description('entra: app roles a caller must hold, comma separated. Use it instead of, or with, entraAllowedClientIds.')
 param entraRequiredRoles string = ''
+
+@description('entra: app roles that may make changes when readOnly is false, comma separated. Empty: every accepted caller may.')
+param entraWriteRoles string = ''
+
+@description('okta, required: issuer of a custom authorization server, https://<okta domain>/oauth2/<id>.')
+param oktaIssuer string = ''
+
+@description('okta, required: accepted audiences, comma separated.')
+param oktaAudience string = ''
+
+@description('okta, required: scopes the token must carry, comma separated.')
+param oktaRequiredScopes string = 'mcp.access'
+
+@description('okta, required unless oktaReadGroups is set: client ids of the apps allowed to call, comma separated.')
+param oktaAllowedClientIds string = ''
+
+@description('okta: the token claim that lists the groups of the caller.')
+param oktaGroupsClaim string = 'groups'
+
+@description('okta: groups that may call, comma separated.')
+param oktaReadGroups string = ''
+
+@description('okta: groups that may also make changes, comma separated. Required when readOnly is false.')
+param oktaWriteGroups string = ''
 
 @description('bearer: Key Vault secret holding the API key(s), comma separated, each at least 32 characters.')
 param bearerSecretName string = 's1-mcp-api-key'
@@ -254,8 +278,9 @@ var baseEnv = [
   { name: 'S1_CONSOLE_URL', secretRef: 's1-console-url' }
   { name: 'S1_CONSOLE_API_TOKEN', secretRef: 's1-console-api-token' }
   { name: 'S1_READ_ONLY', value: readOnly ? 'true' : 'false' }
-  // The kit's write mode lets every accepted caller write (it sets no write keys or roles).
-  { name: 'MCP_ALLOW_ALL_CALLERS_WRITE', value: readOnly ? 'false' : 'true' }
+  // The server refuses to start with write open to every caller unless this says so. It is true
+  // only for an API key, or for Entra ID with no write roles.
+  { name: 'MCP_ALLOW_ALL_CALLERS_WRITE', value: !readOnly && (authMode == 'bearer' || (authMode == 'entra' && empty(entraWriteRoles))) ? 'true' : 'false' }
   { name: 'MCP_AUTH', value: authMode }
   { name: 'MCP_TRUST_PROXY', value: 'true' }
   { name: 'MCP_PUBLIC_URL', value: publicUrl }
@@ -266,12 +291,21 @@ var optionalEnv = concat(
   empty(virusTotalSecretName) ? [] : [{ name: 'VIRUSTOTAL_API_KEY', secretRef: 'virustotal-api-key' }],
   empty(shodanSecretName) ? [] : [{ name: 'SHODAN_API_KEY', secretRef: 'shodan-api-key' }],
   empty(toolAllowlist) ? [] : [{ name: 'MCP_TOOLS', value: toolAllowlist }],
-  authMode == 'bearer' ? [{ name: 'MCP_BEARER_TOKENS', secretRef: 'mcp-api-key' }] : [
+  authMode == 'bearer' ? [{ name: 'MCP_BEARER_TOKENS', secretRef: 'mcp-api-key' }] : authMode == 'okta' ? [
+    { name: 'MCP_OKTA_ISSUER', value: oktaIssuer }
+    { name: 'MCP_OKTA_AUDIENCE', value: oktaAudience }
+    { name: 'MCP_OKTA_REQUIRED_SCOPES', value: oktaRequiredScopes }
+    { name: 'MCP_OKTA_ALLOWED_CLIENT_IDS', value: oktaAllowedClientIds }
+    { name: 'MCP_OKTA_GROUPS_CLAIM', value: oktaGroupsClaim }
+    { name: 'MCP_OKTA_READ_GROUPS', value: oktaReadGroups }
+    { name: 'MCP_OKTA_WRITE_GROUPS', value: oktaWriteGroups }
+  ] : [
     { name: 'MCP_ENTRA_TENANT_ID', value: entraTenantId }
     { name: 'MCP_ENTRA_AUDIENCE', value: entraAudience }
     { name: 'MCP_ENTRA_REQUIRED_SCOPES', value: entraRequiredScopes }
     { name: 'MCP_ENTRA_ALLOWED_CLIENT_IDS', value: entraAllowedClientIds }
     { name: 'MCP_ENTRA_REQUIRED_ROLES', value: entraRequiredRoles }
+    { name: 'MCP_ENTRA_WRITE_ROLES', value: entraWriteRoles }
   ]
 )
 // Audit trail. Only the MCP_AUDIT_* names: S1_HEC_* would also let the hec_ingest tool write with

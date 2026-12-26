@@ -67,7 +67,7 @@
         "client_data": {
           "position": {
             "x": 0,
-            "y": 177
+            "y": 180
           },
           "dimensions": {
             "width": 256,
@@ -126,7 +126,7 @@
         "client_data": {
           "position": {
             "x": 0,
-            "y": 300
+            "y": 360
           },
           "dimensions": {
             "width": 256,
@@ -189,12 +189,12 @@
         "description": "Poll until stepsCompleted = totalSteps.",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 430
+            "x": -402,
+            "y": 540
           },
           "dimensions": {
-            "width": 256,
-            "height": 100
+            "width": 1060,
+            "height": 1640
           },
           "collapsed": false
         },
@@ -222,8 +222,8 @@
         "description": "GET the completed LRQ; echo forward tag; read body.data.values.",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 560
+            "x": 290,
+            "y": 80
           },
           "dimensions": {
             "width": 256,
@@ -295,8 +295,8 @@
         "description": "Done when stepsCompleted = totalSteps (poll body).",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 690
+            "x": 290,
+            "y": 260
           },
           "dimensions": {
             "width": 256,
@@ -338,8 +338,8 @@
         "description": "Wait, then re-poll.",
         "client_data": {
           "position": {
-            "x": 320,
-            "y": 690
+            "x": 90,
+            "y": 440
           },
           "dimensions": {
             "width": 256,
@@ -366,8 +366,8 @@
         "description": "Run-level config: hec_url, scope_id, now_ms (per-row UUIDs move into the loop).",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 690
+            "x": 490,
+            "y": 440
           },
           "dimensions": {
             "width": 256,
@@ -428,8 +428,8 @@
         "description": "Count offender rows returned by the completed LRQ (poll-results.body.data.values).",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 950
+            "x": 490,
+            "y": 620
           },
           "dimensions": {
             "width": 256,
@@ -492,8 +492,8 @@
         "description": "Only iterate/post when the threshold-filtered result set is non-empty.",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 1080
+            "x": 490,
+            "y": 800
           },
           "dimensions": {
             "width": 256,
@@ -537,12 +537,12 @@
         "description": "Iterate up to TOP_N offender rows; post one UAM alert per row. Inner subgraph then falls through to Break.",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 1210
+            "x": 610,
+            "y": 980
           },
           "dimensions": {
-            "width": 760,
-            "height": 520
+            "width": 376,
+            "height": 420
           },
           "collapsed": false
         },
@@ -574,8 +574,8 @@
         "description": "Current offender row (col0=client_ip, col1=domain) + fresh per-alert UUIDs.",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 1340
+            "x": 60,
+            "y": 80
           },
           "dimensions": {
             "width": 256,
@@ -648,8 +648,8 @@
         "description": "Post one self-contained OCSF S1 SecurityAlert (class_uid 99602001) per offender row to UAM /v1/alerts.",
         "client_data": {
           "position": {
-            "x": 0,
-            "y": 950
+            "x": 60,
+            "y": 260
           },
           "dimensions": {
             "width": 256,
@@ -707,7 +707,7 @@
         "description": "Exit loop, alert posted.",
         "client_data": {
           "position": {
-            "x": 0,
+            "x": 160,
             "y": 1480
           },
           "dimensions": {

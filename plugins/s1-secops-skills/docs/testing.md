@@ -289,7 +289,7 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 ### Read-only mode and image checks
 
 - **Unit tests:** `mcp/s1-secops-mcp/tests/readonly-1.5.5.test.mjs` (part of `npm test`) covers the read-only gate in `lib/access.js`. No tenant needed.
-- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.8 [--platform <p>]` tests the image in both of its modes, with no tenant: 33 stdio checks (T) and 15 HTTP checks (H, with the container started by `serve`). The image has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among the stdio checks:
+- **Image smoke tests:** `mcp/docker/smoke-test.sh <image> --expect-version 1.7.9 [--platform <p>]` tests the image in both of its modes, with no tenant: 33 stdio checks (T) and 15 HTTP checks (H, with the container started by `serve`). The image has no shell, so in-image checks run with `--entrypoint /nodejs/bin/node`. Among the stdio checks:
   - T04 to T06: no shell, no npm, no package manager or git in the image, and Python present;
   - T12 and T13: `tools/list` returns 77 tools with no threat-intel keys and 81 with both keys;
   - T22: retired server names exit 78 with the update instruction;
@@ -307,12 +307,12 @@ They cover: printed JSON is valid, carries the launcher's absolute path and hold
 
   The full list is in [`mcp/docker/README.md`](../../../mcp/docker/README.md#build-locally).
 
-
 ### Remote edition
 
 The remote (HTTP) edition ([remote-server.md](./remote-server.md)) is tested offline, with no tenant, as part of `npm test` (`mcp/s1-secops-mcp/tests/http/`, plus the shared skill tool suites in `mcp/s1-secops-mcp/tests/`). Python 3.10 or later is needed for the skill script tests.
 
 - **`http/http.test.mjs`:** Entra ID token validation with a locally generated key, and the 503 when the identity provider is down; the access key; protocol negotiation; body, host, origin and rate limits, including batches; the remote file policy (no `s1_api_download`, no file-path arguments); the Copilot Studio schema rules; the entry point starting and logging its start-up summary.
+- **`http/okta.test.mjs`:** Okta token validation with a locally generated key: each claim, the read and write groups, tokens with no user, key discovery and outages, the write tools listed per group, and what the audit record holds.
 - **`scripts.test.mjs`:** the script allowlist matches the skills, every allowed script starts in the sandbox, and the sandbox refuses network, programs, native code, secret files and writes outside its work folder. Both editions run `skill_script_run` through the same runner.
 - **`reference-parity.test.mjs`:** `s1_api_search_endpoints`, `s1_api_describe_endpoint` and `ha_find_action` give the same answers as the skills' `search_endpoints.py`, `describe_endpoint.py` and `find_action.py`.
 - **Parity with the skills' Python:** `powerquery-lint`, `parser-lint`, `dashboard-validate` and `detection-prove` compare the server's JavaScript with `pq_lint.py`, `parser_rules.py`, `panel_safety_check.py` and `validate_dashboard.py`, and `dl_prove_plan.py score`. These suites and `reference-parity` find the skills in either repository layout (beside `mcp/s1-secops-mcp/`, or under `plugins/s1-secops-skills/skills/`), so none of them skips for want of the skills. Where the repository also holds other dashboards and parsers, the fixture generators recompute only the recorded cases (`generate_expected.py --check-cases`). `npm run check:pq-lint` checks that `lib/pq-lint-rules.json` and detection-lab's copy of `pq_lint.py` match the powerquery skill.
@@ -346,7 +346,7 @@ For the browser UI, start `npx @modelcontextprotocol/inspector` with the same `N
 ```bash
 docker build -f mcp/docker/Dockerfile -t secops-mcps:local .
 mcp/docker/build.sh                                     # tagged for publishing
-mcp/docker/smoke-test.sh secops-mcps:local --expect-version 1.7.8   # stdio and HTTP checks
+mcp/docker/smoke-test.sh secops-mcps:local --expect-version 1.7.9   # stdio and HTTP checks
 ```
 
 The build fails if Node is not version 24, the server version does not match its label, a server module does not load or a skill script cannot run.

@@ -218,8 +218,8 @@ Use the host launcher instead. It reads the keychain on the host and hands the v
 
 | Host | Launcher |
 |---|---|
-| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.8] [--profile P] s1-secops-mcp` |
-| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.8] [-Profile P] s1-secops-mcp` |
+| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.9] [--profile P] s1-secops-mcp` |
+| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.9] [-Profile P] s1-secops-mcp` |
 
 Launcher options go before the server name; anything after it is passed to the server inside the container.
 
@@ -236,7 +236,7 @@ The resulting Claude Desktop config (`~/.local/bin/s1-secops-mcp-launch.sh confi
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.8", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.9", "s1-secops-mcp"] }
   }
 }
 ```
@@ -261,6 +261,7 @@ An `env` block in an MCP client configuration file is plaintext on disk and is c
 | Claude Code | Register the server with no `env` (`claude mcp add s1-secops-mcp -- s1-secops-mcp`) and let it read the keychain. Use `${VAR}` expansion in `.mcp.json` only when the variable itself comes from a secret manager. |
 | VS Code | Use `inputs` with `"password": true`, which VS Code keeps in its secret storage. |
 | AWS Quick (desktop app) | Import the entry `install --quick` writes, which runs the launcher. Keep the connector's **Environment variables** to settings such as `S1_READ_ONLY`, `S1_OUTPUT_DIR` and `S1_PROFILE`, never tokens. See [aws-quick.md](./aws-quick.md). |
+| Gemini web app | The connector holds only the Okta app's client ID and client secret. The SentinelOne token stays on the remote server. See [gemini.md](./gemini.md). |
 | Cursor, Windsurf, Zed | No secret store for MCP env values: use the keychain (no `env` block) or the Docker launcher. |
 
 ---

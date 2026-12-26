@@ -4,8 +4,18 @@ The SentinelOne SecOps agent works your SentinelOne tenant from Microsoft Copilo
 
 It has two parts that work together:
 
-- **The MCP server** gives Copilot up to 81 tools (77 with no threat-intelligence key): PowerQuery, alerts, cases, assets, the console API, the Data Lake, Hyperautomation, threat intelligence, and the skills' offline scripts ([mcp-tools.md](mcp-tools.md)).
+- **The MCP server** gives Copilot its tools: PowerQuery, alerts, cases, assets, the console API, the Data Lake, Hyperautomation, threat intelligence, and the skills' offline scripts ([mcp-tools.md](mcp-tools.md)).
 - **The 10 skills** give it the know-how: which fields to check, which query shapes work, how to prove a detection, how a dashboard or workflow must be built.
+
+How many tools you see depends on the server and on your access:
+
+| Server | Tools listed, with no VirusTotal or Shodan key |
+|---|---|
+| On your computer, in VS Code or Copilot CLI | 77 |
+| Shared (remote) server, with write access | 76 |
+| Shared (remote) server, read-only | 42 |
+
+A VirusTotal or Shodan key on the server adds two tools each.
 
 This guide assumes the install is done: see [copilot.md](copilot.md) for the routes.
 
@@ -42,13 +52,26 @@ Skills live in `~/.copilot/skills`, outside your workspace, so Copilot asks befo
 
 ![The agent writes a PowerQuery after reading the powerquery skill](images/vscode/03-skill.png)
 
+If your team shares a server that uses Okta, sign in to it first: see [Sign-in with Okta](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick).
+
+## Using it in Copilot CLI
+
+1. Start `copilot` in a terminal and ask in plain language.
+2. Copilot asks before each tool call and shows the tool and its input. Read it, then choose **Yes**. The second choice stops the question for that tool in the current folder.
+
+   ![Copilot CLI asks to use purple_ai_query](images/copilot-cli/02-permission.png)
+
+3. The answer comes back in the terminal. Ask for the query if you want to check it in the console.
+
+   ![Copilot CLI answers with a table and the query it used](images/copilot-cli/03-answer.png)
+
 ## Using it in Copilot Studio
 
 Open the agent and use **Preview** to chat with it while you build. Publish the agent to let others use it in the channels you choose.
 
-- The agent asks before it changes anything in the tenant.
+- With write access, a change can run as soon as your prompt asks for it. Copilot Studio may not show an approval card, so say exactly what the agent may change. To see the plan first, add *"Show me the plan and wait for my go-ahead"*.
 - For a long piece of work, the Preview pane can keep showing *Thinking* after the agent has finished. Open **History** at the top of the Preview pane: the run shows as Completed, with the full answer.
-- Preview chats use Copilot Studio credits, shown at the top of the Preview pane. Work that runs many tools uses more. In testing, creating a detection rule used about 90 credits, a dashboard about 180 and a Hyperautomation workflow about 500.
+- Preview chats use Copilot Studio credits, shown at the top of the Preview pane. Work that runs many tools uses more. As a guide, a chat that creates a detection rule, a dashboard or a workflow can use 100 credits or more.
 
 ## Read-only and write
 
@@ -58,6 +81,7 @@ With write on:
 
 - Say in the prompt what the agent may change, and ask it to read the result back. For example: *"Create it as a Draft... Read it back and give me its id."*
 - Create new content disabled or as a draft, then review and enable it in the console yourself.
+- Approve one object at a time. *"I approve creating this one rule"* is clearer than a general approval.
 - Everything it does runs as the service user that owns the console token, so the token's role limits what it can change.
 
 ## What to ask
@@ -136,11 +160,11 @@ In the console, set the data selector to **All Data**, as the agent notes:
 
 *"Build a Hyperautomation workflow that resolves alerts from that rule when the binary is signed by an approved publisher and VirusTotal shows 0 detections. Validate it and import it inactive."*
 
-The agent loads the `hyperautomation` skill, reads a real alert to see what it carries, designs the workflow, tests its expressions against the alert, imports it inactive and exports it back to check it:
+The agent loads the `hyperautomation` skill, builds the workflow, validates it offline, imports it inactive and reads its state back:
 
 ![The agent's answer after importing a workflow](images/copilot-studio/11-chat-workflow.png)
 
-Review it in the console's Hyperautomation editor before you activate it. The workflow in the editor, not yet activated:
+Review it in the console's Hyperautomation editor, and test it on an alert, before you activate it. The branch lines under **Should Resolve** overlap in the picture: **True** leads to **Resolve Alert** and **False** to **Note Kept Open**.
 
 ![The workflow in the Hyperautomation editor](images/copilot-studio/13-console-workflow.png)
 

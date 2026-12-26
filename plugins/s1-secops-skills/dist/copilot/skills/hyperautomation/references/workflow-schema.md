@@ -100,6 +100,7 @@ Position fields affect the visual canvas only. Use these conventions for readabi
 - First action (trigger): `{ "x": 0, "y": 0 }`
 - Each subsequent step: increment `y` by ~177 (height 76 + gap 101)
 - Parallel branches: offset `x` by ±160-300
+- Condition branches: `"false"` target on the left (negative `x`), `"true"` target on the right (positive `x`), at the same `y`. The console always draws the False label on the left and True on the right; with the targets swapped the lines cross and the flow reads backwards
 
 Standard dimensions: `{ "width": 256, "height": 76 }` for most actions.
 Triggers: `{ "width": 256, "height": 100 }`.

@@ -220,14 +220,14 @@ Exclusions v2.1 (`/exclusions-v2`) is the current API; prefer it where the conso
 Run the read-only smoke test sweep from the user's host (it calls the tenant directly, so it does not run in a client sandbox such as Claude Cowork's) and capture which endpoints are reachable on this tenant:
 
 ```bash
-python scripts/smoke_test_queries.py --workers 12
+python3 scripts/smoke_test_queries.py --workers 12
 # writes references/tenant_capabilities.{json,md}
 ```
 
 Then filter future searches to only what works:
 
 ```bash
-python scripts/search_endpoints.py "threats" --only-works
+python3 scripts/search_endpoints.py "threats" --only-works
 ```
 
 Useful when demoing to a prospect: "here are the 164 Mgmt API endpoints your token has access to right now, grouped by tag."

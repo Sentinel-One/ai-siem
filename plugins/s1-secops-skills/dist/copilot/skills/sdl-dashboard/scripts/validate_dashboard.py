@@ -8,9 +8,9 @@ is mandatory: every dashboard delivered ships with the JSON + markdown evidence
 files this script produces, plus the PDF rendered by render_validation_pdf.py.
 
 Usage:
-    python validate_dashboard.py path/to/dashboard.json
-    python validate_dashboard.py dashboard.json --start 7d --end now --out ./evidence
-    python validate_dashboard.py dashboard.json --resume          # skip panels already in results JSON
+    python3 validate_dashboard.py path/to/dashboard.json
+    python3 validate_dashboard.py dashboard.json --start 7d --end now --out ./evidence
+    python3 validate_dashboard.py dashboard.json --resume          # skip panels already in results JSON
 
 Output:
     <out>/<basename>.evidence.json         per-panel evidence (keyed on "tab::title")

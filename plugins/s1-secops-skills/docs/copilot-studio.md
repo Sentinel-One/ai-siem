@@ -78,12 +78,13 @@ On Windows, run the installer with `-EnableWrite`. On a cloud kit, use its write
 
 ## 2. Choose caller authentication
 
-Copilot Studio offers three authentication types for an MCP server: **None**, **API key** (sent as a header or a query parameter) and **OAuth 2.0**. This server supports two of them.
+Copilot Studio offers three authentication types for an MCP server: **None**, **API key** (sent as a header or a query parameter) and **OAuth 2.0**. This server supports the last two, and OAuth 2.0 works with Entra ID or Okta. For OAuth 2.0, Copilot Studio lists three configuration types: **Dynamic (with discovery)**, **Dynamic** and **Manual**. Choose **Manual**, because you enter the client ID of an app that you registered.
 
 | Option | Server setting | Copilot Studio setting | When |
 |---|---|---|---|
 | API key | `MCP_AUTH=bearer`, key in `MCP_BEARER_TOKENS` | API key, **Header**, header name `x-api-key` | Quickest, and what the dev tunnel route uses. Everyone who uses the agent shares one key |
 | Entra ID (OAuth 2.0) | `MCP_AUTH=entra` (the server default) | OAuth 2.0, **Manual** | Each user signs in with Entra ID; the server checks the token's tenant, audience and scope |
+| Okta (OAuth 2.0) | `MCP_AUTH=okta` | OAuth 2.0, **Manual** | Each user signs in with Okta, and their Okta group decides whether they can make changes |
 
 Copilot Studio's "None" option is not offered for a public deployment: the server refuses to start without authentication unless it listens on loopback only.
 
@@ -103,7 +104,7 @@ You need two app registrations in Microsoft Entra admin center > App registratio
 1. New registration, for example `s1-secops-mcp-copilot-studio`, single tenant.
 2. Open **Certificates & secrets** and create a client secret.
 3. Open **API permissions** and add the server API's `mcp.access` delegated permission, then grant consent.
-4. After you connect the server in step 3.2 below, add the callback URL that Copilot Studio shows as a **Web** redirect URI.
+4. After you add the server in step 3.2 below, open the tool's **Edit tool** page and copy its **Redirect URL**. Add it to this registration under **Authentication**, as a **Web** redirect URI.
 
 Then fill in the OAuth 2.0 **Manual** fields in Copilot Studio:
 
@@ -113,10 +114,29 @@ Then fill in the OAuth 2.0 **Manual** fields in Copilot Studio:
 | Client secret | The secret from step 2 |
 | Authorization URL | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize` |
 | Token URL | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token` |
-| Refresh URL | Same as the token URL |
+| Refresh token URL | Same as the token URL |
+| Resource URL | Leave it empty |
 | Scopes | `api://<server-app-client-id>/mcp.access offline_access` |
 
 Set `MCP_ENTRA_ALLOWED_CLIENT_IDS` (`--entra-client-ids` in the cloud kits) to the Copilot Studio client app's client id. The server needs it (or `MCP_ENTRA_REQUIRED_ROLES`) to start, so only that app's tokens are accepted. Every Entra ID setting is in [remote-configuration.md](remote-configuration.md#caller-authentication).
+
+To give one group read-only access and another read-write, follow [identity-providers.md](identity-providers.md#entra-id).
+
+### Okta app integration (OAuth 2.0)
+
+Set up the server and the Okta groups first: [identity-providers.md](identity-providers.md#okta). Copilot Studio signs in with a client secret, so use a **Web Application** integration. Then fill in the OAuth 2.0 **Manual** fields in Copilot Studio:
+
+| Field | Value |
+|---|---|
+| Client ID and Client secret | From the Okta app integration |
+| Authorization URL | `https://<okta domain>/oauth2/default/v1/authorize` |
+| Token URL and Refresh token URL | `https://<okta domain>/oauth2/default/v1/token` |
+| Resource URL | Leave it empty |
+| Scopes | `openid mcp.access offline_access` |
+
+![The Add MCP server wizard with OAuth 2.0, Manual and the Okta addresses](images/copilot-studio/17-oauth-manual.png)
+
+After you add the server in step 3.2 below, open the tool's **Edit tool** page and copy its **Redirect URL**. Add it to the app integration's sign-in redirect URIs in Okta.
 
 ## 3. Build the agent
 
@@ -136,7 +156,7 @@ On the Copilot Studio home page, choose **Create an agent to take actions and an
 
 1. Name the agent, for example **SentinelOne SecOps**.
 2. Paste the whole of [agent-instructions.md](../dist/copilot/studio/agent-instructions.md) into **Instructions**, or choose **Upload** and pick the file.
-3. Remove **Work IQ** from Tools and **Search all websites** from Knowledge, so the agent answers from your tenant and the skills.
+3. Remove **Work IQ** from Tools and **Search all websites** from Knowledge, so the agent answers from your tenant and the skills. Copilot Studio asks **Remove tool?** before it removes Work IQ: confirm.
 
 ![A new agent with the instructions pasted in](images/copilot-studio/02-new-agent.png)
 
@@ -154,7 +174,7 @@ On the Copilot Studio home page, choose **Create an agent to take actions and an
 
    ![The Add MCP server wizard](images/copilot-studio/04-mcp-wizard.png)
 
-3. Choose **Add**, then create a connection when asked.
+3. Choose **Add**. With OAuth 2.0, now copy the **Redirect URL** from the tool's **Edit tool** page to the Entra or Okta app, as in step 2. Then create a connection when asked, and sign in.
 4. Add the server to the agent. To offer only some tools, open the tool, turn off **Allow all** and pick them.
 
    ![The SentinelOne SecOps server added to the agent](images/copilot-studio/05-mcp-added.png)
@@ -169,7 +189,7 @@ Copilot Studio loads a skill when a request matches it, reads the reference file
 
    ![The Skills menu](images/copilot-studio/06-skill-menu.png)
 
-2. Pick one zip from `studio/skills/`. Wait until the skill appears under **Skills**: each upload takes between 30 seconds and about 2 minutes.
+2. Pick one zip from `studio/skills/`, then choose **Add to agent**. Wait until the skill appears under **Skills**: each upload takes between 30 seconds and about 2 minutes.
 
    ![The Upload a skill dialog](images/copilot-studio/07-upload-skill.png)
 
@@ -214,7 +234,16 @@ Open **Preview** and ask:
 - *"Show me the newest untriaged alerts."* This calls `uam_list_alerts`.
 - *"Which console API endpoint disconnects an agent from the network?"* This calls `s1_api_search_endpoints`, which runs offline.
 
-With write enabled, the agent can build content and deploy it to the console. It asks before any change. Three examples follow.
+With write enabled, the agent can build content and deploy it to the console.
+
+**Changes can run without an approval step.** The agent's instructions tell it to confirm with you before it creates, changes or deletes anything. That is guidance for the model, and a prompt that asks for a change can count as your confirmation. Copilot Studio can then run the write tool without showing an approval card. So:
+
+- Keep the server read-only, or put people in the read-only group, unless they need write access.
+- Turn off the write tools you do not need: open the tool, turn off **Allow all** and pick the others.
+- Ask for new content as a draft, disabled or inactive, and turn it on yourself in the console.
+- Name the one object you approve, for example *"I approve creating this one rule"*. If you want to see the plan first, say *"Show me the plan and wait for my go-ahead"*.
+
+Three examples follow.
 
 **A detection rule.** *"Create a scheduled PowerQuery detection named 'COPILOT-TEST unsigned task registration' for scheduled tasks registered by unsigned binaries or from user-writable paths. Severity Low, every 60 minutes. Run the query first, then create the rule disabled."*
 
@@ -230,13 +259,13 @@ The agent loads the `sdl-dashboard` skill, runs each panel query, creates the da
 
 **A Hyperautomation workflow.** *"Build a Hyperautomation workflow that resolves alerts from that rule when the binary is signed by an approved publisher and VirusTotal shows 0 detections. Validate it and import it inactive."*
 
-The agent loads the `hyperautomation` skill and reads a real alert to see what it carries. It then designs the workflow, tests its expressions against the alert, imports it inactive and exports it back to check it. The workflow then waits in the console's Hyperautomation editor, not yet activated.
+The agent loads the `hyperautomation` skill, builds the workflow, validates it offline, imports it inactive and reads its state back. The workflow then waits in the console's Hyperautomation editor. Test it on an alert before you activate it.
 
 Each tool call appears in the server log with the tool name, status and duration: in the cloud's log service for a cloud kit, or `docker logs s1-secops-mcp` on your machine. Tokens and keys are never logged. The [audit trail](audit-trail.md) keeps a record of every call.
 
 **Long answers.** For a long piece of work, the Preview pane can keep showing *Thinking* after the agent has finished. Open **History** at the top of the Preview pane: the run shows as Completed, with the full answer and the credits it used.
 
-**Credits.** Preview chats use Copilot Studio credits, shown at the top of the Preview pane. Work that runs many tools uses more: in testing, creating the detection rule above used about 90 credits, the dashboard about 180 and the workflow about 500.
+**Credits.** Preview chats use Copilot Studio credits, shown at the top of the Preview pane. Work that runs many tools uses more. As a guide, a chat that creates a detection rule, a dashboard or a workflow can use 100 credits or more.
 
 ### Refresh the tool list
 

@@ -15,6 +15,7 @@ Four parts: install the launcher and store credentials, add the connector, add t
 - [Sharing with your organisation](#sharing-with-your-organisation)
 - [Troubleshooting](#troubleshooting)
 - [Upgrading](#upgrading)
+- [Uninstall](#uninstall)
 - [The remote option](#the-remote-option)
 - [Quick limits that apply](#quick-limits-that-apply)
 
@@ -202,9 +203,38 @@ AWS Quick can also connect to a remote MCP server over HTTPS, which lets the web
 Quick offers two ways in:
 
 - **Desktop app, remote local connector.** **Customize**, **Connectors**, **Create**, **Local connector**, type **Remote**: the server URL (for example `https://mcp.example.com/mcp`) and, for a server that uses API key authentication, the key as the bearer token. Only your desktop app uses it.
-- **Cloud connector.** **Customize**, **Connectors**, **Create**, **Cloud connector**, **Model Context Protocol (MCP)**: the endpoint URL, then authentication. It needs an AWS Quick Enterprise subscription and can be shared. When the server uses API key authentication, choose custom header authentication with its key header (`x-api-key` by default); the server also supports Microsoft Entra ID sign-in. Quick reaches the server over the public internet or, for a privately hosted server, through a Quick VPC connection.
+- **Cloud connector.** **Customize**, **Connectors**, **Create**, **Cloud connector**, **Model Context Protocol (MCP)**: the endpoint URL, then authentication. It needs an AWS Quick Enterprise subscription and can be shared. When the server uses API key authentication, choose custom header authentication with its key header (`x-api-key` by default). When the server signs people in with Okta, follow [Cloud connector with Okta](#cloud-connector-with-okta). The server also supports Microsoft Entra ID sign-in. Quick reaches the server over the public internet or, for a privately hosted server, through a Quick VPC connection.
 
 The remote edition reads its credentials from the cloud platform's secret store (AWS Secrets Manager in the AWS kit), not your keychain, so the security model differs from the local connector: read [remote-server.md](./remote-server.md) before you deploy it. AWS reference: [local connectors](https://docs.aws.amazon.com/quick/latest/userguide/local-connectors.html), [MCP integration](https://docs.aws.amazon.com/quick/latest/userguide/mcp-integration.html).
+
+### Cloud connector with Okta
+
+Each person signs in to Okta from Quick. Their Okta groups decide whether they can read or also make changes, and the audit trail records who made each call. Set up the server and the Okta groups first: [Sign-in with Entra ID or Okta groups](./identity-providers.md#okta).
+
+In Okta, use the native app from that guide, which has no client secret. Add `https://quick.aws.com/sn/oauthcallback` to its sign-in redirect URIs.
+
+Then, in Quick:
+
+1. Open **Customize**, **Connectors**, **Create**, **Cloud connector**, **Model Context Protocol**.
+2. Enter a name, a description and the server address, which ends in `/mcp`. Leave both connection types on **Public network** for a server on the internet, then choose **Continue**.
+
+   ![The connector form with a name, a description and the server address](images/aws-quick/01-connector-form.png)
+
+3. Set **Auth configuration** to **Custom OAuth app**. You cannot change this later.
+4. Enter the client id of the Okta app and tick **Public OAuth client**. Quick fills in the token and authorization URLs from the server. Check that they show your Okta domain, then choose **Continue**.
+
+   ![Custom OAuth app with a client id, Public OAuth client ticked and the Okta addresses](images/aws-quick/02-custom-oauth-app.png)
+
+5. Choose **Sign in** and finish the Okta sign-in in the browser, then return to Quick.
+6. Under **Permissions**, review the read and write tools. On a server with no VirusTotal or Shodan key, someone in the write group sees 76 tools and someone in the read group sees 42. Share the connector only if others need it.
+
+The connector page then says **Connected and ready to use with your agents**. In a chat, name the connector in your first prompt, above all if you also have the local one:
+
+> Use the SentinelOne SecOps connector. Create the lookup file /lookups/secops-check.csv with the content host,owner and one row test-host,test-owner. Read it back, delete it and confirm that it is gone.
+
+![Quick reports that the lookup file was created, read back, deleted and confirmed gone](images/aws-quick/03-answer.png)
+
+More prompts that check reads, writes and the audit trail are in [validation-prompts.md](./validation-prompts.md).
 
 ---
 

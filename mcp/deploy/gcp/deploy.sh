@@ -49,6 +49,14 @@ ENTRA_AUDIENCE=""
 ENTRA_SCOPES=""
 ENTRA_CLIENT_IDS=""
 ENTRA_ROLES=""
+ENTRA_WRITE_ROLES=""
+OKTA_ISSUER=""
+OKTA_AUDIENCE=""
+OKTA_SCOPES=""
+OKTA_CLIENT_IDS=""
+OKTA_GROUPS_CLAIM=""
+OKTA_READ_GROUPS=""
+OKTA_WRITE_GROUPS=""
 TOOLS=""
 SCOPE=""
 SKILL_SCRIPTS=""
@@ -90,13 +98,24 @@ current value; the defaults below apply to a new service.
   --max-instances N     Most instances, 1 to 10 (default 3)
   --local-build, --cloud-build
                         Build with local docker buildx and push, or with Cloud Build (default)
-  --auth bearer|entra   Caller authentication (default bearer)
+  --auth bearer|entra|okta
+                        Caller authentication (default bearer)
   --entra-tenant-id ID  entra: directory (tenant) id
   --entra-audience LIST entra: accepted audiences, comma separated
   --entra-scopes LIST   entra: required delegated scopes (default mcp.access, or none when
                         only --entra-roles is given)
   --entra-client-ids L  entra: client ids of the apps allowed to call
   --entra-roles LIST    entra: app roles a caller must hold
+  --entra-write-roles L entra: app roles that may make changes with --read-write. Without it
+                        every accepted caller may
+  --okta-issuer URL     okta: https://<okta domain>/oauth2/<id>, a custom authorization server
+  --okta-audience LIST  okta: accepted audiences, comma separated
+  --okta-scopes LIST    okta: required scopes (default mcp.access)
+  --okta-client-ids L   okta: client ids of the apps allowed to call
+  --okta-groups-claim N okta: the token claim that lists the groups (default groups)
+  --okta-read-groups L  okta: groups that may call, comma separated (this or
+                        --okta-client-ids is required)
+  --okta-write-groups L okta: groups that may also make changes (required with --read-write)
   --tools LIST          Offer only these tools, comma separated ('' offers all tools again)
   --scope SCOPE         Default S1 scope, <accountId> or <accountId>:<siteId> (or $S1_SCOPE;
                         '' clears it)
@@ -305,7 +324,9 @@ parse_args() {
     need=""
     case "$1" in
       --project | --region | --name | --size | --max-instances | --auth | --entra-tenant-id | \
-        --entra-audience | --entra-scopes | --entra-client-ids | --entra-roles | --tools | --scope | \
+        --entra-audience | --entra-scopes | --entra-client-ids | --entra-roles | --entra-write-roles | \
+        --okta-issuer | --okta-audience | --okta-scopes | --okta-client-ids | --okta-groups-claim | \
+        --okta-read-groups | --okta-write-groups | --tools | --scope | \
         --audit-hec-url | --audit-fail-mode | --audit-worm-days)
         need=$1
         [ $# -ge 2 ] || die "$1 needs a value"
@@ -323,6 +344,14 @@ parse_args() {
       --entra-scopes) ENTRA_SCOPES=$2 && mark entra-scopes ;;
       --entra-client-ids) ENTRA_CLIENT_IDS=$2 && mark entra-client-ids ;;
       --entra-roles) ENTRA_ROLES=$2 && mark entra-roles ;;
+      --entra-write-roles) ENTRA_WRITE_ROLES=$2 && mark entra-write-roles ;;
+      --okta-issuer) OKTA_ISSUER=${2%/} && mark okta-issuer ;;
+      --okta-audience) OKTA_AUDIENCE=$2 && mark okta-audience ;;
+      --okta-scopes) [ -n "$2" ] || die "$1 needs a value"; OKTA_SCOPES=$2 && mark okta-scopes ;;
+      --okta-client-ids) OKTA_CLIENT_IDS=$2 && mark okta-client-ids ;;
+      --okta-groups-claim) [ -n "$2" ] || die "$1 needs a value"; OKTA_GROUPS_CLAIM=$2 && mark okta-groups-claim ;;
+      --okta-read-groups) OKTA_READ_GROUPS=$2 && mark okta-read-groups ;;
+      --okta-write-groups) OKTA_WRITE_GROUPS=$2 && mark okta-write-groups ;;
       --tools) TOOLS=$2 && mark tools ;;
       --scope) SCOPE=$2 && mark scope ;;
       --dry-run) DRY_RUN=true ;;
@@ -367,7 +396,7 @@ parse_args() {
 check_settings() {
   [ -z "$MAX_INSTANCES" ] || [[ $MAX_INSTANCES =~ ^([1-9]|10)$ ]] || die "--max-instances: expected 1 to 10"
   case "$SIZE" in "" | small | medium) ;; *) die "--size: expected small or medium" ;; esac
-  case "$AUTH_MODE" in "" | bearer | entra) ;; *) die "--auth: expected bearer or entra" ;; esac
+  case "$AUTH_MODE" in "" | bearer | entra | okta) ;; *) die "--auth: expected bearer, entra or okta" ;; esac
   case "$AUDIT_FAIL_MODE" in "" | open | closed-write | closed-all) ;; *) die "--audit-fail-mode: expected open, closed-write or closed-all" ;; esac
   if [ -n "$AUDIT_WORM_DAYS" ]; then
     { [[ $AUDIT_WORM_DAYS =~ ^(0|[1-9][0-9]{0,4})$ ]] && [ "$AUDIT_WORM_DAYS" -le 36500 ]; } ||
@@ -377,8 +406,13 @@ check_settings() {
   for v in "$WARM" "$LOCAL_BUILD" "$SKILL_SCRIPTS" "$READ_ONLY" "$INVOKER_CHECK" "$AUDIT_SIEM"; do
     case "$v" in "" | true | false) ;; *) die "unexpected setting value '$v' (expected true or false)" ;; esac
   done
-  for v in "$ENTRA_TENANT_ID" "$ENTRA_AUDIENCE" "$ENTRA_SCOPES" "$ENTRA_CLIENT_IDS" "$ENTRA_ROLES" "$TOOLS" "$SCOPE"; do
+  for v in "$ENTRA_TENANT_ID" "$ENTRA_AUDIENCE" "$ENTRA_SCOPES" "$ENTRA_CLIENT_IDS" "$ENTRA_ROLES" "$ENTRA_WRITE_ROLES" \
+    "$OKTA_ISSUER" "$OKTA_AUDIENCE" "$OKTA_SCOPES" "$OKTA_CLIENT_IDS" "$OKTA_GROUPS_CLAIM" "$TOOLS" "$SCOPE"; do
     [[ $v =~ ^[A-Za-z0-9_.,:/@\ -]*$ ]] || die "an option value has characters other than letters, digits and . , : / @ _ -"
+  done
+  # Group names are free text: only control characters are refused.
+  for v in "$OKTA_READ_GROUPS" "$OKTA_WRITE_GROUPS"; do
+    [[ ! $v =~ [[:cntrl:]] ]] || die "a group name has a control character"
   done
   check_hec_url
 }
@@ -1010,7 +1044,7 @@ setting() {
 }
 
 apply_settings() {
-  local prev_auth prev_iam was_entra=false
+  local prev_auth prev_iam was_entra=false key
   prev_auth=$(svc_env MCP_AUTH)
   [ -n "$prev_auth" ] || prev_auth=$(svc_get metadata.labels.s1_auth)
   prev_iam=$(svc_get metadata.labels.s1_iam_check)
@@ -1059,10 +1093,21 @@ apply_settings() {
   if $SVC_FOUND && [ -n "$prev_auth" ] && [ "$prev_auth" != "$AUTH_MODE" ]; then
     say "Changing caller authentication from $prev_auth to $AUTH_MODE (--auth)"
     if [ "$AUTH_MODE" = bearer ]; then
-      # The key from before the switch to Entra may have been treated as retired: make a new one.
+      # The key from before the switch may have been treated as retired: make a new one.
       ROTATE_KEY=true
       say "Switching back to an access key: a new key is made (deploy.sh key prints it)"
     fi
+  fi
+  # An option of another sign-in mode would be ignored, and with it the limit it asks for.
+  if [ "$AUTH_MODE" != entra ]; then
+    for key in tenant-id audience scopes client-ids roles write-roles; do
+      ! given "entra-$key" || die "--entra-$key needs --auth entra (this run uses --auth $AUTH_MODE)"
+    done
+  fi
+  if [ "$AUTH_MODE" != okta ]; then
+    for key in issuer audience scopes client-ids groups-claim read-groups write-groups; do
+      ! given "okta-$key" || die "--okta-$key needs --auth okta (this run uses --auth $AUTH_MODE)"
+    done
   fi
   if [ "$AUTH_MODE" = entra ]; then
     $SVC_FOUND && [ "$prev_auth" = entra ] && was_entra=true
@@ -1072,6 +1117,7 @@ apply_settings() {
       given entra-scopes || ENTRA_SCOPES=$(svc_env MCP_ENTRA_REQUIRED_SCOPES)
       given entra-client-ids || ENTRA_CLIENT_IDS=$(svc_env MCP_ENTRA_ALLOWED_CLIENT_IDS)
       given entra-roles || ENTRA_ROLES=$(svc_env MCP_ENTRA_REQUIRED_ROLES)
+      given entra-write-roles || ENTRA_WRITE_ROLES=$(svc_env MCP_ENTRA_WRITE_ROLES)
       KEPT="$KEPT entra-settings"
     elif ! given entra-scopes; then
       # With only app roles and no pinned calling apps, the role is the check: no scope default.
@@ -1081,6 +1127,25 @@ apply_settings() {
     [ -n "$ENTRA_AUDIENCE" ] || die "--auth entra needs --entra-audience"
     [ -n "$ENTRA_SCOPES$ENTRA_ROLES" ] || die "--auth entra needs --entra-scopes or --entra-roles"
     [ -n "$ENTRA_CLIENT_IDS$ENTRA_ROLES" ] || die "--auth entra needs --entra-client-ids or --entra-roles"
+  fi
+  if [ "$AUTH_MODE" = okta ]; then
+    if $SVC_FOUND && [ "$prev_auth" = okta ]; then
+      given okta-issuer || OKTA_ISSUER=$(svc_env MCP_OKTA_ISSUER)
+      given okta-audience || OKTA_AUDIENCE=$(svc_env MCP_OKTA_AUDIENCE)
+      given okta-scopes || OKTA_SCOPES=$(svc_env MCP_OKTA_REQUIRED_SCOPES)
+      given okta-client-ids || OKTA_CLIENT_IDS=$(svc_env MCP_OKTA_ALLOWED_CLIENT_IDS)
+      given okta-groups-claim || OKTA_GROUPS_CLAIM=$(svc_env MCP_OKTA_GROUPS_CLAIM)
+      given okta-read-groups || OKTA_READ_GROUPS=$(svc_env MCP_OKTA_READ_GROUPS)
+      given okta-write-groups || OKTA_WRITE_GROUPS=$(svc_env MCP_OKTA_WRITE_GROUPS)
+      KEPT="$KEPT okta-settings"
+    fi
+    [ -n "$OKTA_SCOPES" ] || OKTA_SCOPES=mcp.access
+    [ -n "$OKTA_GROUPS_CLAIM" ] || OKTA_GROUPS_CLAIM=groups
+    [[ $OKTA_ISSUER =~ ^https://[[:lower:][:digit:].-]+/oauth2/[A-Za-z0-9_-]+$ ]] ||
+      die "--auth okta needs --okta-issuer, a custom authorization server: https://<okta domain>/oauth2/<id>, with the domain in lower case"
+    [ -n "$OKTA_AUDIENCE" ] || die "--auth okta needs --okta-audience"
+    [ -n "$OKTA_CLIENT_IDS$OKTA_READ_GROUPS" ] || die "--auth okta needs --okta-client-ids or --okta-read-groups"
+    [ "$READ_ONLY" = true ] || [ -n "$OKTA_WRITE_GROUPS" ] || die "--auth okta with --read-write needs --okta-write-groups"
   fi
   check_settings
   if $AUDIT_WORM_LOCK && [ "$AUDIT_WORM_DAYS" -eq 0 ]; then
@@ -1170,8 +1235,12 @@ write_env_file() {
     printf 'MCP_TRUST_PROXY: %s\n' "$(yaml_quote true)"
     printf 'MCP_AUTH: %s\n' "$(yaml_quote "$AUTH_MODE")"
     printf 'S1_READ_ONLY: %s\n' "$(yaml_quote "$READ_ONLY")"
-    # The kit's write mode lets every accepted caller write (it sets no write keys or roles).
-    [ "$READ_ONLY" = false ] && printf 'MCP_ALLOW_ALL_CALLERS_WRITE: %s\n' "$(yaml_quote true)"
+    # The server refuses to start with write open to every caller unless this says so.
+    if [ "$READ_ONLY" = false ]; then
+      case "$AUTH_MODE:$ENTRA_WRITE_ROLES" in
+        bearer:* | entra:) printf 'MCP_ALLOW_ALL_CALLERS_WRITE: %s\n' "$(yaml_quote true)" ;;
+      esac
+    fi
     printf 'MCP_SKILL_SCRIPTS: %s\n' "$(yaml_quote "$SKILL_SCRIPTS")"
     # Audit trail. The Log Write Key comes from Secret Manager as MCP_AUDIT_HEC_TOKEN. Cloud Run
     # gives an instance CPU only while it handles a request, so each reply waits for AI SIEM to
@@ -1193,6 +1262,16 @@ write_env_file() {
       [ -z "$ENTRA_SCOPES" ] || printf 'MCP_ENTRA_REQUIRED_SCOPES: %s\n' "$(yaml_quote "$ENTRA_SCOPES")"
       [ -z "$ENTRA_CLIENT_IDS" ] || printf 'MCP_ENTRA_ALLOWED_CLIENT_IDS: %s\n' "$(yaml_quote "$ENTRA_CLIENT_IDS")"
       [ -z "$ENTRA_ROLES" ] || printf 'MCP_ENTRA_REQUIRED_ROLES: %s\n' "$(yaml_quote "$ENTRA_ROLES")"
+      [ -z "$ENTRA_WRITE_ROLES" ] || printf 'MCP_ENTRA_WRITE_ROLES: %s\n' "$(yaml_quote "$ENTRA_WRITE_ROLES")"
+    fi
+    if [ "$AUTH_MODE" = okta ]; then
+      printf 'MCP_OKTA_ISSUER: %s\n' "$(yaml_quote "$OKTA_ISSUER")"
+      printf 'MCP_OKTA_AUDIENCE: %s\n' "$(yaml_quote "$OKTA_AUDIENCE")"
+      printf 'MCP_OKTA_REQUIRED_SCOPES: %s\n' "$(yaml_quote "$OKTA_SCOPES")"
+      printf 'MCP_OKTA_GROUPS_CLAIM: %s\n' "$(yaml_quote "$OKTA_GROUPS_CLAIM")"
+      [ -z "$OKTA_CLIENT_IDS" ] || printf 'MCP_OKTA_ALLOWED_CLIENT_IDS: %s\n' "$(yaml_quote "$OKTA_CLIENT_IDS")"
+      [ -z "$OKTA_READ_GROUPS" ] || printf 'MCP_OKTA_READ_GROUPS: %s\n' "$(yaml_quote "$OKTA_READ_GROUPS")"
+      [ -z "$OKTA_WRITE_GROUPS" ] || printf 'MCP_OKTA_WRITE_GROUPS: %s\n' "$(yaml_quote "$OKTA_WRITE_GROUPS")"
     fi
   } >"$f"
   if $DRY_RUN; then
@@ -1472,6 +1551,7 @@ read_key() {
   ver=$(svc_env MCP_BEARER_TOKENS valueFrom.secretKeyRef.key)
   if ! $DRY_RUN; then
     [ "$(svc_env MCP_AUTH)" != entra ] || die "the service uses Entra ID authentication; there is no access key"
+    [ "$(svc_env MCP_AUTH)" != okta ] || die "the service uses Okta authentication; there is no access key"
     if [ -z "$ref" ] || [ -z "$ver" ]; then
       ver=$(newest_version "$SECRET_KEY") || die "could not list the versions of secret $SECRET_KEY"
       [ -n "$ver" ] || die "secret $SECRET_KEY has no enabled version"
@@ -1568,7 +1648,7 @@ check_url() {
     fi
   else
     : >"$hdr"
-    report skip "3. listing the tools needs an Entra ID token; test it from the client"
+    report skip "3. listing the tools needs an access token from the identity provider; test it from the client"
   fi
 
   # HTTP/1.1 so the Host header is sent as written (over HTTP/2 curl turns it into :authority).

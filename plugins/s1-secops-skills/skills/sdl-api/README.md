@@ -60,7 +60,7 @@ operations. The scoped SDL keys are retired.
 ```bash
 pip install requests
 cd ~/.claude/skills/sdl-api
-python tests/smoke_test.py
+python3 tests/smoke_test.py
 ```
 
 The smoke test exercises the query and configuration methods end-to-end: runs `query` / `facetQuery` / `numericQuery` / `timeseriesQuery` / `powerQuery`, then `configFiles` + `configFile` by udoId + a full `put_config_file` create→update→stale-version→delete round-trip on a throwaway `/lookups/sdl_skill_smoke_…` path. Reports a per-method pass/fail line.
@@ -68,18 +68,18 @@ The smoke test exercises the query and configuration methods end-to-end: runs `q
 ## CLI (host only)
 
 ```bash
-python scripts/sdl_cli.py config-files --prefix /dashboards/
-python scripts/sdl_cli.py config-file --name /logParsers/MyParser
-python scripts/sdl_cli.py config-file --udo-id 6554761743556608   # dashboards
+python3 scripts/sdl_cli.py config-files --prefix /dashboards/
+python3 scripts/sdl_cli.py config-file --name /logParsers/MyParser
+python3 scripts/sdl_cli.py config-file --udo-id 6554761743556608   # dashboards
 
-python scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h
-python scripts/sdl_cli.py query "tag='ingestionFailure'" --start 1h --max 20
-python scripts/sdl_cli.py facet-query srcIp --filter "status >= 400" --start 1h
-python scripts/sdl_cli.py numeric-query --function count --start 1h --buckets 30
-python scripts/sdl_cli.py timeseries-query --function count --filter "*" --start 1h --buckets 60
+python3 scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h
+python3 scripts/sdl_cli.py query "tag='ingestionFailure'" --start 1h --max 20
+python3 scripts/sdl_cli.py facet-query srcIp --filter "status >= 400" --start 1h
+python3 scripts/sdl_cli.py numeric-query --function count --start 1h --buckets 30
+python3 scripts/sdl_cli.py timeseries-query --function count --filter "*" --start 1h --buckets 60
 
-python scripts/sdl_cli.py put-config-file --name /datatables/MyTable --content-file ./table.csv
-python scripts/sdl_cli.py delete-config-file --name /datatables/Stale
+python3 scripts/sdl_cli.py put-config-file --name /datatables/MyTable --content-file ./table.csv
+python3 scripts/sdl_cli.py delete-config-file --name /datatables/Stale
 ```
 
 The CLI subcommands are `config-files`, `config-file`, `put-config-file`, `delete-config-file`, `query`, `power-query`, `facet-query`, `numeric-query`, and `timeseries-query`. The legacy `list-files` / `get-file` / `put-file` subcommands remain but use the incomplete REST surface; prefer the `config-*` set.

@@ -234,7 +234,7 @@ at the one account or site with Threat Intelligence rights and use it for the pu
   account `<account id>`."
 - "Push the indicators from the detections.ai intel report on `<campaign>` to the IOC store on
   account `<account id>`, and prove a match raises an alert on test site `<site id>`." Plan on
-  about an hour: in testing the first match arrived 28 to 43 minutes after the upload.
+  about an hour: the first match usually arrives 30 to 45 minutes after the upload.
 - "Which detections.ai indicators are already in our IOC store?"
 - "Refresh the detections.ai indicators we pushed last month before they expire."
 - "Show me what you dropped or held from the indicator list and why."

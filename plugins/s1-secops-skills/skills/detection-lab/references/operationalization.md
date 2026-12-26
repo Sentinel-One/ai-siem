@@ -65,9 +65,9 @@ Tests: `tests/test_select.py`, `tests/test_plan.py`. Fixture: `tests/fixtures/se
 - Console: `dl_console.py` and `console-contract.md`.
 
 ```bash
-python scripts/dl_select.py plan registry.json context2.json > plan.json
-python scripts/dl_select.py demo registry.json tests/fixtures/investigations/02_sensitive_drive_download.json
-python scripts/dl_console.py registry.json console_request.json --out console_response.json
+python3 scripts/dl_select.py plan registry.json context2.json > plan.json
+python3 scripts/dl_select.py demo registry.json tests/fixtures/investigations/02_sensitive_drive_download.json
+python3 scripts/dl_console.py registry.json console_request.json --out console_response.json
 ```
 
 Tests: `tests/test_investigations.py` (54) with a synthetic registry (`tests/inv_registry.py`) and 18 synthetic fixtures under `tests/fixtures/investigations/`. The twelve acceptance scenarios are departing employee, sensitive Drive download, Salesforce export, GitHub collection with unresolved identity, Slack file collection, missing telemetry, delayed telemetry, capped result, duplicate avoidance, unauthorized monitored user, evidence-triggered expansion and no expansion on insufficient evidence.

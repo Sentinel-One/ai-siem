@@ -1,18 +1,22 @@
 # Supported clients
 
-The ten SecOps skills and the `s1-secops-mcp` server give every client below the same tools and skills. Pick
+The ten SecOps skills and the `s1-secops-mcp` server work in every client below. Pick
 yours, follow its quick start, then use its full guide for options, write access and
 troubleshooting.
 
 | Client | Quick start | Full guide |
 |---|---|---|
 | Claude Desktop and Cowork | [Claude Desktop](#claude-desktop-and-cowork) | [Installation](installation.md) |
-| Claude Code | [Claude Code](#claude-code) | [Installation: Claude Code](installation.md#claude-code) |
+| Claude Code | [Claude Code](#claude-code) | [Claude Code](claude-code.md), [user guide](claude-code-user-guide.md) |
 | GitHub Copilot CLI | [Copilot CLI](#github-copilot-cli) | [Installation: Copilot CLI](installation.md#github-copilot-cli) |
 | VS Code with GitHub Copilot | [VS Code](#vs-code-with-github-copilot) | [Installation: VS Code](installation.md#vs-code-github-copilot) |
-| Microsoft Copilot Studio | [Copilot Studio](#microsoft-copilot-studio) | [Copilot Studio](copilot-studio.md) |
+| Microsoft Copilot Studio | [Copilot Studio](#microsoft-copilot-studio) | [Copilot Studio](copilot-studio.md), [user guide](copilot-user-guide.md) |
 | AWS Quick | [AWS Quick](#aws-quick) | [AWS Quick](aws-quick.md) |
+| Gemini web app | [Gemini web app](#gemini-web-app) | [Gemini web app](gemini.md), [user guide](gemini-user-guide.md) |
+| Gemini CLI, with the remote edition | [Remote edition](#remote-edition-for-network-clients) | [Sign-in with Okta](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick) |
 | Any client over the network | [Remote edition](#remote-edition-for-network-clients) | [Remote edition](remote-server.md) |
+
+To check any client after an install or an upgrade, run the [check prompts](validation-prompts.md).
 
 Not sure which Microsoft client fits? [Microsoft Copilot](copilot.md) compares them.
 
@@ -47,6 +51,9 @@ command to let it change your tenant, after reading [read-only.md](read-only.md)
    ([Steps 3 and 4](installation.md#step-3-install-the-plugin)).
 4. Run the smoke test ([Step 5](installation.md#step-5-verify-the-install)).
 
+If your team shares a server that uses Okta, add it as a connector instead of step 1:
+[Claude and Claude Desktop](identity-providers.md#claude-and-claude-desktop).
+
 ## Claude Code
 
 macOS, Linux and WSL.
@@ -61,6 +68,8 @@ macOS, Linux and WSL.
    ```
 
 3. Restart Claude Code. `/mcp` lists `s1-secops-mcp`.
+
+Full guide, with the team server and sign-in: [Claude Code](claude-code.md).
 
 ## GitHub Copilot CLI
 
@@ -118,15 +127,32 @@ Step-by-step with screenshots: [Copilot Studio](copilot-studio.md).
 AWS Quick's cloud connectors (web, mobile and shared use) need the
 [remote edition](#remote-edition-for-network-clients) over HTTPS. Full guide: [AWS Quick](aws-quick.md).
 
+## Gemini web app
+
+Gemini connects only to MCP servers over HTTPS, so it uses the
+[remote edition](#remote-edition-for-network-clients) instead of the launcher.
+
+1. Run the remote edition with Okta sign-in, in AWS, Azure or Google Cloud
+   ([cloud self-hosting](self-hosting-cloud.md)) or behind your own reverse proxy
+   ([reverse proxy](self-hosting-reverse-proxy.md)).
+2. In Gemini, choose **+ Custom** under **Connectors** and enter the server URL. Register the redirect
+   URI that the form shows under **Show more** in your Okta app, and enter the app's client ID and client secret.
+3. Open **Customize**, then **Skills**, choose **Create** and **Upload**, and upload each ZIP from
+   the plugin's `dist/gemini/`, companion skills included.
+4. Turn on **Task** mode. In every prompt, type `@` to pick the skill, then `@` to pick the
+   connector.
+
+Full guide: [Gemini web app](gemini.md). What to ask: [Gemini user guide](gemini-user-guide.md).
+
 ## Remote edition for network clients
 
-Clients that connect over the network get the same tools from the remote edition: access keys or
-Microsoft Entra ID sign-in, read-only by default, and an audit record for every call.
+Clients that connect over the network get the same tools from the remote edition: access keys,
+Microsoft Entra ID or Okta sign-in, read-only by default, and an audit record for every call.
 
 | Where | How | Guide |
 |---|---|---|
 | AWS, Azure or Google Cloud | `mcp/deploy/<cloud>/deploy.sh up` | [Cloud self-hosting](self-hosting-cloud.md) |
-| Your own reverse proxy | `sentinelone/secops-mcps:1.7.8` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
+| Your own reverse proxy | `sentinelone/secops-mcps:1.7.9` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
 | Your machine (macOS, Linux, Windows) | One-line or double-click installer | [Local install](remote-install.md) |
 
 Overview, configuration and security: [Remote edition](remote-server.md).
@@ -136,6 +162,7 @@ Overview, configuration and security: [Remote edition](remote-server.md).
 | What you installed | How to remove it |
 |---|---|
 | The local launcher (Claude, Copilot CLI, VS Code, AWS Quick) | [Installation: Uninstall](installation.md#uninstall) |
+| The Gemini web app connector and skills | [Gemini web app: Uninstall](gemini.md#uninstall) |
 | The remote edition on your machine | [Local install: Uninstall](remote-install.md#uninstall) |
 | A cloud kit | `down`, in [Cloud self-hosting](self-hosting-cloud.md) |
 | The remote edition behind your own reverse proxy | [Reverse proxy: Remove it](self-hosting-reverse-proxy.md#remove-it) |
@@ -146,11 +173,13 @@ If you installed the earlier separate Copilot or Quick package, see [Moving from
 
 The plugin's `dist/` folder carries a build for each client
 ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)):
-the Claude `.plugin` and `.skill` files, `dist/copilot/` for GitHub Copilot and Copilot Studio, and
-`dist/quick/` for AWS Quick. Every skill is self-contained, so each one installs on its own.
+the Claude `.plugin` and `.skill` files, `dist/copilot/` for GitHub Copilot and Copilot Studio,
+`dist/quick/` for AWS Quick, and `dist/gemini/` for the Gemini web app. Every skill is self-contained,
+so each one installs on its own. In the Gemini build, three skills also have companion skills to
+upload with them ([what the Gemini build contains](gemini.md#what-the-gemini-build-contains)).
 
 ## Trademarks
 
-Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, GitHub and the names of the clients on this
+Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, Gemini, Okta, GitHub and the names of the clients on this
 page are trademarks of their respective owners. They are used only to identify the clients these
 tools work with; no affiliation with or endorsement by those owners is implied.

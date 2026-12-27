@@ -8,8 +8,8 @@ For Gemini CLI, which runs in a terminal, see [identity-providers.md](identity-p
 
 - [Prerequisites](#prerequisites)
 - [What the Gemini build contains](#what-the-gemini-build-contains)
-- [Step 1: Run the server](#step-1-run-the-server)
-- [Step 2: Set up Okta](#step-2-set-up-okta)
+- [Step 1: Set up Okta](#step-1-set-up-okta)
+- [Step 2: Run the server](#step-2-run-the-server)
 - [Step 3: Add the connector](#step-3-add-the-connector)
 - [Step 4: Upload the skills](#step-4-upload-the-skills)
 - [Step 5: Check the install](#step-5-check-the-install)
@@ -29,8 +29,8 @@ For Gemini CLI, which runs in a terminal, see [identity-providers.md](identity-p
 | Requirement | Notes |
 |---|---|
 | A Gemini account that can add custom connectors and upload skills | On a managed work device, your company may block custom connectors. Ask your administrator first |
-| The remote edition of s1-secops-mcp at an HTTPS address that Gemini can reach | Gemini cannot start the local launcher. See [Step 1](#step-1-run-the-server) |
-| An Okta custom authorization server and rights to add an app | See [Step 2](#step-2-set-up-okta) |
+| The remote edition of s1-secops-mcp at an HTTPS address that Gemini can reach | Gemini cannot start the local launcher. See [Step 2](#step-2-run-the-server) |
+| An Okta custom authorization server and rights to add an app | See [Step 1](#step-1-set-up-okta) |
 | A SentinelOne console API token for the server | A service user with a read-only role is enough to investigate and hunt. The token stays on the server; Gemini never receives it |
 
 Tool results, including tenant data, are sent to Gemini. Your organisation's AI policy applies.
@@ -58,18 +58,7 @@ What each skill does is in [skills.md](skills.md).
 
 ---
 
-## Step 1: Run the server
-
-Deploy the remote edition where Gemini can reach it over HTTPS:
-
-- **AWS, Azure or Google Cloud:** one script per cloud ([self-hosting-cloud.md](self-hosting-cloud.md)). Use `--auth okta`.
-- **Your own host:** behind your reverse proxy ([self-hosting-reverse-proxy.md](self-hosting-reverse-proxy.md)). Set `MCP_AUTH=okta`.
-
-Keep the server URL. It ends in `/mcp`, for example `https://mcp.example.com/mcp`.
-
----
-
-## Step 2: Set up Okta
+## Step 1: Set up Okta
 
 Follow [Okta](identity-providers.md#okta) in the sign-in guide. In short:
 
@@ -78,26 +67,36 @@ Follow [Okta](identity-providers.md#okta) in the sign-in guide. In short:
 3. On the custom authorization server, add the `mcp.access` scope, the `groups` claim and an access policy that covers the app.
 4. Copy the app's **Client ID** and **client secret** for Step 3.
 
-Then set these on the server. The cloud kits have an option for each one.
+Keep the authorization server's issuer and audience, the client ID and the two group names: the server needs them in Step 2. The redirect URL comes later, in Step 3.
 
-```bash
-MCP_AUTH=okta
-MCP_OKTA_ISSUER=https://<okta domain>/oauth2/default
-MCP_OKTA_AUDIENCE=<the authorization server's audience>
-MCP_OKTA_REQUIRED_SCOPES=mcp.access
-MCP_OKTA_ALLOWED_CLIENT_IDS=<client id of the Gemini app integration>
-MCP_OKTA_READ_GROUPS=SecOps MCP Readers
-MCP_OKTA_WRITE_GROUPS=SecOps MCP Writers
-```
+---
+
+## Step 2: Run the server
+
+Deploy the remote edition where Gemini can reach it over HTTPS, with the values from Step 1. It starts read-only.
+
+- **AWS, Azure or Google Cloud:** one script per cloud ([self-hosting-cloud.md](self-hosting-cloud.md)). For example, on Google Cloud:
+
+  ```bash
+  mcp/deploy/gcp/deploy.sh up --project <project-id> --auth okta \
+    --okta-issuer https://<okta domain>/oauth2/default --okta-audience <audience> \
+    --okta-client-ids <client id> \
+    --okta-read-groups "SecOps MCP Readers" --okta-write-groups "SecOps MCP Writers"
+  ```
+
+  AWS and Azure take the same `--okta-` options.
+- **Your own host:** behind your reverse proxy, with Option B and its [Okta settings](self-hosting-reverse-proxy.md#authentication).
 
 If other clients use the same server, keep their client ids in `MCP_OKTA_ALLOWED_CLIENT_IDS`, separated by commas. Every setting is in [remote-configuration.md](remote-configuration.md#caller-authentication).
+
+Keep the server URL. It ends in `/mcp`, for example `https://mcp.example.com/mcp`.
 
 ---
 
 ## Step 3: Add the connector
 
 1. In Gemini, open **Customize**, then **Connectors** ([gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors)), and choose **+ Custom**. The form **Connect to an MCP server** opens.
-2. In **MCP server URL**, enter the server URL from Step 1. Beside **Additional settings**, choose **Show more**, then **Copy redirect URI**. That button appears only after you enter a URL.
+2. In **MCP server URL**, enter the server URL from Step 2. Beside **Additional settings**, choose **Show more**, then **Copy redirect URI**. That button appears only after you enter a URL.
 
    ![Gemini's custom connector form with a server URL, the client ID and secret fields and Copy redirect URI](images/gemini/01-connector-form.png)
 

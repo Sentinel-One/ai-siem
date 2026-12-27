@@ -23,7 +23,9 @@ every request.
 >   wrong. Review them before you act on them or deploy them.
 > - **Your data goes to your AI client.** Tool results, including tenant data, are sent to the
 >   AI client and model you use. Your organisation's AI policy applies.
-> - **Credentials stay in the OS keychain** on your machine, never in a file or an MCP client config. A self-hosted remote server reads them from its secret store. See
+> - **Credentials stay in the OS keychain** with the local launcher, never in a file or an MCP client config. The
+>   remote edition on your own machine keeps them in a file that only your user can read, and a cloud-hosted
+>   server reads them from the cloud's secret store. See
 >   [docs/credentials.md](./docs/credentials.md).
 > - **Licence and third-party terms.** AGPL-3.0 ([LICENSE](../../LICENSE)). VirusTotal and Shodan
 >   lookups follow those services' terms ([THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)).
@@ -93,8 +95,8 @@ The commands for each client are on **[Supported clients](./docs/clients.md)**:
 Clients that connect over the network use the remote edition: run it on your machine, behind your
 own reverse proxy, or in AWS, Azure or Google Cloud with one command
 ([docs/remote-server.md](./docs/remote-server.md), [docs/self-hosting-cloud.md](./docs/self-hosting-cloud.md)).
-Other ways to install (Node, a single skill, Windsurf, other MCP servers):
-[docs/installation.md](./docs/installation.md).
+Other ways to install: a single skill, Windsurf or other MCP servers
+([docs/installation.md](./docs/installation.md)), or the server on [Node](../../mcp/s1-secops-mcp/README.md#b-node).
 
 ## Try it
 

@@ -48,9 +48,10 @@ For development, or under your own process manager:
 ```bash
 cd mcp/s1-secops-mcp
 npm ci
-S1_CONSOLE_URL=https://<console>.sentinelone.net S1_CONSOLE_API_TOKEN=<token> \
-  MCP_AUTH=none npm run start:http          # http://127.0.0.1:8080/mcp, loopback only
+export S1_CONSOLE_URL=https://<console>.sentinelone.net MCP_AUTH=none
+read -rs S1_CONSOLE_API_TOKEN && export S1_CONSOLE_API_TOKEN   # paste the token; it is not shown
 node http/index.js --check                  # validate the configuration and exit
+npm run start:http                          # http://127.0.0.1:8080/mcp, loopback only
 ```
 
 Or the image with `serve`, which listens on `0.0.0.0:8080`:

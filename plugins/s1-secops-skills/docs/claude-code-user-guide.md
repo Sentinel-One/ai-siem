@@ -78,59 +78,26 @@ The server starts read-only. It refuses any call that would change your tenant b
 | On your computer | Run the [installer](claude-code.md#run-the-installer) again with `--read-write`, then restart Claude Code | The write tools are listed, but they are refused |
 | Team server | The person who runs it turns on write and adds you to the group, or gives you the key, that may write. Then sign in again from `/mcp` | You do not see the write tools |
 
-Read [read-only.md](read-only.md) before you turn on write. Then follow these rules:
-
-- **Say what Claude may change.** Name the object and the action: *"I approve creating this one rule."*
-- **Ask for a draft.** Have rules created as a draft and workflows imported inactive. Review them in the console, then turn them on yourself.
-- **Ask it to read the result back.** That proves the change was made.
-- **Approve writes one at a time.** See [Permission prompts](#permission-prompts).
-- **Go back to read-only** when the work is done.
+Read [read-only.md](read-only.md) before you turn on write. Then follow [Ask for a change](example-prompts.md#ask-for-a-change): name one object, ask for a draft, and have it read back. Approve writes one at a time: see [Permission prompts](#permission-prompts). Go back to read-only when the work is done.
 
 Changes run as the user that owns the console API token on the server, so that user's role is the outer limit.
 
 ## What to ask
 
-**Start of the day**
+Ask in plain words. Claude picks the skill. Good first questions:
 
 - *"List the data sources in my tenant."*
 - *"Show me the newest untriaged alerts."*
-- *"Count the alerts from the last 24 hours by severity."*
 
-**Alerts and cases**
-
-- *"Triage the newest critical alert. Read its notes and history first."*
-- *"Investigate alert `<alert id>`. Build the process tree, enrich the hashes and IP addresses, and give me a verdict with the evidence."*
-- *"Is this alert part of a case? Summarise the case."*
-
-**Hunting**
-
-- *"Hunt for encoded PowerShell in the last 24 hours."*
-- *"Which hosts talked to `<domain>` this week?"*
-- *"Which of our open CVEs are in the KEV catalog, and is there any sign of exploitation on those hosts?"*
-
-**PowerQuery**
-
-- *"Write a PowerQuery for failed logons by host."*
-- *"Why does this query return no rows?"* with the query pasted in.
-- *"Make this query faster."*
-
-**Building (write on)**
-
-- *"Write a detection for... Run the query first, then create the rule as a draft."*
-- *"Build a dashboard for... Check every panel query first, then create it and read it back."*
-- *"Build a workflow that... Validate it and import it inactive."*
-
-More prompts by topic: [example-prompts.md](example-prompts.md).
+The full list, by task, is in [Example prompts](example-prompts.md). For prompts that change the tenant, see [Ask for a change](example-prompts.md#ask-for-a-change).
 
 ## Worked examples
 
-Each example has a prompt you can copy. Claude's wording will differ in your session. The first four only read. The last two need write access.
+Each example links to its prompt, in [Example prompts](example-prompts.md) or [Check prompts](validation-prompts.md). Claude's wording will differ in your session. The first four only read. The last two need write access.
 
 ### 1. Count process creation by endpoint
 
-```text
-Use the powerquery skill. Count process creation events by endpoint for the last 24 hours, top 5. Show the query.
-```
+Prompt: R5 in [Read checks](validation-prompts.md#read-checks).
 
 Claude writes the query, runs it and shows the five busiest endpoints with their counts. It also shows the query, so you can run it yourself in the console. To share the answer without endpoint names, ask Claude to label them Host 1 to Host 5, as in this picture.
 
@@ -148,17 +115,13 @@ The check finds that `head` is not a PowerQuery command, and Claude gives you th
 
 ### 3. Triage an alert
 
-```text
-Use the soc-investigator skill. Triage the newest critical alert. Read its notes and history first. Enrich every hash, IP address and domain. Give me a verdict, how confident you are, and the evidence for it. Do not change the alert.
-```
+Prompt: the first one in [Investigation](example-prompts.md#investigation).
 
 Claude reads the alert and what other analysts wrote, looks at the affected endpoint, enriches the indicators and gives a verdict. VirusTotal and Shodan lookups need their keys on the server. When the verdict matters, ask *"Show me the queries behind this"* and run one yourself.
 
 ### 4. Find a console API operation
 
-```text
-Use s1_api_describe_endpoint to describe the operation POST web/api/v2.1/agents/actions/disconnect, typed exactly like that, without a leading slash. Do not call the operation. Tell me its body fields.
-```
+Prompt: R3 in [Read checks](validation-prompts.md#read-checks).
 
 Claude reads the description from the server's own copy of the API reference. Nothing is sent to your tenant. Use this before you write a script or a workflow that calls the API.
 
@@ -166,9 +129,7 @@ Claude reads the description from the server's own copy of the API reference. No
 
 This example creates a rule, reads it back and deletes it. It is a safe way to check that write works.
 
-```text
-Use the detection-lab skill. Create a scheduled PowerQuery detection named 'SECOPS-CHECK rule' for more than 20 failed Windows logons (event 4625) on one host in 15 minutes. Low severity, no response actions, leave it as a Draft. I approve creating and then deleting this one rule. Read it back with s1_api_get and its id in the ids parameter, then delete it and confirm that it is gone.
-```
+Prompt: W1 in [Write checks](validation-prompts.md#write-checks).
 
 In Manual mode, Claude Code asks before each tool runs. Read the values, then approve. The prompt in the picture is worded slightly differently.
 
@@ -178,9 +139,7 @@ To keep the rule, leave out the part about deleting it. Review the draft in the 
 
 ### 6. Create a dashboard (write)
 
-```text
-Use the sdl-dashboard skill. Create a dashboard named 'Alert overview' with two panels for the last 24 hours: total alerts, and alerts by severity. Validate it first, then create it, read it back and give me its id. I approve creating this one dashboard. Do not change any other dashboard.
-```
+Prompt: W3 in [Write checks](validation-prompts.md#write-checks). It also deletes the dashboard. To keep it, leave out the parts about deleting.
 
 Claude checks the panels, creates the dashboard and reads it back. Open it in the console and check the numbers. If the panels are empty, set the data selector to **All Data**.
 

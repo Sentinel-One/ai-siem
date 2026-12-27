@@ -69,7 +69,7 @@ If your team shares a server that uses Okta, sign in to it first: see [Sign-in w
 
 Open the agent and use **Preview** to chat with it while you build. Publish the agent to let others use it in the channels you choose.
 
-- With write access, a change can run as soon as your prompt asks for it. Copilot Studio may not show an approval card, so say exactly what the agent may change. To see the plan first, add *"Show me the plan and wait for my go-ahead"*.
+- With write access, a change can run as soon as your prompt asks for it. Copilot Studio may not show an approval card, so say exactly what the agent may change. To see the plan first, ask for it: see [Ask for a change](example-prompts.md#ask-for-a-change).
 - For a long piece of work, the Preview pane can keep showing *Thinking* after the agent has finished. Open **History** at the top of the Preview pane: the run shows as Completed, with the full answer.
 - Preview chats use Copilot Studio credits, shown at the top of the Preview pane. Work that runs many tools uses more. As a guide, a chat that creates a detection rule, a dashboard or a workflow can use 100 credits or more.
 
@@ -79,48 +79,17 @@ The server starts read-only. In read-only mode Copilot sees only the tools that 
 
 With write on:
 
-- Say in the prompt what the agent may change, and ask it to read the result back. For example: *"Create it as a Draft... Read it back and give me its id."*
-- Create new content disabled or as a draft, then review and enable it in the console yourself.
-- Approve one object at a time. *"I approve creating this one rule"* is clearer than a general approval.
+- Follow [Ask for a change](example-prompts.md#ask-for-a-change): name one object, ask for a draft, and have it read back.
 - Everything it does runs as the service user that owns the console token, so the token's role limits what it can change.
 
 ## What to ask
 
-**Start of a session**
+Ask in plain words. Copilot picks the skill. Good first questions:
 
 - *"List the data sources in my tenant."*
 - *"Show me the newest untriaged alerts."*
-- *"Count the alerts in the last 24 hours grouped by severity."*
 
-**Triage and investigation**
-
-- *"Triage the newest critical alert. Read its notes and history first."*
-- *"Investigate alert `<alert id>`: build the process tree, enrich the hashes and IPs, and give me a verdict with the evidence."*
-- *"Is this alert part of a case? Summarise the case."*
-
-**Hunting**
-
-- *"Hunt for encoded PowerShell in the last 24 hours."*
-- *"Which hosts talked to `<domain>` this week?"*
-- *"Hunt for persistence created in the last 7 days: scheduled tasks, services and Run keys."*
-
-**PowerQuery**
-
-- *"Write a PowerQuery for failed logons by host."*
-- *"Why does this query return no rows?"* with the query pasted in.
-- *"Make this query faster."*
-
-**Building content (write on)**
-
-- *"Create a scheduled PowerQuery detection for... Run the query first, then create the rule disabled."*
-- *"Create a Data Lake dashboard for... Run every panel query first, then create it and read it back."*
-- *"Build a Hyperautomation workflow that... Validate it and import it inactive."*
-- *"Write a parser for these log lines"* with sample lines pasted in.
-
-**Console API**
-
-- *"Which console API endpoint disconnects an agent from the network?"* (searched offline, no tenant call)
-- *"List the agents on site `<site>` that have not checked in for 7 days."*
+The full list, by task, is in [Example prompts](example-prompts.md). For prompts that change the tenant, see [Ask for a change](example-prompts.md#ask-for-a-change).
 
 When your token reaches more than one account, name the account or site in the prompt.
 

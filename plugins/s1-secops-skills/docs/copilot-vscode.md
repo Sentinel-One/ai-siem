@@ -4,6 +4,8 @@ This guide connects GitHub Copilot in VS Code (and the Copilot CLI, which reads 
 
 Copilot in VS Code also works with the stdio server through the Docker launcher, with no HTTP server at all: see [VS Code (GitHub Copilot)](installation.md#vs-code-github-copilot) in the installation guide. [copilot.md](copilot.md) explains when to pick which.
 
+To share one server with a team, host it on [AWS, Azure or Google Cloud](self-hosting-cloud.md) or behind [your own reverse proxy](self-hosting-reverse-proxy.md), then go to [A shared server](#a-shared-server).
+
 ## Before you start
 
 - **Docker Desktop**, installed. The double-click installers start it if it is not running.
@@ -63,8 +65,6 @@ mcp/remote/install/install.sh
 powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1
 ```
 
-To update later, see [upgrading.md](upgrading.md#remote-edition).
-
 ### After any route
 
 On macOS and Linux, VS Code reads the access key from your shell profile. The installer offers to add the line for you when it runs in a terminal. If you said no, or it could not tell your shell, add the line it prints (`source ".../mcp-key.env"`) to your shell profile yourself: `~/.zshrc` for zsh, for bash on macOS the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` that exists, and `~/.bashrc` for bash on Linux. On Windows the installer sets the key as a user environment variable.
@@ -82,7 +82,7 @@ On macOS and Linux, VS Code reads the access key from your shell profile. The in
 5. Registers the server as `s1-secops` in `~/.copilot/mcp-config.json`. The access key is not written there: the entry sends `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, an environment variable the installer sets for your user.
 6. Copies the 10 skills to `~/.copilot/skills/` and the `sentinelone-soc` agent to `~/.copilot/agents/`, from the Copilot build of the skills in `plugins/s1-secops-skills/dist/copilot/`.
 
-Every installer option is listed in [remote-install.md](remote-install.md#installer-options).
+Every installer option is listed in [remote-install.md](remote-install.md#installer-options). If you used the one-command install, run that same command again with the option at the end, for example `--enable-write` or `--uninstall` (Windows: `-EnableWrite`, `-Uninstall`).
 
 ## Read-only first, write when you choose
 
@@ -119,13 +119,7 @@ Write access acts as the service user that owns the token. Use a token whose rol
 
    ![The sentinelone-soc agent writes a PowerQuery after reading the powerquery skill](images/vscode/03-skill.png)
 
-Good follow-ups to try:
-
-- *"Triage the newest untriaged alerts."*
-- *"Hunt for encoded PowerShell in the last 24 hours."*
-- *"Write a PowerQuery for failed logons by host."*
-- *"Which console API endpoint disconnects an agent from the network?"* (searches the bundled API reference)
-- *"Lint this parser."* with the parser pasted in.
+More to ask, by task: [Example prompts](example-prompts.md).
 
 **Changing the tenant.** With write on, Copilot asks before each tool call that changes something, as for reads. Say in the prompt what it may change. For example: *"Use the detection-lab skill to create a custom detection rule named 'COPILOT-TEST vscode failed logon burst' that fires when one host has more than 20 Windows failed logons (event 4625) in 15 minutes. Confirm the fields on the tenant first. Create it as a Draft, low severity, scheduled every 15 minutes, with no response actions. Read it back and give me its id. Write is enabled and I approve creating this one rule only; change nothing else."*
 
@@ -145,11 +139,15 @@ The skill scripts run inside the container, so Copilot needs no Python on your m
 | `docker logs s1-secops-mcp` shows `S1 credentials: MISSING` | Run the installer with `-Reconfigure` / `--reconfigure` |
 | A tool says a scope is needed | The token reaches several accounts. Tell Copilot which account or site, or set `S1_SCOPE` and reconfigure |
 
-Threat-intelligence tools: set `VIRUSTOTAL_API_KEY` and/or `SHODAN_API_KEY`, and optionally `S1_SCOPE` (`<accountId>` or `<accountId>:<siteId>`), in your environment before running the installer with `-Reconfigure` / `--reconfigure`.
+Threat-intelligence tools: set `VIRUSTOTAL_API_KEY` and/or `SHODAN_API_KEY`, and optionally `S1_SCOPE` (`<accountId>` or `<accountId>:<siteId>`), in your environment before running the installer with `-Reconfigure` / `--reconfigure`. That rewrites the stored settings, so set every one you use: any you leave out are removed.
 
 ## A shared server
 
-To connect VS Code to a server your team hosts behind a reverse proxy or in a cloud, add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. The skills and the agent still come from the local installer, or copy them yourself from `plugins/s1-secops-skills/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.
+To connect VS Code to a server your team hosts in [a cloud](self-hosting-cloud.md) or behind [a reverse proxy](self-hosting-reverse-proxy.md), add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. The skills and the agent still come from the local installer, or copy them yourself from `plugins/s1-secops-skills/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.
+
+## Update
+
+See [the remote edition in upgrading.md](upgrading.md#remote-edition).
 
 ## Uninstall
 

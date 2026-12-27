@@ -296,6 +296,10 @@ The write-once audit copy adds the rows below, from the same price lists. The vo
 
 `up` replaces the tasks whenever a secret's current version changes, so they read the new value.
 
+## Update
+
+From a checkout of the new version, run `mcp/deploy/aws/deploy.sh up` with the same `--name` and `--region`. Settings you leave out keep their deployed values.
+
 ## Tear down
 
 ```bash

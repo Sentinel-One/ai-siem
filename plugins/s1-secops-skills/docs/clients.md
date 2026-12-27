@@ -92,8 +92,8 @@ Full guide, with the team server and sign-in: [Claude Code](claude-code.md).
    VS Code user `mcp.json`.
 2. Add the skills and the `sentinelone-soc` agent: copy the folders in the plugin's
    `dist/copilot/skills/` to `~/.copilot/skills/` and `dist/copilot/agents/sentinelone-soc.agent.md`
-   to `~/.copilot/agents/`. Or register the plugin folder with `chat.pluginLocations`
-   ([details](installation.md#vs-code-github-copilot)).
+   to `~/.copilot/agents/`. Or register the plugin folder with `chat.pluginLocations` for the
+   skills, and still copy the agent file ([details](installation.md#vs-code-github-copilot)).
 3. Reload the window and pick the `sentinelone-soc` agent in Copilot Chat.
 
 ## Microsoft Copilot Studio

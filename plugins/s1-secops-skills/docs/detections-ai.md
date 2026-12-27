@@ -206,45 +206,8 @@ at the one account or site with Threat Intelligence rights and use it for the pu
 
 ## Sample prompts
 
-**Find and choose**
-
-- "Search detections.ai for impossible-travel rules for Entra ID and tell me which ones our data can
-  support."
-- "Show me the three best detections.ai rules for Defender tampering and why you would pick each."
-- "Pull detections for LSASS credential dumping from detections.ai and turn the best one into a
-  SentinelOne rule."
-- "Which detections.ai detections for `<CVE>` can run on our sources, and which cannot?"
-
-**Build and prove**
-
-- "Take detections.ai rule `<detection id or link>`, adapt it to our fields and prove it fires on
-  test account `<account id>`."
-- "Build this detections.ai Sigma rule, and tell me if it can ever match as written."
-- "Build the rule from detections.ai rule `<id>` but don't write to the console." You get the payload
-  and packet as files.
-
-**Hunt**
-
-- "Hunt for `<campaign>` using the detections.ai hunt package and report the blind spots."
-- "Sweep the indicators from the detections.ai report on `<CVE>` over the last 30 days."
-
-**Indicators**
-
-- "Put the indicators from the detections.ai hunt pack for `<CVE or campaign>` in our IOC store on
-  account `<account id>`."
-- "Push the indicators from the detections.ai intel report on `<campaign>` to the IOC store on
-  account `<account id>`, and prove a match raises an alert on test site `<site id>`." Plan on
-  about an hour: the first match usually arrives 30 to 45 minutes after the upload.
-- "Which detections.ai indicators are already in our IOC store?"
-- "Refresh the detections.ai indicators we pushed last month before they expire."
-- "Show me what you dropped or held from the indicator list and why."
-- "Build detections for `<CVE>` from detections.ai but leave the IOC store alone."
-
-**All of it at once**
-
-- "`<CVE>` is in the news. Get the detections.ai hunt package, hunt for it across our data, put its
-  indicators in the IOC store on account `<account id>`, and build and prove its detections on test
-  account `<test account id>`."
+The prompts are in [Example prompts: detections.ai content](example-prompts.md#detectionsai-content):
+find and choose, build and prove, hunt, push indicators, and all of it at once.
 
 ## What stays where
 

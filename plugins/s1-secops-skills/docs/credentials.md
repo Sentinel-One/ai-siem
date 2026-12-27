@@ -33,7 +33,7 @@ The scoped SDL keys (`SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_REA
 
 Each value resolves independently, highest wins:
 
-1. **Environment variable** of the same name. Use this for CI, a secret manager that injects variables, and the Docker launcher (which hands values to the container over stdin, see below). The MCP server, the Python clients and `s1-secops-mcp setup` (stdin and `--import-json`) accept the same aliases; the canonical name wins when both are set:
+1. **Environment variable** of the same name. Use this for CI and for a secret manager that injects variables into the Node server or the Python clients. The Docker launcher does not read these from your environment: it reads the keychain and hands the values to the container over stdin (see below). The MCP server, the Python clients and `s1-secops-mcp setup` (stdin and `--import-json`) accept the same aliases; the canonical name wins when both are set:
 
    | Canonical name | Also accepted |
    |---|---|

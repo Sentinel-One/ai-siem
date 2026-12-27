@@ -26,7 +26,7 @@ Four parts: install the launcher and store credentials, add the connector, add t
 | Requirement | Check | Notes |
 |---|---|---|
 | AWS Quick desktop app | It opens and you can sign in | Local connectors are created in the desktop app. The web and mobile apps use the [remote option](#the-remote-option) |
-| Docker (Desktop on macOS and Windows, Engine on Linux), running | `docker info \| head -3` | The server runs in the `sentinelone/secops-mcps` image; nothing else is installed on the host |
+| Docker (Desktop on macOS and Windows, Engine on Linux), running | `docker info --format '{{.ServerVersion}}'` | The server runs in the `sentinelone/secops-mcps` image; nothing else is installed on the host |
 | An OS keychain | macOS and Windows: built in. Linux: `secret-tool --version` and an unlocked Secret Service | Credentials live here, never in a connector entry |
 | SentinelOne API token | Settings → Users → Service Users | [Community guide](https://community.sentinelone.com/s/article/000005291). Viewer or higher for read; a role with write for response actions |
 | Regional endpoint URLs | `S1_CONSOLE_URL`, `S1_HEC_INGEST_URL` | [SentinelOne endpoint URLs by region](https://community.sentinelone.com/s/article/000004961) |
@@ -194,11 +194,13 @@ If you are several releases behind, [upgrading.md](./upgrading.md) lists what ch
 
 In the Quick desktop app, remove the `s1-secops-mcp` connector under **Customize** > **Connectors**, delete the ten skills under **Customize** > **Skills**, and remove the persona file from your agent. Then remove the launcher, the Docker image and the stored credentials as in [installation.md](./installation.md#uninstall), and delete `~/s1-secops-mcp/aws-quick/` (Windows: `$HOME\s1-secops-mcp\aws-quick\`).
 
+For a remote server, remove the cloud connector, then run the kit's `down` ([Tear down](./self-hosting-cloud.md#tear-down)) or follow [Remove it](./self-hosting-reverse-proxy.md#remove-it).
+
 ---
 
 ## The remote option
 
-AWS Quick can also connect to a remote MCP server over HTTPS, which lets the web and mobile apps and shared use reach `s1-secops-mcp` without a local connector. That needs the remote HTTP edition of the server, deployed at an HTTPS endpoint you control: [remote-server.md](./remote-server.md). The AWS deployment kit (ECS on Fargate) is in [deploy/aws](../../../mcp/deploy/aws/README.md).
+AWS Quick can also connect to a remote MCP server over HTTPS, which lets the web and mobile apps and shared use reach `s1-secops-mcp` without a local connector. That needs the [remote edition](./remote-server.md) of the server at an HTTPS address. Deploy it to AWS, Azure or Google Cloud with one script ([self-hosting-cloud.md](./self-hosting-cloud.md)), or run it [behind your own reverse proxy](./self-hosting-reverse-proxy.md). The full guide for AWS is [deploy/aws](../../../mcp/deploy/aws/README.md). Then skip Steps 1 and 2, connect as below, and continue from Step 3.
 
 Quick offers two ways in:
 
@@ -226,9 +228,13 @@ Then, in Quick:
    ![Custom OAuth app with a client id, Public OAuth client ticked and the Okta addresses](images/aws-quick/02-custom-oauth-app.png)
 
 5. Choose **Sign in** and finish the Okta sign-in in the browser, then return to Quick.
-6. Under **Permissions**, review the read and write tools. On a server with no VirusTotal or Shodan key, someone in the write group sees 76 tools and someone in the read group sees 42. Share the connector only if others need it.
+6. Under **Permissions**, review the read and write tools. With no VirusTotal or Shodan key, a read-only server shows everyone 42 tools. With write on, someone in the write group sees 76. Share the connector only if others need it.
 
 The connector page then says **Connected and ready to use with your agents**. In a chat, name the connector in your first prompt, above all if you also have the local one:
+
+> Use the SentinelOne SecOps connector. List the data sources in my tenant.
+
+With write on, test a change:
 
 > Use the SentinelOne SecOps connector. Create the lookup file /lookups/secops-check.csv with the content host,owner and one row test-host,test-owner. Read it back, delete it and confirm that it is gone.
 

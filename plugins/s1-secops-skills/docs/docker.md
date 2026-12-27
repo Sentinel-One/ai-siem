@@ -75,7 +75,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/Sentinel-O
 
 The launcher must live outside `~/Documents`, `~/Desktop` and `~/Downloads` on macOS: privacy protection blocks Claude Desktop's `/bin/sh` from executing a script stored there, and the MCP log shows `/bin/sh: .../s1-secops-mcp-launch.sh: Operation not permitted`. `install` takes care of that; `config` warns when run from one of those folders.
 
-Launcher options go **before** the server name; everything after the server name is passed to the server inside the container. Environment: `S1_MCP_IMAGE` (default image, `sentinelone/secops-mcps:1.7.9`), `S1_PROFILE` (keychain profile, default `default`), `S1_OUTPUT_DIR` (host directory for `outputFile`), `S1_CLAUDE_MD_PATH` (host CLAUDE.md, mounted read-only), `S1_READ_ONLY` (forwarded to the container only when the client config sets it), `S1_KEYCHAIN_TIMEOUT` (keychain call timeout in **seconds**, default 15). The native Node server and the Python clients read `S1_KEYCHAIN_TIMEOUT_MS` (milliseconds, default 15000) instead; the launcher does not read the `_MS` name. The Windows launcher takes `-Image` and `-Profile`, reads `S1_MCP_IMAGE`, `S1_PROFILE`, `S1_OUTPUT_DIR`, `S1_CLAUDE_MD_PATH` and `S1_READ_ONLY`, and supports `setup`, `status`, `versions`, `notices`, `help`, `install`, `config` and the `s1-secops-mcp` server name. Its `install` copies it to `%USERPROFILE%\bin\`, unblocks it, and writes `%APPDATA%\Claude\claude_desktop_config.json` plus, when Claude Desktop is the MSIX package the claude.ai installer ships, the copy that package reads under `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\` (options `-Image`, `-Profile`, `-OutputDir`, `-ClaudeMd`, `-ReadWrite`, `-ConfigPath`). One command, no clone:
+Launcher options go **before** the server name; everything after the server name is passed to the server inside the container. Environment: `S1_MCP_IMAGE` (default image, `sentinelone/secops-mcps:1.7.9`), `S1_PROFILE` (keychain profile, default `default`), `S1_OUTPUT_DIR` (host directory for `outputFile`), `S1_CLAUDE_MD_PATH` (host CLAUDE.md, mounted read-only), `S1_READ_ONLY` (forwarded to the container only when the client config sets it), `S1_KEYCHAIN_TIMEOUT` (keychain call timeout in **seconds**, default 15). The native Node server and the Python clients read `S1_KEYCHAIN_TIMEOUT_MS` (milliseconds, default 15000) instead; the launcher does not read the `_MS` name. The Windows launcher takes `-Image` and `-Profile`, reads `S1_MCP_IMAGE`, `S1_PROFILE`, `S1_OUTPUT_DIR`, `S1_CLAUDE_MD_PATH` and `S1_READ_ONLY`, and supports `setup`, `status`, `versions`, `notices`, `help`, `install`, `config` and the `s1-secops-mcp` server name. Its `install` copies it to `%USERPROFILE%\bin\`, unblocks it, and writes `%APPDATA%\Claude\claude_desktop_config.json` plus, when Claude Desktop is the MSIX package the claude.ai installer ships, the copy that package reads under `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\` (options `-Image`, `-Profile`, `-OutputDir`, `-DefaultOutputDir`, `-ClaudeMd`, `-ReadWrite`, `-ConfigPath`, and one client target: `-Copilot`, `-VSCode` or `-Quick`). One command, no clone:
 
 ```powershell
 $f = "$env:TEMP\s1-secops-mcp-launch.ps1"; Invoke-WebRequest https://raw.githubusercontent.com/Sentinel-One/ai-siem/main/mcp/docker/s1-secops-mcp-launch.ps1 -OutFile $f -UseBasicParsing; powershell -NoProfile -ExecutionPolicy Bypass -File $f install
@@ -101,7 +101,7 @@ Generate entries rather than typing them: a hand-typed path that does not exist 
 
 The stdin preamble accepts only `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `S1_HEC_INGEST_URL`, `S1_HEC_TOKEN`, `S1_SCOPE`, `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY`. `purple_ai_query` uses the console token, so it needs no extra key. The VirusTotal tools call `www.virustotal.com` with `VIRUSTOTAL_API_KEY`, and the Shodan tools call `api.shodan.io` with `SHODAN_API_KEY`. All of them are read-only. At startup the server log prints which are on, for example `Threat intel: Purple AI on, VirusTotal on, Shodan off (no SHODAN_API_KEY)`. Tool details: [mcp-tools.md](./mcp-tools.md).
 
-A headless Linux host with no Secret Service has no keychain for the launcher to read. There, supply the values as environment variables from your secret manager instead, as described in [credentials.md](./credentials.md#resolution-order); never write them into the client config.
+A headless Linux host with no Secret Service has no keychain for the launcher to read. There, run the [Node server](../../../mcp/s1-secops-mcp/README.md#b-node) with the values in environment variables from your secret manager, or use the [remote edition](./remote-server.md). Never write the values into the client config.
 
 ## Read-only mode and write access
 
@@ -135,7 +135,7 @@ docker buildx imagetools inspect sentinelone/secops-mcps:1.7.9 --format '{{ json
 |---|---|---|
 | Docker (Desktop on macOS/Windows, Engine on Linux) | `docker --version` | [docker.com/get-started](https://www.docker.com/get-started/) |
 | OS keychain | macOS, Windows: built in. Linux: `secret-tool --version` and an unlocked Secret Service | `libsecret-tools` (Debian, Ubuntu) or `libsecret` (Fedora, Arch) |
-| SentinelOne API token | Settings → Users → Service Users | [Community guide](https://community.sentinelone.com/s/article/000005291) |
+| SentinelOne API token | Settings → Users → Service Users | Use a service user with a read-only role, such as Viewer, limited to the accounts or sites you need. [Community guide](https://community.sentinelone.com/s/article/000005291) |
 | SDL Log Write Key (raw log ingest only) | Singularity Data Lake → API Keys | [Community guide](https://community.sentinelone.com/s/article/000006763) |
 | VirusTotal API key (optional) | [virustotal.com/gui/my-apikey](https://www.virustotal.com/gui/my-apikey) | For the built-in `ti_vt_lookup` and `ti_vt_relationship` tools. A free key allows 4 lookups a minute and 500 a day; some relationships (`related_threat_actors`, `similar_files`) need a premium key, and a 403 says so |
 | Shodan API key (optional) | [account.shodan.io](https://account.shodan.io), Account page, API key | For the built-in `ti_shodan_host` and `ti_shodan_dns` tools. Neither spends query credits. A free key may get "Requires membership or higher" for some hosts; a membership or higher key gives dependable results |
@@ -155,10 +155,10 @@ If `s1-secops-mcp` shows red in Cowork → MCP Servers, work through these in or
 ### 1. Confirm Docker Desktop is actually running
 
 ```bash
-docker info | head -3
+docker info --format '{{.ServerVersion}}'
 ```
 
-Expected: `Server Version: ...`. If you see `Cannot connect to the Docker daemon`, start Docker Desktop, wait until the whale icon stops animating, and restart Claude Desktop.
+Expected: a version number. If you see `Cannot connect to the Docker daemon`, start Docker Desktop, wait until the whale icon stops animating, and restart Claude Desktop.
 
 ### 2. Tail the MCP log file
 
@@ -167,6 +167,8 @@ Claude Desktop writes one log file per MCP server. Watch it while you start a ne
 ```bash
 tail -F ~/Library/Logs/Claude/mcp-server-s1-secops-mcp.log
 ```
+
+That is the macOS path. On Windows, open the same file in the `logs` folder next to the config Claude Desktop reads.
 
 Common signatures (other clients show the same lines in their own MCP log or connector status; for AWS Quick, see [aws-quick.md](./aws-quick.md#troubleshooting)):
 
@@ -191,7 +193,7 @@ Common signatures (other clients show the same lines in their own MCP log or con
 | `S1 Mgmt API: NOT configured` | s1-secops-mcp boots but no console token reached it; check the keychain entries for `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` and the `S1_PROFILE` in use. |
 | `entrypoint: unknown command '<name>'` | The last argument of the entry is not a command the image knows. It must be `s1-secops-mcp` (the image also accepts `serve`, `versions`, `notices` and `help`). Run `install` again, or fix the argument by hand. |
 | A tool returns `scope_required` | The token reaches more than one account and the call named none. Name the account or site in the request, or store a default `S1_SCOPE`. See [scope.md](./scope.md). |
-| `OS keychain unavailable` / `secret-tool not found` / D-Bus errors | Linux without an unlocked Secret Service. Unlock the keyring, install libsecret tools, or use environment variables from a secret manager. |
+| `OS keychain unavailable` / `secret-tool not found` / D-Bus errors | Linux without an unlocked Secret Service. Unlock the keyring or install the libsecret tools. On a host with no keyring, use the [Node server](../../../mcp/s1-secops-mcp/README.md#b-node) or the [remote edition](./remote-server.md). |
 
 ### 3. Run the MCP container by hand
 
@@ -258,7 +260,7 @@ Confirm the override took effect by reading the `sentinelone://soc-context` reso
 
 ## Upgrading
 
-Upgrading is deliberate: run the install command again (macOS/Linux one-liner above, or the Windows one) and restart Claude Desktop. It fetches the current launcher, whose default image is the current release, rewrites the `s1-secops-mcp` entry with that tag, removes entries from older releases that ran this launcher, pulls the image, and keeps your credentials. `install` rewrites the `s1-secops-mcp` entry, so pass `--read-write` again if you use write access. To pick a specific tag, run `~/.local/bin/s1-secops-mcp-launch.sh install --image sentinelone/secops-mcps:<tag>`.
+Upgrading is deliberate: run the install command again (macOS/Linux one-liner above, or the Windows one) and restart Claude Desktop. It fetches the current launcher, whose default image is the current release, rewrites the `s1-secops-mcp` entry with that tag, removes entries from older releases that ran this launcher, pulls the image, and keeps your credentials. `install` rewrites one client's entry from the options you give, so repeat the ones you use and run it for each client: see [Upgrading](./installation.md#upgrading) in the installation guide.
 
 The documented config pins the release you installed (`1.7.9` today), so restarting does **not** move you to a newer image, by design. An immutable tag cannot change underneath you, which is what makes a pin forensically meaningful: the bytes you validated are the bytes you keep running. The trade is that nothing upgrades on its own, so watch the releases rather than expecting a restart to do it.
 

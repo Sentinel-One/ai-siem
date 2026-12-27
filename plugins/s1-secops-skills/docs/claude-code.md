@@ -28,12 +28,15 @@ When the install is done, go to the [Claude Code user guide](claude-code-user-gu
 
 Set up one of them, not both. With two servers, Claude Code has two copies of each tool.
 
+To host a team server, use [AWS, Azure or Google Cloud](self-hosting-cloud.md) or behind [your own reverse proxy](self-hosting-reverse-proxy.md). Then come back to [Option B](#option-b-a-team-server).
+
 ## Option A: the server on your own computer
 
 ### Before you start
 
 - Install [Docker](https://docs.docker.com/get-docker/) and start it.
 - Check that `claude --version` and `python3 --version` both work in your terminal. The installer uses both.
+- On Linux, install `secret-tool` (`libsecret-tools` on Debian and Ubuntu, `libsecret` on Fedora and Arch) and unlock your keyring. WSL without a keyring uses Windows Credential Manager instead.
 - Have your console URL and an API token ready. A service user with a read-only role is enough to investigate and hunt. [Credentials](credentials.md#the-values) lists each value and where to find it.
 
 ### Run the installer
@@ -70,7 +73,7 @@ Each run writes the entry again from the options you give. Repeat the options yo
 
 ## Option B: a team server
 
-Use this when someone in your team runs the [remote edition](remote-server.md) of the server. Ask them for the server's address, which ends in `/mcp`, and how you sign in.
+Use this when your team already hosts the [remote edition](remote-server.md) of the server. No server yet? Host it on [AWS, Azure or Google Cloud](self-hosting-cloud.md) or behind [your own reverse proxy](self-hosting-reverse-proxy.md) first. Ask them for the server's address, which ends in `/mcp`, and how you sign in.
 
 ### Sign in with Okta or Entra ID
 
@@ -109,11 +112,7 @@ If you work over SSH, or the computer has no browser, use `claude mcp login s1-s
 
 Use this when the server accepts access keys instead of sign-in.
 
-```bash
-claude mcp add --transport http s1-secops https://mcp.example.com/mcp --header "Authorization: Bearer <access key>"
-```
-
-Claude Code saves the key in its configuration file as plain text, and your shell may keep the command in its history. To keep the key out of both, put it in an environment variable from your secret manager, and name the variable in a `.mcp.json` file in your project folder:
+Put the key in the `S1_SECOPS_MCP_KEY` environment variable from your secret manager, and name the variable in a `.mcp.json` file in your project folder:
 
 ```json
 {
@@ -122,14 +121,14 @@ Claude Code saves the key in its configuration file as plain text, and your shel
       "type": "http",
       "url": "https://mcp.example.com/mcp",
       "headers": {
-        "Authorization": "Bearer ${S1_SECOPS_KEY}"
+        "Authorization": "Bearer ${S1_SECOPS_MCP_KEY}"
       }
     }
   }
 }
 ```
 
-Set `S1_SECOPS_KEY` in the shell before you start Claude Code. Claude Code asks you to approve a server from `.mcp.json` the first time. The file holds no key, so your team can share it.
+Set the variable in the shell before you start Claude Code. Claude Code asks you to approve a server from `.mcp.json` the first time. The file holds no key, so your team can share it. Do not pass the key with `claude mcp add --header`: that saves it as plain text in the Claude Code configuration, and your shell may keep it in its history.
 
 An access key is shared by whoever holds it, so the audit trail records the key and not the person. For access per person, use sign-in: see [identity-providers.md](identity-providers.md).
 

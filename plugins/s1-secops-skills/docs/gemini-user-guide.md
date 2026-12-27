@@ -75,11 +75,7 @@ Ask Gemini for the finished content instead, and give it to someone who has writ
 
 ![Gemini explains that it cannot make the requested change with read-only access](images/gemini/11-read-only-refused.png)
 
-With read-write access:
-
-- **Say what Gemini may change**, and ask it to read the result back. For example: *"Create it as a Draft. Read it back and give me its id."*
-- **Create new content as a draft or inactive.** Review it in the console and turn it on yourself.
-- **Name one object at a time.** *"I approve creating this one rule"* is clearer than a general approval.
+With read-write access, follow [Ask for a change](example-prompts.md#ask-for-a-change): name one object, ask for a draft, and have it read back.
 
 Changes run as the service user that owns the server's console token. To get write access, see [Write access](gemini.md#write-access) in the install guide.
 
@@ -109,63 +105,22 @@ With read-write access, set `s1_api_post` and `powerquery_run` to **Always ask**
 
 ## What to ask
 
-Pick the skill named in each heading, and the connector, before you send the prompt. Replace the values in angle brackets.
+The prompts are in [Example prompts](example-prompts.md), by task. Before you send one, pick the skill for that task and the connector:
 
-**`soc-investigator`: triage and investigation**
-
-- *"Triage the newest critical alert. Read its notes and history first."*
-- *"Investigate alert `<alert id>`: build the process tree, enrich the hashes and IP addresses, and give me a verdict with the evidence."*
-- *"Is alert `<alert id>` part of a case? Summarise the case."*
-
-**`threat-hunter`: hunting**
-
-- *"Hunt for persistence created in the last 7 days: scheduled tasks, services and Run keys."*
-- *"Which of our open CVEs are KEV-listed, and is there any sign of exploitation on the affected hosts?"*
-- *"Sweep the last 7 days for these indicators: `<paste the indicators>`."* The package has no indicator list of its own, so give Gemini the indicators in the prompt.
-
-**`powerquery`: queries**
-
-- *"Write a PowerQuery for failed logons by host."*
-- *"Why does this query return no rows?"* with the query pasted in.
-- *"Make this query faster."*
-
-**`detection-lab`: detection rules**
-
-- *"Turn this hunt into an alert and tell me which rule type it should be."*
-- *"Convert this Sigma rule into a SentinelOne detection."* with the rule pasted in.
-- *"This rule is too noisy. Is excluding this service account safe? Show me the evidence."*
-
-**`hyperautomation`: workflows**
-
-- *"Find the packaged action that posts a message to Slack."* Add the companion `hyperautomation-actions-part-2`.
-- *"Build a workflow that sends a summary of overnight alerts by email every morning. Show me the design first."*
-
-**`mgmt-console-api`: console work**
-
-- *"Which console API operation disconnects an agent from the network? Do not call it."* Add the companion `mgmt-console-api-reference-part-1`.
-- *"List the agents on site `<site>` that have not checked in for 7 days."*
-- *"Add the note `<text>` to alert `<alert id>` and read it back."* (write)
-
-**`sdl-api`: Data Lake files and lookups**
-
-- *"List the lookup files in my Data Lake."*
-- *"Create the lookup file `/lookups/<name>.csv` with this content and read it back."* (write)
-
-**`sdl-dashboard`: dashboards**
-
-- *"Design a dashboard for failed logons in the last 7 days. Run every panel query and show me the results."*
-- *"This panel is blank but the query returns rows."* with the panel JSON pasted in.
-
-**`sdl-log-parser`: parsers**
-
-- *"Write a parser for these log lines."* with sample lines pasted in.
-- *"My parser does not extract the destination IP address. Find out why."* with the parser and a sample line pasted in.
-
-**`sdl-solutions`: packaged solutions**
-
-- *"What do I need to onboard `<source>` logs, from parser to dashboard and detections? Give me the plan first."*
-
-More prompts are in [example-prompts.md](example-prompts.md).
+| Section in Example prompts | Skill to pick | Also |
+|---|---|---|
+| [Start of the day](example-prompts.md#start-of-the-day), [Alerts, cases and threats](example-prompts.md#alerts-cases-and-threats) | `mgmt-console-api` | |
+| [Investigation](example-prompts.md#investigation), [Reports](example-prompts.md#reports) | `soc-investigator` | |
+| [Threat hunting](example-prompts.md#threat-hunting) | `threat-hunter`, or `powerquery` for one question | For an indicator sweep, paste the indicators. The Gemini package has no indicator list of its own |
+| [PowerQuery](example-prompts.md#powerquery) | `powerquery` | Paste the query you want fixed |
+| [Detection rules](example-prompts.md#detection-rules) | `detection-lab` | Paste the Sigma rule or the query |
+| [Baselines and anomalies](example-prompts.md#baselines-and-anomalies) | `mgmt-console-api` | |
+| [Dashboards](example-prompts.md#dashboards) | `sdl-dashboard` | Paste the panel JSON you want fixed |
+| [Log parsers](example-prompts.md#log-parsers) | `sdl-log-parser` | Paste the parser and sample lines |
+| [Data Lake files and events](example-prompts.md#data-lake-files-and-events) | `sdl-api` | |
+| [Console API](example-prompts.md#console-api) | `mgmt-console-api` | Add the companion `mgmt-console-api-reference-part-1` |
+| [Workflows](example-prompts.md#workflows) | `hyperautomation` | To use a packaged Slack action, add the companion `hyperautomation-actions-part-2` |
+| [Packaged solutions](example-prompts.md#packaged-solutions) | `sdl-solutions` | |
 
 ---
 
@@ -179,10 +134,7 @@ Examples 1 to 3 only read. Examples 4 to 6 need read-write access.
 
 Pick with @: `powerquery`, then `SentinelOne SecOps`
 
-```text
-Count process creation events by endpoint for the last 24 hours, top 5.
-Show the query and the time range you used.
-```
+Prompt: R5 in [Read checks](validation-prompts.md#read-checks).
 
 The skill writes the query and the connector runs it. You get the query and a table of endpoints, so you can run the same query in the console.
 
@@ -192,11 +144,7 @@ The skill writes the query and the connector runs it. You get the query and a ta
 
 Pick with @: `soc-investigator`, then `SentinelOne SecOps`
 
-```text
-Triage the newest unresolved critical alert. Read its notes and history first.
-Enrich the hashes, IP addresses and domains. Give me a verdict, how confident
-you are, and the evidence for it. Do not change the alert.
-```
+Prompt: the first one in [Investigation](example-prompts.md#investigation).
 
 Expect a verdict first, then the evidence and the next steps. If an analyst has already recorded a verdict on the alert, the answer should take it into account.
 
@@ -206,11 +154,7 @@ Threat intelligence lookups need a VirusTotal or Shodan key on the server. Witho
 
 Pick with @: `threat-hunter`, then `SentinelOne SecOps`
 
-```text
-Hunt for persistence created in the last 7 days: scheduled tasks, services and
-Run keys. For each finding, give me the host, the user, the command line and the
-query that found it. List what you could not cover.
-```
+Prompt: the persistence hunt in [Threat hunting](example-prompts.md#threat-hunting).
 
 A long time range can return large results. If the answer is cut short, ask for one host or a shorter range.
 
@@ -218,37 +162,19 @@ A long time range can return large results. If the answer is cut short, ask for 
 
 Pick with @: `detection-lab`, then `SentinelOne SecOps`
 
-```text
-Create a scheduled PowerQuery detection named "Many failed Windows logons on one
-host" for more than 20 failed Windows logons (event 4625) on one host in 15 minutes.
-Low severity, no response actions. Check the fields and run the query first, then
-create the rule and leave it as a Draft. I approve creating this one rule.
-Read it back and give me its id.
-```
+Prompt: W1 in [Write checks](validation-prompts.md#write-checks). It creates a draft rule, reads it back and deletes it. To keep the rule, leave out the parts about deleting.
 
 If the tool is set to **Always ask**, Gemini asks before it creates the rule. Check the name, the query, the severity and the scope, then choose **Allow once**.
 
-Review the draft in the console before you turn it on. If you do not want to keep it, pick the same skill and connector and send:
-
-```text
-Delete the rule "Many failed Windows logons on one host" with the id you gave me,
-and confirm that it is gone. I approve deleting this one rule.
-```
-
-You can also ask for all of it in one prompt. Here Gemini created a test rule, read it back, deleted it and confirmed that it was gone:
-
 ![Gemini reports that a draft detection rule was created, read back and deleted, with the checks it made](images/gemini/10-write-done.png)
+
+If you keep the rule, review the draft in the console before you turn it on.
 
 ### 5. Create a dashboard
 
 Pick with @: `sdl-dashboard`, then `SentinelOne SecOps`
 
-```text
-Create a dashboard named "Alert overview" for the last 24 hours with two panels:
-total alerts, and alerts by severity. Run both panel queries and validate the
-dashboard first. Then create it and read it back. I approve creating this one
-dashboard.
-```
+Prompt: W3 in [Write checks](validation-prompts.md#write-checks). It also deletes the dashboard. To keep it, leave out the parts about deleting.
 
 When you open the dashboard in the console, set the data selector to **All Data**. Alert panels are empty with the **XDR** selection.
 

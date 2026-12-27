@@ -175,16 +175,13 @@ If a response is missing any of these, push back. The assistant will recheck and
 
 ## 5. Walkthroughs by use case
 
-Each subsection has a sample prompt and what to expect. Run them in your `PrincipalSOCAnalyst` project.
+Each subsection links to a prompt in [Example prompts](./example-prompts.md) and says what to expect. Run them in your `PrincipalSOCAnalyst` project.
 
 ### Ad hoc PowerQuery hunt
 
 Skill: `powerquery`. For a proactive hunt across every source and ATT&CK tactic, use `threat-hunter` ([threat-hunter.md](./threat-hunter.md)).
 
-```text
-Find PowerShell scripts that encoded a Base64 command, group by endpoint,
-and rank by hit count over the last 7 days.
-```
+Prompt: the Base64 PowerShell hunt in [Threat hunting](./example-prompts.md#threat-hunting).
 
 What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `array_agg_distinct`, validated against your sources, run, and the top-N endpoints summarised. You can ask the assistant to turn it into a detection and prove it fires (`detection-lab`, [detection-lab.md](./detection-lab.md)) if it looks useful.
 
@@ -192,10 +189,7 @@ What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `ar
 
 Skills: `mgmt-console-api` (UAM tools) and `soc-investigator`.
 
-```text
-Triage alert ID abc123: get full details, check notes and history, enrich
-any IOCs through threat intelligence, and give me a verdict.
-```
+Prompt: any triage prompt in [Investigation](./example-prompts.md#investigation).
 
 What you'll get: the full alert payload, prior analyst notes, MDR verdict, asset criticality lookup, every external IOC enriched through threat intelligence (the built-in VirusTotal tools, or your provider's MCP), MITRE mapping, and a calibrated verdict. If the verdict is CRITICAL or TRUE POSITIVE, you'll see the threat intel evidence inline.
 
@@ -203,10 +197,7 @@ What you'll get: the full alert payload, prior analyst notes, MDR verdict, asset
 
 Skill: `mgmt-console-api` (the `baseline_anomaly.py` pipeline) plus `powerquery` for the rule body.
 
-```text
-Build a 30-day behavioural baseline for Okta and show me anomalies for today.
-Use day-of-week stratification.
-```
+Prompt: the 30-day Okta baseline in [Baselines and anomalies](./example-prompts.md#baselines-and-anomalies).
 
 What you'll get: schema auto-discovery to pick the right `principal_field` (e.g. `actor.user.email_addr` for Okta) and `action_field`, 30 daily slices run in parallel, a 24-hour live slice, and three anomaly classes returned: matched z-score deviations (spike or drop), silent pairs (active in baseline, zero today), and new-behaviour pairs (active today, no baseline at all).
 
@@ -218,10 +209,7 @@ For a recurring detection, ask the assistant to productionise it as a PowerQuery
 
 Skill: `sdl-dashboard` (plus `sdl-api` for deploy and `powerquery` for panel queries).
 
-```text
-Create a Purple AI usage dashboard showing queries by analyst over time
-and a timeline of usage. Deploy it to /dashboards/purple-ai-usage.
-```
+Prompt: the Purple AI usage dashboard in [Dashboards](./example-prompts.md#dashboards).
 
 What you'll get: dashboard JSON with the right panel types (timeseries, table, single value), every panel query validated against your tenant before deploy, and a confirmation that the dashboard is live in SDL.
 
@@ -229,12 +217,7 @@ What you'll get: dashboard JSON with the right panel types (timeseries, table, s
 
 Skill: `sdl-log-parser` (plus `sdl-api` for end-to-end validation).
 
-```text
-Write an SDL parser for this Palo Alto syslog sample, with OCSF field
-mapping:
-
-  <paste raw log here>
-```
+Prompt: the Palo Alto parser in [Log parsers](./example-prompts.md#log-parsers).
 
 What you'll get: a complete parser definition (`formats`, `patterns`, `lineGroupers`, `rewrites`, `discardAttributes`), OCSF field mapping, deploy to `/logParsers/<name>`, ingest of a test event, and a query confirming the fields appear correctly in SDL.
 
@@ -242,21 +225,13 @@ What you'll get: a complete parser definition (`formats`, `patterns`, `lineGroup
 
 Skill: `hyperautomation`.
 
-```text
-Build a workflow that, when a Ransomware indicator fires, isolates the
-affected endpoint, creates an IOC for the SHA1 hash, and sends a Slack
-notification to #soc-alerts.
-```
+Prompt: the endpoint isolation workflow in [Workflows](./example-prompts.md#workflows).
 
 What you'll get: workflow JSON ready to import. If you ask the assistant to import it, it does so via `ha_import_workflow`. Important note: workflows imported with a service user token are invisible to human users in the console UI. To surface one quickly, ask the assistant to enable then deactivate it; for a permanent fix, use a personal console user token.
 
 ### SOC reporting
 
-```text
-Write a SOC Leader report for this investigation as a Word document:
-executive summary, incident timeline, IOC table with VT verdicts, MITRE
-mapping, root cause, and recommendations.
-```
+Prompt: the SOC Leader report in [Reports](./example-prompts.md#reports).
 
 What you'll get: a structured `.docx` saved to your project folder, ready to share. If you keep a `reports/` subfolder in your project, the assistant saves there by default and the report persists across sessions.
 

@@ -207,18 +207,18 @@ Detail: `threat-hunter/references/continuous-operation.md`.
 - **Unit and pipeline tests** (`python3 -m unittest threat-hunter/tests/test_scripts.py`): the library
   validates, scoring and intel points, CVE ranking and the CVE-by-CVE reads, the schema-cache gate,
   the IOC sweep input, and a full offline pipeline from registry to report annexes. No tenant needed.
-- **Eval suite** (`threat-hunter/evals/evals.json`, graded by `tools/run_evals.py`): eight cases with
+- **Eval suite** (`threat-hunter/evals/evals.json`, graded by the maintainer tool `tools/run_evals.py`, not shipped in this repository): eight cases with
   assertions on what a real run must produce (case files, plans, the IOC sweep targets, the state file,
   calibrated summaries) and must not do (call a hunt hit confirmed, route around read-only mode,
   suppress on its own judgement).
-- **A/B test** (`tools/ab_evals.py`): runs each eval case with the skill (arm A) and without any
+- **A/B test** (maintainer tool `tools/ab_evals.py`, not shipped in this repository): runs each eval case with the skill (arm A) and without any
   skills, or with an older plugin build (arm B), grades both arms with the same assertions and prints
   the pass rate per arm and the difference. It also records whether arm A actually invoked the skill.
   A case where arm B scores as well as arm A is one the skill does not change. It is a live test: it spends model tokens and reads a tenant through a
   read-only s1-secops-mcp, so it runs on demand from a signed-in terminal, not in CI:
 
   ```bash
-  python3 tools/ab_evals.py --skill threat-hunter --mcp-config mcp.json --out ab_runs/ --runs 3 --discard-output
+  python3 tools/ab_evals.py --skill threat-hunter --mcp-config mcp.json --out ab_runs/ --runs 3 --discard-output   # maintainer tool, not in this repository
   ```
 
 - **Live validation**: the pipeline is run read-only against real tenants before a release, and
@@ -308,7 +308,7 @@ It ranks hits; it does not decide what is real.
 - **Read-only gate.** A CI check fails if the skill's instructions lose the read-only mode guidance,
   or if they ever tell the agent to turn on write access itself.
 - **Eval suite.** Eight cases, with assertions on what a run must produce and must never do.
-- **A/B runner.** `tools/ab_evals.py` runs each eval case with and without the skill and grades both
+- **A/B runner.** The maintainer tool `tools/ab_evals.py` (not shipped in this repository) runs each eval case with and without the skill and grades both
   the same way.
 - **Live validation.** Before a release, the pipeline runs read-only against real tenants. Results
   are reported as counts only.

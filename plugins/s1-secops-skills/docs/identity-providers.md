@@ -30,8 +30,9 @@ Then set, next to the tenant, audience, scope and client id settings:
 ```bash
 MCP_ENTRA_REQUIRED_ROLES=MCP.Read
 MCP_ENTRA_WRITE_ROLES=MCP.Write
-S1_READ_ONLY=false
 ```
+
+The server stays read-only. When the read-only sign-in works, turn write on for the write group: see [Write access](remote-security.md#write-access).
 
 In the cloud kits these are `--auth entra` with `--entra-roles MCP.Read --entra-write-roles MCP.Write`. Turn write on with `--read-only false` (AWS and Azure) or `--read-write` (Google Cloud).
 
@@ -60,8 +61,9 @@ MCP_OKTA_REQUIRED_SCOPES=mcp.access
 MCP_OKTA_ALLOWED_CLIENT_IDS=<client id from step 2>
 MCP_OKTA_READ_GROUPS=SecOps MCP Readers
 MCP_OKTA_WRITE_GROUPS=SecOps MCP Writers
-S1_READ_ONLY=false
 ```
+
+The server stays read-only. When the read-only sign-in works, turn write on for the write group: see [Write access](remote-security.md#write-access).
 
 In the cloud kits use `--auth okta` with `--okta-issuer`, `--okta-audience`, `--okta-client-ids`, `--okta-read-groups` and `--okta-write-groups`. Turn write on with `--read-only false` (AWS and Azure) or `--read-write` (Google Cloud).
 

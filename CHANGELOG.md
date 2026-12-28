@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
+
+- `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: STAR rule for SentinelOne EDR process events (T1564.001, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Fixed - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
 
 - `detections/community/linux_selinux_context_change_on_temp_path-latest/`: text only, the query is unchanged. The description no longer says that the Rekoobe report shows these commands, and names relative paths and BusyBox applets as not covered. ATT&CK is now T1222.002 and T1685 (the successor of T1562.001).

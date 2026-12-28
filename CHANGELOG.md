@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: STAR rule for SentinelOne EDR process events (T1059.001, T1564.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Added - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
 
 - `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: STAR rule for SentinelOne EDR process events (T1053.005, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
+
+- `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: STAR rule for SentinelOne EDR process events (T1053.005, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Fixed - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
 
 - `detections/community/linux_shell_vmware_esxi_version_check-latest/`: the shell branch also finds `vmware -v` inside `$(...)`, backticks or quotes, next to a pipe, `&&` or a redirect, and with more than one space. VMware Workstation is named as a false positive.

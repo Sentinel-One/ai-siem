@@ -1,0 +1,19 @@
+metadata_details:
+  purpose: 'Detects two process-creation steps of an AsyncRAT-style installer, as seen when VISI''s sandbox ran an AsyncRAT sample. Branch 1 (logon task) is a schtasks /create with all of the following: - the image is schtasks.exe, or the command line names schtasks (the cmd /c wrapper the RAT uses); - an ONLOGON schedule; - HIGHEST run level; - a task action in a user-writable folder: AppData\Roaming, AppData\Local (including Temp), Users\Public, %APPDATA%, %LOCALAPPDATA%, %TEMP%, %TMP% or %PUBLIC%. Slash and dash options, any case, extra spaces and any option order match. Task and payload names are not used, since builders change them. Branch 2 (relaunch batch) is cmd.exe running a batch file named like Path.GetTempFileName() plus .bat (tmpXXXX.tmp.bat). AsyncRAT writes this file to wait, start the installed copy and delete the original. Not covered: - AsyncRAT''s non-admin install, which writes a Run key (registry events); - tasks created through the Task Scheduler COM or WMI API, or by XML import; - payloads under ProgramData or Program Files; - batch files with other names. Tuning: branch 2 is the noisier one, since some installers also run tmpXXXX.tmp.bat cleanup scripts. Exclude a known installer by its exact ParentImage. This rule fires per event, so grouping alerts by host or time needs a separate correlation or scheduled rule.'
+  mitre_tactic_technique: |
+    TA0002 - Execution
+    TA0003 - Persistence
+    TA0004 - Privilege Escalation
+    T1053.005 - Scheduled Task/Job: Scheduled Task
+    T1059.003 - Command and Scripting Interpreter: Windows Command Shell
+  datasource: SentinelOne EDR
+  search_type: star_rule
+  usecase_plus: 'Converted from the Sigma rule, whose logic is tested against recorded attack and benign data (see the VISI repo). Not yet tested on a SentinelOne tenant. Known false positives: Per-user software installers (for example updaters installed under AppData\Local) that register an at-logon task with highest run level; exclude the vendor''s exact task action path; Installers or uninstallers that run a GetTempFileName cleanup batch (tmpXXXX.tmp.bat) through cmd.exe; exclude by the installer''s exact ParentImage; Analysts or IR scripts whose own command line quotes these schtasks arguments. Source and test data: https://github.com/visiutrgv/visi-detections (sigma/win_asyncrat_style_logon_task_or_temp_batch_relaunch.yml, Sigma id 58561f86-fa17-4cf8-9cd3-43cf1eaa45bf).'
+  severity: High
+  expected_alert_scenario: A process created an at-logon, highest-privilege scheduled task that runs a program from a user's profile, or cmd.exe ran a temp-named relaunch batch, as AsyncRAT does when it installs itself.
+  performance_impact: Low - substring matching and short bounded regexes on the process command line.
+  tags:
+  - windows
+  - visi
+  version: latest
+  author: "Damian Villarreal (VISI)"

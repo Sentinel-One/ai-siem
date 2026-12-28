@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
+
+- `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: STAR rule for SentinelOne EDR process events (T1564.001, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
 ### Added - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
 
 - `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: STAR rule for SentinelOne EDR process events (T1059.001, T1564.003). Converted from a Sigma rule that is tested against recorded attack and benign data.

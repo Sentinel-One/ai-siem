@@ -1,0 +1,18 @@
+metadata_details:
+  purpose: 'Detects attrib.exe setting both the system (+s) and hidden (+h) attributes on a path in a user-writable folder (AppData, Temp, Users\Public, ProgramData, Documents, Downloads, Desktop). The rule also matches cmd.exe when its command line runs attrib (cmd /c or cmd /k), so one action usually gives two matching events: cmd.exe and attrib.exe. The DarkComet sample in VISI''s sandbox ran cmd.exe /k attrib with +s +h on its own dropped executable in the user''s Temp folder, then the same command on the Temp folder itself. Not covered: - a relative target after a change of folder (no user path in the command line); - attrib.exe copied under another name; - attributes set through PowerShell or by the SetFileAttributes API; - +h without +s; - targets outside the listed folders. Paths containing \desktop.ini are filtered, because Explorer folder customization uses them. Tuning: exclude a known installer by its exact command line or parent image, never by a user-writable folder. The rule fires per event; counting hits needs a scheduled or correlation rule.'
+  mitre_tactic_technique: |
+    TA0005 - Stealth
+    T1564.001 - Hide Artifacts: Hidden Files and Directories
+    TA0002 - Execution
+    T1059.003 - Command and Scripting Interpreter: Windows Command Shell
+  datasource: SentinelOne EDR
+  search_type: star_rule
+  usecase_plus: 'Converted from the Sigma rule, whose logic is tested against recorded attack and benign data (see the VISI repo). Not yet tested on a SentinelOne tenant. Known false positives: Installers or updaters that hide their own state folder under ProgramData or AppData with attrib +s +h; exclude the exact command line or parent image; Admin scripts that hide a marker file in a user profile; A cmd.exe line that only mentions attrib +s +h with a user path as text (for example cmd /c echo). Source and test data: https://github.com/visiutrgv/visi-detections (sigma/win_attrib_system_hidden_on_user_writable_path.yml, Sigma id ddc8d9f9-5469-4f91-a011-e2b175150efe).'
+  severity: Medium
+  expected_alert_scenario: A process marked a file or folder in a user-writable location as both system and hidden with attrib, as DarkComet does to hide its dropped copy and the Temp folder.
+  performance_impact: Low - substring matching on the process command line.
+  tags:
+  - windows
+  - visi
+  version: latest
+  author: "Damian Villarreal (VISI)"

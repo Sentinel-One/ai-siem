@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
+
+- `detections/community/linux_shell_vmware_esxi_version_check-latest/`: the shell branch also finds `vmware -v` inside `$(...)`, backticks or quotes, next to a pipe, `&&` or a redirect, and with more than one space. VMware Workstation is named as a false positive.
+
 ### Fixed - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
 
 - `detections/community/linux_selinux_context_change_on_temp_path-latest/`: text only, the query is unchanged. The description no longer says that the Rekoobe report shows these commands, and names relative paths and BusyBox applets as not covered. ATT&CK is now T1222.002 and T1685 (the successor of T1562.001).

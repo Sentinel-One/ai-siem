@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed - community detection: Potential System and Hidden Attributes Set by Attrib in User-Writable Folder
+### Fixed - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
 
 - `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: the listed folders, such as `C:\Windows\Temp`, now match as targets themselves, quoted or not, and so do paths with forward slashes. The `desktop.ini` filter only leaves out a target with exactly that name, so `desktop.ini.exe` matches. Relative targets are described under what is not covered. The testing note describes the maintainer's lab run.
 
-### Fixed - community detection: Potential Hidden PowerShell Execution With Script From Standard Input
+### Fixed - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
 
-- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes or two dashes, and shortened or numeric values for a hidden window now match. `-Command - foo` no longer matches, because PowerShell refuses other arguments after `-Command -`. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes or two dashes, and shortened or numeric values for a hidden window now match. `-Command - foo` no longer matches, because PowerShell refuses other arguments after `-Command -`. `-wd` and `-wo`, which set the working directory, no longer count as the window style. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
 
-### Fixed - community detection: AsyncRAT-Style Logon Task to AppData, Temp or Public Folder, or Temp Batch Relaunch
+### Fixed - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
 
 - `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: quoted options and values (`/sc "onlogon"`) and a colon before the value (`/sc:onlogon`) now match. The en dash, em dash and horizontal bar before `create` are gone, because `schtasks` refuses them. The description names more of what is not covered, and the testing note describes the maintainer's lab run.
 

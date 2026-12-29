@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes, and shortened or numeric values for a hidden window now match. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
+
 ### Fixed - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
 
 - `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: quoted options and values (`/sc "onlogon"`) and a colon before the value (`/sc:onlogon`) now match. The testing note describes the maintainer's lab run.

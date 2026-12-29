@@ -11,9 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: the listed folders, such as `C:\Windows\Temp`, now match as targets themselves, quoted or not. Relative targets and forward slashes are described under what is not covered. The testing note describes the maintainer's lab run.
 
-### Fixed - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+### Fixed - community detection: Potential Hidden PowerShell Execution With Script From Standard Input
 
-- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes, and shortened or numeric values for a hidden window now match. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes or two dashes, and shortened or numeric values for a hidden window now match. `-Command - foo` no longer matches, because PowerShell refuses other arguments after `-Command -`. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
 
 ### Fixed - community detection: AsyncRAT-Style Logon Task to AppData, Temp or Public Folder, or Temp Batch Relaunch
 

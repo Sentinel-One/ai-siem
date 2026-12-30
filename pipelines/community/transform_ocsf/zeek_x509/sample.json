@@ -1,0 +1,21 @@
+{
+  "ts": 1796126402.885120,
+  "fingerprint": "3b9c8a1f2e4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b",
+  "id": "F3dE5fG7hI9jK1lM3n",
+  "certificate.version": 3,
+  "certificate.serial": "04A1B2C3D4E5F60718293A4B5C6D7E8F",
+  "certificate.subject": "CN=www.example.com",
+  "certificate.issuer": "CN=Example Intermediate CA,O=Example Org,C=US",
+  "certificate.not_valid_before": 1780000000.0,
+  "certificate.not_valid_after": 1811536000.0,
+  "certificate.key_alg": "id-ecPublicKey",
+  "certificate.sig_alg": "ecdsa-with-SHA256",
+  "certificate.key_type": "ec",
+  "certificate.key_length": 256,
+  "certificate.curve": "prime256v1",
+  "san.dns": ["www.example.com", "example.com"],
+  "san.ip": ["203.0.113.80"],
+  "basic_constraints.ca": false,
+  "host_cert": true,
+  "client_cert": false
+}

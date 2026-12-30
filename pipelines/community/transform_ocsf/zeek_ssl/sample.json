@@ -1,0 +1,23 @@
+{
+  "ts": 1796126402.881045,
+  "uid": "CkV3pQ2b9WzE4n7Xa1",
+  "id.orig_h": "192.0.2.10",
+  "id.orig_p": 49200,
+  "id.resp_h": "203.0.113.80",
+  "id.resp_p": 443,
+  "version": "TLSv13",
+  "cipher": "TLS_AES_256_GCM_SHA384",
+  "curve": "x25519",
+  "server_name": "www.example.com",
+  "resumed": false,
+  "established": true,
+  "ssl_history": "CsxknG",
+  "cert_chain_fps": ["3b9c8a1f2e4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b"],
+  "cert_chain_fuids": ["F3dE5fG7hI9jK1lM3n"],
+  "next_protocol": "h2",
+  "validation_status": "ok",
+  "sni_matches_cert": true,
+  "ja3": "7719069a3b2c4d5e6f7a8b9c0d1e2f3a",
+  "ja3s": "eb1d94daa7e0344597e756a1fb6e7054",
+  "ja4": "t13d1516h2_8daaf6152771_e5627efa2ab1"
+}

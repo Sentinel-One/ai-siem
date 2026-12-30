@@ -1,0 +1,32 @@
+grade:
+  letter: A
+  score: 91
+  verdict: signed_off
+  required_field_coverage_pct: 100.0
+  source_field_coverage_pct: 100
+  tested_with_realistic_event: true
+  validated_at: '2026-12-30'
+metadata_details:
+  vendor: zeek
+  product: http
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek http.log JSON (open-source Zeek or Corelight). Maps each request/response to HTTP Activity (class_uid=4002), splitting uri into path and query_string and keeping multi-file arrays (orig_fuids/resp_fuids, filenames, mime types) and header-name proxied values honestly under unmapped."
+  datasource_vendor: zeek
+  dataSource: "Zeek http.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126401.248912,\n  \"uid\": \"C4mX9pL2vR8qK1tN5b\",\n  \"id.orig_h\": \"192.0.2.10\",\n  \"id.orig_p\": 51422,\n  \"id.resp_h\": \"203.0.113.80\",\n  \"id.resp_p\": 80,\n  \"trans_depth\": 1,\n  \"method\": \"GET\",\n  \"host\": \"www.example.com\",\n  \"uri\": \"/docs/index.html?lang=en\",\n  \"referrer\": \"http://example.org/\",\n  \"version\": \"1.1\",\n  \"user_agent\": \"curl/8.7.1\",\n  \"request_body_len\": 0,\n  \"response_body_len\": 4120,\n  \"status_code\": 200,\n  \"status_msg\": \"OK\",\n  \"tags\": [],\n  \"proxied\": [\"X-FORWARDED-FOR\"],\n  \"orig_fuids\": [],\n  \"resp_fuids\": [\"F7hK2mN9pQ4rS6tU8v\"],\n  \"resp_filenames\": [\"index.html\"],\n  \"resp_mime_types\": [\"text/html\"]\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and small header/address lists.
+  ocsf_mapping:
+    class_uid: 4002
+    class_name: HTTP Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, http, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

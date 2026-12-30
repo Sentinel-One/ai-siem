@@ -1,0 +1,32 @@
+grade:
+  letter: D
+  score: 66
+  verdict: analyzer_limit
+  required_field_coverage_pct: 0
+  source_field_coverage_pct: 100
+  tested_with_realistic_event: true
+  validated_at: '2026-12-30'
+metadata_details:
+  vendor: zeek
+  product: rdp
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek rdp.log JSON (open-source Zeek or Corelight). Maps each RDP session to RDP Activity (class_uid=4005, activity_id=6 Traffic) with identifier_cookie, protocol_ver, remote_display dimensions, client hostname/agent, and TLS metadata when security_protocol indicates SSL/TLS/HYBRID."
+  datasource_vendor: zeek
+  dataSource: "Zeek rdp.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126404.119004,\n  \"uid\": \"C9yQ5rS8nL3oW0xA2g\",\n  \"id.orig_h\": \"192.0.2.30\",\n  \"id.orig_p\": 55901,\n  \"id.resp_h\": \"198.51.100.39\",\n  \"id.resp_p\": 3389,\n  \"cookie\": \"jdoe\",\n  \"result\": \"encrypted\",\n  \"security_protocol\": \"HYBRID\",\n  \"client_name\": \"WORKSTATION-01\",\n  \"client_build\": \"Windows 10.0.22631\",\n  \"client_dig_product_id\": \"00330-80000-00000-AA001\",\n  \"desktop_width\": 1920,\n  \"desktop_height\": 1080,\n  \"requested_color_depth\": \"32bit\",\n  \"keyboard_layout\": \"en-US\",\n  \"encryption_method\": \"RC4_128BIT\",\n  \"encryption_level\": \"HIGH\",\n  \"cert_type\": \"RSA\",\n  \"cert_count\": 1,\n  \"cert_permanent\": true,\n  \"client_channels\": [\"rdpdr\", \"rdpsnd\", \"cliprdr\"]\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and small header/address lists.
+  ocsf_mapping:
+    class_uid: 4005
+    class_name: RDP Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, rdp, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

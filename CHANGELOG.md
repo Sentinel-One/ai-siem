@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - community OCSF transforms for Zeek HTTP, SSL, X.509, SSH, RDP and SMTP
+
+- pipelines/community/transform_ocsf: `zeek_http` (HTTP Activity 4002), `zeek_ssl` (Network Activity 4001), `zeek_x509` (Network Activity 4001, activity 99), `zeek_ssh` (SSH Activity 4007), `zeek_rdp` (RDP Activity 4005) and `zeek_smtp` (Email Activity 4009) Lua serializers, OCSF 1.3.0, with `grade` blocks from the unmodified Purple-Pipeline-Parser-Eater harness (no parser config; Orion review not run) and their rows in `GRADES.md`. Classes 4005, 4007 and 4009 are not yet in PPPE's built-in `OCSFSchemaRegistry` (`analyzer_limit`), so all six were also checked against `schema.ocsf.io/api/1.3.0` on Lua 5.1, 5.4 and LuaJIT 2.1.
+
 ### Added - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
 
 - `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: STAR rule for SentinelOne EDR process events (T1564.001, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.

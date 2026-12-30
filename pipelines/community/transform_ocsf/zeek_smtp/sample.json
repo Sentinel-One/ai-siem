@@ -1,0 +1,22 @@
+{
+  "ts": 1796126405.730118,
+  "uid": "C1zR6sT9oM4pX1yB3h",
+  "id.orig_h": "192.0.2.40",
+  "id.orig_p": 58210,
+  "id.resp_h": "203.0.113.25",
+  "id.resp_p": 25,
+  "trans_depth": 1,
+  "helo": "mail.example.org",
+  "mailfrom": "sender@example.org",
+  "rcptto": ["alice@example.com"],
+  "date": "Tue, 01 Dec 2026 12:00:05 +0000",
+  "from": "Sender Name <sender@example.org>",
+  "to": ["Alice Example <alice@example.com>"],
+  "msg_id": "<msg-20261201-0001@example.org>",
+  "subject": "Quarterly report",
+  "last_reply": "250 2.0.0 Ok: queued as 1A2B3C4D",
+  "path": ["203.0.113.25", "192.0.2.40"],
+  "tls": true,
+  "is_webmail": false,
+  "fuids": ["F9kL3mN6pQ8rS2tU4v"]
+}

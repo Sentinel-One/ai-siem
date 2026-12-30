@@ -1,0 +1,32 @@
+grade:
+  letter: D
+  score: 66
+  verdict: analyzer_limit
+  required_field_coverage_pct: 0
+  source_field_coverage_pct: 100
+  tested_with_realistic_event: true
+  validated_at: '2026-12-30'
+metadata_details:
+  vendor: zeek
+  product: ssh
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek ssh.log JSON (open-source Zeek or Corelight). Maps each session to SSH Activity (class_uid=4007) with activity from auth_success (Open/Fail/Traffic), client/server HASSH MD5 fingerprints, client/server agents, and remote_location. Negotiated algorithms remain in unmapped."
+  datasource_vendor: zeek
+  dataSource: "Zeek ssh.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126403.504219,\n  \"uid\": \"C8xP4qR7mK2nV9wZ1f\",\n  \"id.orig_h\": \"192.0.2.25\",\n  \"id.orig_p\": 54812,\n  \"id.resp_h\": \"198.51.100.22\",\n  \"id.resp_p\": 22,\n  \"version\": 2,\n  \"auth_success\": true,\n  \"auth_attempts\": 1,\n  \"direction\": \"INBOUND\",\n  \"client\": \"SSH-2.0-OpenSSH_9.6p1\",\n  \"server\": \"SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\",\n  \"cipher_alg\": \"chacha20-poly1305@openssh.com\",\n  \"mac_alg\": \"umac-64-etm@openssh.com\",\n  \"compression_alg\": \"none\",\n  \"kex_alg\": \"curve25519-sha256\",\n  \"host_key_alg\": \"ssh-ed25519\",\n  \"host_key\": \"a1:b2:c3:d4:e5:f6:07:18:29:3a:4b:5c:6d:7e:8f:90\",\n  \"hassh\": \"ec7378c1a92f5a8dde7e8b7a1ddf33d1\",\n  \"hasshServer\": \"b12d2871a1189eff20364cf5333619ee\",\n  \"hasshVersion\": \"1.1\",\n  \"remote_location.country_code\": \"US\",\n  \"remote_location.region\": \"VA\",\n  \"remote_location.city\": \"Ashburn\",\n  \"remote_location.latitude\": 39.0438,\n  \"remote_location.longitude\": -77.4874\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and small header/address lists.
+  ocsf_mapping:
+    class_uid: 4007
+    class_name: SSH Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, ssh, hassh, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

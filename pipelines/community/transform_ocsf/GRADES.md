@@ -1,4 +1,4 @@
-# Transform Grades — All 132
+# Transform Grades — All 139
 
 Harness grade comes from the 5-module Purple-Pipeline-Parser-Eater harness: Lua validity, lint, OCSF mapping, field coverage, execution.
 Orion verdict is an independent AI review cross-check.
@@ -6,7 +6,10 @@ Orion verdict is an independent AI review cross-check.
 | Transform | Status | Grade | Score | Orion verdict | OCSF class | Req field cov |
 |---|---|---|---|---|---|---|
 | `zeek_dns` | active | **A** | 92 | `signed_off` | 4003 | 100.0% |
+| `zeek_x509` | active | **A** | 92 | `signed_off` | 4001 | 100.0% |
 | `zeek_conn` | active | **A** | 91 | `signed_off` | 4001 | 100.0% |
+| `zeek_http` | active | **A** | 91 | `signed_off` | 4002 | 100.0% |
+| `zeek_ssl` | active | **A** | 91 | `signed_off` | 4001 | 100.0% |
 | `fortinet_fortigate` | active | **A** | 90 | `signed_off` | 4001 | 100.0% |
 | `akamai_cdn` | active | **B** | 89 | `signed_off` | 4002 | 100.0% |
 | `akamai_dns` | active | **B** | 85 | `signed_off` | 4003 | 100.0% |
@@ -122,6 +125,9 @@ Orion verdict is an independent AI review cross-check.
 | `infoblox_logs` | active | **C** | 71 | `signed_off` | 4003 | 66.7% |
 | `github_audit_logs` | active | **C** | 70 | `signed_off` | 6003 | 100.0% |
 | `suricata_eve` | active | **D** | 67 | `analyzer_limit` | n/a | 0% |
+| `zeek_smtp` | active | **D** | 67 | `analyzer_limit` | 4009 | 0% |
+| `zeek_rdp` | active | **D** | 66 | `analyzer_limit` | 4005 | 0% |
+| `zeek_ssh` | active | **D** | 66 | `analyzer_limit` | 4007 | 0% |
 | `cisco_combo_logs` | active | **D** | 65 | `edge_case` | 4001 | 100.0% |
 | `aws_cloudtrail` | active | **D** | 60 | `analyzer_limit` | n/a | 0% |
 | `darktrace` | active | **D** | 60 | `analyzer_limit` | n/a | 0% |

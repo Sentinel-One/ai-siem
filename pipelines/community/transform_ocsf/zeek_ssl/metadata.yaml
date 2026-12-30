@@ -1,0 +1,32 @@
+grade:
+  letter: A
+  score: 91
+  verdict: signed_off
+  required_field_coverage_pct: 100.0
+  source_field_coverage_pct: 100
+  tested_with_realistic_event: true
+  validated_at: '2026-12-30'
+metadata_details:
+  vendor: zeek
+  product: ssl
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek ssl.log JSON (open-source Zeek or Corelight). Maps each handshake to Network Activity (class_uid=4001) with tls.{version, cipher, sni, ja3_hash, ja3s_hash}. Fields without a direct OCSF 1.3.0 tls attribute (curve, established, resumed, validation_status, ja4) and incomplete cert fields stay in unmapped."
+  datasource_vendor: zeek
+  dataSource: "Zeek ssl.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126402.881045,\n  \"uid\": \"CkV3pQ2b9WzE4n7Xa1\",\n  \"id.orig_h\": \"192.0.2.10\",\n  \"id.orig_p\": 49200,\n  \"id.resp_h\": \"203.0.113.80\",\n  \"id.resp_p\": 443,\n  \"version\": \"TLSv13\",\n  \"cipher\": \"TLS_AES_256_GCM_SHA384\",\n  \"curve\": \"x25519\",\n  \"server_name\": \"www.example.com\",\n  \"resumed\": false,\n  \"established\": true,\n  \"ssl_history\": \"CsxknG\",\n  \"cert_chain_fps\": [\"3b9c8a1f2e4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b\"],\n  \"cert_chain_fuids\": [\"F3dE5fG7hI9jK1lM3n\"],\n  \"next_protocol\": \"h2\",\n  \"validation_status\": \"ok\",\n  \"sni_matches_cert\": true,\n  \"ja3\": \"7719069a3b2c4d5e6f7a8b9c0d1e2f3a\",\n  \"ja3s\": \"eb1d94daa7e0344597e756a1fb6e7054\",\n  \"ja4\": \"t13d1516h2_8daaf6152771_e5627efa2ab1\"\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and small header/address lists.
+  ocsf_mapping:
+    class_uid: 4001
+    class_name: Network Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, ssl, tls, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

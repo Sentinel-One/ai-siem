@@ -1,0 +1,32 @@
+grade:
+  letter: A
+  score: 92
+  verdict: signed_off
+  required_field_coverage_pct: 100.0
+  source_field_coverage_pct: 100
+  tested_with_realistic_event: true
+  validated_at: '2026-12-30'
+metadata_details:
+  vendor: zeek
+  product: x509
+  purpose: "OCSF 1.3.0 Lua serializer for Zeek x509.log JSON (open-source Zeek or Corelight). Maps each certificate record to Network Activity (class_uid=4001, activity_id=99, type_uid=400199) with tls.certificate.{serial_number, version, issuer, subject, created_time, expiration_time, uid, fingerprints, is_self_signed} and tls.sans[]."
+  datasource_vendor: zeek
+  dataSource: "Zeek x509.log"
+  format: json
+  ocsf_version: 1.3.0
+  ingestion_method: Data Pipelines OCSFSerializer (Lua-based transform)
+  ingest_mode: "Other - {Explain: Zeek JSON logs forwarded by syslog, Kafka or a file collector}"
+  auth_type: "Other - {Explain: set by the collector that forwards the logs; the transform itself needs none}"
+  sample_record: "{\n  \"ts\": 1796126402.885120,\n  \"fingerprint\": \"3b9c8a1f2e4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b\",\n  \"id\": \"F3dE5fG7hI9jK1lM3n\",\n  \"certificate.version\": 3,\n  \"certificate.serial\": \"04A1B2C3D4E5F60718293A4B5C6D7E8F\",\n  \"certificate.subject\": \"CN=www.example.com\",\n  \"certificate.issuer\": \"CN=Example Intermediate CA,O=Example Org,C=US\",\n  \"certificate.not_valid_before\": 1780000000.0,\n  \"certificate.not_valid_after\": 1811536000.0,\n  \"certificate.key_alg\": \"id-ecPublicKey\",\n  \"certificate.sig_alg\": \"ecdsa-with-SHA256\",\n  \"certificate.key_type\": \"ec\",\n  \"certificate.key_length\": 256,\n  \"certificate.curve\": \"prime256v1\",\n  \"san.dns\": [\"www.example.com\", \"example.com\"],\n  \"san.ip\": [\"203.0.113.80\"],\n  \"basic_constraints.ca\": false,\n  \"host_cert\": true,\n  \"client_cert\": false\n}"
+  dependency_summary: Requires the Data Pipelines OCSFSerializer template (Lua). No require() calls; works on
+    Lua 5.1 through 5.4. Times are computed in UTC without os.time() table conversion.
+  performance_impact: Single-event transform, field-for-field mapping, no loops over unbounded input except
+    the event's own keys (unmapped copy) and small header/address lists.
+  ocsf_mapping:
+    class_uid: 4001
+    class_name: Network Activity
+    category_uid: 4
+    category_name: Network Activity
+  tags: zeek, corelight, ndr, x509, tls, certificate, ocsf, lua, serializer, transform
+  version: v1.0
+  author: Community

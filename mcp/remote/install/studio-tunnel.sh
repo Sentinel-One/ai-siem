@@ -95,6 +95,15 @@ stop_host() {
   rm -f "$PID_FILE"
 }
 
+# devtunnel host ended on its own, for example because the tunnel belongs to another account.
+host_stopped() {
+  tail -20 "$LOG_FILE" >&2; rm -f "$PID_FILE"
+  echo "devtunnel host stopped; its log is above. If you signed in to dev tunnels with a different account," >&2
+  echo "this tunnel belongs to the old one: sign in with that account again, or run $SELF delete" >&2
+  echo "and then $SELF up for a new tunnel (the server URL changes)." >&2
+  exit 1
+}
+
 case "$CMD" in
   up)
     need_install; need_devtunnel
@@ -111,12 +120,15 @@ case "$CMD" in
     stop_host
     umask 077
     nohup devtunnel host "$id" > "$LOG_FILE" 2>&1 &
-    echo $! > "$PID_FILE"
+    host_pid=$!
+    echo "$host_pid" > "$PID_FILE"
     url=""
     for _ in $(seq 1 30); do
       url="$(port_url "$id" "$port")"; [ -n "$url" ] && break
+      kill -0 "$host_pid" 2>/dev/null || break
       sleep 2
     done
+    kill -0 "$host_pid" 2>/dev/null || host_stopped
     [ -n "$url" ] || { tail -20 "$LOG_FILE" >&2; echo "Could not read the tunnel URL (devtunnel show $id)." >&2; exit 1; }
 
     # Restart the server so it accepts requests addressed to the tunnel host.
@@ -125,6 +137,7 @@ case "$CMD" in
     fi
     ok=0
     for _ in $(seq 1 30); do
+      kill -0 "$host_pid" 2>/dev/null || host_stopped
       if [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz")" = 200 ]; then ok=1; break; fi
       sleep 2
     done
@@ -167,9 +180,14 @@ EOF
   delete)
     stop_host
     id="$(saved "$TUNNEL_STATE" id)"
-    if [ -n "$id" ]; then devtunnel delete "$id" -f >/dev/null 2>&1 || true; rm -f "$TUNNEL_STATE"; fi
+    done_msg="Deleted the tunnel."
+    if [ -n "$id" ]; then
+      devtunnel delete "$id" -f >/dev/null 2>&1 \
+        || done_msg="devtunnel could not delete tunnel $id, so it stays until it expires. This computer no longer uses it."
+      rm -f "$TUNNEL_STATE"
+    fi
     if [ -n "$(saved "$STATE" public_url)" ]; then "$SCRIPT_DIR/install.sh" --no-public-url; fi
-    say "Deleted the tunnel. The server is local only again."
+    say "$done_msg The server is local only again."
     ;;
   status)
     id="$(saved "$TUNNEL_STATE" id)"

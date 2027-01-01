@@ -36,7 +36,7 @@ s1-secops-mcp setup      # S1_CONSOLE_URL, S1_CONSOLE_API_TOKEN, ... prompted wi
 s1-secops-mcp status     # shows the source of each value, masked
 ```
 
-Use a **Console User (personal) API token**, not a Service User token. Workflows imported with a Service User token are owned by that service account and invisible to human users in the console UI. If you also keep a service-user token, store the personal one under its own profile (`s1-secops-mcp setup --profile personal`) and start the MCP server with `S1_PROFILE=personal` for Hyperautomation work.
+Prefer a **Console User (personal) API token**. A Service User token also works, but the workflow is owned by that service account and people cannot see it in the console UI until it is published. If you also keep a service-user token, store the personal one under its own profile (`s1-secops-mcp setup --profile personal`) and start the MCP server with `S1_PROFILE=personal` for Hyperautomation work.
 
 ## Usage
 

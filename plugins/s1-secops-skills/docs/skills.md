@@ -119,7 +119,7 @@ Full field reference: `mgmt-console-api/SKILL.md`
 - Action types: HTTP request, S1 isolate/remediate, send email, Slack/Teams, condition branch, loop, wait
 - Workflow import via `ha_import_workflow` (requires `Hyper Automate.write` permission)
 
-**Token note:** Workflows imported with a service user token are invisible to human users in the console UI. Use a personal console user token if the workflow needs to be visible and editable in the UI; store it under its own keychain profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal`. `ha_export_workflow` takes `outputFile` to save the ZIP.
+**Token note:** Workflows imported with a service user token are hidden from people in the console UI until they are published. Use a personal console user token to see the workflow straight after the import; store it under its own keychain profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal`. `ha_export_workflow` takes `outputFile` to save the ZIP.
 
 ---
 

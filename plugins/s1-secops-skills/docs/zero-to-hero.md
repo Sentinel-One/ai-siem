@@ -227,7 +227,7 @@ Skill: `hyperautomation`.
 
 Prompt: the endpoint isolation workflow in [Workflows](./example-prompts.md#workflows).
 
-What you'll get: workflow JSON ready to import. If you ask the assistant to import it, it does so via `ha_import_workflow`. Important note: workflows imported with a service user token are invisible to human users in the console UI. To surface one quickly, ask the assistant to enable then deactivate it; for a permanent fix, use a personal console user token.
+What you'll get: workflow JSON ready to import. If you ask the assistant to import it, it does so via `ha_import_workflow`. Important note: workflows imported with a service user token are hidden from people in the console UI until they are published. Ask the assistant to publish the workflow after the import, or use a personal console user token.
 
 ### SOC reporting
 
@@ -263,9 +263,9 @@ Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/).
 
 ### "I imported a workflow but I can't see it in the console UI"
 
-Workflows imported with a service user token are invisible to human users. Two ways to fix it:
+Workflows imported with a service user token are hidden from people until they are published. Two ways to fix it:
 
-- **Quickest, no token change:** ask the assistant to enable the workflow and then deactivate it. That toggle surfaces it in the console UI without touching your config.
+- **Quickest, no token change:** ask the assistant to publish the workflow. It then shows in the console UI as a shared draft that is not running.
 - **Permanent:** generate a personal console user token, store it under its own keychain profile (`s1-secops-mcp setup --profile personal`), run the server with `S1_PROFILE=personal`, and re-import.
 
 ### "The assistant said something I don't believe"

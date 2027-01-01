@@ -232,15 +232,16 @@ ask the user to run `s1-secops-mcp setup` on their machine (prompts without echo
 `s1-secops-mcp status` to confirm. Host-only Python scripts (a local shell) read
 the same environment variables or keychain entries.
 
-Because imports should use a personal Console User API token (see below), a user who also
+A personal Console User API token is preferred for imports (see below). A user who also
 keeps a service-user token can store the personal one under its own profile
 (`s1-secops-mcp setup --profile personal`) and run the MCP server with `S1_PROFILE=personal`
 for Hyperautomation work.
 
 Once resolved, validate them using the two-step test in `references/api-integration.md`
 (system health check + token permission check). Only proceed with import/trigger/activate
-after both checks pass. Always use a personal Console User API token, not a Service User
-token; see `references/api-integration.md` for the reason.
+after both checks pass. Prefer a personal Console User API token. A Service User token also
+works: tell the user that the workflow stays hidden from people in the console until it is
+published (Step 6), and do not refuse the import because of the token type.
 
 ### Step 6: Publish so the requester can see it (REQUIRED after any API import)
 
@@ -417,8 +418,8 @@ Use this when the workflow contains integration-backed actions:
   ✅ Real fields are `identifier` / `time_value`.
 - ❌ Hard-coding site IDs in TI IOC creates: breaks on tenant transfer.
   ✅ Pull from a Variable, Manual Trigger param, or `singularity-response-trigger.data.scopeId`.
-- ❌ Importing with a Service User token: workflows become invisible to humans in the UI.
-  ✅ Always use a personal Console User API token for `S1_CONSOLE_API_TOKEN`.
+- ❌ Importing with a Service User token and not publishing: people cannot see the workflow in the UI.
+  ✅ Prefer a personal Console User API token for `S1_CONSOLE_API_TOKEN`, or publish the workflow after the import (Step 6).
 - ❌ Running an SDL PowerQuery (LRQ / `datasource` / `savelookup`) from an HTTP action bound to the **"SentinelOne"** mgmt connection. That connection signs as `Authorization: ApiToken`, but the SDL query endpoints (`POST /sdl/v2/api/queries` and `POST {sdl-host}/api/powerQuery`) require `Bearer`, so the action returns `HTTP 500 "Header must start with Bearer"`.
   ✅ Bind the **"SentinelOne SDL"** connection (Bearer by default) on the HTTP action. Notes: the ApiToken-only `/web/api/v2.1/dv/events/pq` cannot run the `datasource` command (returns 400) and is just an async wrapper over LRQ, so it is not usable for asset/inventory refresh; `/api/powerQuery` on the SDL host is synchronous (one call completes a `savelookup`) while `/sdl/v2/api/queries` is async.
 - ❌ Ingesting OCSF / structured events into AI SIEM via HEC (`/services/collector/event?isParsed=true`) without SentinelOne source-attribution fields. OCSF omits them, so events land with a null source (no attribution, degraded console rendering, and `dataSource.name`-based filters/detections miss).

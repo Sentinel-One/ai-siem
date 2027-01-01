@@ -191,7 +191,7 @@ Copilot Studio loads a skill when a request matches it, reads the reference file
 
    ![The Skills menu](images/copilot-studio/06-skill-menu.png)
 
-2. Pick one zip from `studio/skills/`, then choose **Add to agent**. Wait until the skill appears under **Skills**: each upload takes between 30 seconds and about 2 minutes.
+2. Pick one zip from `studio/skills/`. If the dialog shows **Add to agent**, choose it. Otherwise the skill is added as soon as you pick the file. Wait until the skill appears under **Skills**: each upload takes between 30 seconds and about 2 minutes.
 
    ![The Upload a skill dialog](images/copilot-studio/07-upload-skill.png)
 
@@ -210,7 +210,7 @@ Copilot Studio loads a skill when a request matches it, reads the reference file
 | `sdl-log-parser` | Data Lake log parsers |
 | `sdl-solutions` | Packaged Data Lake solutions, such as onboarding a data source end to end |
 
-A skill name must be unique in the agent, so uploading a skill that is already there is refused. To update a skill, select it, then choose **...** and **Replace** in its panel and pick the new zip.
+A skill name must be unique in the agent, so uploading a skill that is already there is refused. To update a skill, select it, then choose **...** and **Replace** in its panel and pick the new zip. If it says "The skill changed after it was opened", close and reopen the skill and try again. If it still fails, upload the zips to a new agent.
 
 ![Replacing a skill with a new zip](images/copilot-studio/16-skill-replace.png)
 

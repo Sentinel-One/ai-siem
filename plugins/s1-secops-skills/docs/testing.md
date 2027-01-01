@@ -175,7 +175,7 @@ Two paths share the ingest host and take different credentials.
 - **Delete** is the REST `DELETE` above.
 - `nextCursor` returns literal string `"null"` (truthy in Python); loop by skip/limit, not cursor
 - With large workflow counts, sort by `updated_at desc` and scan the top 20 to find a freshly imported workflow
-- Workflows imported with a service user token are not visible to human users in the console UI
+- Workflows imported with a service user token are hidden from people in the console UI until they are published
 
 ### UAM GraphQL (`/unifiedalerts/graphql`)
 

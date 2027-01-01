@@ -288,10 +288,10 @@ The S1 API has two token types and they are not interchangeable for all operatio
 
 | Token type | Created via | Visible in UI | Notes |
 |---|---|---|---|
-| Service User token | Settings → Users → Service Users | No: workflows/rules created with this token are invisible to human users in the UI | Use for programmatic API access |
-| Personal Console User token | Settings → Users → My User → API Token | Yes: objects created are visible and attributed to the user | Required for Hyperautomation workflows to appear in the UI |
+| Service User token | Settings → Users → Service Users | Workflows imported with this token are owned by the service user and hidden from people until they are published | Use for programmatic API access |
+| Personal Console User token | Settings → Users → My User → API Token | Yes: objects created are visible and attributed to the user | Preferred for Hyperautomation imports |
 
-For most skills a service user token is correct. If you need Hyperautomation workflows to be visible and editable in the console UI, store a personal console user token under its own profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal` for that work.
+For most skills a service user token is correct. Hyperautomation workflows imported with it also work, as long as they are published afterwards. To have them visible to you straight after the import, store a personal console user token under its own profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal` for that work.
 
 **Multi-account tokens:** some endpoints reject a token whose user spans several accounts with `HTTP 403 code 4030010` ("This page doesn't support multi-scopes users yet"), including IOC writes on `/threat-intelligence/iocs`. Use a console API token minted at a single account or site; store it in its own keychain profile (`s1-secops-mcp setup --profile <name>`) and run a second MCP entry with `S1_PROFILE=<name>` (or make that token your default). The `s1_api_*` tools add this hint to the error when they see code 4030010.
 

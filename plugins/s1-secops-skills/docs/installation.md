@@ -415,6 +415,8 @@ Full guides: [Gemini web app](gemini.md) for the setup, and the [Gemini user gui
 1. **MCP server.** Add the remote edition to `.gemini/settings.json` in your project folder, and sign in with Okta from `/mcp auth s1-secops`.
 2. **Skills.** Install the ten skill folders with `gemini skills install <path to the skill folder>`.
 
+A free Gemini API key allows a limited number of input tokens a minute, and every request carries the definitions of all the server's tools. If you see `Quota exceeded ... input_token_count`, use a paid key, or list only the tools you need in `includeTools` under the server entry in `settings.json`.
+
 Settings, steps and screenshots: [Gemini CLI with Okta sign-in](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick).
 
 ---

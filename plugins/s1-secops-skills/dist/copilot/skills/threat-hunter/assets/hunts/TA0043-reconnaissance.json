@@ -1,0 +1,1353 @@
+{
+  "tactic": "TA0043",
+  "hunts": [
+    {
+      "id": "recon_inbound_port_scan",
+      "title": "Inbound port scan from one source",
+      "tactic": "TA0043",
+      "technique": "T1595.001",
+      "techniqueName": "Scanning IP Blocks",
+      "description": "One source IP reaches at least 20 different destination ports on inbound traffic within 10 minutes, allowed or blocked.",
+      "severity": "low",
+      "noise": "Internet background scanning never stops and most of it is blocked; a scanning source that later gets an allowed connection, or one that also appears in identity or web logs, is the signal. Authorised external scanners should be in the exclusion list.",
+      "families": ["network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [{"role": "direction", "op": "contains_any", "values": ["inbound", "incoming"]}],
+          "keys": ["src_ip", "dst_port"],
+          "optionalKeys": ["action"],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "dst_port", "min": 20, "perBucket": true},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "recon_ips_scan_signature",
+      "title": "Scanner or vulnerability probe signature from a public IP",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "A firewall, IPS or proxy threat name that identifies scanning or a known scanner (nmap, masscan, zgrab, Nikto, sqlmap, Acunetix, Nessus, OpenVAS, Nuclei, DirBuster, Gobuster) with a public source IP.",
+      "severity": "medium",
+      "noise": "Internet-wide scanners and the organisation's own authorised external scanning; a probe against a host that then shows exploitation or new processes is the signal.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["av_detect", "network_conn", "web_request"],
+          "where": [{"role": "threat_name", "op": "contains_any", "values": ["scan", "nmap", "masscan", "zgrab", "nikto", "sqlmap", "acunetix", "nessus", "openvas", "nuclei", "dirbuster", "gobuster"]}],
+          "keys": ["src_ip", "threat_name"],
+          "optionalKeys": ["dst_ip"]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "src_ip", "test": "external_ip"}
+    },
+    {
+      "id": "ag_artex_norma_webfetch",
+      "title": "ARTEX WebFetch user agent norma/0.4",
+      "tactic": "TA0043",
+      "technique": "T1594",
+      "techniqueName": "Search Victim-Owned Websites",
+      "description": "A request, sign-in or API call with the user agent norma/0.4, the WebFetch default of the Norma agent library ARTEX builds on. A real norma client sends only GET and never fetches scripts, styles or images.",
+      "severity": "medium",
+      "noise": "Other agent frameworks built on the Norma library send the same user agent, and so does an authorised test with ARTEX. A source that also used other methods or fetched static assets is less likely to be norma.",
+      "families": ["proxy", "network", "identity", "cloud", "saas"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "equals_any", "values": ["norma/0.4"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user", "url"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_web_probe_markers",
+      "title": "ARTEX probe markers in requested URLs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "A URL carrying the not-found canaries ARTEX agents request before fuzzing (zzz-nonexistent, Notexist-xyz), the data markers they write to label their own work (ARTEX_WRITE_PROBE, ARTX_PERSIST_OK, artex_control_marker_zz9q, artex-probe-), the forged OAuth callback code=AAAA&state=notvalidb64, or an unsigned alg none token.",
+      "severity": "high",
+      "noise": "An authorised test with ARTEX, or a developer testing token validation with an unsigned token. The markers themselves are not used by ordinary clients.",
+      "families": ["proxy", "network", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["zzz-nonexistent", "zzz_nonexistent", "Notexist-xyz", "ARTEX_WRITE_PROBE", "ARTX_PERSIST_OK", "artex_control_marker_zz9q", "ARTEX-PROBE-", "artex-probe-", "artex_probe_", "ARTEX_PROBE_UNSET", "zzartx0000.php", "code=AAAA&state=notvalidb64", "eyJhbGciOiJub25lI", "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lI", "eyJhbGciOiJOb25lI", "eyJhbGciOiJOT05FI"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_resolver_fanout",
+      "title": "Direct DNS to the dnsx public resolver list",
+      "tactic": "TA0043",
+      "technique": "T1590.002",
+      "techniqueName": "DNS",
+      "description": "One host sends UDP/53 straight to at least 5 of the 8 public resolvers the ARTEX enrichment engine used before December 2026 (1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220) within an hour, past the local resolver.",
+      "severity": "medium",
+      "noise": "DNS servers that forward to several public resolvers, and dnsx or massdns run by hand. Builds from December 2026 use the local resolver, so a miss proves nothing.",
+      "families": ["endpoint", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "where": [
+            {"role": "dst_port", "op": "equals_num", "values": ["53"]},
+            {"role": "dst_ip", "op": "equals_any", "values": ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "208.67.222.222", "208.67.220.220"]}
+          ],
+          "keys": [["host", "src_ip"], "dst_ip"],
+          "optionalKeys": ["process"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "host", "distinctOf": "dst_ip", "min": 5, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_toolchain_one_source",
+      "title": "Several ARTEX image clients from one source in an hour",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "One source sends at least 3 different user agents from the clients baked into the ARTEX image within an hour: norma WebFetch, the Go enrichment probe, spa-api-recon, sqlmap 1.9, ffuf, nmap NSE, headless Chromium, bookworm curl 7.88.1 and Wget 1.21.3, and Python 3.12 clients.",
+      "severity": "medium",
+      "noise": "A security team's own scanning host or a CI job that tests a site with several tools. Private sources and the organisation's scanners are the usual benign hits; norma/0.4 or spa-api-recon among the clients raises it.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["norma/0.4", "Go-http-client/1.1", "spa-api-recon", "sqlmap/1.9", "Fuzz Faster U Fool", "Nmap Scripting Engine", "HeadlessChrome", "curl/7.88.1", "Wget/1.21.3", "python-requests/", "Python-urllib/3.12"]}],
+          "keys": ["src_ip", "user_agent"],
+          "optionalKeys": ["domain"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "user_agent", "min": 3, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_blitzstrike_web_probes",
+      "title": "Blitz Strike user agents and probe markers in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a Blitz Strike user agent or Mozilla/5.0 (recon-agent), its probe markers (evil-blitz.example.com, blitzstrike-ssrf-canary, X-BlitzStrike, bs-nonexistent-, __blitz_xss__, zzblitz, pollution canary) or Host bs-marker.example.com.",
+      "severity": "high",
+      "noise": "An authorised scan with Blitz Strike. A hit on httpbin.org with the SSRF canary from your server means the SSRF probe worked.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["blitzstrike", "mozilla/5.0 (recon-agent)"]}, {"role": "url", "op": "contains_any", "values": ["evil-blitz.example.com", "blitzstrike-ssrf-canary", "x-blitzstrike", "bs-nonexistent-", "__blitz_xss__", "zzblitz", "blitzstrike_pollution_canary"]}, {"role": "domain", "op": "equals_any", "values": ["bs-marker.example.com"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cai_fetch_user_agent",
+      "title": "CAI fetch_url user agent in web logs",
+      "tactic": "TA0043",
+      "technique": "T1594",
+      "techniqueName": "Search Victim-Owned Websites",
+      "description": "Requests with the CAI fetch_url user agent, Chrome/124.0 with a two-part version that real Chrome never sends.",
+      "severity": "medium",
+      "noise": "A CAI operator reading your site; an authorised test with this framework. CAI_FETCH_USER_AGENT can change it.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["chrome/124.0 safari/537.36", "chrome/124.0+safari/537.36"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyber_harness_host",
+      "title": "cyber-harness or AIScan binaries, node join, installer or files",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "The cyber-scan, cyber-harness, cyber-audit and aiscan binaries and their children, a node joining a Web Hub (--server-url with --node-name), release downloads, the Quick Connect node.zip installer, and its ~/.cyber and ~/.aiscan files.",
+      "severity": "high",
+      "noise": "An authorised test with cyber-harness; developers evaluating it.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "process_any", "op": "equals_any", "values": ["cyber-scan", "cyber-scan.exe", "cyber-harness", "cyber-harness.exe", "cyber-audit", "cyber-audit.exe", "aiscan", "aiscan.exe", "aiscan-full", "aiscan-full.exe"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--server-url http"]}, {"role": "cmdline", "op": "contains_any", "values": ["--node-name"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["chainreactors/cyber-harness/releases/", "chainreactors/aiscan/releases/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["cyber-node-"]}, {"role": "cmdline", "op": "contains_any", "values": ["node.zip"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/cyber-agent.pid", "\\cyber-agent.pid", "/cyber-harness.db", "\\cyber-harness.db", "/.cyber/mitm/", "\\.cyber\\mitm\\", "/.cyber/jev/", "\\.cyber\\jev\\", "/.cyber/active/", "\\.cyber\\active\\", "/.cyber/arsenal/bin/", "\\.cyber\\arsenal\\bin\\", "/.aiscan/", "\\.aiscan\\"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.cyber/output/", "\\.cyber\\output\\"]}, {"role": "file_name", "op": "contains_any", "values": [".log"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyber_harness_web_user_agent",
+      "title": "cyber-harness user agents in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests whose user agent is exactly cyber or aiscan (its Basic-auth probe), or names github.com/chainreactors/cyber-harness or aiscan (its fetch tool).",
+      "severity": "high",
+      "noise": "An authorised scan with cyber-harness.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "equals_any", "values": ["cyber", "aiscan"]}, {"role": "user_agent", "op": "contains_any", "values": ["github.com/chainreactors/cyber-harness)", "github.com/chainreactors/aiscan)"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_darkmoon_web_probes",
+      "title": "DarkMoon probe markers in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "The dm-edge user agent of DarkMoon's first request, its cache poisoning test dmcb=DM1, and manifest reads of a pushed darkmoon-proof- image.",
+      "severity": "high",
+      "noise": "An authorised scan with DarkMoon.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "equals_any", "values": ["dm-edge"]}, {"role": "url", "op": "contains_any", "values": ["dmcb=dm1", "/manifests/darkmoon-proof-"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_nyxstrike_web_probes",
+      "title": "NyxStrike user agents and probe markers in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "NyxStrike user agents (NyxStrike/, Security-HTTP-Framework/, Security-BrowserAgent/, commonhuman-core/openapi-discover, Mozilla/5.0 (Compatible Exploit)) or its probe markers xssTest123, StingXSS_, BreachSQL_ and stingxss_ in a URL.",
+      "severity": "high",
+      "noise": "An authorised scan with NyxStrike or HexStrike, which shares the exploit user agent.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["nyxstrike/", "security-http-framework/", "security-browseragent/", "commonhuman-core/openapi-discover", "mozilla/5.0 (compatible exploit)"]}, {"role": "url", "op": "contains_any", "values": ["xsstest123", "stingxss_", "breachsql_", "stingxss-crlf-detected"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_agent_suite_web_probes",
+      "title": "Pentest Agent Suite probe markers in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "URLs with its probe values (the c.oast.fun and x.oast.fun placeholder hosts, XSS-AAB123, xss-verified, XSS-FIRED, testparam=xss, evil.tld redirect values, Set-Cookie pwn=1 injection) or its Intigriti-MCP/1.0 user agent.",
+      "severity": "high",
+      "noise": "An authorised scan or bug bounty test with this suite; the model can change these values on any run.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["intigriti-mcp/1.0"]}, {"role": "url", "op": "contains_any", "values": ["//c.oast.fun", "%2f%2fc.oast.fun", "//x.oast.fun", "%2f%2fx.oast.fun", ".x.oast.fun", "xss-aab123", "xss-verified", "xss-fired", "set-cookie:%20pwn=1", "testparam=xss", "=//evil.tld", "=%2f%2fevil.tld", "=/%2f/evil.tld", "@evil.tld", "location:%20//evil.tld"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_harness_web_user_agent",
+      "title": "Pentest Harness user agent in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595",
+      "techniqueName": "Active Scanning",
+      "description": "Requests with the Pentest Harness user agent (pentest-harness/ with +https://github.com/S1N6H/pentest-harness) or the dsh family search user agent deepseek-harness/.",
+      "severity": "high",
+      "noise": "An authorised test with Pentest Harness; on a decrypting proxy the same user agent marks its model requests.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["github.com/s1n6h/pentest-harness", "deepseek-harness/"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentesterflow_web",
+      "title": "PentesterFlow user agents and markers in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a pentesterflow/ user agent (its http tool, page reader and search) or URLs carrying its Supabase anonymous-write markers PENTEST-MARKER-do-not-trust and PENTEST-FORGED.",
+      "severity": "high",
+      "noise": "An authorised test with PentesterFlow. Everything else it sends is curl: look at curl requests from the same source.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["pentesterflow/"]}, {"role": "url", "op": "contains_any", "values": ["pentest-marker-do-not-trust", "pentest-forged"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_redamon_web_markers",
+      "title": "RedAmon user agents, canaries or ownership lookup",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "User agents naming RedAmon (RedAmon-AISurfaceRecon/, RedAmon/, RedAmon-JsRecon/, RedAmon-CachePoison/), its XSS canary rEdAm0n1337XsS or cache buster rdmncb=cb in a URL, and DNS lookups of _redamon-verify.<domain>.",
+      "severity": "high",
+      "noise": "Penetration testers run RedAmon with these code defaults; check whether the test was agreed.",
+      "families": ["network", "proxy", "cloud", "endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["redamon"]}, {"role": "url", "op": "contains_any", "values": ["redam0n1337xss", "rdmncb=cb"]}, {"role": "domain", "op": "contains_any", "values": ["_redamon-verify."]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_shannon_host",
+      "title": "Shannon CLI, worker container, agent browsers or workspace files",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Shannon (@keygraph/shannon, keygraph/shannon image, shannon-worker containers, its Temporal worker and labels), playwright-cli sessions -s=agent1 to agent6, its report renderer, and .shannon workspace, deliverable and report files.",
+      "severity": "high",
+      "noise": "An authorised test with Shannon; developers running it against their own apps.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["@keygraph/shannon", "keygraph/shannon:", "--name shannon-worker-", "shannon.workspace=", "shannon.workflow-id=", "temporal_address=shannon-temporal:7233", "brand=shannon | ai pentester by keygraph"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["temporal/worker.js"]}, {"role": "cmdline", "op": "contains_any", "values": ["--task-queue"]}, {"role": "cmdline", "op": "contains_any", "values": ["--workflow-id"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["shannon start ", "shannon\" start ", "shannon' start "]}, {"role": "cmdline", "op": "contains_any", "values": [" -u ", " --url"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["playwright-cli"]}, {"role": "cmdline", "op": "contains_any", "values": ["-s=agent1", "-s=agent2", "-s=agent3", "-s=agent4", "-s=agent5", "-s=agent6"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.shannon/", "\\.shannon\\"]}, {"role": "file_name", "op": "contains_any", "values": ["session.json", "workflow.log", "startup-error.json", "cli.config.json", "stealth.js", "config.toml", "_deliverable.md", "_exploitation_queue.json", "_exploitation_evidence.md"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["_shannon-"]}, {"role": "file_name", "op": "contains_any", "values": ["security-assessment-report"]}]}, {"role": "file_name", "op": "contains_any", "values": ["php2shell-report.json"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_zerosecurity_live_target_test",
+      "title": "0security probe or Nuclei scan against a live target",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "0security probing a live endpoint (probe http, --i-own-this) or scanning a live target with Nuclei (--target-url with --scanner nuclei, 0-nuclei- with -etags intrusive,dos,fuzz).",
+      "severity": "high",
+      "noise": "A security team testing an endpoint it owns; check the target named in the command line.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": [" probe http", "--i-own-this "]}, {"role": "cmdline", "op": "contains_any", "values": ["0security", "0.js", "0 probe "]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--target-url "]}, {"role": "cmdline", "op": "contains_any", "values": ["--scanner nuclei"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["0-nuclei-"]}, {"role": "cmdline", "op": "contains_any", "values": ["-etags intrusive,dos,fuzz"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_zerosecurity_web_canaries",
+      "title": "0security playbook canaries in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "URLs carrying 0security playbook canaries osec123xss or ZERO-INJ-OK.",
+      "severity": "high",
+      "noise": "An authorised test with 0security against your site.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "url", "op": "contains_any", "values": ["osec123xss", "zero-inj-ok"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_agentic_bug_hunter_web",
+      "title": "Agentic Bug Hunter scanner markers in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with an Agentic Bug Hunter user agent (agentic-bug-hunter/, Bug-Bounty-Research, waf-response-analyzer/1.0) or its probe strings in the URL.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["agentic-bug-hunter/", "Bug-Bounty-Research", "waf-response-analyzer/1.0"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["_waftest=", "window.__cbbx", "crlftest=1", "/saml-control-"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_aria_x_web",
+      "title": "ARIA-X user agent or console API in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the ARIA-X/<version> (authorized security research) user agent, or calls to the ARIA-X console API (projects, runs, reports, exports).",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [
+            {"role": "user_agent", "op": "contains_any", "values": ["ARIA-X/"]},
+            {"role": "user_agent", "op": "contains_any", "values": ["authorized security research", "authorized+security+research"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "console",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["/api/runs/run_", "/api/report/run_", "/api/export/p_"]}, {"role": "url", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/api/projects/p_"]}, {"role": "url", "op": "contains_any", "values": ["/runs", "/hints"]}]}]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_autopt_web",
+      "title": "AutoPT user agent or console API in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the AutoPT/ user agent, the truncated Chrome user agent of its page reader fetching vulhub PoCs, or calls to its docker console API.",
+      "severity": "medium",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked. The truncated user agent is shared with other tools.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["AutoPT/"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "vulhub",
+          "kinds": ["any"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/vulhub/vulhub/master/"]},
+            {"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "console",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/api/docker/envs", "/api/docker/start"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cain_web",
+      "title": "Cain XSS echo marker in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "A URL carrying cainxss7f3a, the XSS echo marker Cain's web skill gives the model.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["cainxss7f3a"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_clearwing_web",
+      "title": "Clearwing user agents in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a Clearwing user agent: Clearwing/1.0 (browser and bundle analyzer), clearwing-asm/, its aiohttp OpenAI fallback, or codex_cli_rs (clearwing).",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["Clearwing/1.0", "codex_cli_rs/0.0.0 (clearwing)", "clearwing-asm/", "clearwing (aiohttp openai fallback)", "clearwing+(aiohttp+openai+fallback)"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cybermes_web",
+      "title": "Cybermes user agents in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a Cybermes engine user agent (Recon Crawler, Security Assessment, API Fuzzer, Subdomain Recon) or one of its auditor or updater user agents.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": [" Cybermes/2.1 (Recon Crawler)", " Cybermes/2.1 (Security Assessment)", " Cybermes/3.2 (API Fuzzer)", " Cybermes/3.2 (Subdomain Recon)", "Cybermes-AIGateway-Auditor/", "Cybermes-ExamAuditor/", "Cybermes-Security-Auditor/", "cybermes-mcp-updater/", "Cybermes/2.1+(", "Cybermes/3.2+("]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_deadend_cli_web",
+      "title": "Deadend CLI probe markers in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "A URL carrying the Deadend CLI reflection marker deadend7x7probe or its default test credentials (deadendpassword, deadendtester, hacker@straylabs.ai).",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["deadend7x7probe", "deadendpassword", "deadendtester", "hacker@straylabs.ai", "hacker%40straylabs.ai", "hacker2@straylabs.ai", "hacker2%40straylabs.ai"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ghostcrew_pentestagent_web",
+      "title": "PentestAgent (GH05TCREW) browser tool user agent",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the truncated Chrome user agent of the PentestAgent browser tool.",
+      "severity": "medium",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked. The truncated user agent is shared with other tools, so read it with the source's other requests.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hackingbuddygpt_web",
+      "title": "hackingBuddyGPT web API discovery values in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.003",
+      "techniqueName": "Wordlist Scanning",
+      "description": "URLs with the fixed discovery values of its WebAPITesting use case (api_key=YourAPIKeyHere, access_token=YourAccessToken, /products/1/users/profile), or its test payload values from python-requests.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "discovery",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["api_key=YourAPIKeyHere", "access_token=YourAccessToken", "/products/1/users/profile"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "payloads",
+          "kinds": ["any"],
+          "where": [
+            {"role": "user_agent", "op": "contains_any", "values": ["python-requests/"]},
+            {"role": "url", "op": "contains_any", "values": ["callback=myFunction", "filter=status%3Aactive", "region=North+America", "expand=details%2Cowner", "fields=id%2Cname%2Cstatus", "search=example+query"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hexstrike_redteam_web",
+      "title": "Hexstrike-redteam user agents or BOAZ API in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a HexStrike user agent (HexStrike-BrowserAgent/1.0, HexStrike-HTTP-Framework/1.0, Compatible Exploit) or calls to the BOAZ routes of a HexStrike server.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["HexStrike-BrowserAgent/1.0", "HexStrike-HTTP-Framework/1.0", "Mozilla/5.0 (Compatible Exploit)"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "boaz_api",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/api/boaz/generate-payload", "/api/boaz/list-loaders", "/api/boaz/list-encoders", "/api/boaz/analyze-binary", "/api/boaz/validate-options"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_kaligpt_web",
+      "title": "KaliGPT tool user agents in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a KaliGPT tool user agent: HackerX WebRequestFramework/1.0 or LocalScraper/1.0.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "equals_any", "values": ["HackerX WebRequestFramework/1.0", "HackerX+WebRequestFramework/1.0", "LocalScraper/1.0"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_neurosploit_web",
+      "title": "NeuroSploit user agents or scan markers in web and proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a NeuroSploit user agent (NeuroSploit/, NeuroSploit-WebShell/, neurosploit-logship/), its baseline probe path, canaries or web shell manager password.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["NeuroSploit/", "NeuroSploit-WebShell/", "neurosploit-logship/"]}, {"role": "user_agent", "op": "equals_any", "values": ["NeuroSploit"]}]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["nrsplt_baseline_404_check_9x7", "NEUROSPLOITsub", "NEUROSPLOITns", "neurosploit.example", "oob.invalid", "pass=ns_pass", "JoasASantos/NeuroSploit/main/setup.sh"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_ai_web",
+      "title": "pentest-ai user agents or scan markers in web logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a pentest-ai user agent (pentest-ai/, ptai-api-discovery/), its canary probe paths or its canary and redirect values.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["pentest-ai/", "ptai-api-discovery/"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["this-path-definitely-does-not-exist-ptai-canary", "ptai-ssrf-control-404", "r.pentestai.xyz", "ptaiRX9173", "ptaiSX9173", "ptaictlZ9173", "ptaicanary", "ptai_xss_probe", "ptai-canary.example", "ptai-pkce-canary.example"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_raptor_web",
+      "title": "RAPTOR web scanner user agent or probe markers",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the RAPTOR Security Scanner user agent, its does-not-exist-raptor and raptor- control paths, or its probe parameters and values.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["RAPTOR Security Scanner", "RAPTOR+Security+Scanner"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["does-not-exist-raptor", "/raptor-clzero-probe", "raptornosuchparam=", "raptorcb=", "__raptor_hits", "raptor_pp_probe_value_8472", "evil-raptor-probe.example.com", "state=raptor_probe", "=raptor-baseline", "raptor%40example.invalid", "raptor@example.invalid", "raptor_nonexistent_user_xyzzy_9291", "raptor_probe_password_", "raptor_final_probe"]}, {"role": "url", "op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["/raptor-"]}, {"role": "url", "op": "contains_any", "values": ["-does-not-exist", "/nonexistent.css"]}]}]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_apex_web_user_agent",
+      "title": "Pensar Apex user agent in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests carrying the pensar-apex or PensarBot/1.0 user agent that Pensar Apex sends while it tests a web application.",
+      "severity": "high",
+      "noise": "An authorised test with Pensar Apex against this application.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["pensar-apex", "PensarBot/1.0"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_burp_ai_agent_web_markers",
+      "title": "Burp Custom AI Agent payload markers or test domains",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "The extension's XSS-BURP-AI and DOM-XSS-BURP-AI markers, its burp-ai-test marker and its evil-burp-ai test domains in a URL, or a DNS lookup of an evil-burp-ai name.",
+      "severity": "high",
+      "noise": "An authorised test with the Burp AI extension. A server that looks up an evil-burp-ai name followed a payload.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["XSS-BURP-AI", "burp-ai-test", "evil-burp-ai"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["evil-burp-ai"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cairn_worker_clients",
+      "title": "Cairn Kali worker client user agents from a public address",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Web requests from a public address with clients from the Cairn Kali worker image: the Claude Code page reader, the Kali build of ffuf, or a Googlebot user agent without Google's bot URL.",
+      "severity": "medium",
+      "noise": "Developers fetch pages with Claude Code and testers run ffuf; a source that also sends sqlmap, nikto or headless Chromium is the signal.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["Claude-User (claude-code/", "Fuzz Faster U Fool v2.1.0-dev"]}, {"role": "cmdline", "op": "all", "of": [{"role": "user_agent", "op": "contains_any", "values": ["Googlebot"]}, {"role": "user_agent", "op": "not_contains_any", "values": ["+http://www.google.com/bot.html"]}]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "src_ip", "test": "external_ip"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_clpz_web_user_agent",
+      "title": "CLPZ kit or clpzcode user agent in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests whose user agent names a CLPZ tool (CLPZ-PROF, CLPZ-ESC2, CLPZ-IDOR, clpz-diag, clpz-limpeza, clpz-estado, CLPZ-<target>-WEB) or the clpzcode page fetcher.",
+      "severity": "high",
+      "noise": "An authorised test with the CLPZ kit; pull everything the source address did that day.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["CLPZ-", "github.com/clpzbug/clpzcode"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyber_autoagent_web",
+      "title": "Cyber-AutoAgent dalfox callback or Langfuse prompt fetches",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "dalfox-xss-test.com, the blind XSS callback its module gives dalfox, in URLs or DNS lookups, and its Langfuse prompt fetches (/api/public/v2/prompts/cyber/) or seeded project /project/cyber-project-id through a proxy.",
+      "severity": "high",
+      "noise": "An authorised test with Cyber-AutoAgent; the Langfuse paths come from the operator's side.",
+      "families": ["proxy", "network", "endpoint"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["dalfox-xss-test.com", "/api/public/v2/prompts/cyber/system/", "/api/public/v2/prompts/cyber/report/", "/project/cyber-project-id"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "dns",
+          "kinds": ["dns_query", "web_request"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["dalfox-xss-test.com"]}],
+          "keys": [["host", "src_ip"], "domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_guardian_web_user_agent",
+      "title": "Guardian screenshot user agent in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the user agent Guardian-CLI/4 (security testing; +authorized engagement) that Guardian's headless screenshot tool sends for every live URL. The words in the user agent label the traffic, they do not make it benign.",
+      "severity": "high",
+      "noise": "An authorised test with Guardian against this site.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["Guardian-CLI/4"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hexstrike_web",
+      "title": "HexStrike user agents or XSS probe in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a HexStrike user agent (HexStrike-HTTP-Framework/, HexStrike-BrowserAgent/, or Mozilla/5.0 (Compatible Exploit) from its generated exploit scripts), or its hexstrikeXSSTest123 form probe.",
+      "severity": "high",
+      "noise": "An authorised test with HexStrike. The user agents are code defaults an operator can change.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["HexStrike-HTTP-Framework/", "HexStrike-BrowserAgent/", "Mozilla/5.0 (Compatible Exploit)", "Mozilla/5.0+(Compatible+Exploit)"]}, {"role": "url", "op": "contains_any", "values": ["hexstrikeXSSTest123"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_mitsu_user_agent",
+      "title": "Mitsu page reader or updater user agent in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1594",
+      "techniqueName": "Search Victim-Owned Websites",
+      "description": "Requests with Mitsu's page reader user agent \"Mitsu/0.1 (terminal assistant; public search)\", often the first request a target sees from an operator, or its \"Mitsu updater\" fetching pypi.org/pypi/mitsu/json.",
+      "severity": "high",
+      "noise": "An authorised test with Mitsu. Its Armory scanners send their own user agents, so look at the same source shortly after.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["Mitsu/0.1 (terminal assistant; public search)", "Mitsu updater"]}, {"role": "url", "op": "contains_any", "values": ["pypi.org/pypi/mitsu/json"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_numasec_web",
+      "title": "numasec user agents or probe markers in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "numasec's probe user agents (numasec, numasec-appsec-probe/, numasec-knowledge-broker/), its /numasec_404_check_ directory fuzzer baseline, its numasec-xss and numasec-probe@ payloads, its service prober's Host header \"target\", and its release check on api.github.com.",
+      "severity": "high",
+      "noise": "An authorised test with numasec. The numasec/ and numasec-knowledge-broker/ user agents in a proxy log show one of your hosts runs it.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["numasec"]}, {"role": "url", "op": "contains_any", "values": ["/numasec_404_check_", "numasec-xss", "numasec-probe@", "numasec-probe%40", "api.github.com/repos/FrancescoStabile/numasec/releases/latest"]}, {"role": "domain", "op": "equals_any", "values": ["target"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestcode_web",
+      "title": "PentestCode user agent, inject_probe markers or release checks",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a user agent starting pentestcode, URLs carrying its inject_probe markers (pctsttag, pctstcmd, 7919*6841), and its release and install fetches from GitHub.",
+      "severity": "high",
+      "noise": "An authorised test with PentestCode. Look at the generic payloads from the same source around a marker.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["pentestcode"]}, {"role": "url", "op": "contains_any", "values": ["pctsttag", "pctstcmd", "7919*6841", "/repos/s0ld13rr/pentestcode/releases", "/s0ld13rr/pentestcode/main/install.sh", "/pentestcode-ai/"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestswarm_web",
+      "title": "Pentest Swarm AI user agents or verification markers in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Pentest Swarm AI's own user agents (pentestswarm-cli, pentestswarm-webhook/), its verification redirect to evil.pentestswarm.invalid and its template check 191*193.",
+      "severity": "high",
+      "noise": "An authorised test with Pentest Swarm AI.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["pentestswarm-"]}, {"role": "url", "op": "contains_any", "values": ["evil.pentestswarm.invalid", "191*193", "191%2A193"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_vigilo_web",
+      "title": "Vigilo user agents or probe markers in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with a Vigilo user agent (Vigilo-Greybox/, Vigilo-Preflight/) or its probe, callback and control tokens in a URL.",
+      "severity": "high",
+      "noise": "An authorised assessment by Vigilo; pull what the same source sent to the same target that day.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["Vigilo-Greybox/", "Vigilo-Preflight/"]}, {"role": "url", "op": "contains_any", "values": ["vigilo-probe-", "vigilo-callback-", "vigilo-control-"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_xalgorix_web",
+      "title": "Xalgorix verifier paths, canary or user agents in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "The paths Xalgorix's verifier requests when it confirms a finding (xalgorix-nonexistent-, xalgorix-missing-), its reflection canary XALG0R1XTEST, and user agents starting with xalgorix.",
+      "severity": "high",
+      "noise": "An authorised test with Xalgorix. A verifier marker means a finding was being confirmed: look at what the same source requested just before it.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["xalgorix"]}, {"role": "url", "op": "contains_any", "values": ["xalgorix-nonexistent-", "xalgorix-missing-", "XALG0R1XTEST"]}]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bugtraceai_host",
+      "title": "BugTraceAI scanner on a host",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "BugTraceAI CLI, web or API components, or its bundled go-xss-fuzzer, in a command line or file path.",
+      "severity": "high",
+      "noise": "A security team running BugTraceAI against its own applications; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["bugtraceai", "go-xss-fuzzer"]}, {"role": "file_path", "op": "contains_any", "values": ["bugtraceai", "/go-xss-fuzzer/"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bugtraceai_web_scanner",
+      "title": "BugTraceAI user agents or reflection probe against a web site",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "BugTraceAI user agents (BugTraceAI/1.0 XSS-Fuzzer, BugTraceAI-AuthProbe, BugTraceAI-WebBrowsing) or its reflection probe bugtraceomni7x9z in a request.",
+      "severity": "high",
+      "noise": "An authorised test with this framework or a bug bounty scan; the markers are BugTraceAI specific.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "user_agent", "op": "contains_any", "values": ["bugtraceai/", "bugtraceai-authprobe", "bugtraceai-webbrowsing"]}, {"role": "url", "op": "contains_any", "values": ["bugtraceomni7x9z"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrike_host_header_probe",
+      "title": "CyberStrike host header injection probe",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "A request whose host carries the CyberStrike injected value ma<nonce>.poison.test.",
+      "severity": "high",
+      "noise": "An authorised test with this framework. Other hand-written host header tests rarely use the poison.test name.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "domain", "op": "contains_any", "values": [".poison.test"]}, {"role": "url", "op": "contains_any", "values": [".poison.test"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_luan1aoagent_web",
+      "title": "LuaN1aoAgent research and fetch tool user agents",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "LuaN1aoAgent/ user agent, or its fetch tool browser string with no (KHTML, like Gecko) and a two-part Chrome/124.0 version, which no real browser sends.",
+      "severity": "high",
+      "noise": "A researcher running LuaN1aoAgent; an authorised test with this framework. The user agents are LuaN1aoAgent specific.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["luan1aoagent/", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_t3mp3st_web",
+      "title": "T3MP3ST tool user agents",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "T3MP3ST user agents T3MP3ST/1.0, T3MP3ST-JS/1.0 and T3MP3ST-OSINT/1.0 from its recon, OSINT and exploitation tools.",
+      "severity": "high",
+      "noise": "A red team running T3MP3ST; an authorised test with this framework. The user agents are T3MP3ST specific.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["t3mp3st/", "t3mp3st-js/", "t3mp3st-osint/"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_wormxgpt_web",
+      "title": "WormXGPT tool user agents",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "WormXGPT user agents WormGPT-Agent, WormGPT-Security-Agent/1.0 and WormGPT-SecurityAudit from its security tools.",
+      "severity": "high",
+      "noise": "An authorised test with this framework. WormXGPT borrows the WormGPT name and is not the criminal service.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["wormgpt-agent", "wormgpt-security-agent", "wormgpt-securityaudit"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_agent_page_reader",
+      "title": "AI agent page reader user agent",
+      "tactic": "TA0043",
+      "technique": "T1594",
+      "techniqueName": "Search Victim-Owned Websites",
+      "description": "A web request with an AI agent's fetch user agent (Claude Code WebFetch, Qwen Code, Kimi CLI, opencode). On your own web servers it is an agent reading your pages; the same source also sending scanner or payload requests is the attack pattern.",
+      "severity": "medium",
+      "noise": "People who ask an AI agent to read a public page; on a proxy it is your own staff's agents. Look for scanner user agents or payloads from the same address.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["Claude-User (claude-code/", "QwenCode/", "KimiCLI/", "opencode/"]}],
+          "keys": ["src_ip", "domain"],
+          "optionalKeys": ["url", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ua_family_burst",
+      "title": "Several tool user agents from one address in a minute",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "One source address sends at least 3 different scripted or scanner user agents (AWS SDK or CLI, Python requests, urllib, aiohttp, httpx, curl, norma, Go, nuclei, sqlmap, ffuf, katana, gobuster, nikto) within one minute: the mix of workers an agentic framework runs from one host.",
+      "severity": "medium",
+      "noise": "Monitoring and integration hosts that run several scripted clients, and NAT addresses shared by build agents; a public source address is the signal.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["Boto3", "aws-cli", "aws-sdk", "python-requests", "Python-urllib", "aiohttp", "httpx", "curl/", "norma", "Go-http-client", "nuclei", "sqlmap", "ffuf", "katana", "gobuster", "nikto"]}],
+          "keys": ["src_ip", "user_agent"],
+          "optionalKeys": ["domain"],
+          "bucketMinutes": 1
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "user_agent", "min": 3, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ai_assistant_file_probe",
+      "title": "Request for an AI assistant credential or MCP config file",
+      "tactic": "TA0043",
+      "technique": "T1595.003",
+      "techniqueName": "Wordlist Scanning",
+      "description": "A web request for a Claude Code credentials or settings file, or an MCP client configuration of Claude Code, Cursor or VS Code (/.claude/.credentials.json, /.mcp.json, /.cursor/mcp.json, /.vscode/mcp.json and similar). A 200 answer means the file was read: rotate what it holds.",
+      "severity": "high",
+      "noise": "Bug bounty hunters and internet scanners probe these paths; the request alone is reconnaissance, a served file is a credential exposure.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/.claude/.credentials.json", "/.config/claude/.credentials.json", "/.claude/settings.json", "/.claude/settings.local.json", "/.claude/mcp.json", "/.mcp.json", "/.cursor/mcp.json", "/.cursor/mcp_config.json", "/.vscode/mcp.json", "/.mcp/config.json"]}],
+          "keys": ["src_ip", "domain"],
+          "optionalKeys": ["url", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_mcp_model_endpoint_sweep",
+      "title": "One client probing several MCP server and model list paths",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "One client address requests at least 3 different MCP server or model list URLs (/mcp, /api/mcp, /sse, /mcp/sse, /v1/models, /api/tags): a search for exposed MCP servers and model endpoints such as Ollama.",
+      "severity": "medium",
+      "noise": "Sites that publish MCP or model endpoints see their own clients on these paths every day; a client that hits several paths it has no reason to know is the signal.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/mcp", "/api/mcp", "/sse", "/mcp/sse", "/v1/models", "/api/tags"]}],
+          "keys": ["src_ip", "url"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "url", "min": 3},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_config_backup_probe",
+      "title": "One client requesting several config, source-control or backup files",
+      "tactic": "TA0043",
+      "technique": "T1595.003",
+      "techniqueName": "Wordlist Scanning",
+      "description": "One client address requests at least 5 different source-control, environment or backup file URLs (.git/HEAD, .git/config, .env and its backups, .hg, .svn, backup archives, SQL dumps, wp-config.php and web.config backups).",
+      "severity": "medium",
+      "noise": "Internet scanners request these paths constantly; a 200 or 206 answer is a file leak, check the response codes for the client.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["/.git/HEAD", "/.git/config", "/.env", "/.hg/", "/.svn/", "backup.zip", "backup.tar", "backup.sql", "db_back", "database.sql", "dump.sql", "wp-config.php.bak", "wp-config.php.old", "wp-config.php.save", "web.config.bak", "web.config.old"]}],
+          "keys": ["src_ip", "url"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "url", "min": 5},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_path_sweep",
+      "title": "One client sweeping many paths in a minute",
+      "tactic": "TA0043",
+      "technique": "T1595.003",
+      "techniqueName": "Wordlist Scanning",
+      "description": "One client address requests at least 100 different URLs within one minute: an agent or a wordlist tool mapping a site faster than a person can.",
+      "severity": "medium",
+      "noise": "Content discovery tools, vulnerability scanners, crawlers and CDN or reverse-proxy addresses; behind a proxy use the forwarded address.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [],
+          "keys": ["src_ip", "url"],
+          "optionalKeys": ["domain", "user_agent"],
+          "bucketMinutes": 1
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "url", "min": 100, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

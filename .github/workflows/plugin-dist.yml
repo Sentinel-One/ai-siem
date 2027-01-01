@@ -1,0 +1,36 @@
+name: Plugin Dist Check
+
+on:
+  pull_request:
+    paths:
+      - 'plugins/s1-secops-skills/**'
+      - '.github/scripts/check_plugin_dist.py'
+      - '.github/workflows/plugin-dist.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'plugins/s1-secops-skills/**'
+      - '.github/scripts/check_plugin_dist.py'
+      - '.github/workflows/plugin-dist.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  dist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Rebuild the plugin from skills/ in a scratch copy and compare it with the
+      # committed dist/. A difference means dist/ was not rebuilt after a change.
+      - name: Rebuild the plugin
+        run: |
+          cp -R plugins/s1-secops-skills "$RUNNER_TEMP/plugin"
+          bash "$RUNNER_TEMP/plugin/scripts/build.sh" --clean
+
+      - name: Committed dist matches the rebuild
+        run: python3 -I .github/scripts/check_plugin_dist.py plugins/s1-secops-skills/dist "$RUNNER_TEMP/plugin/dist"

@@ -1,0 +1,34 @@
+{
+  timezone: "UTC",
+  attributes: {
+    "metadata.version": "1.0.0",
+    "dataSource.category": "security",
+    "dataSource.name": "{{dataSourceName}}",
+    "dataSource.vendor": "DetectionLab"
+  },
+  formats: [
+    {
+      id: "dl",
+      format: "${parse=dottedJson}$",
+      halt: true,
+      rewrites: [
+        {
+          action: "computeFields",
+          expression: "| lookup device_agentid, device_host, device_assetid from {{lookupTable}} by device_ip = {{ipField}}"
+        }
+      ]
+    }
+  ],
+  mappings: {
+    version: 1,
+    mappings: [
+      {
+        predicate: "true",
+        transformations: [
+          { copy: { from: ["device_agentid", "device_assetid"], to: "device.uid" } },
+          { constant: { field: "class_uid", value: 1007 } }
+        ]
+      }
+    ]
+  }
+}

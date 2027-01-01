@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SKILLS_DIR } from './skills-dir.mjs';
 import { ALL_TOOLS } from '../lib/server-core.js';
 import { lintPowerQuery, lintRefusal } from '../lib/pq-lint.js';
 
@@ -11,9 +13,8 @@ process.env.S1_CONSOLE_API_TOKEN = 'synthetic-token';
 delete process.env.S1_SCOPE;
 delete process.env.SDL_S1_SCOPE;
 
-const REPO = fileURLToPath(new URL('../../', import.meta.url));
-const ENGINE = `${REPO}powerquery/scripts/pq_lint.py`;
-const SYNC = `${REPO}tools/sync_pq_lint_rules.py`;
+const ENGINE = join(SKILLS_DIR, 'powerquery', 'scripts', 'pq_lint.py');
+const SYNC = fileURLToPath(new URL('../scripts/sync_pq_lint_rules.py', import.meta.url));
 const python = (() => {
   const r = spawnSync('python3', ['--version'], { encoding: 'utf8' });
   return r.status === 0 && existsSync(ENGINE) ? 'python3' : null;
@@ -129,7 +130,7 @@ test('findings are identical to pq_lint.py, field for field and in order', { ski
   queries.forEach((q, i) => assert.deepEqual(lintPowerQuery(q), expected[i], q));
 });
 
-test('pq-lint-rules.json matches the Python engine', { skip: python && existsSync(SYNC) ? false : 'python3 or tools/sync_pq_lint_rules.py not available' }, () => {
+test('pq-lint-rules.json matches the Python engine', { skip: python && existsSync(SYNC) ? false : 'python3 or scripts/sync_pq_lint_rules.py not available' }, () => {
   const r = spawnSync(python, [SYNC, '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });

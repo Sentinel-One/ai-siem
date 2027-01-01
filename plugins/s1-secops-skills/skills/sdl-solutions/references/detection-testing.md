@@ -44,7 +44,7 @@ Use it when the user asks to test, validate, prove or A/B a detection, to migrat
 
 Prerequisites:
 
-- s1-secops-mcp in read-write mode for every write step (`hec_ingest`, `s1_api_post`, `s1_api_put`, `s1_api_delete`). Steps 1, 2, 6 and the A/B query are read only.
+- s1-secops-mcp in read-write mode for every write step (`hec_ingest`, `s1_api_post`, `s1_api_put`, `s1_api_delete`, `detection_prove`). Steps 1, 2, 6 and the A/B query are read only.
 - An HEC Log Write Key (`S1_HEC_TOKEN`) that belongs to the test account or site. The events land in the scope the key belongs to.
 - A console token with rights to create, enable and delete Custom Detection rules in the test scope. For real-telemetry tests on Windows, also RemoteOps rights.
 - For read-only real-data checks, any credentials that can query the consoles carrying the sources. More consoles and accounts give better field coverage evidence.
@@ -176,6 +176,12 @@ Converted correlation rules use a bucketed group (section 12). The positive burs
 
 A query match does not show that the rule deploys, activates or raises an alert: a query proof can pass while the real-time rule stays silent. Only the UAM alert decides. Prove each rule that passed step 3 in the rule type it will be deployed as.
 
+### One call per rule: `detection_prove`
+
+When the rule is built with detection-lab's `dl_payload.py --proof-tag` and seeded with `dl_seed.py`, prove it with `detection_prove` (a write tool) instead of the sequence below. One call checks that the Log Write Key lands events in the named scope (refusing before any rule exists when it does not), creates a temporary `DLTEST-<tag>` rule, enables it and waits for Active, sends the near misses, holds the quiet period, sends the positives, resends by the rule type's rule, waits for the UAM alert (with the late pass for scheduled rules) and always disables, deletes and reads back the rule, also when the call is cancelled or the server stops. It runs events, scheduled, correlation and First Seen rules, needs an explicit test account (`"all"` is refused) and returns an evidence record with an `outcome` such as `ALERT_RAISED` or `NEGATIVE_FIRED`; score it with `detection-lab/scripts/dl_prove_plan.py score`. Arguments, refusals and the timings it holds: `detection-lab/references/prove-it-fires.md`. A run takes 15 minutes to over an hour, so the client's tool timeout must be longer. Prove several rules with one call each, each with its own tag and its own `--asset-offset` for the seed.
+
+Use the sequence below for a rule that does not come from detection-lab, a seed that uses an enrichment parser, or a client whose tool timeout is shorter than a run.
+
 ### Build the temporary rule
 
 Name it `<run prefix> <rule title>` and add the run tag to its body so it can only see this run's events (section 5, "Run the tagged body"). Create it with `POST /web/api/v2.1/cloud-detection/rules` and `{"data": {...}, "filter": {"accountIds": ["<test account>"]}}` at the scope of the HEC key (section 1).
@@ -215,6 +221,7 @@ The proof shape for a scheduled rule:
 - `identifierType` takes `agent.uuid`, `cloud_resource_id`, `distinguished_name`, `hostname`, `mac_addresses`, `object_guid`, `object_sid`, `serial_number` or `user_principal_name` (any other value returns 400 `invalid_identifier_type`); a row with only `columnName` is accepted too. Every mapped column with a value becomes one alert resource, in mapping order: map the device column first so the endpoint becomes the target asset.
 - With deduplication on (`disableStreaksLogic` false, the default), a result row that persists alerts once; with `true` it alerts on every run.
 - The accepted lookback-to-interval ratio varies with the interval; longer intervals accept higher ratios. Keep the proof at 5 minutes over 120 and let the create response decide anything else.
+- `s1_api_post` refuses, with the fix, a `queryLang` other than "1.0" or "2.0", a scheduled or correlation rule not on "2.0", a scheduled rule without `treatAsThreat: "UNDEFINED"` and `networkQuarantine: false`, and a `queryLang` "2.0" rule whose query bodies fail the PowerQuery lint. It does not catch an events rule with `queryLang` omitted. `powerquery_lint` checks a body without running it.
 - **Never retry a create automatically**: a retry after a timeout makes a duplicate. Record the id from the response first, so cleanup can always find it. If the response is lost, list `GET /web/api/v2.1/cloud-detection/rules?name__contains=<run prefix>&isLegacy=false` and take the id from there.
 
 ### Enable, then wait for Active

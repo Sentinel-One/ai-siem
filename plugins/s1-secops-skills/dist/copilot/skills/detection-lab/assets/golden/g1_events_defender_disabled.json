@@ -1,0 +1,147 @@
+{
+  "schema": "dl-spec/1",
+  "id": "DL-G1",
+  "title": "Defender real-time protection disabled by command line",
+  "behaviour": "A process turns off Microsoft Defender real-time monitoring from the command line (Set-MpPreference -DisableRealtimeMonitoring true). An attacker does this before dropping tooling the AV would catch.",
+  "severity": "High",
+  "type": "events",
+  "mitre": [
+    {
+      "technique": "T1562.001",
+      "tactic": "TA0005",
+      "name": "Impair Defenses: Disable or Modify Tools"
+    }
+  ],
+  "query": "dataSource.name = 'DetectionLab Golden' AND event.type = 'Process Creation' AND tgt.process.cmdline contains 'Set-MpPreference' AND tgt.process.cmdline contains 'DisableRealtimeMonitoring' AND !(tgt.process.cmdline contains '$false')",
+  "entities": [
+    {
+      "column": "endpoint.name",
+      "kind": "host",
+      "role": "target"
+    },
+    {
+      "column": "src.process.user",
+      "kind": "user",
+      "role": "actor"
+    }
+  ],
+  "falsePositives": [
+    "IT re-enabling protection (-DisableRealtimeMonitoring $false), excluded in the logic",
+    "Read-only checks with Get-MpPreference",
+    "Approved troubleshooting by the endpoint team: exclude by change ticket, never by host"
+  ],
+  "tuning": [
+    "Exclude a named management tool by src.process.name plus signer, not by host",
+    "Raise to Critical when the same host also clears an event log (see DL-G3)"
+  ],
+  "test": {
+    "dataSource": "DetectionLab Golden",
+    "positives": [
+      {
+        "label": "disable via powershell",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "src.process.name": "powershell.exe",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe -NoP Set-MpPreference -DisableRealtimeMonitoring $true"
+          }
+        ]
+      }
+    ],
+    "negatives": [
+      {
+        "label": "benign twin: re-enable",
+        "why": "same cmdlet, re-enables protection",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe Set-MpPreference -DisableRealtimeMonitoring $false"
+          }
+        ]
+      },
+      {
+        "label": "look-alike: read settings",
+        "why": "reads, does not change",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe Get-MpPreference | Select DisableRealtimeMonitoring"
+          }
+        ]
+      },
+      {
+        "label": "wrong event type",
+        "why": "a file write mentioning the string is not an execution",
+        "events": [
+          {
+            "event.type": "File Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.file.path": "C:\\\\Temp\\\\notes.txt",
+            "tgt.process.cmdline": "Set-MpPreference -DisableRealtimeMonitoring $true"
+          }
+        ]
+      }
+    ]
+  },
+  "fieldCheck": {
+    "schema": "dl-fieldcheck/1",
+    "ok": true,
+    "provenance": {
+      "origin": "cache",
+      "shape": "cache",
+      "version": "2026-12-11T00:00:00Z"
+    },
+    "sources": [
+      "DetectionLab Golden"
+    ],
+    "fieldsUsed": [
+      "endpoint.name",
+      "event.type",
+      "src.process.user",
+      "tgt.process.cmdline"
+    ],
+    "missing": [],
+    "queryHash": "90ab80fe0cc1e698",
+    "checkedAt": "2026-12-10T23:37:55Z",
+    "schemaFields": {
+      "DetectionLab Golden": [
+        "actor.user.name",
+        "dataSource.name",
+        "endpoint.name",
+        "event.time",
+        "event.type",
+        "src.ip.address",
+        "src.process.name",
+        "src.process.user",
+        "status",
+        "tgt.file.path",
+        "tgt.process.cmdline",
+        "tgt.process.name",
+        "timestamp"
+      ]
+    },
+    "population": {
+      "DetectionLab Golden": {
+        "__total__": 1000,
+        "actor.user.name": 1000,
+        "endpoint.name": 1000,
+        "event.type": 1000,
+        "src.ip.address": 1000,
+        "src.process.user": 1000,
+        "status": 1000,
+        "tgt.process.cmdline": 1000,
+        "tgt.process.name": 1000
+      }
+    }
+  }
+}

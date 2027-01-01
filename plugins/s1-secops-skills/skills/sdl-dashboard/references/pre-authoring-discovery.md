@@ -23,11 +23,11 @@ If the source the dashboard is meant to cover does not appear, the dashboard can
 { "dataSourceName": "<dataSource.name>", "maxEvents": 50, "startTime": "7d", "scope": "<dashboard scope>" }
 ```
 
-For a larger or filtered sample, run `powerquery_run` with `queryType: "LOG"`, a filter-only `query` (for example `dataSource.name='<source>' event.type='<type>'`), and `outputFile`, then read the field names from the file. Persist the field list to a per-session JSON with the Write tool and reference it during panel authoring. Do this for every source the dashboard will query.
+For a larger or filtered sample, run `powerquery_run` with `queryType: "LOG"`, a filter-only `query` (for example `dataSource.name='<source>' event.type='<type>'`), and `outputFile`, then read the field names from the file. Persist the field list to a per-session JSON with your client's file-write tool and reference it during panel authoring. Do this for every source the dashboard will query.
 
 **SDL operations via s1-secops-mcp tools.**
 
-All SDL operations use the s1-secops-mcp MCP tools, which run on the user's machine and reach the tenant where the Cowork sandbox cannot:
+All SDL operations use the s1-secops-mcp MCP tools, which run on the user's machine and reach the tenant where a client sandbox such as Claude Cowork's cannot:
 
 | Operation | s1-secops-mcp tool |
 |---|---|
@@ -35,7 +35,7 @@ All SDL operations use the s1-secops-mcp MCP tools, which run on the user's mach
 | Full event JSON for schema discovery | `powerquery_schema_discover`, or `powerquery_run` with `queryType: "LOG"` |
 | Dashboard deploy and inspection | `sdl_put_file`, `sdl_get_file`, `sdl_list_files`, `sdl_create_dashboard`, `sdl_list_dashboards` |
 
-The host-only `SDLClient` in the `sdl-api` skill offers the same calls for scripts run from Claude Code or a terminal.
+The host-only `SDLClient` in the `sdl-api` skill offers the same calls for scripts run from a local shell.
 
 ### 3. A field visible in `raw_data` may NOT be queryable
 

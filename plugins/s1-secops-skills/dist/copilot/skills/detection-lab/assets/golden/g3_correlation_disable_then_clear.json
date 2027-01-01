@@ -1,0 +1,192 @@
+{
+  "schema": "dl-spec/1",
+  "id": "DL-G3",
+  "title": "Defender disabled then security log cleared on the same endpoint",
+  "behaviour": "On one endpoint, Defender real-time monitoring is turned off and then the Security event log is cleared within an hour: defence evasion followed by anti-forensics.",
+  "severity": "Critical",
+  "type": "correlation",
+  "mitre": [
+    {
+      "technique": "T1562.001",
+      "tactic": "TA0005",
+      "name": "Impair Defenses: Disable or Modify Tools"
+    },
+    {
+      "technique": "T1070.001",
+      "tactic": "TA0005",
+      "name": "Indicator Removal: Clear Windows Event Logs"
+    }
+  ],
+  "correlation": {
+    "entity": "custom",
+    "entitiesAndFields": [
+      [
+        "endpoint.name"
+      ]
+    ],
+    "matchInOrder": true,
+    "windowMinutes": 60,
+    "subQueries": [
+      {
+        "query": "dataSource.name = 'DetectionLab Golden' AND event.type = 'Process Creation' AND tgt.process.cmdline contains 'DisableRealtimeMonitoring' AND !(tgt.process.cmdline contains '$false')",
+        "matchesRequired": 1
+      },
+      {
+        "query": "dataSource.name = 'DetectionLab Golden' AND event.type = 'Process Creation' AND tgt.process.name = 'wevtutil.exe' AND tgt.process.cmdline contains ' cl ' AND tgt.process.cmdline contains 'security'",
+        "matchesRequired": 1
+      }
+    ]
+  },
+  "entities": [
+    {
+      "column": "endpoint.name",
+      "kind": "host",
+      "role": "target"
+    }
+  ],
+  "falsePositives": [
+    "A rebuild script that resets a lab image: scope it out by host tag, never globally",
+    "Log rotation tooling does not use wevtutil cl, so it does not match"
+  ],
+  "tuning": [
+    "Window 60 minutes; widen to 240 if attackers in your environment pause between steps",
+    "Order matters: matchInOrder true"
+  ],
+  "test": {
+    "dataSource": "DetectionLab Golden",
+    "positives": [
+      {
+        "label": "disable then clear",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe Set-MpPreference -DisableRealtimeMonitoring $true",
+            "_offsetSeconds": -120
+          },
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "wevtutil.exe",
+            "tgt.process.cmdline": "wevtutil.exe cl security",
+            "_offsetSeconds": -60
+          }
+        ]
+      }
+    ],
+    "negatives": [
+      {
+        "label": "disable only",
+        "why": "first step without the second",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe Set-MpPreference -DisableRealtimeMonitoring $true",
+            "_offsetSeconds": -120
+          }
+        ]
+      },
+      {
+        "label": "wrong order: clear then disable",
+        "why": "anti-forensics first does not match the ordered sequence",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "wevtutil.exe",
+            "tgt.process.cmdline": "wevtutil.exe cl security",
+            "_offsetSeconds": -120
+          },
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe Set-MpPreference -DisableRealtimeMonitoring $true",
+            "_offsetSeconds": -60
+          }
+        ]
+      },
+      {
+        "label": "re-enable then clear",
+        "why": "benign twin of step one",
+        "events": [
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "powershell.exe",
+            "tgt.process.cmdline": "powershell.exe Set-MpPreference -DisableRealtimeMonitoring $false",
+            "_offsetSeconds": -120
+          },
+          {
+            "event.type": "Process Creation",
+            "endpoint.name": "{host}",
+            "src.process.user": "{principal}",
+            "tgt.process.name": "wevtutil.exe",
+            "tgt.process.cmdline": "wevtutil.exe cl security",
+            "_offsetSeconds": -60
+          }
+        ]
+      }
+    ]
+  },
+  "fieldCheck": {
+    "schema": "dl-fieldcheck/1",
+    "ok": true,
+    "provenance": {
+      "origin": "cache",
+      "shape": "cache",
+      "version": "2026-12-11T00:00:00Z"
+    },
+    "sources": [
+      "DetectionLab Golden"
+    ],
+    "fieldsUsed": [
+      "endpoint.name",
+      "event.type",
+      "tgt.process.cmdline",
+      "tgt.process.name"
+    ],
+    "missing": [],
+    "queryHash": "df4f129e8f4de736",
+    "checkedAt": "2026-12-10T23:37:56Z",
+    "schemaFields": {
+      "DetectionLab Golden": [
+        "actor.user.name",
+        "dataSource.name",
+        "endpoint.name",
+        "event.time",
+        "event.type",
+        "src.ip.address",
+        "src.process.name",
+        "src.process.user",
+        "status",
+        "tgt.file.path",
+        "tgt.process.cmdline",
+        "tgt.process.name",
+        "timestamp"
+      ]
+    },
+    "population": {
+      "DetectionLab Golden": {
+        "__total__": 1000,
+        "actor.user.name": 1000,
+        "endpoint.name": 1000,
+        "event.type": 1000,
+        "src.ip.address": 1000,
+        "src.process.user": 1000,
+        "status": 1000,
+        "tgt.process.cmdline": 1000,
+        "tgt.process.name": 1000
+      }
+    }
+  }
+}

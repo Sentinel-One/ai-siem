@@ -346,10 +346,10 @@ timeline. Containment and other response actions stay a person's call.
 
 ## Related
 
-- `docs/skills.md`: the skill summary and triggers.
+- `plugins/s1-secops-skills/docs/skills.md`: the skill summary and triggers.
 - `threat-hunter/SKILL.md`: the procedure Claude follows.
 - `threat-hunter/references/`: hunt library, field roles, tiers and budgets, threat-led hunting,
   threat intelligence, DFIR packs, continuous operation, reporting.
-- `docs/connect-optional-tools.md`: connecting detections.ai, VirusTotal's hosted MCP and other
+- `plugins/s1-secops-skills/docs/connect-optional-tools.md`: connecting detections.ai, VirusTotal's hosted MCP and other
   intel providers.
-- `docs/solutions/incident-postmortem.md`: the report engine the hunt report uses.
+- `plugins/s1-secops-skills/docs/solutions/incident-postmortem.md`: the report engine the hunt report uses.

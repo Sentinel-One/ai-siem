@@ -183,9 +183,9 @@ and the stored content is left untouched. Always pass it on an update; omitting 
 
 ## Client
 
-From Cowork or any MCP client, use the `s1-secops-mcp` tools, which implement every rule on this page: `sdl_list_files` (GraphQL `configFiles`), `sdl_get_file` (`path` or `udoId`), `sdl_put_file` (`path` to create, `udoId` plus `expectedVersion` to update a dashboard; it refuses a path-addressed write to an existing dashboard) and `sdl_delete_file`.
+From any MCP client, use the `s1-secops-mcp` tools, which implement every rule on this page: `sdl_list_files` (GraphQL `configFiles`), `sdl_get_file` (`path` or `udoId`), `sdl_put_file` (`path` to create, `udoId` plus `expectedVersion` to update a dashboard; it refuses a path-addressed write to an existing dashboard) and `sdl_delete_file`. Before it writes, `sdl_put_file` lints a `/logParsers/` file with the parser linter (also available on its own as `sdl_parser_lint`) and runs the panel lint and dashboard checks on a dashboard, refusing a file that would not deploy or render and naming the fix; with only a `udoId`, the content's top-level keys pick the check (`graphs` or `tabs` for a dashboard; `formats`, `patterns`, `lineGroupers`, `aliasTo` or `mappings` for a parser), and anything else is saved unchecked with `lint.checked: false`. When `addConfigFile` itself rejects the content, the error carries the server's reason, line and column. Detail: *`sdl_put_file` checks the content before it saves* in this skill's `SKILL.md`.
 
-On the user's host (Claude Code or a terminal), `SDLClient` from `scripts/sdl_client.py` does the same, with credentials from environment variables or the OS keychain:
+On the user's host (a local shell), `SDLClient` from `scripts/sdl_client.py` does the same, with credentials from environment variables or the OS keychain:
 
 ```python
 from sdl_client import SDLClient

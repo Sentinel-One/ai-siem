@@ -1,48 +1,122 @@
-// Dispatcher for the SentinelOne SecOps MCP image (1.7.3).
+// Dispatcher for the SentinelOne SecOps MCP image (1.7.8).
 //
-// The image is distroless: no shell, no package manager, no init. This script replaces the
-// former sh entrypoint and is run by the image's node (ENTRYPOINT /nodejs/bin/node).
+// The image has no shell, no package manager and no init. This script is the entry point, run by
+// the image's node (ENTRYPOINT /nodejs/bin/node):
 //
-//   s1-secops-mcp | s1    run the MCP server on stdio (secrets preamble: S1_SECRETS_STDIN=1,
-//                         read by the server itself, see lib/stdio-transport.js)
+//   s1-secops-mcp | s1    run the MCP server on stdio (the default). The secrets preamble
+//                         (S1_SECRETS_STDIN=1) is read by the server itself, see lib/stdio-transport.js
+//   serve                 run the same server over MCP Streamable HTTP on MCP_HOST:MCP_PORT
+//                         (default 0.0.0.0:8080); see docs/remote-server.md
 //   versions              print /etc/sentinelone/versions.json
 //   notices               print the third-party notices
 //   help                  usage
-//   __image_setup         build time only: normalise file modes, remove base packages Node never
-//                         loads, write versions.json
-//   __image_verify        build time only: prove crypto, TLS and zlib still work
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, chmodSync, rmSync, existsSync } from 'node:fs';
+//   __image_setup         build time only: normalise file modes, write versions.json
+//   __image_verify        build time only: crypto, TLS and zlib work, the server loads, a skill
+//                         script runs in the sandbox
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-// Debian packages in the distroless base that Node never loads. The official Node binary
-// compiles in its own OpenSSL and zlib (process.versions.openssl / .zlib), and at runtime maps
-// only libc, libpthread, libdl, libm, libgcc_s, libstdc++ and the loader (checked with
-// /proc/self/maps after exercising crypto, TLS and zlib). These four carry the image's only
-// scanner findings (zlib1g CVE-2026-85091 HIGH, unfixed in Debian; an OpenSSL LOW), so they are
-// removed, files and dpkg records both, and __image_verify proves Node still works without them.
-const UNUSED_PACKAGES = ['libssl3t64', 'zlib1g', 'libzstd1', 'libgomp1'];
-const DPKG_STATUS_D = '/var/lib/dpkg/status.d';
+const APP = '/app/s1-secops-mcp';
+const SERVER = `${APP}/index.js`;
+const HTTP_SERVER = `${APP}/http/index.js`;
+const VERSIONS = '/etc/sentinelone/versions.json';
+const NOTICES = '/usr/share/doc/secops-mcps/THIRD_PARTY_NOTICES.md';
 
-function removeUnusedPackages() {
-  const removed = [];
-  for (const pkg of UNUSED_PACKAGES) {
-    const sums = join(DPKG_STATUS_D, `${pkg}.md5sums`);
-    if (!existsSync(join(DPKG_STATUS_D, pkg))) continue;
-    if (existsSync(sums)) {
-      for (const line of readFileSync(sums, 'utf-8').split('\n')) {
-        const rel = line.trim().split(/\s+/).slice(1).join(' ');
-        if (rel) rmSync(join('/', rel), { force: true });
-      }
+const HELP = `SentinelOne SecOps MCP
+
+Commands:
+  s1-secops-mcp     The MCP server on stdio (the default command). PowerQuery,
+                    SDL, Mgmt Console REST, UAM, Hyperautomation, Case
+                    Management, Purple AI (purple_ai_query), the skills'
+                    reference lookups and offline scripts, and built-in
+                    threat intelligence:
+                    VirusTotal (ti_vt_*) and Shodan (ti_shodan_*), each listed
+                    only when its API key is stored
+  serve             The same server over MCP Streamable HTTP on port 8080, for
+                    remote clients such as Copilot Studio and GitHub Copilot.
+                    Needs caller authentication settings (MCP_AUTH); see
+                    docs/remote-server.md
+  versions          Print what is inside this image as JSON
+  notices           Print third-party notices, licenses and service terms
+
+Read-only by default: the server refuses tools that change the tenant
+(create, update, delete, ingest, alert status or verdict changes) unless
+S1_READ_ONLY=false is set. Launcher: \`install --read-write\`. Write actions
+run as the API token's user.
+
+VirusTotal and Shodan lookups go directly to those services under your own
+API keys and are subject to their terms. See \`notices\`.
+
+Usage on your machine (recommended): run through the host launcher, which
+reads the OS keychain and passes secrets over stdin so they never appear in
+\`docker inspect\`:
+  s1-secops-mcp-launch.sh setup            # once: store values in the keychain
+  s1-secops-mcp-launch.sh s1-secops-mcp    # what the MCP client runs
+
+Manual equivalent (secrets as the first stdin lines, then an empty line):
+  docker run -i --rm -e S1_SECRETS_STDIN=1 sentinelone/secops-mcps:<version>
+
+Remote server (one user locally, or a team behind TLS):
+  docker run --rm -p 127.0.0.1:8080:8080 --env-file <file> sentinelone/secops-mcps:<version> serve
+
+The image has no shell, no package manager, no npm and no third-party MCP
+server.
+
+Reference:
+  https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/docker.md
+`;
+
+const LEGACY = new Set(['purple-mcp', 'purple', 'virustotal-mcp', 'virustotal', 'vt', 'shodan-mcp', 'shodan']);
+
+/** Build time: a+rX on the server tree, the skills and the docs, then the version manifest. */
+function imageSetup() {
+  const fix = (p) => {
+    const st = statSync(p);
+    if (st.isDirectory()) {
+      chmodSync(p, 0o755);
+      for (const e of readdirSync(p)) fix(join(p, e));
+    } else {
+      chmodSync(p, (st.mode & 0o111) ? 0o755 : 0o644);
     }
-    rmSync(join(DPKG_STATUS_D, pkg), { force: true });
-    rmSync(sums, { force: true });
-    rmSync(join('/usr/share/doc', pkg), { recursive: true, force: true });   // now-empty doc dir
-    removed.push(pkg);
+  };
+  for (const p of ['/app', '/usr/share/doc/secops-mcps', '/usr/local/lib/s1-secops']) fix(p);
+  const env = process.env;
+  if (!env.IMAGE_VERSION) throw new Error('IMAGE_VERSION build-arg is required');
+  const pkg = JSON.parse(readFileSync(`${APP}/package.json`, 'utf-8'));
+  if (env.S1_MCP_VERSION && pkg.version !== env.S1_MCP_VERSION) {
+    throw new Error(`S1_MCP_VERSION ${env.S1_MCP_VERSION} does not match package.json ${pkg.version}`);
   }
-  return removed;
+  if (!process.version.startsWith('v24.')) throw new Error(`base image runs ${process.version}, expected Node 24`);
+  const py = spawnSync(env.S1_PYTHON || '/usr/bin/python3', ['-I', '-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])'], { encoding: 'utf-8' });
+  if (py.status !== 0) throw new Error(`python did not start: ${py.stderr}`);
+  const manifest = {
+    image_version: env.IMAGE_VERSION,
+    build_date: env.BUILD_DATE || '',
+    vcs_ref: env.VCS_REF || '',
+    node: process.version,
+    python: py.stdout.trim(),
+    base: { python: env.PYTHON_IMAGE || 'cgr.dev/chainguard/python', node: env.NODE_IMAGE || 'gcr.io/distroless/nodejs24-debian13' },
+    servers: {
+      's1-secops-mcp': {
+        source: 'git',
+        repo: 'https://github.com/Sentinel-One/ai-siem',
+        ref: env.VCS_REF || '',
+        path: 'mcp/s1-secops-mcp',
+        version: pkg.version,
+      },
+    },
+    modes: ['stdio', 'serve (MCP Streamable HTTP)'],
+    builtin_tools: ['purple_ai_query', 'ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns', 'skill_script_run'],
+    shell: false,
+    npm: false,
+  };
+  mkdirSync('/etc/sentinelone', { recursive: true });
+  writeFileSync(VERSIONS, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o644 });
+  process.stdout.write(`image setup ok: ${env.IMAGE_VERSION}, server ${pkg.version}, node ${process.version}, python ${manifest.python}\n`);
 }
 
-/** Build time, after setup: Node's crypto, TLS and zlib work, and the removed libraries are not mapped. */
+/** Build time, after setup: crypto, TLS and zlib work, every server module loads, a script runs. */
 async function imageVerify() {
   const zlib = await import('node:zlib');
   const crypto = await import('node:crypto');
@@ -53,115 +127,33 @@ async function imageVerify() {
   crypto.randomUUID();
   tls.createSecureContext();
   if (tls.rootCertificates.length < 50) throw new Error('bundled root certificates missing');
-  const maps = readFileSync('/proc/self/maps', 'utf-8');
-  const hit = ['libssl', 'libcrypto', 'libz.so', 'libzstd', 'libgomp'].filter(n => maps.includes(n));
-  if (hit.length) throw new Error(`removed libraries are still mapped: ${hit.join(', ')}`);
-  for (const pkg of UNUSED_PACKAGES) {
-    if (existsSync(join(DPKG_STATUS_D, pkg))) throw new Error(`${pkg} is still recorded in ${DPKG_STATUS_D}`);
-  }
-  process.stdout.write(`image verify ok: node ${process.version}, openssl ${process.versions.openssl} and zlib ${process.versions.zlib} built in; removed ${UNUSED_PACKAGES.join(', ')}\n`);
+  for (const m of ['lib/server-core.js', 'tools/skills.js', 'http/lib/mcp-http.js', 'http/lib/audit.js', 'http/lib/config.js']) await import(`${APP}/${m}`);
+  const v = spawnSync(process.execPath, [SERVER, '--version'], { encoding: 'utf-8' });
+  if (v.status !== 0) throw new Error(`server --version failed: ${v.stderr}`);
+  const runner = await import(`${APP}/lib/script-runner.js`);
+  const run = await runner.runScript({ script: 'hyperautomation/find_action.py', args: ['--list-integrations'] });
+  if (run.exitCode !== 0) throw new Error(`skill script failed in the sandbox: ${run.stderr}`);
+  const { skillScriptsAvailable } = await import(`${APP}/tools/skills.js`);
+  if (!skillScriptsAvailable()) throw new Error('skill_script_run would not be listed in this image');
+  process.stdout.write(`image verify ok: node ${process.version} (openssl ${process.versions.openssl}, zlib ${process.versions.zlib} built in), server ${v.stdout.trim()}, skill scripts run\n`);
 }
 
-const SERVER = '/opt/s1-secops-mcp/index.js';
-const VERSIONS = '/etc/sentinelone/versions.json';
-const NOTICES = '/usr/share/doc/secops-mcps/THIRD_PARTY_NOTICES.md';
-
-const HELP = `SentinelOne SecOps MCP
-
-Server:
-  s1-secops-mcp     PowerQuery, SDL, Mgmt Console REST, UAM, Hyperautomation,
-                    Purple AI (purple_ai_query), and built-in threat intelligence:
-                    VirusTotal (ti_vt_*) and Shodan (ti_shodan_*), each listed
-                    only when its API key is stored
-
-Other commands:
-  versions          Print what is inside this image as JSON
-  notices           Print third-party notices, licenses and service terms
-
-Read-only by default: s1-secops-mcp refuses tools that change the tenant
-(create, update, delete, ingest, alert status or verdict changes) unless
-S1_READ_ONLY=false is set. Launcher: \`install --read-write\`. Write actions
-run as the API token's user; the server logs each one to its own log.
-
-VirusTotal and Shodan lookups go directly to those services under your own
-API keys and are subject to their terms. See \`notices\`.
-
-Usage (recommended): run through the host launcher, which reads the OS
-keychain and passes secrets over stdin so they never appear in
-\`docker inspect\`:
-  s1-secops-mcp-launch.sh setup            # once: store values in the keychain
-  s1-secops-mcp-launch.sh s1-secops-mcp    # what the MCP client runs
-
-Manual equivalent (secrets as the first stdin lines, then an empty line):
-  docker run -i --rm -e S1_SECRETS_STDIN=1 sentinelone/secops-mcps:<version> s1-secops-mcp
-
-Environment variables (-e S1_CONSOLE_URL -e S1_CONSOLE_API_TOKEN ...) still
-work but are readable by anyone who can run \`docker inspect\`.
-
-The image is distroless: no shell, no package manager, no npm, and no
-third-party MCP server.
-
-Reference:
-  https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/docker.md
-`;
-
-const LEGACY = new Set(['purple-mcp', 'purple', 'virustotal-mcp', 'virustotal', 'vt', 'shodan-mcp', 'shodan']);
-
-/** Build time: a+rX on the server tree and the docs, then the version manifest. */
-function imageSetup() {
-  const fix = (p) => {
-    const st = statSync(p);
-    if (st.isDirectory()) {
-      chmodSync(p, 0o755);
-      for (const e of readdirSync(p)) fix(join(p, e));
-    } else {
-      // Read for all; keep execute only where the source had it (the server's index.js).
-      chmodSync(p, (st.mode & 0o111) ? 0o755 : 0o644);
-    }
-  };
-  for (const p of ['/opt/s1-secops-mcp', '/usr/share/doc/secops-mcps', '/etc/sentinelone', '/usr/local/lib/s1-secops']) fix(p);
-  chmodSync(SERVER, 0o755);
-  const removed = removeUnusedPackages();
-  const env = process.env;
-  if (!env.IMAGE_VERSION) throw new Error('IMAGE_VERSION build-arg is required');
-  const manifest = {
-    image_version: env.IMAGE_VERSION,
-    build_date: env.BUILD_DATE || '',
-    vcs_ref: env.VCS_REF || '',
-    node: process.version,
-    base: 'gcr.io/distroless/nodejs24-debian13',
-    servers: {
-      's1-secops-mcp': {
-        source: 'git',
-        repo: 'https://github.com/Sentinel-One/ai-siem',
-        ref: env.VCS_REF || '',
-        path: 'mcp/s1-secops-mcp',
-        version: env.S1_MCP_VERSION || '',
-      },
-    },
-    builtin_tools: ['purple_ai_query', 'ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns'],
-    removed_base_packages: removed,
-    shell: false,
-    npm: false,
-  };
-  mkdirSync('/etc/sentinelone', { recursive: true });
-  writeFileSync(VERSIONS, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o644 });
-  const pkg = JSON.parse(readFileSync('/opt/s1-secops-mcp/package.json', 'utf-8'));
-  if (env.S1_MCP_VERSION && pkg.version !== env.S1_MCP_VERSION) {
-    throw new Error(`S1_MCP_VERSION ${env.S1_MCP_VERSION} does not match package.json ${pkg.version}`);
-  }
-  if (!process.version.startsWith('v24.')) throw new Error(`base image runs ${process.version}, expected Node 24`);
-  process.stdout.write(`image setup ok: ${env.IMAGE_VERSION}, server ${pkg.version}, node ${process.version}\n`);
+/** Run a server entry point as if node had started it with these arguments. */
+async function runServer(entry, args) {
+  process.argv = [process.argv[0], entry, ...args];
+  await import(entry);
 }
 
-const [cmd = 'help', ...rest] = process.argv.slice(2);
+const [cmd = 's1-secops-mcp', ...rest] = process.argv.slice(2);
 
 switch (cmd) {
   case 's1-secops-mcp':
   case 's1':
-    // index.js reads process.argv.slice(2) for its own flags (e.g. --version).
-    process.argv = [process.argv[0], SERVER, ...rest];
-    await import(SERVER);
+    await runServer(SERVER, rest);
+    break;
+  case 'serve':
+  case 'http':
+    await runServer(HTTP_SERVER, rest);
     break;
   case 'versions':
   case 'version':
@@ -185,10 +177,9 @@ switch (cmd) {
     break;
   default:
     if (LEGACY.has(cmd)) {
-      // Removed in 1.6.0. One clear line for an MCP client still configured for the old server.
-      process.stderr.write(`entrypoint: '${cmd}' was removed from this image in 1.6.0. Purple AI (purple_ai_query), VirusTotal (ti_vt_*) and Shodan (ti_shodan_*) are now built-in tools of s1-secops-mcp. Run 's1-secops-mcp-launch.sh install' again to update your MCP client config, then restart the client. To run another MCP server, install it from its official source: see docs/connect-optional-tools.md.\n`);
+      process.stderr.write(`entrypoint: '${cmd}' is not part of this image. Purple AI (purple_ai_query), VirusTotal (ti_vt_*) and Shodan (ti_shodan_*) are built-in tools of s1-secops-mcp. Run 's1-secops-mcp-launch.sh install' again to update your MCP client config, then restart the client. To run another MCP server, install it from its official source: see docs/connect-optional-tools.md.\n`);
       process.exit(78);
     }
-    process.stderr.write(`entrypoint: unknown command '${cmd}'\nvalid: s1-secops-mcp, versions, notices, help\n`);
+    process.stderr.write(`entrypoint: unknown command '${cmd}'\nvalid: s1-secops-mcp, serve, versions, notices, help\n`);
     process.exit(64);
 }

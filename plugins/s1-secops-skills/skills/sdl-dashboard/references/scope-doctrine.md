@@ -37,7 +37,7 @@ So `site.name` drops alert and asset records, which is exactly what a SOC dashbo
 
 ### Enforcement
 
-`scripts/panel_safety_check.py` implements both halves:
+`sdl_dashboard_validate` implements both halves: pass the site scope (`"<accountId>:<siteId>"`) and S01 checks every query panel for that site's `site.id`; S02 runs at any scope. A save through `sdl_create_dashboard` or `sdl_put_file` runs the same checks (S01 when the save scope is a site) and returns S01 and S02 as warnings under `dashboardChecks`, so read them after every save. Offline, `scripts/panel_safety_check.py` implements the same rules:
 
 ```bash
 # Site-deployed dashboard: every query panel must carry site.id='<siteId>'

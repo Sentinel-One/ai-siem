@@ -2,7 +2,7 @@
 name: soc-investigator
 author: Joel Mora <joelm@sentinelone.com>
 description: >-
-  Autonomous DFIR investigation orchestrator for SentinelOne in Claude Cowork. Use whenever the
+  Autonomous DFIR investigation orchestrator for SentinelOne. Use whenever the
   user wants to investigate, triage, or work an alert or incident, and also when there is no alert
   at all and they want raw logs swept for MITRE-mapped TTPs. Triggers include investigate this
   alert, triage this alert id, is this a true positive, run a DFIR investigation, plus what TTPs
@@ -18,7 +18,7 @@ description: >-
 
 Autonomous investigation orchestrator with user intake, three investigation modes (SHORT/MEDIUM/LONG) focused on SentinelOne alerts, then optional iterative deep-dive into third-party data sources for correlation and anomaly detection.
 
-Compatibility: requires the `powerquery`, `mgmt-console-api`, `sdl-api`, `sdl-log-parser`, `hyperautomation`, and `sdl-dashboard` skills, and the s1-secops-mcp server (threat intel: its built-in `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, optional `ti_shodan_*` when `SHODAN_API_KEY` is stored, or another provider the user has connected). Works with Claude Cowork.
+Compatibility: requires the `powerquery`, `mgmt-console-api`, `sdl-api`, `sdl-log-parser`, `hyperautomation`, and `sdl-dashboard` skills, and the s1-secops-mcp server (threat intel: its built-in `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, optional `ti_shodan_*` when `SHODAN_API_KEY` is stored, or another provider the user has connected). Works in any client that loads Agent Skills and connects MCP servers.
 
 Customer-owned HTML reports: for a multi-host incident post-mortem, or to publish a report from this skill as a self-contained HTML file, use the `sdl-solutions` skill's incident post-mortem report (`sdl-solutions/references/incident-postmortem.md`). Its `sdl-solutions/scripts/postmortem/build_report.py --standalone-md` mode turns any `report.md` from this skill into a neutral HTML edition, provided the Markdown ends with its query appendix.
 
@@ -29,7 +29,7 @@ Customer-owned HTML reports: for a multi-host incident post-mortem, or to publis
 Before the first query or console call:
 
 - Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
-- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- If it reaches more than one account, ask the user which account or site to use (with a question tool if your client has one). Never pick one yourself.
 - Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
 - `S1_SCOPE` sets the default scope.
 
@@ -186,7 +186,7 @@ After tool discovery, ask the user:
    b) Time range query: [e.g., "last 48 hours, threat level HIGH"]
    c) SIEM/JSON paste: [paste alert JSON array]
    d) No alerts - sweep a time window: [e.g. "last 7 days"]  (SWEEP mode only)
-   → Cowork fetches from SentinelOne console or accepts raw JSON
+   → the agent fetches from the SentinelOne console or accepts raw JSON
 
 2. INVESTIGATION SCOPE (SentinelOne focus first)
    Choose investigation depth:
@@ -350,6 +350,6 @@ All phases write their artifacts into a single `investigation_<timestamp>/` dire
 **Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). The investigation itself is read-only and unaffected: PowerQuery, schema discovery, `uam_list_alerts`, `uam_get_alert`, `s1_api_get` and local output files all run. Only optional write-back steps need write: `uam_add_note`, `uam_set_verdict`, `uam_set_status`, `uam_assign_alert` and the case writes (`case_create`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_files` upload, `case_triage`). Before offering a write-back, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
 
 - If a write-back returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation, another MCP server).
-- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Save the note text, proposed verdict and status into `investigation_<timestamp>/` so the analyst can apply them in the console.
 - Never enable write on the user's behalf by editing their MCP client config.

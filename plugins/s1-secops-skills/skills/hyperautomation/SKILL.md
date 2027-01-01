@@ -26,19 +26,19 @@ description: >-
 > A name-addressed `addConfigFile` to `/dashboards/` **creates a duplicate** instead of updating;
 > address dashboards by `udoId` with `expectedVersion`. `content` is HJSON, not JSON. `S1-Scope`
 > changes which files exist as far as the caller can tell.
-> Full detail: [`sdl-api/references/config-file-graphql.md`](../sdl-api/references/config-file-graphql.md)
+> Full detail: `sdl-api/references/config-file-graphql.md`, in the sdl-api skill.
 
-This skill enables Claude to design and generate valid SentinelOne Hyperautomation workflow
+This skill lets the agent design and generate valid SentinelOne Hyperautomation workflow
 JSON, explain the logic behind workflows, and optionally submit them to a live console via API.
 
-> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
 ## First step: token scope
 
 Before the first query or console call:
 
 - Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
-- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- If it reaches more than one account, ask the user which account or site to use (with a question tool if your client has one). Never pick one yourself.
 - Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
 - `S1_SCOPE` sets the default scope.
 
@@ -220,8 +220,8 @@ If the user wants to submit to a live console, read `references/api-integration.
 **Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
 
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
-- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
-- Offer the workflow JSON as a local file via the Write tool so the user can import it in the console or retry later.
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Offer the workflow JSON as a local file via your client's file-write tool so the user can import it in the console or retry later.
 - Never enable write on the user's behalf by editing their MCP client config.
 
 **Credentials**: never read, paste or write a token yourself. The `s1-secops-mcp` server
@@ -229,7 +229,7 @@ resolves `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` per value from environment 
 first, then the OS keychain (service `sentinelone-mcp`, account `<profile>:<NAME>`, profile
 from `S1_PROFILE`). There is no credentials file. If a tool reports a missing credential,
 ask the user to run `s1-secops-mcp setup` on their machine (prompts without echo) and
-`s1-secops-mcp status` to confirm. Host-only Python scripts (Claude Code or a terminal) read
+`s1-secops-mcp status` to confirm. Host-only Python scripts (a local shell) read
 the same environment variables or keychain entries.
 
 Because imports should use a personal Console User API token (see below), a user who also
@@ -498,7 +498,7 @@ at a time.
 ## Workflow import via s1-secops-mcp
 
 Workflow import, export, and listing use the `s1-secops-mcp` MCP server, which runs on the
-user's machine and reaches `*.sentinelone.net` where the Cowork sandbox cannot. Use
+user's machine and reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot. Use
 `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (with
 `outputFile` to save the ZIP) and `ha_delete_workflow` directly. `ha_get_workflow` returns a
 workflow's metadata and action stubs (`id`, `integration_id`, `type`) without each action's

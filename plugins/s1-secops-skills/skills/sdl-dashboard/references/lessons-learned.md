@@ -27,7 +27,7 @@ If the source the dashboard is meant to cover does not appear, the dashboard can
 { "dataSourceName": "<dataSource.name>", "maxEvents": 50, "startTime": "7d" }
 ```
 
-Collect the union of attribute names across the returned events and persist it with the Write tool.
+Collect the union of attribute names across the returned events and persist it with your client's file-write tool.
 
 ### 1.3 Top-level parsed fields can be empty even when the data exists in `raw_data`
 
@@ -43,7 +43,7 @@ A single `event.type` value frequently bundles multiple distinct event kinds (de
 
 ## 2. PowerQuery feature gaps to design around
 
-The patterns below produce HTTP 500 errors in dashboard panels, although some of them run in other PowerQuery contexts. Avoid them in panel queries; treat them as red flags during code review. `scripts/panel_safety_check.py` scans for these automatically.
+The patterns below produce HTTP 500 errors in dashboard panels, although some of them run in other PowerQuery contexts. Avoid them in panel queries; treat them as red flags during code review. `sdl_dashboard_validate` (offline: `scripts/panel_safety_check.py`) scans for the ones it can detect, and a dashboard save refuses those.
 
 | Pattern | Failure mode |
 |---|---|
@@ -168,7 +168,7 @@ If the same `event.type` row repeats with different secondary-discriminator valu
 
 ## 7. Validation runner pattern (mandatory for every dashboard)
 
-Every dashboard delivered comes with an evidence report that replays each panel's query against live data and captures the result. From Cowork or any MCP client, do this with one `powerquery_run` call per panel, issued in parallel batches of about 10, then write the evidence JSON with the Write tool. On the user's host, the skill's `scripts/validate_dashboard.py` automates the same loop; the shape it implements is below.
+Every dashboard delivered comes with an evidence report that replays each panel's query against live data and captures the result. From any MCP client, do this with one `sdl_dashboard_validate` call, which replays every panel about 10 at a time and returns rows, time and a verdict per panel, then write the evidence JSON with your client's file-write tool. Without the tool, one `powerquery_run` call per panel, issued in parallel batches of about 10, gives the same evidence. On the user's host, the skill's `scripts/validate_dashboard.py` is the offline route to the same loop; the shape it implements is below.
 
 ### 7.1 Runner anatomy (host-only script)
 
@@ -291,13 +291,13 @@ The end-to-end engagement shape that produces clean deliverables:
 
 1. Load every relevant skill upfront (`sdl-dashboard`, `powerquery`, `sdl-api`, plus `pdf` / `docx` for deliverables). Loading mid-task wastes turns.
 2. Session init in parallel: data-source enumeration query + alert / asset triage queries, each with an explicit time window, in a single tool-call batch.
-3. Schema discovery for the target source with `powerquery_schema_discover`; write the field list to JSON with the Write tool and keep it for the session.
+3. Schema discovery for the target source with `powerquery_schema_discover`; write the field list to JSON with your client's file-write tool and keep it for the session.
 4. Identify discriminator fields. Run `group by event.type, <candidate-discriminator>` to confirm cardinality and partition behaviour.
 5. Author panel queries one at a time and validate each in isolation before committing them to the dashboard JSON. PQ-MCP timeouts at 60 seconds; SDL UI typically renders longer; choose the validation method per panel risk.
 6. Build the dashboard JSON with explicit `layout` coordinates, markdown headers explaining each section, and a clear naming convention (events vs activities, delivery vs runtime, etc.).
-7. Run `scripts/panel_safety_check.py` and resolve every flag.
+7. Run `sdl_dashboard_validate` on the JSON (offline: `scripts/panel_safety_check.py`) and resolve every finding.
 8. Deploy via `sdl_put_file` with `expectedVersion`, then re-fetch and check for canaries.
-9. Replay every panel with parallel `powerquery_run` calls (host-only alternative: `scripts/validate_dashboard.py`) and persist per-panel evidence to JSON + markdown.
+9. Replay every panel with `sdl_dashboard_validate` (or parallel `powerquery_run` calls; host-only alternative: `scripts/validate_dashboard.py`) and persist per-panel evidence to JSON + markdown.
 10. Render with `scripts/render_validation_pdf.py` (local, no network). The PDF goes to leadership; the markdown stays in the project repo.
 11. Document new common errors back into this file. Each engagement should leave the skill better than it found it.
 
@@ -365,7 +365,7 @@ Treat this file as a living artefact: append new findings as they surface in eng
 | Full event JSON for schema discovery | `powerquery_schema_discover` |
 | Dashboard deploy | `sdl_put_file`, `sdl_get_file` |
 
-These tools run on the user's machine and reach the tenant where the Cowork sandbox cannot. Do not fall back to a script in the sandbox.
+These tools run on the user's machine and reach the tenant where a client sandbox such as Claude Cowork's cannot. Do not fall back to a script in the sandbox.
 
 The sandboxed Bash shell blocks all outbound HTTPS to `*.sentinelone.net`, so a schema call made from it returns a proxy error. Read as an empty result, that error leads to a plausible-looking but fabricated field list in the panels. Through the s1-secops-mcp tools the same sources return 126 fields for `asset` and 41 for `ActivityFeed`.
 
@@ -410,7 +410,7 @@ Useful for Hyperautomation workflow audit trails and compliance tracking. Not us
 
 ## 12. Long-running host scripts: always background-and-poll to avoid MCP timeout
 
-Prefer many parallel MCP calls over one long script: schema discovery is one `powerquery_schema_discover` call per source and panel replay is one `powerquery_run` call per panel, about 10 per turn. This section applies only when you run a host-only script (Claude Code or a terminal, for example through a host shell tool), where the tool layer imposes a hard ~2-minute timeout on any one call. Two operations that exceed this in typical engagements:
+Prefer many parallel MCP calls over one long script: schema discovery is one `powerquery_schema_discover` call per source and panel replay is one `powerquery_run` call per panel, about 10 per turn. This section applies only when you run a host-only script (a local shell, for example through a host shell tool), where the tool layer imposes a hard ~2-minute timeout on any one call. Two operations that exceed this in typical engagements:
 
 - **Schema discovery across many sources**: 5-10 s per source. For 15+ sources that is 2+ minutes.
 - **`validate_dashboard.py` on large dashboards**: 63 panels at 8-25s each = 10-30 minutes.
@@ -698,7 +698,7 @@ Every "not found" is scope-relative. Re-check at the scope an object was created
 
 ### Two scopes per dashboard, decided separately
 
-**Deployment scope** (where the object is filed) and **query scope** (what the panels read) are independent. A site-deployed dashboard whose panels carry no `site.id` predicate reports another site's numbers with no error. Default: site deployment means `site.id='<siteId>'` on every query panel, unless the user explicitly asks for account-wide queries. Enforced by `panel_safety_check.py --site-id <id>` (rule S01) with `--allow-account-scope-queries` as the documented opt-out.
+**Deployment scope** (where the object is filed) and **query scope** (what the panels read) are independent. A site-deployed dashboard whose panels carry no `site.id` predicate reports another site's numbers with no error. Default: site deployment means `site.id='<siteId>'` on every query panel, unless the user explicitly asks for account-wide queries. Enforced as rule S01 by `sdl_dashboard_validate` and by every dashboard save at a site scope (as a warning on the save), and offline by `panel_safety_check.py --site-id <id>` with `--allow-account-scope-queries` as the documented opt-out.
 
 ### `site.id`, never `site.name`, as the scoping predicate
 

@@ -1,0 +1,7 @@
+# Python bytecode and local proof evidence: never commit
+__pycache__/
+*.pyc
+*.evidence.json
+*.score.json
+proof-runs/
+*.packet.md

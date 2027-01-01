@@ -6,9 +6,10 @@ parallel through the LRQ API and merging the results client-side. Triggers: "thi
 "slice this query", "parallelise this query".
 
 **Primary path: the `powerquery_run` MCP tool** from `s1-secops-mcp`, with `slices` (2-15) and a
-`merge` spec. It runs on the user's machine, so it works from Cowork. The zero-dependency Python
-runner `scripts/lrq_sliced.py` is the host-only equivalent (Claude Code, a terminal, or a deployer
-that vendors it as is).
+`merge` spec. It runs on the user's machine, so it works from a client sandbox too. The zero-dependency Python
+runner `scripts/lrq_sliced.py` is the host-only equivalent (a local shell or a deployer
+that vendors it as is). It is a frozen fallback that gets no new features; `powerquery_run` is the
+supported route.
 
 ## Why (one service-user token, one egress IP)
 
@@ -102,7 +103,7 @@ Time-bucketed queries (`timebucket`) slice cleanly when slice edges fall on buck
 
 ## Run it
 
-With the MCP tool (Cowork, Claude Desktop, Claude Code, any MCP client):
+With the MCP tool (any MCP client):
 
 ```json
 {
@@ -120,7 +121,7 @@ HTTP 400 instead of returning nothing. With `queryType: "LOG"`, slicing also spr
 server cap: `anySliceTruncated: true` means at least one slice hit the cap, so raise `slices` or
 narrow the filter.
 
-With the host-only Python runner (Claude Code or a terminal on the user's machine; it reads
+With the host-only Python runner (a local shell on the user's machine; it reads
 `S1_CONSOLE_URL` and `S1_CONSOLE_API_TOKEN` from the environment or the OS keychain, never from a
 command line):
 

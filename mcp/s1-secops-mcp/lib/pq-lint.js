@@ -5,7 +5,7 @@
 // server image has no Python. Function names and order follow the Python file
 // so the two can be read side by side. The rule catalogue, unknown-function
 // table and EDR field patterns are generated from the Python engine into
-// pq-lint-rules.json by tools/sync_pq_lint_rules.py, and
+// pq-lint-rules.json by scripts/sync_pq_lint_rules.py, and
 // tests/powerquery-lint.test.mjs checks that both engines return identical
 // findings.
 //

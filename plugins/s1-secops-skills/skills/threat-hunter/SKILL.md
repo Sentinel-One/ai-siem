@@ -35,7 +35,7 @@ On the SentinelOne hosted MCP server, CVE ranking and the affected-asset reads i
 Before the first query or console call:
 
 - Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
-- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- If it reaches more than one account, ask the user which account or site to use (with a question tool if your client has one). Never pick one yourself.
 - Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
 - `S1_SCOPE` sets the default scope.
 
@@ -261,8 +261,8 @@ check `mode.readOnly` in the `sentinelone://credentials-status` resource.
 - If a call returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and
   do not route around it with another tool (a different endpoint, a hand-built mutation, another MCP server).
 - Tell the user what was refused and how to enable write: Docker launcher
-  `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop;
-  `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"`
+  `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client;
+  Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"`
   in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
 - Save the rule body, note text or case content to the run folder so the user can apply it.
 - Never enable write on the user's behalf by editing their MCP client config.

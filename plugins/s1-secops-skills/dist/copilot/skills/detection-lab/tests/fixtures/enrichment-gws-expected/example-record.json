@@ -1,0 +1,323 @@
+{
+  "schema": "dl-enriched-investigation/1",
+  "recordId": "3ac2abff1f99fa39",
+  "generatedAt": "2026-12-17T13:00:00Z",
+  "policyVersion": "1",
+  "mappingVersion": "1",
+  "detection": {
+    "id": "DL-GWS-007",
+    "tier": "feed",
+    "window": {
+      "start": "2026-12-16T12:00:00Z",
+      "end": "2026-12-17T12:00:00Z"
+    },
+    "followOnWindowEnd": "2026-12-18T12:00:00Z"
+  },
+  "subject": {
+    "key": "91cca76ef5f591fb",
+    "keyBasis": "unsalted_hash",
+    "identifiersIncluded": false
+  },
+  "identity": {
+    "support": "LOOKUP",
+    "mapping": "identity.account_type",
+    "status": "AVAILABLE",
+    "employeeType": "EMPLOYEE",
+    "accountClass": "PERSON",
+    "accountStatus": "ACTIVE",
+    "hasEmployeeUid": true,
+    "hasManagerOnRecord": true,
+    "aliasResolution": "SINGLE_EXACT_EMAIL_MATCH",
+    "freshness": {
+      "state": "FRESH",
+      "ageDays": 0.29,
+      "lookupAsOf": "2026-12-17T06:00:00Z"
+    },
+    "observedAt": "2026-12-17T12:30:00Z",
+    "source": "identity",
+    "confidence": "MEDIUM"
+  },
+  "device": {
+    "support": "LOOKUP",
+    "mapping": "device.agent_uuid",
+    "downloadDeviceLinked": false,
+    "linkNote": "Drive events carry no device id: these are devices associated with the user, not proof of which one downloaded",
+    "status": "AVAILABLE",
+    "managedStatus": "MDM_MANAGED",
+    "associatedAgents": [
+      {
+        "agentId": "00000000-0000-4000-8000-000000000001",
+        "type": "laptop",
+        "os": "windows"
+      }
+    ],
+    "associatedAgentCount": 1,
+    "mdm": {
+      "records": 1,
+      "managed": 1,
+      "notManaged": 0,
+      "managedUnknown": 0,
+      "compliantManaged": 1
+    },
+    "freshness": {
+      "states": [
+        "FRESH",
+        "FRESH"
+      ],
+      "ageDays": [
+        0.29,
+        0.29
+      ]
+    },
+    "notMdmManagedMeans": "not enrolled in this MDM, which is not proof the company does not manage the device",
+    "observedAt": "2026-12-17T12:30:00Z",
+    "confidence": "MEDIUM"
+  },
+  "activity": {
+    "support": "NATIVE",
+    "mapping": "gws.actor",
+    "status": "AVAILABLE",
+    "channel": "browser",
+    "downloads": 43,
+    "distinctDocuments": 40,
+    "ownerCount": 4,
+    "network": {
+      "asns": [
+        64500
+      ],
+      "countries": [
+        "US"
+      ],
+      "status": "AVAILABLE",
+      "note": "egress network only"
+    },
+    "confidence": "HIGH"
+  },
+  "classification": {
+    "support": "NATIVE",
+    "mapping": "gws.label",
+    "status": "AVAILABLE",
+    "sensitiveLabels": [
+      "Highly Confidential",
+      "Confidential"
+    ],
+    "sensitiveDocuments": 40,
+    "othersOwnedSensitive": 25,
+    "ownOwnedSensitive": 15,
+    "highlyConfidentialDocuments": 0,
+    "confidence": "HIGH",
+    "labelLimit": "unlabelled documents are not low sensitivity; label is as of event time",
+    "customerDataClass": {
+      "status": "UNAVAILABLE",
+      "support": "EXTERNAL",
+      "mapping": "classification.customer_data"
+    },
+    "labelMix": {
+      "Confidential": 10,
+      "Internal": 40,
+      "unknown": 10
+    },
+    "unlabelledShare": 0.17,
+    "sensitiveShareOfLabelled": 0.17
+  },
+  "baseline": {
+    "support": "COMPUTED",
+    "mapping": "behavior.baseline",
+    "peerBaseline": {
+      "status": "BLOCKED",
+      "mapping": "behavior.peer_baseline"
+    },
+    "uebaTable": {
+      "status": "BLOCKED",
+      "mapping": "behavior.ueba_baseline",
+      "reason": "no populated baseline table is bound"
+    },
+    "lookbackDays": 30,
+    "activeDays": 15,
+    "minActiveDays": 7,
+    "minHistoryMet": true,
+    "windowSensitiveDocsPerDay": 40.0,
+    "status": "AVAILABLE",
+    "p50": 3,
+    "p95": 3,
+    "max": 3,
+    "ratioToMedian": 13.33,
+    "volumeAboveBaseline": true,
+    "routineHeavyUser": false,
+    "confidence": "MEDIUM",
+    "observedAt": "2026-12-17T12:30:00Z",
+    "peerComparison": "UNAVAILABLE"
+  },
+  "evidence": {
+    "collection": {
+      "status": "OBSERVED",
+      "sensitiveDocuments": 40,
+      "othersOwned": 25,
+      "highlyConfidential": 0
+    },
+    "download": {
+      "status": "OBSERVED",
+      "downloads": 43,
+      "channel": "browser"
+    },
+    "external_share": {
+      "status": "OBSERVED",
+      "support": "NATIVE",
+      "mapping": "destination.share_followon",
+      "shares": 9,
+      "documents": 8,
+      "targetDomains": 2,
+      "meets": true,
+      "linkage": "USER_AND_TIME_ONLY",
+      "means": "access was granted to a different domain, not that anyone opened it",
+      "coverage": "acl_change retention varies by tenant: absence is not proof"
+    },
+    "transfer_attempt": {
+      "status": "NOT_OBSERVED_IN_PERIOD",
+      "support": "NATIVE",
+      "mapping": "destination.web_upload",
+      "destinations": [],
+      "requests": 0,
+      "requestsToFiringClasses": 0,
+      "destinationApproval": "UNKNOWN: no approved-destination list; reference classes are an unreviewed public list",
+      "linkage": "USER_AND_TIME_ONLY",
+      "means": "the proxy saw a POST or PUT: an attempt, not proof of receipt or of content"
+    },
+    "confirmed_external_transfer": {
+      "status": "NOT_ESTABLISHED",
+      "support": "BLOCKED",
+      "mapping": "context.confirmed_transfer",
+      "reason": "no source carries a receipt linking these documents to an outside party"
+    }
+  },
+  "relatedAlerts": {
+    "status": "NONE_FOUND",
+    "support": "NATIVE",
+    "mapping": "alerts.related",
+    "count": 0,
+    "items": [],
+    "role": "LEAD_ONLY",
+    "note": "a related alert is a lead to open, not corroboration and not scored"
+  },
+  "context": {
+    "monitoredUser": {
+      "status": "UNKNOWN",
+      "reason": "no case authorization context supplied",
+      "mapping": "context.monitored_user",
+      "support": "BLOCKED"
+    },
+    "departure": {
+      "status": "NOT_REQUESTED",
+      "role": "CONTEXT_ONLY",
+      "affectsSignals": false
+    }
+  },
+  "risk": {
+    "assessment": "PRIORITIZATION_ONLY_NOT_A_FINDING",
+    "priority": "HIGH",
+    "score": 6,
+    "signals": [
+      {
+        "signal": "SENSITIVE_COLLECTION",
+        "weight": 2,
+        "why": "40 distinct Confidential or Highly Confidential documents retrieved in the window, 25 owned by others",
+        "dependsOn": [
+          "classification"
+        ],
+        "evidenceCategory": "collection"
+      },
+      {
+        "signal": "VOLUME_ABOVE_BASELINE",
+        "weight": 2,
+        "why": "40.0 documents per day against a 30-day median of 3 (p95 3)",
+        "dependsOn": [
+          "baseline"
+        ],
+        "evidenceCategory": "download"
+      },
+      {
+        "signal": "EXTERNAL_SHARE_FOLLOWON",
+        "weight": 2,
+        "why": "8 documents shared to 2 other domain(s) by the same user in the period (user and time only)",
+        "dependsOn": [
+          "external_share"
+        ],
+        "evidenceCategory": "external_share"
+      }
+    ],
+    "signalsNotEvaluated": [
+      {
+        "signal": "OFF_CORPORATE_NETWORK",
+        "reason": "no confirmed corporate proxy ASN list"
+      },
+      {
+        "signal": "NO_MANAGED_DEVICE_ASSOCIATED",
+        "reason": "device status AVAILABLE, managed status MDM_MANAGED"
+      }
+    ],
+    "capsApplied": [],
+    "scenarios": [
+      "SENSITIVE_COLLECTION",
+      "UNUSUAL_VOLUME",
+      "COLLECTION_FOLLOWED_BY_TRANSFER_EVIDENCE"
+    ],
+    "departureModifier": {
+      "enabled": false,
+      "applied": false,
+      "blockedBy": [
+        "MODIFIER_DISABLED",
+        "NO_VERIFIED_AUTHORIZED_DEPARTURE_CONTEXT",
+        "SUBJECT_NOT_AUTHORIZED_MONITORED"
+      ],
+      "firesSignal": false,
+      "note": "Departure status never fires a signal or creates a finding. When applied it only raises analyst-queue priority by one step."
+    },
+    "confidence": "MEDIUM",
+    "parametersValidated": false,
+    "notes": [],
+    "disposition": "PENDING_ANALYST_DISPOSITION"
+  },
+  "gaps": [
+    {
+      "section": "peer_baseline",
+      "status": "BLOCKED",
+      "reason": "no usable peer table"
+    },
+    {
+      "section": "destination_approval",
+      "status": "UNKNOWN",
+      "reason": "no approved-destination list"
+    },
+    {
+      "section": "confirmed_external_transfer",
+      "status": "BLOCKED",
+      "reason": "no receipt-grade source"
+    }
+  ],
+  "provenance": {
+    "mappings": [
+      "behavior.baseline",
+      "context.confirmed_transfer",
+      "context.monitored_user",
+      "destination.share_followon",
+      "destination.web_upload",
+      "device.agent_uuid",
+      "gws.actor",
+      "gws.label",
+      "identity.account_type"
+    ]
+  },
+  "claims": {
+    "shows": [
+      "which sensitive documents were retrieved through a browser, against a computed 30-day history where enough exists",
+      "what the directory, workstation and MDM lookups hold for the user, with their freshness",
+      "whether follow-on external sharing or proxy upload activity was observed for the same user and period"
+    ],
+    "doesNotShow": [
+      "that any data left the company: a download is a retrieval, not a transfer",
+      "that the same device that is associated with the user performed the download: Drive events carry no device id",
+      "that a share or proxy request carried the downloaded documents: those follow-ons are tied to user and time only",
+      "malicious intent: priority orders analyst attention and is not a finding"
+    ]
+  }
+}

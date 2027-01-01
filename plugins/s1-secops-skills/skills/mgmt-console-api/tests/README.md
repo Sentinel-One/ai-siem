@@ -10,7 +10,7 @@ every GET + curated safe POSTs.
 > without leaving state behind*.
 >
 > **Host only.** These scripts call the tenant directly, so run them from
-> Claude Code or a terminal on your machine, not from the Cowork sandbox.
+> a local shell on your machine, not from a client sandbox such as Claude Cowork's.
 > They read credentials from environment variables or the OS keychain
 > (store them with `s1-secops-mcp setup`). There is no credentials file.
 

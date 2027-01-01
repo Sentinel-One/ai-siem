@@ -182,14 +182,12 @@ milliseconds.
 
 ## Example alert emails
 
-Two Watchdog alert emails from hourly runs. Both show the two-table layout: source-level silent sources and device-level silent devices,
+A Watchdog alert email from an hourly run. It shows the two-table layout: source-level silent sources and device-level silent devices,
 each row carrying the 7-day avg events/hr, active hours out of 168, and 7-day volume that
 justify the alert. Note how device-level granularity isolates a single silent FortiGate
 serial while the rest of the source keeps flowing.
 
 ![Watchdog alert email: one silent source (syslogs) and one silent FortiGate device](../assets/ingesthealth-watchdog-email-example-1.png)
-
-![Watchdog alert email: three silent sources and one silent FortiGate device](../assets/ingesthealth-watchdog-email-example-2.png)
 
 ## Tested vs not tested
 

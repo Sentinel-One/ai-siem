@@ -1,0 +1,2381 @@
+{
+  "schema": "dl-enrichment-specs/1",
+  "version": "1",
+  "note": "Tenant-free, reusable enrichment specifications. Holds no tenant object name, employee, case or identifier. Which tenant objects satisfy a spec lives in a private dl-enrichment-binding/1 file kept outside the repository. Owners, reliability and refresh are expectations until a binding records them as REPORTED or OBSERVED.",
+  "principles": [
+    "Reuse before build: check native mechanisms, then existing tenant lookups and identity mappings, and only then propose a new table. A BUILD_NEW decision must say what was checked.",
+    "Minimize: carry keys, flags and coarse classes. Resolve sensitive attributes at query time from their system of record, inside the case. Never copy HR or investigation data into a broadly readable dataset.",
+    "Departure status is context, not evidence of malicious intent. A field marked contextOnly may scope or display an investigation. It may never be an alert condition, a suppression, or a severity input.",
+    "Enrichment explains an event. It never creates one. A context row alone raises no alert.",
+    "Status honesty: every operational claim about a tenant object (schema, owner, refresh, reliability) is UNKNOWN, REPORTED or OBSERVED, as in dl-source-profile/1. Missing enrichment is never read as a negative: no EDR record is not 'unmanaged', no travel record is not 'compromise', no baseline is not 'anomalous'.",
+    "Weak links stay weak: an alias, an association or a nearby time is a lead (cross-source-evidence.md). Enrichment that joins on one carries the basis with it."
+  ],
+  "vocab": {
+    "support": {
+      "NATIVE": "Works from platform features with no object to create",
+      "NATIVE_WITH_SETUP": "Platform feature, but a table, parser, job or workflow must be created and maintained",
+      "SKILL_PATTERN": "Pattern this skill defines (a context object supplied at query time); not a platform data type",
+      "EXTERNAL_FEED": "Depends on a system outside the platform (HRIS, directory, MDM, travel) feeding data in",
+      "NOT_SUPPORTED": "A platform limit; the spec must route around it"
+    },
+    "classes": {
+      "PUBLIC_REFERENCE": {
+        "sensitive": false
+      },
+      "INTERNAL": {
+        "sensitive": false
+      },
+      "CONFIDENTIAL": {
+        "sensitive": false
+      },
+      "CONFIDENTIAL_HR": {
+        "sensitive": true,
+        "requires": "hrData"
+      },
+      "RESTRICTED_INVESTIGATION": {
+        "sensitive": true,
+        "requires": "caseId"
+      }
+    },
+    "audiences": {
+      "BROAD_SOC": {
+        "broad": true,
+        "meaning": "Every analyst who can query the data lake"
+      },
+      "SOC_RESTRICTED": {
+        "broad": false,
+        "meaning": "Named insider-threat or identity analysts"
+      },
+      "CASE_SCOPED": {
+        "broad": false,
+        "meaning": "Only people on an authorized case"
+      }
+    },
+    "consumerRoles": {
+      "CONTEXT_DISPLAY": "Shown beside results",
+      "INVESTIGATION_SCOPING": "Chooses window or which behaviours to open",
+      "TRIAGE_PRIORITY": "Orders analyst attention",
+      "BASELINE_INPUT": "Feeds a baseline computation",
+      "SUPPRESSION": "Excludes known-benign rows from a detection",
+      "ALERT_CONDITION": "Part of a rule's match logic"
+    },
+    "contextOnlyRoles": [
+      "CONTEXT_DISPLAY",
+      "INVESTIGATION_SCOPING"
+    ],
+    "reliability": [
+      "HIGH",
+      "MEDIUM",
+      "LOW",
+      "UNMEASURED"
+    ],
+    "ownerStatus": [
+      "UNASSIGNED",
+      "ASSIGNED"
+    ],
+    "claimStatus": [
+      "UNKNOWN",
+      "REPORTED",
+      "OBSERVED"
+    ],
+    "ruleClasses": [
+      "single_event",
+      "correlation",
+      "scheduled",
+      "first_seen"
+    ],
+    "provides": {
+      "SOURCE": "Where the value originates; counts toward native-support classification",
+      "COMPUTE": "Derives the value from telemetry the platform already holds; counts toward classification",
+      "DELIVERY": "Only carries a value to the point of use (table, parser, workflow); never makes a field supported by itself"
+    }
+  },
+  "mechanisms": [
+    {
+      "id": "MECH-EDR-EVENT-FIELDS",
+      "support": "NATIVE",
+      "what": "Fields the EDR agent already puts on endpoint events: agent.uuid, endpoint name, OS.",
+      "use": "Device key and OS family without a lookup. Map agent.uuid with identifierType agent.uuid.",
+      "constraints": [
+        "EDR events carry no console agent id or serial number; adding one needs a lookup",
+        "Hostname binds only if the asset record's hostname field is populated"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/entity-context.md#binding-to-assets"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-SOURCE-EVENT-FIELDS",
+      "support": "NATIVE",
+      "what": "Context a source already writes on its own events: identity provider geo and client, proxy URL category, document labels and visibility, application usernames.",
+      "use": "First choice for any attribute the event already carries; no join, no refresh, no copy.",
+      "constraints": [
+        "Presence is per source, parser and version: starter source profiles list these as UNKNOWN until observed",
+        "A value is as of event time, which can differ from today (labels change, categories are reclassified)"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/source-profiles.md"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-ASSET-INVENTORY",
+      "support": "NATIVE",
+      "what": "Asset Inventory and the assets, vulnerabilities and misconfigurations datasources (| datasource assets from 'surface/...').",
+      "use": "Endpoint, identity-surface and cloud asset records, EPP coverage, OS family, vulnerability findings.",
+      "constraints": [
+        "Identity-surface coverage depends on which identity connectors are enabled",
+        "managedState and some fields cannot be filtered",
+        "An alert binds to an asset only when the identifier value is on the asset record"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/entity-context.md#binding-to-assets"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-FIRST-SEEN-UEBA",
+      "support": "NATIVE",
+      "what": "First Seen rules and UEBA baseline tables maintained by the platform.",
+      "use": "Newness of a value for an entity, and peer or off-hours baselines, without building a baseline job.",
+      "constraints": [
+        "First Seen is not available on every scope (dl_classify.py falls back to a scheduled rule with a baseline lookup)",
+        "A backtest over-counts until the baseline fills",
+        "Platform-managed tables are read, never edited"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/placement.md#notes"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-UAM-ALERTS-CASES",
+      "support": "NATIVE",
+      "what": "Unified alert and case records (| datasource alerts, uam_list_alerts, case tools).",
+      "use": "Existing related alerts for an entity, resolved at query time.",
+      "constraints": [
+        "Alert datasource has no site column",
+        "An existing alert is a lead that raises priority; it never expands an investigation by itself"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/operationalization.md#selector-dl_selectpy"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-VULN-TI-DATASOURCES",
+      "support": "NATIVE",
+      "what": "Vulnerability and misconfiguration datasources, plus the connected threat-intelligence lookups and IOC search.",
+      "use": "Vulnerable assets, known findings and indicator reputation.",
+      "constraints": [
+        "Reputation is a lead, not proof of intent",
+        "Indicators expire"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "SKILL.md#reuse-do-not-rebuild"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-SDL-DATATABLE-LOOKUP",
+      "support": "NATIVE_WITH_SETUP",
+      "what": "An SDL datatable or lookup read with | lookup.",
+      "use": "Any small keyed reference: identity map, device map, destination classes, baselines.",
+      "constraints": [
+        "Tables are per scope",
+        "Exact lookups over 10,000 rows, and =:cidr or =:wildcard lookups, are rejected before the first | group",
+        "Someone must own the refresh"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/platform-facts.md"
+      },
+      "provides": "DELIVERY"
+    },
+    {
+      "id": "MECH-SAVELOOKUP-REFRESH",
+      "support": "NATIVE_WITH_SETUP",
+      "what": "A job outside the rule that recomputes a table with | savelookup, one day per run.",
+      "use": "Baselines and any table derived from telemetry.",
+      "constraints": [
+        "A scheduled rule body refuses savelookup, so the refresh cannot live in the rule"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/placement.md#homes-for-an-investigation-aid"
+      },
+      "provides": "COMPUTE"
+    },
+    {
+      "id": "MECH-PARSER-LOOKUP-REWRITE",
+      "support": "NATIVE_WITH_SETUP",
+      "what": "A parser computeFields rewrite that runs | lookup at ingest.",
+      "use": "Bind parser-delivered events to a real asset (device.uid, class_uid) so alerts resolve.",
+      "constraints": [
+        "Write-time: a later table change does not rewrite old events",
+        "An IP key can bind the wrong endpoint after a DHCP change; prefer agent id keys",
+        "Not for HR or case attributes: they would be stamped permanently onto broadly readable events"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/seeding.md#the-enrichment-parser-route"
+      },
+      "provides": "DELIVERY"
+    },
+    {
+      "id": "MECH-HA-ENRICHMENT",
+      "support": "NATIVE_WITH_SETUP",
+      "what": "A Hyperautomation workflow that adds context to an alert or notifies an owner when a record nears expiry.",
+      "use": "Alert-time enrichment and expiry reminders.",
+      "constraints": [
+        "Not exercised by this skill's proofs",
+        "A workflow note is itself a copy: the same access rules apply to where it writes"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/rule-types.md"
+      },
+      "provides": "DELIVERY"
+    },
+    {
+      "id": "MECH-EXTERNAL-FEED-INGEST",
+      "support": "EXTERNAL_FEED",
+      "what": "A scheduled export from a system of record (HRIS, directory, MDM, travel, data catalog), or a curated reference list kept by a named owner, loaded into a restricted table or the lake.",
+      "use": "Attributes the platform does not hold: employment, manager, approvals, device posture from MDM, labels from a data catalog.",
+      "constraints": [
+        "The platform has no native HR, travel, approved-destination or monitoring-enrollment data type",
+        "Quality and timeliness belong to the source system's owner",
+        "Ingest only the minimized fields the spec lists"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/entity-context.md"
+      },
+      "provides": "SOURCE"
+    },
+    {
+      "id": "MECH-CASE-AUTHORIZATION-CONTEXT",
+      "support": "SKILL_PATTERN",
+      "what": "The dl-investigation-context authorization object supplied with the case: case id, scope, window, expiry.",
+      "use": "Gate for monitored-user and HR-data steps; resolve restricted context for this case only.",
+      "constraints": [
+        "Never inferred from a lookup row or a monitor row",
+        "Missing, expired or out-of-scope means blocked, not assumed"
+      ],
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/operationalization.md#selector-dl_selectpy"
+      },
+      "provides": "SOURCE"
+    }
+  ],
+  "limits": [
+    {
+      "id": "LIM-SAVELOOKUP-IN-SCHEDULED-RULE",
+      "statement": "A scheduled rule body refuses savelookup.",
+      "route": "Refresh tables from a job outside the rule.",
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/placement.md"
+      }
+    },
+    {
+      "id": "LIM-LOOKUP-SIZE-PRE-GROUP",
+      "statement": "An exact lookup over 10,000 rows, and cidr or wildcard lookups, are rejected before the first group.",
+      "route": "Keep reference tables small and exact-keyed, or look up after the group.",
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/platform-facts.md"
+      }
+    },
+    {
+      "id": "LIM-ENTITY-ROLE-MAPPING",
+      "statement": "Scheduled entity mappings cannot carry a role on the test account.",
+      "route": "Order mappings instead; map the device first.",
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/entity-context.md"
+      }
+    },
+    {
+      "id": "LIM-HOSTNAME-BINDING",
+      "statement": "A hostname identifier binds only if the asset's hostname field is populated.",
+      "route": "Map agent.uuid.",
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/entity-context.md"
+      }
+    },
+    {
+      "id": "LIM-IP-KEY-STALE",
+      "statement": "IP-keyed enrichment can bind the wrong endpoint when the table is older than a DHCP change.",
+      "route": "Prefer agent id or uuid keys; refresh before use.",
+      "evidence": {
+        "status": "REPORTED",
+        "ref": "references/entity-context.md"
+      }
+    }
+  ],
+  "nativeGaps": [
+    "No native data type for employment status, manager or department: external feed required.",
+    "No native approved-travel register: external feed or case-supplied.",
+    "No native monitored-user enrollment with case reference, scope and expiry: a restricted table plus the case authorization context.",
+    "No native catalogue of corporate domains, approved partners, personal-email or AI-service domains beyond the proxy's URL category.",
+    "No native classification beyond labels a source already writes: customer-data and repository tiers need a catalog feed."
+  ],
+  "specs": [
+    {
+      "id": "ENR-IDENTITY",
+      "domain": "identity",
+      "title": "Canonical identity and account attributes",
+      "purpose": "Join one person across sources without trusting a display name, and separate human accounts from service accounts and privileged accounts. Contains no HR attributes: those are ENR-IDENTITY-HR.",
+      "joinKeys": [
+        {
+          "key": "canonical_id",
+          "preferred": true,
+          "note": "Directory object id or equivalent stable key; survives email changes"
+        },
+        {
+          "key": "primary_email",
+          "preferred": false,
+          "note": "Casefold before joining; an email is an alias until verified as a key"
+        }
+      ],
+      "fields": [
+        {
+          "name": "canonical_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Stable key"
+        },
+        {
+          "name": "primary_email",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Current corporate email, casefolded"
+        },
+        {
+          "name": "aliases",
+          "type": "list<{source,value,basis}>",
+          "class": "INTERNAL",
+          "description": "Per-source identifiers (chat user id, repository login, CRM username, directory login). basis is exact_verified_key, verified_mapping or alias, as in dl-evidence-link/1; only the first two support a same-person claim"
+        },
+        {
+          "name": "department",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Organisational unit used for peer grouping"
+        },
+        {
+          "name": "manager_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Manager's canonical_id, never the name"
+        },
+        {
+          "name": "account_type",
+          "type": "enum(human,service,shared,automation,contractor)",
+          "class": "INTERNAL",
+          "description": "Replaces name-based guessing of service accounts"
+        },
+        {
+          "name": "is_privileged",
+          "type": "bool",
+          "class": "INTERNAL",
+          "description": "Holds an administrative or privileged role"
+        },
+        {
+          "name": "privileged_roles",
+          "type": "list<string>",
+          "class": "CONFIDENTIAL",
+          "description": "Role names behind is_privileged"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-SOURCE-EVENT-FIELDS",
+          "role": "PRIMARY",
+          "covers": [
+            "primary_email",
+            "aliases"
+          ],
+          "note": "Use the actor fields on the event first"
+        },
+        {
+          "mechanism": "MECH-ASSET-INVENTORY",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "account_type",
+            "is_privileged",
+            "privileged_roles",
+            "canonical_id"
+          ],
+          "note": "Identity-surface and service-account records where the connector is enabled"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "PRIMARY",
+          "covers": [
+            "canonical_id",
+            "primary_email",
+            "aliases",
+            "department",
+            "manager_id",
+            "account_type",
+            "is_privileged",
+            "privileged_roles"
+          ],
+          "note": "Reuse an existing directory-derived table before building one"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "FALLBACK",
+          "covers": [
+            "canonical_id",
+            "department",
+            "manager_id",
+            "account_type",
+            "privileged_roles",
+            "is_privileged",
+            "aliases",
+            "primary_email"
+          ],
+          "note": "Only when no table already carries them"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-SOURCE-EVENT-FIELDS",
+        "MECH-ASSET-INVENTORY",
+        "existing directory or identity-mapping tables in the tenant",
+        "MECH-EXTERNAL-FEED-INGEST"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Identity provider directory (accounts, roles, aliases)",
+            "HRIS (department, manager) read through the directory where it is synced"
+          ],
+          "authoritativeFor": "accounts, roles and aliases: directory; department and manager: HRIS"
+        },
+        "owner": {
+          "role": "Identity and access management team",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "PT24H",
+          "maxStaleness": "P2D",
+          "mechanism": "scheduled export from the directory"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "High for accounts and roles if the directory is the system of record; lower for aliases, which are often hand-maintained",
+          "failureModes": [
+            "alias drift after a rename",
+            "shared mailboxes marked human",
+            "orphaned service accounts",
+            "contractor not in the directory"
+          ],
+          "howToMeasure": "Join a week of events on primary_email and report the share of actors with no row, and the share of alias rows whose basis is only alias"
+        },
+        "accessControls": {
+          "audience": "BROAD_SOC",
+          "classification": "CONFIDENTIAL",
+          "readRoles": [
+            "SOC analyst"
+          ],
+          "writeRoles": [
+            "Enrichment job service principal"
+          ],
+          "retention": "Current state only; keep history in the source system",
+          "audit": false
+        }
+      },
+      "minimization": {
+        "store": [
+          "canonical_id",
+          "primary_email",
+          "aliases",
+          "department",
+          "manager_id",
+          "account_type",
+          "is_privileged",
+          "privileged_roles"
+        ],
+        "doNotStore": [
+          "employment status",
+          "dates of hire or departure",
+          "compensation, performance or leave",
+          "manager name",
+          "home address or personal contact details"
+        ],
+        "resolution": "BROAD_TABLE"
+      },
+      "usageRules": [
+        "An alias match is a lead. State the basis; do not assert same person on basis alias",
+        "A name or email resembling a service account is not a service account: use account_type",
+        "A missing row means unresolved identity, not external or malicious"
+      ],
+      "consumers": [
+        {
+          "id": "C-IDENT-PERSON-TYPES",
+          "kind": "investigation_type",
+          "refs": [
+            "departing_employee",
+            "monitored_user",
+            "suspicious_data_download",
+            "external_sharing",
+            "suspected_data_exfiltration",
+            "salesforce_export",
+            "github_repository_collection",
+            "slack_file_collection",
+            "identity_compromise",
+            "dlp_alert_investigation"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "canonical_id",
+            "primary_email",
+            "aliases",
+            "department",
+            "manager_id",
+            "account_type",
+            "is_privileged"
+          ]
+        },
+        {
+          "id": "C-IDENT-RULES-SUPPRESS",
+          "kind": "detection_rule_class",
+          "refs": [
+            "scheduled",
+            "correlation"
+          ],
+          "role": "SUPPRESSION",
+          "uses": [
+            "account_type"
+          ],
+          "note": "Exclude known service accounts from human-activity rules; log the exclusion"
+        }
+      ],
+      "verificationQuestions": [
+        "Which existing table or identity mapping already carries canonical_id and aliases?",
+        "Which key do the Slack, repository and CRM sources carry, and is any login-to-email map verified?",
+        "Who owns the table and how often does it refresh?"
+      ]
+    },
+    {
+      "id": "ENR-IDENTITY-HR",
+      "domain": "identity",
+      "overlayOf": "ENR-IDENTITY",
+      "title": "Employment status overlay (restricted)",
+      "purpose": "Tell an authorized investigator that a subject is active, on notice or departed, and when, so the window can be scoped. Context only: it is never a finding and never a reason to alert.",
+      "joinKeys": [
+        {
+          "key": "canonical_id",
+          "preferred": true,
+          "note": "Same key as ENR-IDENTITY; never join on a name"
+        }
+      ],
+      "fields": [
+        {
+          "name": "canonical_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Key only"
+        },
+        {
+          "name": "employment_status",
+          "type": "enum(active,notice,departed,leave)",
+          "class": "CONFIDENTIAL_HR",
+          "contextOnly": true,
+          "description": "Status in the HRIS at the time of lookup"
+        },
+        {
+          "name": "departure_date",
+          "type": "date",
+          "class": "CONFIDENTIAL_HR",
+          "contextOnly": true,
+          "description": "Last working day; null unless departing"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-CASE-AUTHORIZATION-CONTEXT",
+          "role": "PRIMARY",
+          "covers": [],
+          "note": "The case authorization names hrData as permitted; without it this overlay is not read"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "PRIMARY",
+          "covers": [
+            "canonical_id",
+            "employment_status",
+            "departure_date"
+          ],
+          "note": "A restricted table, read inside the case, is acceptable. Reuse an existing restricted HR table before building one"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "FALLBACK",
+          "covers": [
+            "canonical_id",
+            "employment_status",
+            "departure_date"
+          ],
+          "note": "No native HR data type"
+        }
+      ],
+      "reuseOrder": [
+        "existing restricted HR-derived table in the tenant",
+        "MECH-EXTERNAL-FEED-INGEST into a restricted table"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "HRIS"
+          ],
+          "authoritativeFor": "employment status and dates"
+        },
+        "owner": {
+          "role": "HR systems owner with the insider-risk program owner as data steward",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "PT24H",
+          "maxStaleness": "P1D",
+          "mechanism": "scheduled export of status changes only"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "Departure dates are often entered late or revised: treat as approximate",
+          "failureModes": [
+            "notice recorded after the fact",
+            "rehire or rescinded notice",
+            "contractor not in HRIS",
+            "date is the HR effective date, not the last access date"
+          ],
+          "howToMeasure": "Compare departure_date with the last interactive sign-in for a sample of past departures"
+        },
+        "accessControls": {
+          "audience": "CASE_SCOPED",
+          "classification": "CONFIDENTIAL_HR",
+          "readRoles": [
+            "Insider-risk analyst on an authorized case"
+          ],
+          "writeRoles": [
+            "HR export service principal"
+          ],
+          "retention": "Only rows for subjects with an active case or on a current notice list; drop after the case closes",
+          "audit": true
+        }
+      },
+      "minimization": {
+        "store": [
+          "canonical_id",
+          "employment_status",
+          "departure_date"
+        ],
+        "doNotStore": [
+          "reason for departure",
+          "performance, disciplinary or leave detail",
+          "compensation",
+          "any copy in ENR-IDENTITY, a parser rewrite, an alert note or a dashboard"
+        ],
+        "resolution": "RESTRICTED_TABLE"
+      },
+      "usageRules": [
+        "Departure status is context, not evidence of malicious intent",
+        "It may scope the window and select which behaviours to open; it may not be a rule condition, a suppression or a severity input",
+        "Present it with the behavioural evidence, never in place of it",
+        "Do not read it for a monitored-user investigation: that type does not authorize HR data"
+      ],
+      "consumers": [
+        {
+          "id": "C-HR-DEPARTING",
+          "kind": "investigation_type",
+          "refs": [
+            "departing_employee"
+          ],
+          "behaviors": [
+            "hr_context"
+          ],
+          "role": "INVESTIGATION_SCOPING",
+          "uses": [
+            "employment_status",
+            "departure_date"
+          ]
+        },
+        {
+          "id": "C-HR-DEPARTING-DISPLAY",
+          "kind": "investigation_type",
+          "refs": [
+            "departing_employee"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "employment_status",
+            "departure_date"
+          ]
+        }
+      ],
+      "verificationQuestions": [
+        "Is there an existing restricted table, and who can read it today?",
+        "Has the HR owner approved the investigation use of status and date?",
+        "Which system and which field is the departure date?"
+      ]
+    },
+    {
+      "id": "ENR-DEVICE",
+      "domain": "devices",
+      "title": "Device ownership, management and posture",
+      "purpose": "Say whose device this is, whether the EDR agent and management cover it, and what state it was in, so endpoint evidence is read for the right machine.",
+      "joinKeys": [
+        {
+          "key": "agent_uuid",
+          "preferred": true,
+          "note": "Carried on EDR events"
+        },
+        {
+          "key": "unified_asset_id",
+          "preferred": false,
+          "note": "Asset inventory key; needed for alert binding"
+        },
+        {
+          "key": "serial_number",
+          "preferred": false,
+          "note": "Joins MDM to EDR; not on EDR events"
+        }
+      ],
+      "fields": [
+        {
+          "name": "agent_uuid",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "EDR agent id"
+        },
+        {
+          "name": "unified_asset_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Asset inventory id"
+        },
+        {
+          "name": "serial_number",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Hardware serial"
+        },
+        {
+          "name": "hostname",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Display only; not a join key"
+        },
+        {
+          "name": "managed_status",
+          "type": "enum(managed,unmanaged,unknown)",
+          "class": "INTERNAL",
+          "description": "unknown is the default: absence from EDR or MDM is never 'unmanaged'"
+        },
+        {
+          "name": "os_family",
+          "type": "enum(windows,macos,linux,mobile,other)",
+          "class": "INTERNAL",
+          "description": "OS family"
+        },
+        {
+          "name": "os_version",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "OS version"
+        },
+        {
+          "name": "edr_agent_version",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Agent version"
+        },
+        {
+          "name": "edr_last_seen",
+          "type": "timestamp",
+          "class": "INTERNAL",
+          "description": "Last agent check-in"
+        },
+        {
+          "name": "posture",
+          "type": "struct{disk_encrypted,os_patched,firewall_on,screen_lock}",
+          "class": "INTERNAL",
+          "description": "Booleans or unknown from MDM"
+        },
+        {
+          "name": "owner_canonical_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Assigned owner, as a canonical_id"
+        },
+        {
+          "name": "identity_device_map",
+          "type": "list<{canonical_id,agent_uuid,basis,observed_at}>",
+          "class": "INTERNAL",
+          "description": "basis is assigned, primary_user or last_login. Assigned supports SAME_DEVICE only where the key is verified; the others are ASSOCIATED_DEVICE"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-EDR-EVENT-FIELDS",
+          "role": "PRIMARY",
+          "covers": [
+            "agent_uuid",
+            "hostname",
+            "os_family",
+            "os_version"
+          ],
+          "note": "On the event"
+        },
+        {
+          "mechanism": "MECH-ASSET-INVENTORY",
+          "role": "PRIMARY",
+          "covers": [
+            "unified_asset_id",
+            "serial_number",
+            "managed_status",
+            "os_family",
+            "edr_agent_version",
+            "edr_last_seen"
+          ],
+          "note": "Endpoint surface records"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "serial_number",
+            "posture",
+            "owner_canonical_id",
+            "identity_device_map"
+          ],
+          "note": "Reuse an existing MDM-derived device table"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "FALLBACK",
+          "covers": [
+            "posture",
+            "owner_canonical_id",
+            "identity_device_map"
+          ],
+          "note": "Only if no MDM table exists"
+        },
+        {
+          "mechanism": "MECH-PARSER-LOOKUP-REWRITE",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "unified_asset_id"
+          ],
+          "note": "For parser-delivered sources that need an alert to bind; key by agent id, not IP"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-EDR-EVENT-FIELDS",
+        "MECH-ASSET-INVENTORY",
+        "existing MDM or device tables in the tenant",
+        "MECH-EXTERNAL-FEED-INGEST"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "EDR agent and asset inventory (identity of the machine)",
+            "MDM (management and posture)",
+            "Directory or IT asset register (owner)"
+          ],
+          "authoritativeFor": "EDR presence: EDR; posture: MDM; owner: asset register"
+        },
+        "owner": {
+          "role": "Endpoint and IT operations team",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "PT6H",
+          "maxStaleness": "P1D",
+          "mechanism": "scheduled export from MDM; asset inventory is read live"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "High for EDR presence, medium for MDM posture, low for owner on shared or loaner devices",
+          "failureModes": [
+            "IP-keyed table older than a DHCP change",
+            "device reassigned without owner update",
+            "MDM and EDR serial formats differ",
+            "agentless devices appear only in inventory"
+          ],
+          "howToMeasure": "Count EDR agents with no MDM row and MDM rows with no agent, and spot-check ownership against a sample of recent assignments"
+        },
+        "accessControls": {
+          "audience": "BROAD_SOC",
+          "classification": "INTERNAL",
+          "readRoles": [
+            "SOC analyst"
+          ],
+          "writeRoles": [
+            "Enrichment job service principal"
+          ],
+          "retention": "Current state; keep identity_device_map history 90 days",
+          "audit": false
+        }
+      },
+      "minimization": {
+        "store": [
+          "keys",
+          "managed_status",
+          "os",
+          "posture booleans",
+          "owner_canonical_id"
+        ],
+        "doNotStore": [
+          "installed application lists",
+          "browsing or file content",
+          "precise location",
+          "personal-device data on BYOD beyond management state"
+        ],
+        "resolution": "BROAD_TABLE"
+      },
+      "usageRules": [
+        "No EDR record is not an unmanaged device: report unknown",
+        "Login-based or primary-user mapping is ASSOCIATED_DEVICE, not proof this person used the device at that time",
+        "Endpoint behaviours need a verified endpoint (investigation-types identityRequirements)"
+      ],
+      "consumers": [
+        {
+          "id": "C-DEV-ENDPOINT",
+          "kind": "investigation_type",
+          "refs": [
+            "endpoint_archive_staging",
+            "departing_employee",
+            "suspected_data_exfiltration",
+            "monitored_user",
+            "identity_compromise"
+          ],
+          "behaviors": [
+            "edr_file_staging",
+            "edr_removable_media",
+            "edr_network",
+            "edr_process"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "agent_uuid",
+            "managed_status",
+            "os_family",
+            "os_version",
+            "edr_last_seen",
+            "posture",
+            "owner_canonical_id",
+            "identity_device_map"
+          ]
+        },
+        {
+          "id": "C-DEV-RULES-BIND",
+          "kind": "detection_rule_class",
+          "refs": [
+            "scheduled",
+            "correlation",
+            "first_seen",
+            "single_event"
+          ],
+          "role": "ALERT_CONDITION",
+          "uses": [
+            "agent_uuid",
+            "unified_asset_id"
+          ],
+          "note": "Binding the alert to the asset, not a match condition on behaviour"
+        }
+      ],
+      "verificationQuestions": [
+        "Which existing device table is keyed by agent id or serial rather than IP?",
+        "Does asset inventory carry owner and managed state for this scope?",
+        "Which MDM feeds posture, and how often?"
+      ]
+    },
+    {
+      "id": "ENR-DATA-SENSITIVITY",
+      "domain": "data_sensitivity",
+      "title": "Data sensitivity and ownership",
+      "purpose": "Say how sensitive the touched document, repository or object is, who owns it, and whether it holds customer data, so volume is read against value.",
+      "joinKeys": [
+        {
+          "key": "object_id",
+          "preferred": true,
+          "note": "The source's own document, repository or object id; a title or path is only SIMILAR_DOCUMENT"
+        }
+      ],
+      "fields": [
+        {
+          "name": "object_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Source object id"
+        },
+        {
+          "name": "object_source",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Which application the id belongs to"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Source label, kept verbatim. Highly Confidential and Confidential stay separate values"
+        },
+        {
+          "name": "label_observed_at",
+          "type": "timestamp",
+          "class": "INTERNAL",
+          "description": "When the label was read; labels change"
+        },
+        {
+          "name": "label_basis",
+          "type": "enum(source_label,dlp_scan,catalog,manual)",
+          "class": "INTERNAL",
+          "description": "How the classification was derived"
+        },
+        {
+          "name": "owner_canonical_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Document or repository owner"
+        },
+        {
+          "name": "customer_data_class",
+          "type": "enum(none,customer_pii,customer_confidential,regulated)",
+          "class": "CONFIDENTIAL",
+          "description": "Customer-data classification"
+        },
+        {
+          "name": "repository_tier",
+          "type": "enum(public,internal,restricted,crown_jewel)",
+          "class": "CONFIDENTIAL",
+          "description": "Sensitivity tier of a repository, shared drive, CRM object or channel"
+        },
+        {
+          "name": "app_classification",
+          "type": "string",
+          "class": "CONFIDENTIAL",
+          "description": "Application-specific class (CRM object sensitivity, repository visibility, channel type)"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-SOURCE-EVENT-FIELDS",
+          "role": "PRIMARY",
+          "covers": [
+            "object_id",
+            "object_source",
+            "label",
+            "label_observed_at",
+            "owner_canonical_id",
+            "app_classification"
+          ],
+          "note": "Labels and visibility the event already carries"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "label_basis",
+            "customer_data_class",
+            "repository_tier",
+            "app_classification"
+          ],
+          "note": "Reuse existing DLP-scan or classification tables"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "FALLBACK",
+          "covers": [
+            "customer_data_class",
+            "repository_tier",
+            "label_basis"
+          ],
+          "note": "From a data catalog or DLP scan"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-SOURCE-EVENT-FIELDS",
+        "existing DLP or classification tables in the tenant",
+        "MECH-EXTERNAL-FEED-INGEST"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Source application labels",
+            "DLP scanner",
+            "Data catalog or data-owner register"
+          ],
+          "authoritativeFor": "labels: the application; customer-data class and repository tier: the data owner or catalog"
+        },
+        "owner": {
+          "role": "Data governance or information security",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "P1D",
+          "maxStaleness": "P7D",
+          "mechanism": "scheduled export from DLP scan or catalog; labels on events are live"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "High for labels on events as of event time; medium for scan results, which cover only scanned objects; low for repository tiers set by hand",
+          "failureModes": [
+            "unlabelled is not non-sensitive",
+            "label changed after the event",
+            "scan covers a sample",
+            "tier set once and never reviewed"
+          ],
+          "howToMeasure": "Share of downloaded objects with a label or table row, and agreement between label and scan on a sample"
+        },
+        "accessControls": {
+          "audience": "BROAD_SOC",
+          "classification": "CONFIDENTIAL",
+          "readRoles": [
+            "SOC analyst"
+          ],
+          "writeRoles": [
+            "Enrichment job service principal",
+            "Data governance owner"
+          ],
+          "retention": "Current state plus label_observed_at; no document content",
+          "audit": false
+        }
+      },
+      "minimization": {
+        "store": [
+          "object_id",
+          "label",
+          "class values",
+          "owner key"
+        ],
+        "doNotStore": [
+          "document titles, file names or paths when they can reveal content or deals",
+          "document content or snippets",
+          "DLP match excerpts"
+        ],
+        "resolution": "BROAD_TABLE"
+      },
+      "usageRules": [
+        "Unlabelled is unknown, not low sensitivity",
+        "A sensitive label on a download shows what was touched, not that data left the company",
+        "Keep label values separate: do not merge Highly Confidential and Confidential",
+        "Use the label at event time when judging that event"
+      ],
+      "consumers": [
+        {
+          "id": "C-SENS-INVESTIGATIONS",
+          "kind": "investigation_type",
+          "refs": [
+            "departing_employee",
+            "suspicious_data_download",
+            "external_sharing",
+            "suspected_data_exfiltration",
+            "dlp_alert_investigation",
+            "monitored_user"
+          ],
+          "behaviors": [
+            "drive_classification",
+            "drive_sensitive_download"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "object_id",
+            "label",
+            "label_observed_at",
+            "customer_data_class",
+            "repository_tier",
+            "app_classification",
+            "owner_canonical_id"
+          ]
+        },
+        {
+          "id": "C-SENS-RULES-PRIORITY",
+          "kind": "detection_rule_class",
+          "refs": [
+            "scheduled",
+            "correlation"
+          ],
+          "role": "TRIAGE_PRIORITY",
+          "uses": [
+            "label",
+            "repository_tier"
+          ],
+          "note": "Raise priority of volume rules for sensitive objects; do not alert on label alone"
+        }
+      ],
+      "verificationQuestions": [
+        "Which sources write a label on the event and under which field?",
+        "Which existing tables hold DLP scan or classification results?",
+        "Who owns the repository tier list?"
+      ]
+    },
+    {
+      "id": "ENR-DESTINATION",
+      "domain": "destinations",
+      "title": "Destination classes",
+      "purpose": "Classify where data went: corporate, approved partner, personal email, personal cloud storage, AI service, file-transfer service or approved business application, so an upload is read against what the destination is.",
+      "joinKeys": [
+        {
+          "key": "registrable_domain",
+          "preferred": true,
+          "note": "Normalize to the registrable domain before joining: wildcard lookups are rejected before the first group"
+        }
+      ],
+      "fields": [
+        {
+          "name": "registrable_domain",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Exact registrable domain"
+        },
+        {
+          "name": "destination_class",
+          "type": "enum(corporate,approved_partner,personal_email,personal_cloud_storage,ai_service,file_transfer,approved_business_app,unknown)",
+          "class": "INTERNAL",
+          "description": "unknown is the default"
+        },
+        {
+          "name": "approval_status",
+          "type": "enum(approved,tolerated,not_approved,unreviewed)",
+          "class": "INTERNAL",
+          "description": "Policy status"
+        },
+        {
+          "name": "approved_scope",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Who or what the approval covers (team, data class, tenant instance)"
+        },
+        {
+          "name": "app_name",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Display name"
+        },
+        {
+          "name": "class_basis",
+          "type": "enum(proxy_category,curated,both)",
+          "class": "INTERNAL",
+          "description": "Where the class came from"
+        },
+        {
+          "name": "reviewed_at",
+          "type": "date",
+          "class": "INTERNAL",
+          "description": "Last review of this row"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-SOURCE-EVENT-FIELDS",
+          "role": "PRIMARY",
+          "covers": [
+            "destination_class",
+            "app_name",
+            "class_basis"
+          ],
+          "note": "The proxy URL category on the event"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "PRIMARY",
+          "covers": [
+            "registrable_domain",
+            "destination_class",
+            "approval_status",
+            "approved_scope",
+            "app_name",
+            "reviewed_at"
+          ],
+          "note": "A small curated, exact-keyed table"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "PRIMARY",
+          "covers": [
+            "registrable_domain",
+            "destination_class",
+            "approval_status",
+            "approved_scope",
+            "app_name",
+            "reviewed_at"
+          ],
+          "note": "The curated approved-application and partner list kept by security governance"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-SOURCE-EVENT-FIELDS",
+        "existing domain or application lists in the tenant",
+        "a new curated table"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Proxy URL categories",
+            "Security governance approved-application register",
+            "Procurement or partner list"
+          ],
+          "authoritativeFor": "category: proxy vendor; approval: security governance"
+        },
+        "owner": {
+          "role": "Security governance with the application owners",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "P7D",
+          "maxStaleness": "P30D",
+          "mechanism": "manual review with a scheduled export; event-driven on approval change"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "Medium: proxy categories are broad and curated lists decay",
+          "failureModes": [
+            "new AI services appear weekly",
+            "a domain hosts both sanctioned and personal tenants",
+            "category reclassified after the event",
+            "approval covers a team, not everyone"
+          ],
+          "howToMeasure": "Share of top destinations by bytes with class other than unknown; sample reviews of unknown"
+        },
+        "accessControls": {
+          "audience": "BROAD_SOC",
+          "classification": "INTERNAL",
+          "readRoles": [
+            "SOC analyst"
+          ],
+          "writeRoles": [
+            "Security governance owner"
+          ],
+          "retention": "Current state",
+          "audit": false
+        }
+      },
+      "minimization": {
+        "store": [
+          "domain",
+          "class",
+          "approval status"
+        ],
+        "doNotStore": [
+          "per-user visit history",
+          "partner contract terms"
+        ],
+        "resolution": "BROAD_TABLE"
+      },
+      "usageRules": [
+        "unknown is not unapproved",
+        "An approved domain can still hold a personal tenant: approval_scope matters",
+        "A destination class says where, not what was sent"
+      ],
+      "consumers": [
+        {
+          "id": "C-DEST-INVESTIGATIONS",
+          "kind": "investigation_type",
+          "refs": [
+            "departing_employee",
+            "suspected_data_exfiltration",
+            "salesforce_export",
+            "endpoint_archive_staging",
+            "github_repository_collection",
+            "slack_file_collection"
+          ],
+          "behaviors": [
+            "web_upload",
+            "web_activity"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "registrable_domain",
+            "destination_class",
+            "approval_status",
+            "approved_scope",
+            "app_name"
+          ]
+        },
+        {
+          "id": "C-DEST-RULES-SUPPRESS",
+          "kind": "detection_rule_class",
+          "refs": [
+            "scheduled",
+            "correlation"
+          ],
+          "role": "SUPPRESSION",
+          "uses": [
+            "destination_class",
+            "approval_status"
+          ],
+          "note": "Exclude approved partners and corporate domains from upload rules; log the exclusion"
+        }
+      ],
+      "verificationQuestions": [
+        "Which field carries the proxy URL category, and which categories exist?",
+        "Is there an approved-application register that can export?",
+        "Who maintains the AI-service list?"
+      ]
+    },
+    {
+      "id": "ENR-BASELINE",
+      "domain": "behavioral_baselines",
+      "title": "Behavioural baselines and peer groups",
+      "purpose": "Say what is typical for this subject and for their peers (volume, applications, devices, destination classes), so a count is read against normal. Computed from telemetry; never from HR.",
+      "joinKeys": [
+        {
+          "key": "subject_key",
+          "preferred": true,
+          "note": "canonical_id for a person; agent_uuid for a device"
+        },
+        {
+          "key": "metric",
+          "preferred": true,
+          "note": "One row per subject, metric and window"
+        }
+      ],
+      "fields": [
+        {
+          "name": "subject_key",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Person or device key"
+        },
+        {
+          "name": "metric",
+          "type": "enum(download_count,download_bytes,export_rows,upload_count,distinct_apps,distinct_devices,distinct_destination_classes)",
+          "class": "INTERNAL",
+          "description": "What is measured"
+        },
+        {
+          "name": "window_days",
+          "type": "int",
+          "class": "INTERNAL",
+          "description": "Baseline window length"
+        },
+        {
+          "name": "window_end",
+          "type": "date",
+          "class": "INTERNAL",
+          "description": "Must end before the investigation window starts"
+        },
+        {
+          "name": "p50",
+          "type": "number",
+          "class": "CONFIDENTIAL",
+          "description": "Median daily value"
+        },
+        {
+          "name": "p95",
+          "type": "number",
+          "class": "CONFIDENTIAL",
+          "description": "95th percentile daily value"
+        },
+        {
+          "name": "max",
+          "type": "number",
+          "class": "CONFIDENTIAL",
+          "description": "Maximum daily value"
+        },
+        {
+          "name": "days_observed",
+          "type": "int",
+          "class": "INTERNAL",
+          "description": "Days with any activity in the window"
+        },
+        {
+          "name": "min_history_met",
+          "type": "bool",
+          "class": "INTERNAL",
+          "description": "False means no deviation claim is allowed"
+        },
+        {
+          "name": "typical_apps",
+          "type": "list<string>",
+          "class": "CONFIDENTIAL",
+          "description": "Top applications, capped"
+        },
+        {
+          "name": "typical_device_keys",
+          "type": "list<string>",
+          "class": "CONFIDENTIAL",
+          "description": "Devices usually used, capped"
+        },
+        {
+          "name": "typical_destination_classes",
+          "type": "map<string,int>",
+          "class": "CONFIDENTIAL",
+          "description": "Counts by destination class, not by domain"
+        },
+        {
+          "name": "peer_group_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Group derived from ENR-IDENTITY department and account_type"
+        },
+        {
+          "name": "peer_p50",
+          "type": "number",
+          "class": "CONFIDENTIAL",
+          "description": "Peer median"
+        },
+        {
+          "name": "peer_p95",
+          "type": "number",
+          "class": "CONFIDENTIAL",
+          "description": "Peer 95th percentile"
+        },
+        {
+          "name": "peer_n",
+          "type": "int",
+          "class": "INTERNAL",
+          "description": "Peers in the group; small groups identify individuals"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-FIRST-SEEN-UEBA",
+          "role": "PRIMARY",
+          "covers": [
+            "typical_apps",
+            "typical_device_keys",
+            "peer_group_id",
+            "peer_p50",
+            "peer_p95",
+            "peer_n",
+            "p50",
+            "p95"
+          ],
+          "note": "Platform baseline and peer tables where they exist for the source; read them, do not rebuild"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "subject_key",
+            "metric",
+            "window_days",
+            "window_end",
+            "p50",
+            "p95",
+            "max",
+            "days_observed",
+            "min_history_met",
+            "typical_apps",
+            "typical_device_keys",
+            "typical_destination_classes",
+            "peer_group_id",
+            "peer_p50",
+            "peer_p95",
+            "peer_n"
+          ],
+          "note": "For a metric or source no platform baseline covers"
+        },
+        {
+          "mechanism": "MECH-SAVELOOKUP-REFRESH",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "p50",
+            "p95",
+            "max",
+            "days_observed",
+            "min_history_met",
+            "metric",
+            "window_days",
+            "typical_destination_classes",
+            "subject_key",
+            "peer_p95",
+            "peer_group_id",
+            "typical_apps",
+            "peer_p50",
+            "window_end",
+            "typical_device_keys",
+            "peer_n"
+          ],
+          "note": "Refresh job outside the rule, one day per run"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-FIRST-SEEN-UEBA",
+        "existing baseline tables in the tenant",
+        "MECH-SAVELOOKUP-REFRESH into a new table"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Telemetry in the data lake (computed)",
+            "ENR-IDENTITY for peer grouping"
+          ],
+          "authoritativeFor": "computed from events; no external system"
+        },
+        "owner": {
+          "role": "Detection engineering",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "P1D",
+          "maxStaleness": "P3D",
+          "mechanism": "scheduled job with savelookup, one day per run"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "Medium after about 30 days of history; unusable before the minimum history",
+          "failureModes": [
+            "short history for new hires",
+            "baseline contaminated by the period under investigation",
+            "late-arriving telemetry understates recent days",
+            "peer group too small",
+            "role change not reflected"
+          ],
+          "howToMeasure": "Back-test: share of ordinary days above p95 should be near 5 percent; report subjects below minimum history"
+        },
+        "accessControls": {
+          "audience": "SOC_RESTRICTED",
+          "classification": "CONFIDENTIAL",
+          "readRoles": [
+            "Insider-risk and identity analysts"
+          ],
+          "writeRoles": [
+            "Baseline job service principal"
+          ],
+          "retention": "Rolling window plus 30 days",
+          "audit": true
+        }
+      },
+      "minimization": {
+        "store": [
+          "aggregates",
+          "capped top-N lists",
+          "counts by destination class"
+        ],
+        "doNotStore": [
+          "raw events, file names or full destination histories",
+          "baselines for subjects with no authorized need: compute for monitored or case subjects and peer aggregates only where policy allows",
+          "any HR attribute"
+        ],
+        "resolution": "RESTRICTED_TABLE"
+      },
+      "usageRules": [
+        "No baseline or short history means no deviation claim: say 'not baselined'",
+        "End the baseline before the investigation window starts",
+        "A deviation from baseline is a lead: offboarding, projects and travel change behaviour for benign reasons",
+        "Do not build baselines from departure status"
+      ],
+      "consumers": [
+        {
+          "id": "C-BASE-INVESTIGATIONS",
+          "kind": "investigation_type",
+          "refs": [
+            "monitored_user",
+            "departing_employee",
+            "suspicious_data_download",
+            "suspected_data_exfiltration",
+            "salesforce_export"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "metric",
+            "p50",
+            "p95",
+            "max",
+            "days_observed",
+            "min_history_met",
+            "typical_apps",
+            "typical_device_keys",
+            "typical_destination_classes",
+            "peer_p50",
+            "peer_p95",
+            "peer_n"
+          ]
+        },
+        {
+          "id": "C-BASE-RULES-FIRSTSEEN",
+          "kind": "detection_rule_class",
+          "refs": [
+            "scheduled",
+            "first_seen"
+          ],
+          "role": "BASELINE_INPUT",
+          "uses": [
+            "subject_key",
+            "metric",
+            "p95",
+            "min_history_met"
+          ],
+          "note": "A rule may compare to p95 only when min_history_met"
+        }
+      ],
+      "verificationQuestions": [
+        "Which platform baseline and peer tables exist for each source, and what does each measure?",
+        "What minimum history is policy?",
+        "What is the smallest allowed peer group?"
+      ]
+    },
+    {
+      "id": "ENR-INVESTIGATION-CONTEXT",
+      "domain": "investigation_context",
+      "title": "Authorized monitored-user enrollment and case context",
+      "purpose": "Prove an investigation is authorized before restricted steps run, and bound it: case reference, approved scope, expiry, and related alerts.",
+      "joinKeys": [
+        {
+          "key": "case_ref",
+          "preferred": true,
+          "note": "The case management reference"
+        },
+        {
+          "key": "subject_canonical_id",
+          "preferred": true,
+          "note": "Joins to ENR-IDENTITY"
+        }
+      ],
+      "fields": [
+        {
+          "name": "case_ref",
+          "type": "string",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Case reference"
+        },
+        {
+          "name": "subject_canonical_id",
+          "type": "string",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Subject key"
+        },
+        {
+          "name": "enrolled",
+          "type": "bool",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Subject is enrolled in the monitoring program (Tier B)"
+        },
+        {
+          "name": "approved_scope",
+          "type": "list<string>",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Sources and behaviours the approval covers"
+        },
+        {
+          "name": "hr_data_authorized",
+          "type": "bool",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Whether HR context may be read"
+        },
+        {
+          "name": "authorized_at",
+          "type": "date",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Approval date"
+        },
+        {
+          "name": "authorization_expires",
+          "type": "date",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Monitoring ends on this date"
+        },
+        {
+          "name": "authorization_status",
+          "type": "enum(active,expired,revoked,unknown)",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "unknown blocks"
+        },
+        {
+          "name": "related_alert_ids",
+          "type": "list<string>",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Resolved at query time from the alert store; not stored"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-CASE-AUTHORIZATION-CONTEXT",
+          "role": "PRIMARY",
+          "covers": [
+            "case_ref",
+            "subject_canonical_id",
+            "approved_scope",
+            "hr_data_authorized",
+            "authorized_at",
+            "authorization_expires",
+            "authorization_status"
+          ],
+          "note": "The case carries its own authorization; the selector blocks without it"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "enrolled",
+            "case_ref",
+            "subject_canonical_id",
+            "approved_scope",
+            "authorization_expires",
+            "authorization_status"
+          ],
+          "note": "A restricted enrollment register, if the program keeps one. A table whose name marks it as a test is not production authorization"
+        },
+        {
+          "mechanism": "MECH-UAM-ALERTS-CASES",
+          "role": "PRIMARY",
+          "covers": [
+            "related_alert_ids"
+          ],
+          "note": "Read the alert store for the subject and window"
+        },
+        {
+          "mechanism": "MECH-HA-ENRICHMENT",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "authorization_expires"
+          ],
+          "note": "Expiry reminder to the program owner"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "FALLBACK",
+          "covers": [
+            "enrolled"
+          ],
+          "note": "The monitoring program's own enrollment register. Enrollment is not inferred from a monitor row, and not from a table that is only a test"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-CASE-AUTHORIZATION-CONTEXT",
+        "existing enrollment table in the tenant",
+        "MECH-UAM-ALERTS-CASES for related alerts",
+        "a new restricted register"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Insider-risk case management",
+            "Legal or HR approval record"
+          ],
+          "authoritativeFor": "approval, scope and expiry: the approving authority"
+        },
+        "owner": {
+          "role": "Insider-risk program owner",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "PT1H",
+          "maxStaleness": "PT24H",
+          "mechanism": "event-driven on approval, change or revocation; expiry checked at query time"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "High only if the register is written by the approval workflow, not by hand",
+          "failureModes": [
+            "subject enrolled but record expired",
+            "scope broadened informally",
+            "revocation not propagated",
+            "test or sample rows treated as real"
+          ],
+          "howToMeasure": "Reconcile enrolled subjects with the approval record each month; count active rows with a past expiry"
+        },
+        "accessControls": {
+          "audience": "CASE_SCOPED",
+          "classification": "RESTRICTED_INVESTIGATION",
+          "readRoles": [
+            "Insider-risk program analysts on the case"
+          ],
+          "writeRoles": [
+            "Approval workflow service principal",
+            "Program owner"
+          ],
+          "retention": "Until case close plus the policy retention period; then delete",
+          "audit": true
+        }
+      },
+      "minimization": {
+        "store": [
+          "case_ref",
+          "subject key",
+          "scope list",
+          "dates",
+          "status"
+        ],
+        "doNotStore": [
+          "reason or allegation text",
+          "legal advice",
+          "copies of alerts or findings",
+          "HR detail"
+        ],
+        "resolution": "RESTRICTED_TABLE"
+      },
+      "usageRules": [
+        "Missing, expired, revoked or unknown means blocked. Authorization is never inferred from a lookup row, a monitor row or a test table",
+        "Enrollment is not evidence of wrongdoing",
+        "An existing alert is a lead that raises priority; it never expands an investigation by itself",
+        "Tier B monitoring is never enabled by this enrichment"
+      ],
+      "consumers": [
+        {
+          "id": "C-CTX-SCOPING",
+          "kind": "investigation_type",
+          "refs": [
+            "departing_employee",
+            "monitored_user",
+            "suspicious_data_download",
+            "external_sharing",
+            "suspected_data_exfiltration",
+            "salesforce_export",
+            "github_repository_collection",
+            "slack_file_collection",
+            "identity_compromise",
+            "dlp_alert_investigation"
+          ],
+          "role": "INVESTIGATION_SCOPING",
+          "uses": [
+            "case_ref",
+            "approved_scope",
+            "hr_data_authorized",
+            "authorization_expires",
+            "authorization_status",
+            "enrolled"
+          ]
+        },
+        {
+          "id": "C-CTX-DISPLAY",
+          "kind": "investigation_type",
+          "refs": [
+            "monitored_user",
+            "dlp_alert_investigation"
+          ],
+          "role": "TRIAGE_PRIORITY",
+          "uses": [
+            "related_alert_ids"
+          ]
+        }
+      ],
+      "verificationQuestions": [
+        "Does an authorized enrollment register exist, or only a test table?",
+        "Who approves and who revokes, and does the register change on revocation?",
+        "What is the maximum approval duration?"
+      ]
+    },
+    {
+      "id": "ENR-THREAT-INTEL",
+      "domain": "threat_intelligence",
+      "title": "Indicators, vulnerable assets and corroboration",
+      "purpose": "Say whether a destination, hash or address is a known indicator, whether the asset has exploitable findings, and how many independent sources agree.",
+      "joinKeys": [
+        {
+          "key": "indicator_value",
+          "preferred": true,
+          "note": "Normalized IP, domain, URL or hash"
+        },
+        {
+          "key": "agent_uuid",
+          "preferred": false,
+          "note": "For vulnerable assets, from ENR-DEVICE"
+        }
+      ],
+      "fields": [
+        {
+          "name": "indicator_value",
+          "type": "string",
+          "class": "PUBLIC_REFERENCE",
+          "description": "Normalized indicator"
+        },
+        {
+          "name": "indicator_type",
+          "type": "enum(ip,domain,url,sha256)",
+          "class": "PUBLIC_REFERENCE",
+          "description": "Type"
+        },
+        {
+          "name": "intel_source",
+          "type": "string",
+          "class": "PUBLIC_REFERENCE",
+          "description": "Feed or lookup that supplied it"
+        },
+        {
+          "name": "confidence",
+          "type": "enum(low,medium,high)",
+          "class": "PUBLIC_REFERENCE",
+          "description": "Source's own confidence"
+        },
+        {
+          "name": "expires_at",
+          "type": "date",
+          "class": "PUBLIC_REFERENCE",
+          "description": "Indicators expire"
+        },
+        {
+          "name": "agent_uuid",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Asset with a finding"
+        },
+        {
+          "name": "cve_id",
+          "type": "string",
+          "class": "INTERNAL",
+          "description": "Vulnerability id"
+        },
+        {
+          "name": "known_exploited",
+          "type": "bool",
+          "class": "INTERNAL",
+          "description": "Listed as actively exploited"
+        },
+        {
+          "name": "finding_status",
+          "type": "enum(open,mitigated,accepted,unknown)",
+          "class": "INTERNAL",
+          "description": "State of the finding"
+        },
+        {
+          "name": "independent_source_count",
+          "type": "int",
+          "class": "INTERNAL",
+          "description": "Corroborating sources that do not share one egress or logging pipeline"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-VULN-TI-DATASOURCES",
+          "role": "PRIMARY",
+          "covers": [
+            "indicator_value",
+            "indicator_type",
+            "intel_source",
+            "confidence",
+            "agent_uuid",
+            "cve_id",
+            "known_exploited",
+            "finding_status",
+            "expires_at"
+          ],
+          "note": "Query at investigation time"
+        },
+        {
+          "mechanism": "MECH-ASSET-INVENTORY",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "agent_uuid",
+            "cve_id",
+            "finding_status"
+          ],
+          "note": "Asset-side findings"
+        },
+        {
+          "mechanism": "MECH-UAM-ALERTS-CASES",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "independent_source_count"
+          ],
+          "note": "Existing findings and alerts"
+        },
+        {
+          "mechanism": "MECH-SDL-DATATABLE-LOOKUP",
+          "role": "SUPPLEMENT",
+          "covers": [
+            "indicator_value",
+            "indicator_type",
+            "intel_source",
+            "expires_at",
+            "known_exploited"
+          ],
+          "note": "Only a small curated list for scheduled rules; a large feed cannot be an exact pre-group lookup"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-VULN-TI-DATASOURCES",
+        "existing vulnerability or indicator tables in the tenant",
+        "a small curated table"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Connected threat-intelligence lookups",
+            "Vulnerability and misconfiguration findings",
+            "Public exploited-vulnerability catalogue"
+          ],
+          "authoritativeFor": "each feed for its own indicators"
+        },
+        "owner": {
+          "role": "Threat intelligence or detection engineering",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "P1D",
+          "maxStaleness": "P7D",
+          "mechanism": "live lookup at query time; curated tables refreshed by scheduled job"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "Varies by feed; reputation is probabilistic",
+          "failureModes": [
+            "stale indicator",
+            "shared infrastructure flagged",
+            "no hit is not clean",
+            "same pipeline counted twice as corroboration"
+          ],
+          "howToMeasure": "Review a sample of hits against known-benign destinations to estimate false-positive share per feed"
+        },
+        "accessControls": {
+          "audience": "BROAD_SOC",
+          "classification": "INTERNAL",
+          "readRoles": [
+            "SOC analyst"
+          ],
+          "writeRoles": [
+            "Threat intelligence owner"
+          ],
+          "retention": "Until expires_at",
+          "audit": false
+        }
+      },
+      "minimization": {
+        "store": [
+          "indicator and verdict",
+          "finding ids"
+        ],
+        "doNotStore": [
+          "per-user hit history",
+          "internal incident narrative alongside the indicator"
+        ],
+        "resolution": "BROAD_TABLE"
+      },
+      "usageRules": [
+        "An indicator hit is a lead, not proof of intent",
+        "No hit is not clean",
+        "Sources behind one egress or logging pipeline are not independent corroboration",
+        "For insider cases, indicator context matters mostly for unknown or personal destinations: do not flag ordinary cloud services"
+      ],
+      "consumers": [
+        {
+          "id": "C-TI-INVESTIGATIONS",
+          "kind": "investigation_type",
+          "refs": [
+            "endpoint_archive_staging",
+            "suspected_data_exfiltration",
+            "identity_compromise",
+            "dlp_alert_investigation"
+          ],
+          "behaviors": [
+            "edr_network",
+            "web_activity",
+            "web_upload"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "indicator_value",
+            "indicator_type",
+            "intel_source",
+            "confidence",
+            "expires_at",
+            "cve_id",
+            "known_exploited",
+            "finding_status",
+            "independent_source_count"
+          ]
+        },
+        {
+          "id": "C-TI-RULES",
+          "kind": "detection_rule_class",
+          "refs": [
+            "scheduled",
+            "correlation"
+          ],
+          "role": "TRIAGE_PRIORITY",
+          "uses": [
+            "known_exploited",
+            "confidence"
+          ],
+          "note": "Raises priority; a reputation hit alone is not a rule"
+        }
+      ],
+      "verificationQuestions": [
+        "Which threat-intelligence lookups are connected and licensed?",
+        "Is vulnerability data available for this scope?",
+        "Which existing alerts count as independent corroboration?"
+      ]
+    },
+    {
+      "id": "ENR-TRAVEL",
+      "domain": "travel_context",
+      "title": "Approved travel context",
+      "purpose": "For an authentication investigation only, tell the analyst that a country and window were approved, so an unusual sign-in country can be read against it. Country and dates only.",
+      "joinKeys": [
+        {
+          "key": "subject_canonical_id",
+          "preferred": true,
+          "note": "Joins to ENR-IDENTITY"
+        }
+      ],
+      "fields": [
+        {
+          "name": "subject_canonical_id",
+          "type": "string",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Subject key"
+        },
+        {
+          "name": "approved_countries",
+          "type": "list<string>",
+          "class": "RESTRICTED_INVESTIGATION",
+          "contextOnly": true,
+          "description": "ISO country codes"
+        },
+        {
+          "name": "window_start",
+          "type": "date",
+          "class": "RESTRICTED_INVESTIGATION",
+          "contextOnly": true,
+          "description": "Approved window start"
+        },
+        {
+          "name": "window_end",
+          "type": "date",
+          "class": "RESTRICTED_INVESTIGATION",
+          "contextOnly": true,
+          "description": "Approved window end"
+        },
+        {
+          "name": "approval_ref",
+          "type": "string",
+          "class": "RESTRICTED_INVESTIGATION",
+          "description": "Reference to the approval in the system of record; no detail"
+        }
+      ],
+      "mechanisms": [
+        {
+          "mechanism": "MECH-SOURCE-EVENT-FIELDS",
+          "role": "SUPPLEMENT",
+          "covers": [],
+          "note": "The observed side: sign-in geography and network on the identity-provider event. An egress address is not a physical location"
+        },
+        {
+          "mechanism": "MECH-CASE-AUTHORIZATION-CONTEXT",
+          "role": "PRIMARY",
+          "covers": [
+            "subject_canonical_id",
+            "approval_ref"
+          ],
+          "note": "Supplied with the open authentication case"
+        },
+        {
+          "mechanism": "MECH-EXTERNAL-FEED-INGEST",
+          "role": "FALLBACK",
+          "covers": [
+            "approved_countries",
+            "window_start",
+            "window_end"
+          ],
+          "note": "No native travel register. Resolve per case from the travel or approval system rather than copying a roster"
+        }
+      ],
+      "reuseOrder": [
+        "MECH-CASE-AUTHORIZATION-CONTEXT",
+        "an existing approval feed in the tenant",
+        "MECH-EXTERNAL-FEED-INGEST per case"
+      ],
+      "governance": {
+        "source": {
+          "systems": [
+            "Travel or expense system",
+            "Manager or HR approval for remote work abroad"
+          ],
+          "authoritativeFor": "approved countries and dates"
+        },
+        "owner": {
+          "role": "Identity and access management team with HR as data steward",
+          "status": "UNASSIGNED",
+          "name": null
+        },
+        "refreshInterval": {
+          "target": "PT24H",
+          "maxStaleness": "P1D",
+          "mechanism": "resolved per case at query time; no standing roster"
+        },
+        "reliability": {
+          "grade": "UNMEASURED",
+          "expectation": "Low to medium: personal travel and last-minute changes are often unrecorded",
+          "failureModes": [
+            "unrecorded personal travel",
+            "approval for the wrong dates",
+            "stolen credentials used during real travel",
+            "VPN or proxy egress in another country"
+          ],
+          "howToMeasure": "Of past location alerts that analysts closed as travel, the share that had an approval record"
+        },
+        "accessControls": {
+          "audience": "CASE_SCOPED",
+          "classification": "RESTRICTED_INVESTIGATION",
+          "readRoles": [
+            "Identity analyst on an open authentication case"
+          ],
+          "writeRoles": [
+            "Approval feed service principal"
+          ],
+          "retention": "Window end plus 30 days, or case close",
+          "audit": true
+        }
+      },
+      "minimization": {
+        "store": [
+          "country codes",
+          "window",
+          "approval reference"
+        ],
+        "doNotStore": [
+          "itinerary, flights, hotels or addresses",
+          "trip purpose",
+          "family or personal travel detail",
+          "a standing roster of all travellers"
+        ],
+        "resolution": "AT_QUERY_TIME"
+      },
+      "usageRules": [
+        "No travel record is not evidence of compromise",
+        "A travel record does not rule out compromise: stolen credentials are used wherever the owner is",
+        "Context only: it may be displayed and may scope a review, never suppress an alert or set severity",
+        "Use only while an authentication investigation is open for that subject"
+      ],
+      "consumers": [
+        {
+          "id": "C-TRAVEL-AUTH",
+          "kind": "investigation_type",
+          "refs": [
+            "identity_compromise"
+          ],
+          "behaviors": [
+            "identity_location",
+            "identity_auth"
+          ],
+          "role": "CONTEXT_DISPLAY",
+          "uses": [
+            "approved_countries",
+            "window_start",
+            "window_end",
+            "approval_ref"
+          ]
+        }
+      ],
+      "verificationQuestions": [
+        "Is there any approval system that can answer per subject and window?",
+        "Is use for security review covered by the travel-data policy?",
+        "Which VPN or proxy egress countries are known corporate?"
+      ]
+    }
+  ]
+}

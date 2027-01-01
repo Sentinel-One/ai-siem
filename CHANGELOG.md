@@ -10,6 +10,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added - DIRTYWRAP CVE-2026-145930 discovery pack
 
 - Community query pack under `queries/community/audit/DIRTYWRAP_Lookup/` with a read-only RemoteOps Linux discovery script and `metadata.yaml` for CVE-2026-145930 (DIRTYWRAP / kTLS) exposure indicators.
+### Fixed - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
+
+- `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: the listed folders, such as `C:\Windows\Temp`, now match as targets themselves, quoted or not, and so do paths with forward slashes. The `desktop.ini` filter only leaves out a target with exactly that name, so `desktop.ini.exe` matches. Relative targets are described under what is not covered. The testing note describes the maintainer's lab run.
+
+### Fixed - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes or two dashes, and shortened or numeric values for a hidden window now match. `-Command - foo` no longer matches, because PowerShell refuses other arguments after `-Command -`. `-wd` and `-wo`, which set the working directory, no longer count as the window style. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
+
+### Fixed - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
+
+- `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: quoted options and values (`/sc "onlogon"`) and a colon before the value (`/sc:onlogon`) now match. The en dash, em dash and horizontal bar before `create` are gone, because `schtasks` refuses them. The description names more of what is not covered, and the testing note describes the maintainer's lab run.
+
+### Added - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
+
+- `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: STAR rule for SentinelOne EDR process events (T1564.001, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: STAR rule for SentinelOne EDR process events (T1059.001, T1564.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
+
+- `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: STAR rule for SentinelOne EDR process events (T1053.005, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Fixed - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
+
+- `detections/community/linux_shell_vmware_esxi_version_check-latest/`: the shell branch also finds `vmware -v` inside `$(...)`, backticks or quotes, next to a pipe, `&&` or a redirect, and with more than one space. VMware Workstation is named as a false positive.
+
+### Fixed - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
+
+- `detections/community/linux_selinux_context_change_on_temp_path-latest/`: text only, the query is unchanged. The description no longer says that the Rekoobe report shows these commands, and names relative paths and BusyBox applets as not covered. ATT&CK is now T1222.002 and T1685 (the successor of T1562.001).
+
+### Added - s1-secops-mcp 1.7.8 and s1-secops-skills plugin 1.4.17: one image for local and remote clients, checks before a save, GitHub Copilot and AWS Quick
+
+- Brings s1-secops-skills from MCP 1.7.3 and plugin 1.4.13 to MCP 1.7.8 and plugin 1.4.17, rolling up releases 1.7.4 to 1.7.8.
+- One image, `sentinelone/secops-mcps:1.7.8` for linux/amd64 and linux/arm64: it runs on a desktop by default and as a shared service with `serve`, for assistants that connect over the network such as Microsoft Copilot Studio and VS Code. Both list the same 81 tools.
+- The shared service signs callers in with an access key or Microsoft Entra ID, is read-only until write is turned on for the callers you name, and records every request in a tamper-evident audit trail in the Data Lake.
+- A disconnect or a shutdown cancels the task in progress and cleans up after it. Helper scripts read only the skills, one caller cannot hold every script slot, and stored secrets are never sent back in a result.
+- Kits to run it on AWS, Azure or Google Cloud, installers for macOS, Linux and Windows, and a reverse proxy guide.
+- The Google Cloud kit redeploys under the same name after a teardown. The Windows installer works from deep folders and directly under a drive root, and a failed download leaves no temporary folder behind.
+- Detection rules, dashboards and parsers are checked before they are saved, and anything that would not work comes back with the fix. New tools check a query or parser, test a dashboard, and prove a detection raises a real alert.
+- The skills install into GitHub Copilot, VS Code and AWS Quick as well as Claude: see [clients.md](plugins/s1-secops-skills/docs/clients.md).
+- Release notes: [1.7.4](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.4.md), [1.7.5](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.5.md), [1.7.6](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.6.md), [1.7.7](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.7.md), [1.7.8](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.8.md).
+
+### Added - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
+
+- `detections/community/linux_selinux_context_change_on_temp_path-latest/`: STAR rule for SentinelOne EDR process events (T1222.002, T1562.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
+
+- `detections/community/linux_shell_vmware_esxi_version_check-latest/`: STAR rule for SentinelOne EDR process events (T1082). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - grades and a Suricata flow sample for the Zeek and Suricata OCSF transforms
+
+- pipelines/community/transform_ocsf: `grade` blocks for `zeek_conn`, `zeek_dns` and `suricata_eve` (in `<transform>.json` and `metadata.yaml`), from the Purple-Pipeline-Parser-Eater harness (no parser config; Orion review not run), and their rows in `GRADES.md`. `suricata_eve/sample_flow.json` adds a flow event next to the alert in `sample.json`.
+
+### Fixed - Corelight conn parser: VLAN tags
+
+- parsers/sentinelone/marketplace-corelight-conn-latest: the outer VLAN tag (`vlan`) now goes to both `src_endpoint.vlan_uid` and `dst_endpoint.vlan_uid`, since it describes the link rather than one endpoint. This matches the `zeek_conn` transform in `pipelines/community/transform_ocsf/`. `inner_vlan` (the inner Q-in-Q tag) moves to `unmapped.inner_vlan`; it was mapped to `src_endpoint.vlan_uid`.
+
+### Added - community OCSF transforms for Zeek and Suricata
+
+- pipelines/community/transform_ocsf: `zeek_conn` (Network Activity 4001), `zeek_dns` (DNS Activity 4003) and `suricata_eve` (alert to Detection Finding 2004, flow to Network Activity 4001) Lua serializers, OCSF 1.3.0.
+
+### Fixed - community detection: Competing Cryptominer Purge on Linux
+
+- `detections/community/linux_competing_cryptominer_purge-latest/`: also matches a BusyBox `killall` applet (`busybox` image with a `killall ...` command line). The testing note says this came after the lab tenant test.
+
+### Added - community detection: Windows XMRig-Style Miner Execution
+
+- `detections/community/win_xmrig_style_miner_execution-latest/`: STAR rule for SentinelOne EDR process events (T1496.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Linux XMRig-Style Miner Execution
+
+- `detections/community/linux_xmrig_style_miner_execution-latest/`: STAR rule for SentinelOne EDR process events (T1496.001). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Python Running an Extensionless Hidden Script From a Home Directory
+
+- `detections/community/linux_python_hidden_extensionless_script-latest/`: STAR rule for SentinelOne EDR process events (T1059.006). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Competing Cryptominer Purge on Linux
+
+- `detections/community/linux_competing_cryptominer_purge-latest/`: STAR rule for SentinelOne EDR process events (T1496.001, T1489). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Fixed - Corelight conn parser: responder MAC field name
+
+- parsers/sentinelone/marketplace-corelight-conn-latest: `resp_l2_addr` now maps to `dst_endpoint.mac` (was misspelled `dst_endpiont.mac`).
 
 ### Added - s1-secops-mcp 1.7.3 and s1-secops-skills plugin 1.4.13: detection-lab skill, sharper PowerQuery lint
 

@@ -61,6 +61,16 @@ VirusTotal also publishes its own Claude Code plugin; see VirusTotal's documenta
 
 The connector is then available in Claude Desktop chats and in Cowork sessions.
 
+### AWS Quick
+
+A hosted, OAuth server is added as a cloud connector, which needs an AWS Quick Enterprise subscription:
+
+1. Open **Customize**, choose the **Connectors** tab, choose **Create**, then **Cloud connector**.
+2. Choose **Model Context Protocol (MCP)** and enter the MCP server endpoint `https://ai.virustotal.com/mcp`, with **Public network** as the connection type.
+3. Choose user authentication and sign in with your VirusTotal AI account when prompted, then review the tools Quick discovers.
+
+Quick finds the sign-in from the server and registers itself when the provider allows it. If it asks for a client ID and secret instead, use the built-in `ti_vt_lookup` and `ti_vt_relationship` tools. AWS reference: [MCP integration](https://docs.aws.amazon.com/quick/latest/userguide/mcp-integration.html).
+
 ---
 
 ## detections.ai MCP (recommended for threat hunting)
@@ -109,6 +119,10 @@ Then run `/mcp` inside Claude Code, select `detections-ai`, and complete the sig
 2. Choose **Add custom connector**.
 3. Enter the URL `https://mcp.detections.ai/mcp` and save.
 4. Sign in with your detections.ai account when prompted.
+
+### AWS Quick
+
+Add it as a cloud connector, as for [VirusTotal](#aws-quick): **Customize**, **Connectors**, **Create**, **Cloud connector**, **Model Context Protocol (MCP)**, endpoint `https://mcp.detections.ai/mcp`, then sign in with your detections.ai account. Without it, the threat hunter runs on the platform data alone and says so in its report.
 
 If sign-in fails behind a corporate proxy or gateway that rewrites sign-in pages, ask your network
 team to allow the detections.ai sign-in and MCP hosts.
@@ -168,6 +182,19 @@ If Claude Desktop cannot find `s1-secops-mcp` or `uvx`, use their full paths (`w
 
 Re-running the launcher's `install` keeps this entry: it removes only entries that run the launcher.
 
+### AWS Quick
+
+In the desktop app, open **Customize**, choose the **Connectors** tab, choose **Create**, then **Local connector**, and use the **Local** type next to the `s1-secops-mcp` connector:
+
+| Field | Value |
+|---|---|
+| Name | `purple-mcp` |
+| Command | the full path of `s1-secops-mcp` (`which s1-secops-mcp`) |
+| Arguments | `exec -- uvx --from git+https://github.com/Sentinel-One/purple-mcp.git purple-mcp --mode=stdio` |
+| Environment variables | none. For a profile that holds an Account- or Site-scoped token, start the arguments with `exec --profile <name> --` instead |
+
+If the connector cannot find `uvx`, put its full path (`which uvx`) in the arguments instead. A local connector runs only on your machine and only while it is on. Re-running the launcher's `install --quick` does not touch this connector.
+
 ---
 
 ## Shodan
@@ -191,4 +218,4 @@ Follow the provider's instructions for each client. For a local (stdio) server t
 
 ## Other MCP clients
 
-The same servers work in other MCP clients (for example VS Code, Cursor, Windsurf or Zed): add the hosted VirusTotal URL as a remote HTTP server, or a local server with its command and arguments as shown above. Each client has its own config format; check its documentation. The rule from [credentials.md](./credentials.md#mcp-client-configs-are-not-a-secret-store) applies everywhere: do not put tokens or API keys in a client config file.
+The same servers work in other MCP clients (for example VS Code, Cursor, Windsurf, Zed or AWS Quick): add the hosted VirusTotal URL as a remote HTTP server, or a local server with its command and arguments as shown above. Each client has its own config format; check its documentation. The rule from [credentials.md](./credentials.md#mcp-client-configs-are-not-a-secret-store) applies everywhere: do not put tokens or API keys in a client config file.

@@ -6,15 +6,15 @@
  * No required runtime dependencies (optional: @napi-rs/keyring, used for the
  * Windows Credential Manager).
  *
- * Exposes 73 tools across PowerQuery, Mgmt Console REST, UAM, Purple AI, SDL API,
- * Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management and built-in threat intelligence (VirusTotal and Shodan
+ * Exposes 77 tools across PowerQuery, Mgmt Console REST, UAM, Purple AI, SDL API,
+ * Hyperautomation, UAM Ingest, Detection as Code, Asset Inventory, Case Management, Detection Lab and built-in threat intelligence (VirusTotal and Shodan
  * tools are listed only when their keys are set); plus 2 resources and 2 prompts.
  *
  * Credentials come from environment variables, then the OS keychain. There is
  * no file fallback. Store them once with `s1-secops-mcp setup`.
  *
- * The Streamable HTTP transport and the team VM deployment were removed in
- * 1.5.0; this server is stdio only.
+ * This entry point is the stdio transport. The same tools over MCP Streamable HTTP
+ * are served by http/index.js (the image's `serve` command; docs/remote-server.md).
  */
 
 import { dispatch, SERVER_INFO, ALL_TOOLS, isListed } from './lib/server-core.js';
@@ -92,15 +92,16 @@ async function main() {
     process.exit(await runCli(first, argv.slice(1)));
   }
 
-  // The HTTP transport was removed in 1.5.0. Fail loudly instead of silently
-  // starting on stdio when an old config still passes --transport http.
+  // This entry point serves stdio only. Fail loudly instead of silently starting on stdio when
+  // a config asks for HTTP here: HTTP is a separate entry point with its own authentication.
+  const HTTP_HINT = 'For MCP over HTTP, run the image with the `serve` command, or `node http/index.js` (docs/remote-server.md).';
   const transportIdx = argv.indexOf('--transport');
   if (transportIdx !== -1 && argv[transportIdx + 1] && argv[transportIdx + 1] !== 'stdio') {
-    process.stderr.write('The HTTP transport was removed in 1.5.0. s1-secops-mcp runs on stdio only.\n');
+    process.stderr.write(`This entry point runs on stdio only. ${HTTP_HINT}\n`);
     process.exit(2);
   }
   if ((process.env.MCP_TRANSPORT || 'stdio') !== 'stdio') {
-    process.stderr.write('MCP_TRANSPORT is set to a non-stdio value; the HTTP transport was removed in 1.5.0.\n');
+    process.stderr.write(`MCP_TRANSPORT is set to a non-stdio value; this entry point runs on stdio only. ${HTTP_HINT}\n`);
     process.exit(2);
   }
   for (let i = 0; i < argv.length; i++) {

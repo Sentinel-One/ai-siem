@@ -1,0 +1,935 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  SentinelOne SecOps MCP on Amazon ECS Fargate behind an Application Load Balancer, with TLS
+  from AWS Certificate Manager, credentials from AWS Secrets Manager and caller authentication
+  by an API key (default) or Microsoft Entra ID. Deploy with the deploy.sh next to this template.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Image and size }
+        Parameters: [Name, Image, ImageRepositoryArn, ImageVariant, CpuArchitecture, ContainerSize, MaxReplicas, ReadonlyRootFilesystem, LogRetentionDays]
+      - Label: { default: Network and TLS }
+        Parameters: [Scheme, AllowedCidr, DomainName, HostedZoneId, CertificateArn, SslPolicy, IdleTimeoutSeconds, VpcCidr, PublicSubnet1Cidr, PublicSubnet2Cidr]
+      - Label: { default: Secrets (ARNs of existing Secrets Manager secrets) }
+        Parameters: [ConsoleUrlSecretArn, ConsoleTokenSecretArn, BearerSecretArn, VirusTotalSecretArn, ShodanSecretArn, SecretVersions]
+      - Label: { default: Server }
+        Parameters: [AuthMode, EntraTenantId, EntraAudience, EntraRequiredScopes, EntraAllowedClientIds, EntraRequiredRoles, ReadOnly, SkillScripts, ToolAllowlist, S1Scope]
+      - Label: { default: Audit trail }
+        Parameters: [AuditSiem, AuditHecUrl, AuditHecTokenSecretArn, AuditFailMode, AuditWorm, AuditWormDays, AuditWormBufferSeconds, AuditWormBlockPublicAccess]
+
+Parameters:
+  Name:
+    Type: String
+    Default: s1-secops-mcp
+    AllowedPattern: '^[a-z][a-z0-9-]{1,22}$'
+    Description: Name prefix for every resource (lowercase letters, digits and hyphens, at most 23 characters).
+  Image:
+    Type: String
+    AllowedPattern: '^.+@sha256:[a-f0-9]{64}$'
+    Description: Container image by digest, for example <account-id>.dkr.ecr.<region>.amazonaws.com/s1-secops-mcp@sha256:<digest>
+  ImageRepositoryArn:
+    Type: String
+    Default: ''
+    Description: ARN of the ECR repository holding the image. The task may pull only from it. Empty for a public image.
+  ImageVariant:
+    Type: String
+    Default: default
+    AllowedValues: [default, external]
+    Description: default for an image deploy.sh built, or external for an image given by --image. Recorded so a later run keeps it.
+  CpuArchitecture:
+    Type: String
+    Default: X86_64
+    AllowedValues: [X86_64, ARM64]
+    Description: Must match the image. deploy.sh builds linux/amd64, which is X86_64.
+  ContainerSize:
+    Type: String
+    Default: small
+    AllowedValues: [small, medium]
+    Description: small is 0.5 vCPU and 1 GiB; medium is 1 vCPU and 2 GiB.
+  MaxReplicas:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 10
+    Description: The service runs one task and scales out on CPU up to this many. 1 turns scaling off.
+  ReadonlyRootFilesystem:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      Run with a read-only root filesystem and a task volume at /tmp. A Fargate task volume starts
+      owned by root with mode 0755, so a short init container (the same image, as root) opens it to
+      the server user first. Off by default; see README.md in this folder.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365]
+  Scheme:
+    Type: String
+    Default: internet-facing
+    AllowedValues: [internet-facing, internal]
+    Description: internet-facing for Copilot Studio. internal answers only inside this VPC.
+  AllowedCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    AllowedPattern: '^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/\d{1,2}$'
+    Description: IPv4 range allowed to reach the load balancer on ports 80 and 443.
+  DomainName:
+    Type: String
+    AllowedPattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+    Description: Public host name of the server, for example mcp.example.com. The server accepts requests only for it.
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: Route 53 public hosted zone for DomainName. Given, the stack validates the certificate and creates the alias record there.
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: Existing ACM certificate for DomainName in this region. Empty to have the stack request one (needs HostedZoneId).
+  SslPolicy:
+    Type: String
+    Default: ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09
+    AllowedPattern: '^ELBSecurityPolicy-TLS13-1-2-.+$'
+    Description: HTTPS listener security policy. Only TLS 1.2 and 1.3 policies are allowed.
+  IdleTimeoutSeconds:
+    Type: Number
+    Default: 330
+    MinValue: 300
+    MaxValue: 4000
+    Description: Load balancer idle timeout. Long PowerQuery calls take up to 300 seconds (MCP_REQUEST_TIMEOUT_MS).
+  VpcCidr:
+    Type: String
+    Default: 10.80.0.0/16
+  PublicSubnet1Cidr:
+    Type: String
+    Default: 10.80.0.0/24
+  PublicSubnet2Cidr:
+    Type: String
+    Default: 10.80.1.0/24
+  ConsoleUrlSecretArn:
+    Type: String
+    AllowedPattern: '^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+$'
+    Description: Secret holding the console URL, https://<name>.sentinelone.net
+  ConsoleTokenSecretArn:
+    Type: String
+    AllowedPattern: '^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+$'
+    Description: Secret holding the console API token (a service user with a read-only role).
+  BearerSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+)?$'
+    Description: 'bearer: secret holding the API key(s), comma separated, each at least 32 characters.'
+  VirusTotalSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+)?$'
+    Description: Optional secret holding a VirusTotal API key.
+  ShodanSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+)?$'
+    Description: Optional secret holding a Shodan API key.
+  SecretVersions:
+    Type: String
+    Default: none
+    AllowedPattern: '^[A-Za-z0-9<>_-]{1,64}$'
+    Description: Fingerprint of the current secret versions, set by deploy.sh. A new value replaces the tasks so they read the new secrets.
+  AuthMode:
+    Type: String
+    Default: bearer
+    AllowedValues: [bearer, entra]
+  EntraTenantId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$'
+    Description: 'entra, required: directory (tenant) id.'
+  EntraAudience:
+    Type: String
+    Default: ''
+    Description: 'entra, required: accepted audiences, comma separated.'
+  EntraRequiredScopes:
+    Type: String
+    Default: mcp.access
+    Description: 'entra: delegated scopes the token must carry, comma separated.'
+  EntraAllowedClientIds:
+    Type: String
+    Default: ''
+    Description: 'entra, required unless EntraRequiredRoles is set: client ids of the apps allowed to call.'
+  EntraRequiredRoles:
+    Type: String
+    Default: ''
+    Description: 'entra: app roles a caller must hold, comma separated.'
+  ReadOnly:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Keep the server read-only. Set false only with a console token whose role allows exactly the intended writes.
+  SkillScripts:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Offer the skill script tools. They run offline in a sandbox.
+  ToolAllowlist:
+    Type: String
+    Default: ''
+    Description: Optional, comma separated. Only these tools are offered.
+  S1Scope:
+    Type: String
+    Default: ''
+    Description: Default scope for SDL requests, <accountId> or <accountId>:<siteId>. Empty for none.
+  # Audit trail. The server always writes its audit records to the task log; these settings add
+  # the AI SIEM copy (on by default) and the optional write-once copy in S3 (off by default).
+  AuditSiem:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Send the audit records to SentinelOne AI SIEM through the HEC event collector.
+  AuditHecUrl:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(https://[^/@\s]+)?$'
+    Description: 'AI SIEM ingest host, https://ingest.<region>.sentinelone.net, with no path. Not a secret.'
+  AuditHecTokenSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+)?$'
+    Description: Secret holding the AI SIEM Log Write Key the audit records are sent with.
+  AuditFailMode:
+    Type: String
+    Default: open
+    AllowedValues: [open, closed-write, closed-all]
+    Description: >-
+      open keeps serving when the AI SIEM copy cannot be written and records the gap. closed-write
+      refuses write calls until their audit record is acknowledged; closed-all refuses every tool call.
+  AuditWorm:
+    Type: String
+    Default: none
+    AllowedValues: [none, GOVERNANCE, COMPLIANCE]
+    Description: >-
+      Also keep a write-once copy of the audit records in an S3 bucket with Object Lock. GOVERNANCE
+      can be removed early by a principal with s3:BypassGovernanceRetention. COMPLIANCE cannot be
+      removed by anyone, including the account root user, until its retention ends.
+  AuditWormDays:
+    Type: Number
+    Default: 365
+    MinValue: 1
+    MaxValue: 36500
+    Description: Object Lock retention, in days, for each record in the write-once copy.
+  AuditWormBufferSeconds:
+    Type: Number
+    Default: 300
+    MinValue: 60
+    MaxValue: 900
+    Description: How long Firehose gathers records before it writes one object to the write-once copy.
+  AuditWormBlockPublicAccess:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      Set the four S3 Block Public Access settings on the write-once copy's bucket explicitly. A new
+      bucket has all four on already; turn this on where an organisation requires the explicit call.
+
+Rules:
+  CertificateSource:
+    Assertions:
+      - Assert: !Or [!Not [!Equals [!Ref CertificateArn, '']], !Not [!Equals [!Ref HostedZoneId, '']]]
+        AssertDescription: Give CertificateArn, or HostedZoneId so the stack can request and validate a certificate.
+  BearerKey:
+    RuleCondition: !Equals [!Ref AuthMode, bearer]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref BearerSecretArn, '']]
+        AssertDescription: AuthMode bearer needs BearerSecretArn.
+  EntraSettings:
+    RuleCondition: !Equals [!Ref AuthMode, entra]
+    Assertions:
+      - Assert: !And [!Not [!Equals [!Ref EntraTenantId, '']], !Not [!Equals [!Ref EntraAudience, '']]]
+        AssertDescription: AuthMode entra needs EntraTenantId and EntraAudience.
+      - Assert: !Or [!Not [!Equals [!Ref EntraAllowedClientIds, '']], !Not [!Equals [!Ref EntraRequiredRoles, '']]]
+        AssertDescription: AuthMode entra needs EntraAllowedClientIds or EntraRequiredRoles.
+  AuditSiemSettings:
+    RuleCondition: !Equals [!Ref AuditSiem, 'true']
+    Assertions:
+      - Assert: !And [!Not [!Equals [!Ref AuditHecUrl, '']], !Not [!Equals [!Ref AuditHecTokenSecretArn, '']]]
+        AssertDescription: AuditSiem true needs AuditHecUrl and AuditHecTokenSecretArn.
+  AuditFailModeSettings:
+    RuleCondition: !Not [!Equals [!Ref AuditFailMode, open]]
+    Assertions:
+      - Assert: !Equals [!Ref AuditSiem, 'true']
+        AssertDescription: AuditFailMode closed-write or closed-all needs AuditSiem true.
+
+Mappings:
+  Sizes:
+    small: { Cpu: '512', Memory: '1024' }
+    medium: { Cpu: '1024', Memory: '2048' }
+
+Conditions:
+  CreateCertificate: !Equals [!Ref CertificateArn, '']
+  HasHostedZone: !Not [!Equals [!Ref HostedZoneId, '']]
+  HasRepository: !Not [!Equals [!Ref ImageRepositoryArn, '']]
+  IsBearer: !Equals [!Ref AuthMode, bearer]
+  UseBearerSecret: !And [!Condition IsBearer, !Not [!Equals [!Ref BearerSecretArn, '']]]
+  IsEntra: !Equals [!Ref AuthMode, entra]
+  HasVirusTotal: !Not [!Equals [!Ref VirusTotalSecretArn, '']]
+  HasShodan: !Not [!Equals [!Ref ShodanSecretArn, '']]
+  HasScope: !Not [!Equals [!Ref S1Scope, '']]
+  HasToolAllowlist: !Not [!Equals [!Ref ToolAllowlist, '']]
+  ReadonlyRoot: !Equals [!Ref ReadonlyRootFilesystem, 'true']
+  ScaleOut: !Not [!Equals [!Ref MaxReplicas, '1']]
+  AuditToSiem: !Equals [!Ref AuditSiem, 'true']
+  UseAuditSecret: !And [!Condition AuditToSiem, !Not [!Equals [!Ref AuditHecTokenSecretArn, '']]]
+  HasAuditWorm: !Not [!Equals [!Ref AuditWorm, none]]
+  ExplicitBlockPublicAccess: !Equals [!Ref AuditWormBlockPublicAccess, 'true']
+  AuditFailOpen: !Equals [!Ref AuditFailMode, open]
+  WriteOn: !Equals [!Ref ReadOnly, 'false']
+
+Resources:
+  # Network: two public subnets in two zones. Tasks get a public IP to reach ECR, Secrets Manager
+  # and the console without a NAT gateway; their security group admits only the load balancer.
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref PublicSubnet1Cidr
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: !Sub '${Name}-public-1' }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref PublicSubnet2Cidr
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: !Sub '${Name}-public-2' }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Sub '${Name}-public' }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  Subnet1Routes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  Subnet2Routes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  LoadBalancerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${Name} load balancer: HTTPS and the HTTP redirect in, the server port out'
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref AllowedCidr, Description: HTTPS }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref AllowedCidr, Description: HTTP redirect to HTTPS }
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, CidrIp: !Ref VpcCidr, Description: Server port }
+      Tags:
+        - { Key: Name, Value: !Sub '${Name}-alb' }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${Name} tasks: the server port from the load balancer only'
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref LoadBalancerSecurityGroup, Description: From the load balancer }
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: 'HTTPS to ECR, Secrets Manager, CloudWatch Logs, the console and threat intelligence' }
+      Tags:
+        - { Key: Name, Value: !Sub '${Name}-task' }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  # TLS
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: CreateCertificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  # Load balancer
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: GatewayAttachment
+    Properties:
+      Type: application
+      Scheme: !Ref Scheme
+      IpAddressType: ipv4
+      Subnets: [!Ref PublicSubnet1, !Ref PublicSubnet2]
+      SecurityGroups: [!Ref LoadBalancerSecurityGroup]
+      LoadBalancerAttributes:
+        - { Key: idle_timeout.timeout_seconds, Value: !Ref IdleTimeoutSeconds }
+        - { Key: routing.http.drop_invalid_header_fields.enabled, Value: 'true' }
+        - { Key: deletion_protection.enabled, Value: 'false' }
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: '200' }
+      TargetGroupAttributes:
+        # Let a long call finish when a task is replaced.
+        - { Key: deregistration_delay.timeout_seconds, Value: '300' }
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: !Ref SslPolicy
+      Certificates:
+        - CertificateArn: !If [CreateCertificate, !Ref Certificate, !Ref CertificateArn]
+      # Only requests for DomainName reach the server (HostRule); any other Host gets a 403 here.
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig:
+            StatusCode: '403'
+            ContentType: text/plain
+            MessageBody: Host not allowed
+
+  HostRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 1
+      Conditions:
+        - Field: host-header
+          HostHeaderConfig:
+            Values: [!Ref DomainName]
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: '443'
+            Host: '#{host}'
+            Path: '/#{path}'
+            Query: '#{query}'
+            StatusCode: HTTP_301
+
+  AliasRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasHostedZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt LoadBalancer.DNSName
+        HostedZoneId: !GetAtt LoadBalancer.CanonicalHostedZoneID
+        EvaluateTargetHealth: false
+
+  # Logs and permissions
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub '/ecs/${Name}'
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  # Starts the task only. It can pull the image, write the task's logs and read exactly the
+  # secrets below. The server itself needs no AWS permissions, so the task has no task role.
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub '${Name} ECS task execution role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: start-task
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadSecrets
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref ConsoleUrlSecretArn
+                  - !Ref ConsoleTokenSecretArn
+                  - !If [UseBearerSecret, !Ref BearerSecretArn, !Ref AWS::NoValue]
+                  - !If [HasVirusTotal, !Ref VirusTotalSecretArn, !Ref AWS::NoValue]
+                  - !If [HasShodan, !Ref ShodanSecretArn, !Ref AWS::NoValue]
+                  - !If [UseAuditSecret, !Ref AuditHecTokenSecretArn, !Ref AWS::NoValue]
+              - Sid: WriteLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${LogGroup.Arn}'
+              - !If
+                - HasRepository
+                - Sid: PullImage
+                  Effect: Allow
+                  Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                  Resource: !Ref ImageRepositoryArn
+                - !Ref AWS::NoValue
+              - !If
+                - HasRepository
+                - Sid: RegistryLogin
+                  Effect: Allow
+                  Action: ecr:GetAuthorizationToken
+                  Resource: '*'
+                - !Ref AWS::NoValue
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  # Containers
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref Name
+      ClusterSettings:
+        - { Name: containerInsights, Value: disabled }
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Ref Name
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !FindInMap [Sizes, !Ref ContainerSize, Cpu]
+      Memory: !FindInMap [Sizes, !Ref ContainerSize, Memory]
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: !Ref CpuArchitecture
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      Volumes: !If [ReadonlyRoot, [{ Name: tmp }], !Ref AWS::NoValue]
+      ContainerDefinitions:
+        - Name: mcp
+          Image: !Ref Image
+          # The image runs the stdio server by default; `serve` runs MCP over HTTP.
+          Command: [serve]
+          Essential: true
+          User: '65532:65532'
+          ReadonlyRootFilesystem: !If [ReadonlyRoot, true, false]
+          LinuxParameters:
+            InitProcessEnabled: true
+            Capabilities: { Drop: [ALL] }
+          MountPoints: !If [ReadonlyRoot, [{ SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false }], !Ref AWS::NoValue]
+          DependsOn: !If [ReadonlyRoot, [{ ContainerName: tmp-perms, Condition: SUCCESS }], !Ref AWS::NoValue]
+          PortMappings:
+            - { ContainerPort: 8080, Protocol: tcp }
+          # Changing either label changes the task definition, so ECS replaces the tasks.
+          DockerLabels:
+            s1-secops-mcp-kit.secret-versions: !Ref SecretVersions
+            s1-secops-mcp-kit.image-variant: !Ref ImageVariant
+          # Readiness: the console URL and token are loaded. The image has no shell or curl, so the
+          # check uses its Node runtime.
+          HealthCheck:
+            Command:
+              - CMD
+              - /nodejs/bin/node
+              - -e
+              - "fetch('http://127.0.0.1:8080/readyz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 30
+          Environment:
+            - { Name: MCP_HOST, Value: 0.0.0.0 }
+            - { Name: MCP_PORT, Value: '8080' }
+            - { Name: MCP_PUBLIC_URL, Value: !Sub 'https://${DomainName}' }
+            - { Name: MCP_ALLOWED_HOSTS, Value: !Ref DomainName }
+            - { Name: MCP_TRUST_PROXY, Value: 'true' }
+            - { Name: MCP_AUTH, Value: !Ref AuthMode }
+            - { Name: S1_READ_ONLY, Value: !Ref ReadOnly }
+            # The kit's write mode lets every accepted caller write (it sets no write keys or roles).
+            - !If [WriteOn, { Name: MCP_ALLOW_ALL_CALLERS_WRITE, Value: 'true' }, !Ref AWS::NoValue]
+            - { Name: MCP_SKILL_SCRIPTS, Value: !Ref SkillScripts }
+            - !If [HasScope, { Name: S1_SCOPE, Value: !Ref S1Scope }, !Ref AWS::NoValue]
+            - !If [HasToolAllowlist, { Name: MCP_TOOLS, Value: !Ref ToolAllowlist }, !Ref AWS::NoValue]
+            - !If [IsEntra, { Name: MCP_ENTRA_TENANT_ID, Value: !Ref EntraTenantId }, !Ref AWS::NoValue]
+            - !If [IsEntra, { Name: MCP_ENTRA_AUDIENCE, Value: !Ref EntraAudience }, !Ref AWS::NoValue]
+            - !If [IsEntra, { Name: MCP_ENTRA_REQUIRED_SCOPES, Value: !Ref EntraRequiredScopes }, !Ref AWS::NoValue]
+            - !If [IsEntra, { Name: MCP_ENTRA_ALLOWED_CLIENT_IDS, Value: !Ref EntraAllowedClientIds }, !Ref AWS::NoValue]
+            - !If [IsEntra, { Name: MCP_ENTRA_REQUIRED_ROLES, Value: !Ref EntraRequiredRoles }, !Ref AWS::NoValue]
+            # Audit trail. Only the MCP_AUDIT_* names: S1_HEC_INGEST_URL and S1_HEC_TOKEN would also
+            # turn on the ingest tools, which could then write rows that look like audit records.
+            - { Name: MCP_AUDIT_SIEM, Value: !If [AuditToSiem, 'on', 'off'] }
+            - !If [AuditToSiem, { Name: MCP_AUDIT_HEC_URL, Value: !Ref AuditHecUrl }, !Ref AWS::NoValue]
+            - { Name: MCP_AUDIT_FAIL_MODE, Value: !Ref AuditFailMode }
+            - { Name: MCP_AUDIT_CLOUD, Value: AWS }
+          Secrets:
+            - { Name: S1_CONSOLE_URL, ValueFrom: !Ref ConsoleUrlSecretArn }
+            - { Name: S1_CONSOLE_API_TOKEN, ValueFrom: !Ref ConsoleTokenSecretArn }
+            - !If [UseBearerSecret, { Name: MCP_BEARER_TOKENS, ValueFrom: !Ref BearerSecretArn }, !Ref AWS::NoValue]
+            - !If [HasVirusTotal, { Name: VIRUSTOTAL_API_KEY, ValueFrom: !Ref VirusTotalSecretArn }, !Ref AWS::NoValue]
+            - !If [HasShodan, { Name: SHODAN_API_KEY, ValueFrom: !Ref ShodanSecretArn }, !Ref AWS::NoValue]
+            - !If [UseAuditSecret, { Name: MCP_AUDIT_HEC_TOKEN, ValueFrom: !Ref AuditHecTokenSecretArn }, !Ref AWS::NoValue]
+          # The task log is the audit trail's first copy and feeds the write-once copy, so its mode
+          # is set here rather than left to the account's default. With fail mode open, the
+          # server keeps serving: non-blocking, with a 25 MB buffer for CloudWatch Logs throttling
+          # or a short outage; lines beyond it are dropped and show up as a gap in the chain. With
+          # a closed fail mode, blocking: when CloudWatch Logs cannot take the lines, the server's
+          # writes wait, which slows or stalls it, rather than lose a record.
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: !If
+              - AuditFailOpen
+              - awslogs-group: !Ref LogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: mcp
+                mode: non-blocking
+                max-buffer-size: 25m
+              - awslogs-group: !Ref LogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: mcp
+                mode: blocking
+        # With a read-only root filesystem only: opens the /tmp task volume (root, 0755 on
+        # Fargate) to the server user, then exits.
+        - !If
+          - ReadonlyRoot
+          - Name: tmp-perms
+            Image: !Ref Image
+            Essential: false
+            User: '0:0'
+            ReadonlyRootFilesystem: true
+            LinuxParameters:
+              Capabilities: { Drop: [ALL] }
+            EntryPoint: [/nodejs/bin/node]
+            Command: ['-e', "require('fs').chmodSync('/tmp', 0o1777)"]
+            MountPoints:
+              - { SourceVolume: tmp, ContainerPath: /tmp, ReadOnly: false }
+            LogConfiguration:
+              LogDriver: awslogs
+              Options:
+                awslogs-group: !Ref LogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: init
+          - !Ref AWS::NoValue
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: [HttpsListener, HostRule, DefaultRoute]
+    Properties:
+      ServiceName: !Ref Name
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDefinition
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DesiredCount: 1
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: [!Ref PublicSubnet1, !Ref PublicSubnet2]
+          SecurityGroups: [!Ref TaskSecurityGroup]
+      LoadBalancers:
+        - ContainerName: mcp
+          ContainerPort: 8080
+          TargetGroupArn: !Ref TargetGroup
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  ScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Condition: ScaleOut
+    Properties:
+      ServiceNamespace: ecs
+      ScalableDimension: ecs:service:DesiredCount
+      ResourceId: !Sub 'service/${Cluster}/${Service.Name}'
+      MinCapacity: 1
+      MaxCapacity: !Ref MaxReplicas
+
+  ScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: ScaleOut
+    Properties:
+      PolicyName: !Sub '${Name}-cpu'
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        TargetValue: 60
+        ScaleInCooldown: 300
+        ScaleOutCooldown: 60
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ECSServiceAverageCPUUtilization
+
+  # Write-once copy of the audit records (AuditWorm not none). CloudWatch Logs passes the audit
+  # lines of the task log, and only those, to Firehose, which writes them to an S3 bucket with
+  # Object Lock. The task itself has no access to any of it.
+  AuditWormBucket:
+    Type: AWS::S3::Bucket
+    Condition: HasAuditWorm
+    # The copy outlives the stack. deploy.sh down deletes it only with --delete-audit-worm, and
+    # only in governance mode. No BucketName: a later up never clashes with a kept bucket.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: !Ref AuditWorm
+            Days: !Ref AuditWormDays
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      # A new bucket blocks public access already. The explicit call is optional because some
+      # service control policies deny s3:PutBucketPublicAccessBlock, which rolls the stack back.
+      PublicAccessBlockConfiguration: !If
+        - ExplicitBlockPublicAccess
+        - BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+        - !Ref AWS::NoValue
+      LifecycleConfiguration:
+        Rules:
+          # Lifecycle never removes a locked version early. After retention ends these rules empty
+          # the bucket, so a kept copy stops costing anything.
+          - Id: expire-after-retention
+            Status: Enabled
+            ExpirationInDays: !Ref AuditWormDays
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+          - Id: remove-expired-delete-markers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+        - { Key: s1-secops-mcp-kit-role, Value: audit-archive }
+
+  AuditWormBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: HasAuditWorm
+    # Kept with the bucket, so a kept copy still refuses requests without TLS.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref AuditWormBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt AuditWormBucket.Arn, !Sub '${AuditWormBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  # Firehose delivery errors go to a stream in the kit's own log group.
+  AuditFirehoseLogStream:
+    Type: AWS::Logs::LogStream
+    Condition: HasAuditWorm
+    Properties:
+      LogGroupName: !Ref LogGroup
+      LogStreamName: firehose-audit-errors
+
+  AuditFirehoseRole:
+    Type: AWS::IAM::Role
+    Condition: HasAuditWorm
+    Properties:
+      Description: !Sub '${Name} Firehose writes the audit copy to S3'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: firehose.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'sts:ExternalId': !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: write-audit-copy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteCopy
+                Effect: Allow
+                Action: [s3:AbortMultipartUpload, s3:GetBucketLocation, s3:GetObject, s3:ListBucket, s3:ListBucketMultipartUploads, s3:PutObject]
+                Resource: [!GetAtt AuditWormBucket.Arn, !Sub '${AuditWormBucket.Arn}/*']
+              - Sid: ErrorLog
+                Effect: Allow
+                Action: logs:PutLogEvents
+                Resource: !Sub '${LogGroup.Arn}'
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  AuditFirehose:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    Condition: HasAuditWorm
+    Properties:
+      DeliveryStreamName: !Sub '${Name}-audit'
+      DeliveryStreamType: DirectPut
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !GetAtt AuditWormBucket.Arn
+        RoleARN: !GetAtt AuditFirehoseRole.Arn
+        Prefix: 'audit/!{timestamp:yyyy/MM/dd}/'
+        ErrorOutputPrefix: 'audit-errors/!{firehose:error-output-type}/!{timestamp:yyyy/MM/dd}/'
+        BufferingHints: { IntervalInSeconds: !Ref AuditWormBufferSeconds, SizeInMBs: 5 }
+        CompressionFormat: GZIP
+        # CloudWatch Logs sends gzipped batches: unpack them and keep only each line's message,
+        # so the objects hold the audit lines exactly as the server wrote them.
+        ProcessingConfiguration:
+          Enabled: true
+          Processors:
+            - Type: Decompression
+              Parameters: [{ ParameterName: CompressionFormat, ParameterValue: GZIP }]
+            - Type: CloudWatchLogProcessing
+              Parameters: [{ ParameterName: DataMessageExtraction, ParameterValue: 'true' }]
+        CloudWatchLoggingOptions:
+          Enabled: true
+          LogGroupName: !Ref LogGroup
+          LogStreamName: !Ref AuditFirehoseLogStream
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  AuditSubscriptionRole:
+    Type: AWS::IAM::Role
+    Condition: HasAuditWorm
+    Properties:
+      Description: !Sub '${Name} CloudWatch Logs sends the audit lines to Firehose'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: logs.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*' }
+      Policies:
+        - PolicyName: put-audit-records
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [firehose:PutRecord, firehose:PutRecordBatch]
+                Resource: !GetAtt AuditFirehose.Arn
+      Tags:
+        - { Key: s1-secops-mcp-kit, Value: !Ref Name }
+
+  AuditSubscription:
+    Type: AWS::Logs::SubscriptionFilter
+    Condition: HasAuditWorm
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterName: !Sub '${Name}-audit-worm'
+      # Every audit line on stdout is {"mcp_audit":"v1","record":{...}}; nothing else carries it.
+      FilterPattern: '{ $.mcp_audit = "v1" }'
+      DestinationArn: !GetAtt AuditFirehose.Arn
+      RoleArn: !GetAtt AuditSubscriptionRole.Arn
+
+Outputs:
+  McpUrl:
+    Description: The MCP endpoint to give Copilot Studio, VS Code or the Copilot CLI.
+    Value: !Sub 'https://${DomainName}/mcp'
+  PublicUrl:
+    Value: !Sub 'https://${DomainName}'
+  LoadBalancerDnsName:
+    Description: Point DomainName here (CNAME or alias) when the stack does not manage DNS.
+    Value: !GetAtt LoadBalancer.DNSName
+  ClusterName:
+    Value: !Ref Cluster
+  ServiceName:
+    Value: !GetAtt Service.Name
+  LogGroupName:
+    Value: !Ref LogGroup
+  CertificateArn:
+    Value: !If [CreateCertificate, !Ref Certificate, !Ref CertificateArn]
+  CertificateCreatedByStack:
+    Value: !If [CreateCertificate, 'true', 'false']
+  AuditWormBucket:
+    Description: S3 bucket holding the write-once copy of the audit records, if it is on.
+    Value: !If [HasAuditWorm, !Ref AuditWormBucket, '']
+  AuditWormMode:
+    Value: !Ref AuditWorm

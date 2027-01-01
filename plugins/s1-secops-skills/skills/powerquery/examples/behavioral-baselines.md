@@ -41,7 +41,7 @@ you. Common defaults:
 | AI security (Example Source, etc.) | `user` | `action` | source-specific (run schema discovery) |
 
 When in doubt, call `powerquery_schema_discover` with the source name as
-`dataSourceName` and `maxEvents` of 20 to 50. On the user's host (Claude Code or a terminal),
+`dataSourceName` and `maxEvents` of 20 to 50. On the user's host (a local shell),
 `python scripts/inspect_source.py --source "<name>" --window 24h` from the
 mgmt-console-api skill returns `prim_key` and `action_key` based on what the
 source actually populates.

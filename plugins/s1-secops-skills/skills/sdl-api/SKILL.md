@@ -15,22 +15,22 @@ description: >-
 > A name-addressed `addConfigFile` to `/dashboards/` **creates a duplicate** instead of updating;
 > address dashboards by `udoId` with `expectedVersion`. `content` is HJSON, not JSON. `S1-Scope`
 > changes which files exist as far as the caller can tell.
-> Full detail: [`sdl-api/references/config-file-graphql.md`](../sdl-api/references/config-file-graphql.md)
+> Full detail: [`references/config-file-graphql.md`](references/config-file-graphql.md)
 
 Covers the Singularity Data Lake API (query and configuration-file methods) through the `s1-secops-mcp` MCP tools, with a per-method reference and a host-only Python client and CLI.
 
 The SDL API lives under `<console>/sdl` on the Management Console host. It speaks JSON over `Bearer` tokens (not `ApiToken`) and is the canonical path for querying the data lake and editing parsers/dashboards/alerts/lookups directly. Raw-log ingestion is via HEC (`hec_ingest`, see "Raw log ingestion" below).
 
-> **Primary path: the `s1-secops-mcp` MCP tools.** Config files: `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`; dashboards: `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_save_dashboard_layout`, `sdl_share_dashboard`, `sdl_delete_dashboard`; queries: `powerquery_run`, `powerquery_enumerate_sources`, `powerquery_schema_discover`; ingest: `hec_ingest`. The server runs on the user's machine, so it reaches `*.sentinelone.net` where the Cowork sandbox cannot. It reads credentials from environment variables or the OS keychain and masks tokens in all output. If the tools are missing, the user has not connected the server: point them to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+> **Primary path: the `s1-secops-mcp` MCP tools.** Config files: `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, plus `sdl_parser_lint` to check parser text with no tenant call; dashboards: `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_save_dashboard_layout`, `sdl_share_dashboard`, `sdl_delete_dashboard`; queries: `powerquery_run`, `powerquery_enumerate_sources`, `powerquery_schema_discover`; ingest: `hec_ingest`. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot. It reads credentials from environment variables or the OS keychain and masks tokens in all output. If the tools are missing, the user has not connected the server: point them to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 >
-> **`SDLClient` and `scripts/sdl_cli.py` are host-only.** They run from Claude Code or a terminal on the user's machine, with the same environment variables or keychain entries. They cannot reach the tenant from the Cowork sandbox; never treat a proxy error there as an empty result, because that is how a fabricated schema gets into every downstream panel.
+> **`SDLClient` (`scripts/sdl_client.py`), `scripts/sdl_cli.py` and `scripts/scope_guard.py` are a frozen, host-only fallback.** The `s1-secops-mcp` tools are the supported route; the scripts get no new features. They run from a local shell on the user's machine, with the same environment variables or keychain entries. They cannot reach the tenant from a client sandbox such as Claude Cowork's; never treat a proxy error there as an empty result, because that is how a fabricated schema gets into every downstream panel.
 
 ## First step: token scope
 
 Before the first query or console call:
 
 - Find out what the token reaches: `s1_api_get` on `/web/api/v2.1/user` (`data.scope`) and on `/web/api/v2.1/accounts` with `countOnly=true` (`pagination.totalItems`).
-- If it reaches more than one account, ask the user with AskUserQuestion which account or site to use. Never pick one yourself.
+- If it reaches more than one account, ask the user which account or site to use (with a question tool if your client has one). Never pick one yourself.
 - Pass it as `scope` on every call. Never run unscoped or `"all"` unless the user explicitly asked for every account.
 - `S1_SCOPE` sets the default scope.
 
@@ -119,6 +119,37 @@ for a dashboard. Create a dashboard by name once (there is no `udoId` yet), then
 "There are conflicting changes in the file." and the stored content is left untouched. A
 `deleteConfigFile` returning `null` with no `errors` array is **success**, not failure.
 
+### `sdl_put_file` checks the content before it saves
+
+Every check runs before the write, so a refusal costs no tenant call.
+
+- **Which check runs.** A `path` decides: `/dashboards/` gets the dashboard checks, `/logParsers/`
+  the parser lint, and any other path is saved unchecked. With only a `udoId`, the content's
+  top-level keys decide: `graphs` or `tabs` is a dashboard; `formats`, `patterns`, `lineGroupers`,
+  `aliasTo` or `mappings` is a parser. Content that shows neither kind (or both) is saved
+  unchecked, and the response says so with `lint.checked: false`.
+- **Dashboards.** Every panel query gets the same pre-flight lint as `powerquery_run`, and the
+  static check of the `sdl-dashboard` skill runs on the whole document. A panel query with an
+  error-severity lint finding (a query SDL rejects, or one that returns wrong rows without an
+  error) refuses the save. So does a static fault that stops a panel loading or rendering (rules
+  P01 to P08, Q01, M01: queries dashboards reject or time out on, an area chart with a query, a
+  markdown panel using `content`). Each refusal names the tab, panel, rule and fix. The other
+  rules (L01, N01, N02, S01, S02, T01, B01: missing layout or `| limit`, site scoping, a short
+  table panel, a timebucket too fine for the window) come back as warnings under `lint` and `dashboardChecks`. `skipLint: true`
+  and `skipDashboardChecks: true` each override their own check only. Dashboard content that is not
+  JSON or augmented JSON is saved without these checks, and the response says so.
+  `sdl_create_dashboard` runs the same checks; `sdl_dashboard_validate` reports them, and replays
+  every panel query, without saving anything.
+- **Parsers.** The offline linter of the `sdl-log-parser` skill runs first, the same check as
+  `sdl_parser_lint`. An error-severity finding (the parser fails to deploy or parses wrongly)
+  refuses the save and names the rule, line and fix; warnings and info come back under
+  `parserLint`, and `skipLint: true` saves it unchanged. A parser shape the linter cannot check
+  comes back as `parserLint.lintError` and never refuses. A clean lint does not prove the parser
+  parses: validate it on ingested data (`sdl-log-parser/SKILL.md`, *Validation*).
+- **SDL rejections.** When SDL itself rejects a file, the error carries the server's reason, line
+  and column, for example
+  `Content is invalid json [content=Unknown pattern "ts", lineNumber=1, columnNumber=60]`.
+
 ## Setup: credentials live in the OS keychain or the environment
 
 There is no credentials file. The MCP server and the host-only Python client resolve each value from environment variables first, then the OS keychain (service `sentinelone-mcp`, account `<profile>:<NAME>`, profile from `S1_PROFILE`, default `default`). The user stores them once on their machine with `s1-secops-mcp setup` and checks them with `s1-secops-mcp status`.
@@ -134,7 +165,7 @@ If a tool reports a missing credential, stop and ask the user to run `s1-secops-
 When the user asks for something involving the SDL API:
 
 1. **Pick the operation.** Check `references/methods.md` for the semantics. For **configuration files**, use the GraphQL-backed MCP tools (`sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`), never the legacy REST ones, see the STOP section above and `references/config-file-graphql.md`. Raw-log ingestion is `hec_ingest`. For **queries**, use `powerquery_run` (LRQ); the V1 query methods are deprecated.
-2. **Call the MCP tool.** On the user's host only (Claude Code or a terminal), `from sdl_client import SDLClient` gives the same operations as Python methods (`config_files`, `config_file`, `put_config_file`, `delete_config_file`, plus the deprecated V1 `query`, `power_query`, `facet_query`, `timeseries_query`, `numeric_query`), and `python scripts/sdl_cli.py <method> [args]` mirrors the client.
+2. **Call the MCP tool.** On the user's host only (a local shell), `from sdl_client import SDLClient` gives the same operations as Python methods (`config_files`, `config_file`, `put_config_file`, `delete_config_file`, plus the deprecated V1 `query`, `power_query`, `facet_query`, `timeseries_query`, `numeric_query`), and `python scripts/sdl_cli.py <method> [args]` mirrors the client.
 3. **Summarize for the user.** Don't dump raw JSON unless asked. For query results, prefer a concise table or CSV; for ingestion, confirm `bytesCharged` and the session ID; for config files, show path + version + (truncated) content.
 
 ## Schema discovery: the right way
@@ -168,7 +199,7 @@ several sources in parallel in one turn. For a bigger sample, run
 `powerquery_run` with `queryType: "LOG"`, `query: "dataSource.name='<name>'"`
 and an `outputFile`, then read the field names from that file.
 
-Persist the result with the Write tool, for example
+Persist the result with your client's file-write tool, for example
 `sdl_schemas_<YYYY-MM-DD>.json` in the outputs folder (or the project's schema
 cache file), shaped as `{"<source>": ["field.a", "field.b", ...]}`. Do not
 write a script that loops over sources from the sandbox; it cannot reach the
@@ -178,7 +209,7 @@ If a discovery call fails (proxy, 401/403, timeout), report the failure.
 A failure treated as an empty result produces a fabricated schema, causing
 every downstream panel to query fields that do not exist.
 
-Host-only alternative (Claude Code or a terminal on the user's machine):
+Host-only alternative (a local shell on the user's machine):
 `SDLClient().query(filter=f"dataSource.name=='{source}'", max_count=2, start_time="24h")`
 returns each match's `attributes` dict over the deprecated V1 endpoint, and the
 `mgmt-console-api` skill's `scripts/inspect_source.py` does the same over LRQ.
@@ -226,7 +257,7 @@ When injecting events into the data lake to validate a detection, these behaviou
 
 ## Using the client (host only)
 
-In Cowork and any MCP client, use the MCP tools listed at the top of this skill. The Python client below is for Claude Code or a terminal on the user's machine.
+In any MCP client, use the MCP tools listed at the top of this skill. The Python client below is a host-only fallback for a local shell on the user's machine and gets no new features.
 
 ```python
 import sys
@@ -305,8 +336,8 @@ There is no undo. Configuration files are versioned but accidental deletes still
 **Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, the dashboard write tools and `powerquery_run` with `| savelookup` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `powerquery_run` and `powerquery_schema_discover` still run. Check the mode before a multi-file change: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
 
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, another MCP server's query tool with `| savelookup`, a hand-built GraphQL mutation, the host Python client).
-- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart Claude Desktop; `.mcpb` extension: turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
-- Offer the file content (parser, lookup, dashboard JSON, events to ingest) as a local file via `outputFile` or the Write tool so nothing is lost.
+- Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
+- Offer the file content (parser, lookup, dashboard JSON, events to ingest) as a local file via `outputFile` or your client's file-write tool so nothing is lost.
 - Never enable write on the user's behalf by editing their MCP client config.
 
 ## Common high-value workflows
@@ -320,7 +351,7 @@ For complex hunts and detection authoring use the `powerquery` skill for the que
 
 ## Why the MCP tools and not a script in the sandbox
 
-The Cowork sandbox blocks outbound HTTPS to `*.sentinelone.net`, so `sdl_client.py` run from the sandbox fails with a proxy error. That is not a credential issue: do not widen time windows or change query logic to debug it. Use the `s1-secops-mcp` tools, which run on the user's machine:
+A client sandbox that blocks outbound HTTPS to `*.sentinelone.net` (Claude Cowork's does) makes `sdl_client.py` fail with a proxy error. That is not a credential issue: do not widen time windows or change query logic to debug it. Use the `s1-secops-mcp` tools, which run on the user's machine:
 
 - `sdl_get_file` for reading SDL configuration files
 - `sdl_put_file` for deploying parsers, dashboards, alerts, lookups

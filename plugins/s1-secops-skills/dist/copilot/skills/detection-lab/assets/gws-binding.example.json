@@ -1,0 +1,69 @@
+{
+  "_note": "Example only. Replace every <...> placeholder with values from schema discovery on your tenant and keep the real file private. The command refuses an anchor that still holds a placeholder. A step runs only when its source has an anchor and every field it reads appears in that source's fields list (after fieldMap renames); otherwise it is skipped with the missing fields named.",
+  "sources": {
+    "drive": {
+      "anchor": "dataSource.name='<drive source>'",
+      "fields": [
+        "id.applicationName",
+        "event.name",
+        "actor.email",
+        "actor.applicationInfo.applicationName",
+        "event.originating_app_id",
+        "event.doc_id",
+        "classificationLabel"
+      ],
+      "fieldMap": {}
+    },
+    "acl": {
+      "anchor": "dataSource.name='<drive source>'",
+      "fields": [
+        "event.type",
+        "event.name",
+        "actor.email",
+        "event.target_user",
+        "event.doc_id"
+      ],
+      "fieldMap": {}
+    },
+    "web": {
+      "anchor": "dataSource.name='<web proxy source>' <log type field>='<web log type>'",
+      "fields": [
+        "http_request.http_method",
+        "actor.user.email_addr",
+        "dst_endpoint.hostname",
+        "http_request.length"
+      ],
+      "fieldMap": {}
+    }
+  },
+  "identity": {
+    "name": "example_directory_users",
+    "columns": [
+      "email_addr",
+      "ldap_person.employee_type",
+      "account_status",
+      "ldap_person.employee_uid",
+      "ldap_person.manager.email_addr"
+    ],
+    "fieldMap": {}
+  },
+  "workstation": {
+    "name": "example_workstation_assignments",
+    "columns": [
+      "email",
+      "agent.uuid",
+      "endpoint.type",
+      "endpoint.os"
+    ],
+    "fieldMap": {}
+  },
+  "mdm": {
+    "name": "example_mdm_devices",
+    "columns": [
+      "owner.email_addr",
+      "is_managed",
+      "is_compliant"
+    ],
+    "fieldMap": {}
+  }
+}

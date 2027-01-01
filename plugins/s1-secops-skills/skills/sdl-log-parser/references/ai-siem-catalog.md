@@ -69,7 +69,7 @@ curl -sSL \
   -o juniper_networks_logs.conf
 ```
 
-If you are inside Cowork without network access to github raw, use `WebFetch` against the github.com tree URL and extract filenames from the rendered listing, then fetch individual `raw.githubusercontent.com` URLs.
+If your environment cannot reach raw GitHub content directly, use your client's web fetch tool against the github.com tree URL and extract filenames from the rendered listing, then fetch individual `raw.githubusercontent.com` URLs.
 
 ## When the catalog is wrong
 

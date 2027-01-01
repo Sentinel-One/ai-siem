@@ -14,7 +14,7 @@ Record any reinstallation, duplicate hostname or change of group during the inci
 
 ## Collection record
 
-From Claude Cowork or Claude Code, submit each plan item's `tool` and `arguments` to `s1-secops-mcp`. When the case has a different path on the MCP server, pass its absolute path as `--mcp-case-dir`. The local case and the MCP output directory must refer to the same shared files.
+From any MCP client, submit each plan item's `tool` and `arguments` to `s1-secops-mcp`. When the case has a different path on the MCP server, pass its absolute path as `--mcp-case-dir`. The local case and the MCP output directory must refer to the same shared files.
 
 Save inline console responses to the plan item's `outputFile`. Run `plan-console` again for subsequent pages and threat IDs. Resolve the complete `console/agent_lookup.json` export with `resolve-agents --input` and cite the sanitized candidates in `console/agents.json` (case file, not shipped). Record the scope, snapshot date and any unavailable pages.
 

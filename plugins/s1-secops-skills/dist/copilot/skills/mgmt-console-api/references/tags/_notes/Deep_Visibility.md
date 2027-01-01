@@ -1,0 +1,3 @@
+<!-- tag: top -->
+
+**The query endpoints in this tag are deprecated.** They stop working on or after 2027-02-15 on standard SaaS consoles and 2027-04-26 on GovCloud; self-hosted consoles are not affected (KB 000012014). Use the Long Running Query (LRQ) tag instead: `POST /sdl/v2/api/queries` with `queryType="LOG"` (S1QL) or `queryType="PQ"` (PowerQuery), poll `GET /sdl/v2/api/queries/{id}` echoing the `X-Dataset-Query-Forward-Tag` response header, and DELETE when done. LRQ takes Bearer auth, not ApiToken. See `Long_Running_Query.md` and the `powerquery` skill for the runner. `GET /dv/fetch-file` (file download) is the one endpoint in this tag that is not deprecated.

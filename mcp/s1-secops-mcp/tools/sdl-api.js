@@ -6,6 +6,7 @@
  *   sdl_get_file              Get file content and version, by path or udoId
  *   sdl_put_file              Deploy or update a config file (optimistic locking)
  *   sdl_delete_file           Delete a config file
+ *   sdl_parser_lint           Lint log parser text offline (no tenant call)
  *
  * Dashboard lifecycle tools (dashboardsV2, the console's own surface):
  *   sdl_list_dashboards       List dashboards with owner and sharing metadata
@@ -14,6 +15,7 @@
  *   sdl_share_dashboard       Share with the account or with users
  *   sdl_save_dashboard_layout Save panel positions (layout only) of one tab
  *   sdl_delete_dashboard      Delete a dashboard
+ *   sdl_dashboard_validate    Static checks plus a replay of every panel query (read only)
  *
  * Datatables (REST /sdl/v2/api/datatables, Bearer):
  *   sdl_datatable_list        List datatables visible at a scope
@@ -35,7 +37,7 @@
  */
 
 import {
-  configFiles, configFile, putConfigFile, deleteConfigFile,
+  configFiles, configFile, putConfigFile, deleteConfigFile, resolveScope,
   listDashboards, getDashboard, createDashboard, shareDashboard,
   saveDashboardLayout, deleteDashboard,
   datatableList, datatableGet, datatableQuota, datatableGetContent, datatableCreate,
@@ -44,6 +46,10 @@ import {
 import { resolveInputPath, readNoFollow } from './dac.js';
 import { resolveOutputPath, writeOutput } from '../lib/output.js';
 import { hecIngest } from '../lib/hec.js';
+import { checkDashboardWrite, isDashboardWrite, parseDashboard, dashboardPanels } from '../lib/save-checks.js';
+import { lintParser, checkParserSave, isParserPath, loadAugmentedJson, toPlain, PARSER_RULES, PARSER_LINT_DISCLAIMER } from '../lib/parser-lint.js';
+import { checkDashboardSave, validateDashboard, parseSpan, refusesSave, DASHBOARD_THRESHOLDS, DASHBOARD_SAVE_POLICY } from '../lib/dashboard-validate.js';
+import { lrqRun } from '../lib/s1.js';
 
 const UDOID_NOTE =
   'Dashboards are addressed by udoId, everything else by path. The console shows a dashboard as ' +
@@ -51,6 +57,129 @@ const UDOID_NOTE =
   'the number in it is the udoId and the real path is "/dashboards/<name>". ' +
   'udoId assignment is by namespace: only /dashboards/ files have one, /lookups/, /datatables/, ' +
   '/logParsers/ and /automaticLookups are all name-addressed with udoId null.';
+
+const DASHBOARD_LINT_NOTE =
+  'PANEL LINT: every panel "query" (top-level graphs and every tab; markdown panels and plots[] filters are not PowerQuery) ' +
+  'gets the same pre-flight lint as powerquery_run before the dashboard is saved. A panel with an error-severity finding ' +
+  '(a query SDL rejects, or one that returns wrong rows without an error) is refused, naming the tab, panel and rule with the fix; ' +
+  'skipLint true saves it unchanged. Findings that did not block come back under lint. Check a panel query first with powerquery_lint.';
+
+const DASHBOARD_CHECK_NOTE =
+  'DASHBOARD CHECK: the same save also runs the static dashboard check of the sdl-dashboard skill. Only a fault that stops ' +
+  `a panel loading or rendering refuses the save (${DASHBOARD_SAVE_POLICY.refuse.join(', ')}: queries dashboards reject or ` +
+  'time out on, an area chart with a query, a markdown panel using content), naming the tab, panel and rule with the fix; ' +
+  'skipDashboardChecks true saves it unchanged. The other rules come back as warnings under dashboardChecks and never refuse ' +
+  `(${DASHBOARD_SAVE_POLICY.warn.join(', ')}: a missing layout, number panels without | limit 1, table panels without | limit, ` +
+  'site scoping, including with a "<accountId>:<siteId>" scope a panel with no site.id term for that site, a table panel under ' +
+  '10 rows high, a timebucket too fine for the window). A fault the panel lint already reported is not repeated there. ' +
+  'Check a dashboard first, and replay its panels, with sdl_dashboard_validate.';
+
+const PARSER_LINT_NOTE =
+  'PARSER LINT: a write to a /logParsers/ path is linted first, offline, with the sdl-log-parser rules (the same check as ' +
+  'sdl_parser_lint). An error-severity finding (the parser fails to deploy or parses wrongly) refuses the save, naming the ' +
+  'rule, line and path; skipLint true saves it unchanged. Warnings and info come back under parserLint. A parser shape the ' +
+  'lint cannot check comes back as parserLint.lintError and never refuses. A clean lint does not prove the parser parses: ' +
+  'validate it on ingested data.';
+
+const SKIP_LINT_PROP = {
+  type: 'boolean',
+  description: 'Save even when the lint finds an error: the panel lint for a dashboard, the parser lint for a /logParsers/ file. Leave unset normally; the refusal names the panel or line, the rule and the fix.',
+};
+
+const SKIP_DASHBOARD_CHECKS_PROP = {
+  type: 'boolean',
+  description: 'Save the dashboard even when the static dashboard check finds an error. Leave unset normally; the refusal names the tab, panel, rule and fix. Independent of skipLint.',
+};
+
+/** The site id of a "<accountId>:<siteId>" scope (explicit, else S1_SCOPE), or null. */
+function siteOf(scope) {
+  if (typeof scope === 'string' && scope.includes(',')) return null;
+  let resolved;
+  try { resolved = resolveScope(scope); } catch { return null; }
+  return resolved && resolved.includes(':') ? resolved.split(':')[1] : null;
+}
+
+const DASHBOARD_KEYS = ['graphs', 'tabs'];
+const PARSER_KEYS = ['formats', 'patterns', 'lineGroupers', 'aliasTo', 'mappings'];
+const KEY_MARK = keys => new RegExp(`(^|[{,\\s])["']?(?:${keys.join('|')})["']?\\s*:`);
+
+/** 'dashboard', 'parser' or null from the top-level keys of a config file's content. */
+export function configKindFromContent(content) {
+  const kindOf = keys => {
+    const dash = DASHBOARD_KEYS.some(k => keys.includes(k));
+    const parser = PARSER_KEYS.some(k => keys.includes(k));
+    return dash === parser ? null : dash ? 'dashboard' : 'parser';
+  };
+  const doc = parseDashboard(content);
+  if (doc && typeof doc === 'object' && !Array.isArray(doc)) return kindOf(Object.keys(doc));
+  if (typeof content !== 'string') return null;
+  try {
+    const plain = toPlain(loadAugmentedJson(content).value);
+    if (plain && typeof plain === 'object' && !Array.isArray(plain)) return kindOf(Object.keys(plain));
+  } catch { /* not augmented JSON: fall back to the key markers in the text */ }
+  const dash = KEY_MARK(DASHBOARD_KEYS).test(content);
+  const parser = KEY_MARK(PARSER_KEYS).test(content);
+  return dash === parser ? null : dash ? 'dashboard' : 'parser';
+}
+
+/**
+ * The kind of file an sdl_put_file call writes. A path decides: /dashboards/ is a dashboard,
+ * /logParsers/ a parser, anything else neither. With only a udoId the content decides, from its
+ * top-level keys (graphs or tabs: dashboard; formats, patterns, lineGroupers, aliasTo or mappings:
+ * parser). No lookup is made, so a refusal still costs no tenant call. Returns
+ * {kind: 'dashboard' | 'parser' | null, from: 'path' | 'content'}.
+ */
+export function putFileKind({ path, udoId, content }) {
+  if (typeof path === 'string' && path.trim()) {
+    if (isDashboardWrite({ path })) return { kind: 'dashboard', from: 'path' };
+    if (isParserPath(path)) return { kind: 'parser', from: 'path' };
+    return { kind: null, from: 'path' };
+  }
+  if (udoId !== undefined && udoId !== null && udoId !== '') return { kind: configKindFromContent(content), from: 'content' };
+  return { kind: null, from: 'path' };
+}
+
+/** Merge extra keys into a write result, as the panel lint has always been attached. */
+function withExtras(result, extras) {
+  const keys = Object.fromEntries(Object.entries(extras).filter(([, v]) => v !== null && v !== undefined));
+  if (!Object.keys(keys).length) return result;
+  return result && typeof result === 'object' && !Array.isArray(result) ? { ...result, ...keys } : { result, ...keys };
+}
+
+const REPLAY_MAX_ROWS = 5;
+const REPLAY_MAX_ROWS_CAP = 100;
+const SAVELOOKUP_RE = /\|\s*savelookup\b/i;
+
+/** The replay window as ISO times: startTime/endTime (ISO or a span such as "24h"), else the dashboard's duration, else 7d. */
+function replayWindow(startTime, endTime, doc) {
+  const now = Date.now();
+  const at = (v, name) => {
+    const span = parseSpan(v);
+    if (span !== null) return { span };
+    const t = Date.parse(v);
+    if (Number.isNaN(t)) throw new Error(`${name} must be ISO 8601 (e.g. "2026-04-20T00:00:00Z") or a span such as "24h" or "7d"; got ${JSON.stringify(String(v)).slice(0, 40)}.`);
+    return { t };
+  };
+  let end = now;
+  if (endTime !== undefined && endTime !== null && endTime !== '' && endTime !== 'now') {
+    const e = at(endTime, 'endTime');
+    end = e.t ?? now - e.span;
+  }
+  let start;
+  let from;
+  if (startTime !== undefined && startTime !== null && startTime !== '') {
+    const s = at(startTime, 'startTime');
+    start = s.t ?? end - s.span;
+    from = 'startTime';
+  } else {
+    const d = doc && typeof doc.duration === 'string' ? parseSpan(doc.duration) : null;
+    start = end - (d ?? 7 * 864e5);
+    from = d ? `dashboard duration ${doc.duration}` : 'default 7d';
+  }
+  if (!(start < end)) throw new Error('startTime must be before endTime.');
+  const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  return { startTime: iso(start), endTime: iso(end), from };
+}
 
 const SCOPE_NOTE =
   'SDL config objects are filed against the scope of the request and reads are FILTERED by it, so this ' +
@@ -170,7 +299,7 @@ export const tools = [
   // ─── sdl_put_file ─────────────────────────────────────────────────────────
   {
     name: 'sdl_put_file',
-    description: `Create or update a SDL configuration file. To create, pass "path". To update, pass the file's current address plus expectedVersion from sdl_get_file. ${UDOID_NOTE} CRITICAL for dashboards: update by udoId, never by path. A path-addressed write to /dashboards/ does not update, it creates a duplicate file sharing the name; that is how one tenant accumulated 152 copies of "/dashboards/AI Usage". This tool refuses path-addressed writes to /dashboards/ on an existing file for that reason. Name-addressed writes to every other namespace update in place normally.`,
+    description: `Create or update a SDL configuration file. To create, pass "path". To update, pass the file's current address plus expectedVersion from sdl_get_file. ${UDOID_NOTE} CRITICAL for dashboards: update by udoId, never by path. A path-addressed write to /dashboards/ does not update, it creates a duplicate file sharing the name; that is how one tenant accumulated 152 copies of "/dashboards/AI Usage". This tool refuses path-addressed writes to /dashboards/ on an existing file for that reason. Name-addressed writes to every other namespace update in place normally. FILE KIND: a path decides (/dashboards/ is a dashboard, /logParsers/ a parser, anything else gets no check). With only a udoId the content decides, from its top-level keys: graphs or tabs is a dashboard; formats, patterns, lineGroupers, aliasTo or mappings is a parser; anything else gets no check and the response says lint.checked false. For a dashboard: ${DASHBOARD_LINT_NOTE} ${DASHBOARD_CHECK_NOTE} Content that is not JSON or augmented JSON is saved without these checks, and the response says so. For a parser: ${PARSER_LINT_NOTE} Other paths are saved without a lint.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -190,13 +319,25 @@ export const tools = [
           type: 'number',
           description: 'Current file version from sdl_get_file, for optimistic locking. Enforced on BOTH address forms, path and udoId: a stale value is rejected and nothing is written. Omit only when creating a new file.',
         },
+        skipLint: SKIP_LINT_PROP,
+        skipDashboardChecks: SKIP_DASHBOARD_CHECKS_PROP,
         scope: scopeProp,
       },
       required: ['content'],
     },
-    async handler({ path, udoId, content, expectedVersion, scope }) {
+    async handler({ path, udoId, content, expectedVersion, scope, skipLint, skipDashboardChecks }) {
+      // All checks run before the write, so a refusal costs no tenant call.
+      const { kind, from } = putFileKind({ path, udoId, content });
+      const checks = kind === 'dashboard'
+        ? checkDashboardSave(content, { skipLint: skipLint === true, skipDashboardChecks: skipDashboardChecks === true, siteId: siteOf(scope) })
+        : null;
+      const parserLint = kind === 'parser' ? checkParserSave(content, { skipLint: skipLint === true }) : null;
+      // A udoId write whose content is neither a dashboard nor a parser gets no check, and says so.
+      const unchecked = kind === null && from === 'content'
+        ? { checked: false, note: 'Not checked: with only a udoId the file kind comes from the content, and it shows neither dashboard keys (graphs, tabs) nor parser keys (formats, patterns, lineGroupers, aliasTo, mappings). Neither the dashboard checks nor the parser lint ran.' }
+        : null;
       const result = await putConfigFile({ name: path, udoId, content, expectedVersion, scope });
-      return JSON.stringify(result, null, 2);
+      return JSON.stringify(withExtras(result, { lint: checks?.lint ?? unchecked, dashboardChecks: checks?.dashboardChecks, parserLint }), null, 2);
     },
   },
 
@@ -226,6 +367,43 @@ export const tools = [
     async handler({ path, udoId, expectedVersion, scope }) {
       const result = await deleteConfigFile({ name: path, udoId, expectedVersion, scope });
       return JSON.stringify(result, null, 2);
+    },
+  },
+
+  // ─── sdl_parser_lint ──────────────────────────────────────────────────────
+  {
+    name: 'sdl_parser_lint',
+    description: `Lint SDL log parser text (the augmented JSON of a /logParsers/ file) offline, with no call to the tenant: the same check sdl_put_file runs before a parser is saved. Returns every finding (rule, severity, path, line, message, ref into the sdl-log-parser skill), counts per severity, and wouldRefuseSave: true when sdl_put_file would refuse the parser (an error-severity finding: it fails to deploy or parses wrongly). R00 is text that does not parse as augmented JSON; R01 to R${PARSER_RULES.length} cover key=value catch-alls, format regexes that capture nothing or break, alternation order, mappings versions and transformations, severity and severity_id together, scratch captures, mandatory dataSource attributes, and throwaway names. Set new true for a parser you are writing now: R14 to R16 (mandatory dataSource attributes, dataSource.category "security", a semver metadata.version), which are warning or info on an inherited parser, become errors. A parser shape the lint cannot check comes back as lintError, and sdl_put_file never refuses for it. ${PARSER_LINT_DISCLAIMER}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        content: { type: 'string', description: 'The parser file text, exactly as it would be saved: augmented JSON with comments, unquoted keys and single quotes allowed.' },
+        new: { type: 'boolean', description: 'Authoring mode for a parser written now: R14, R15 and R16 are errors instead of warning or info. Default false (an inherited or catalogue parser).' },
+        only: { type: 'array', items: { type: 'string' }, description: 'Optional rule ids to run, e.g. ["R01", "R07"]. Default: every rule.' },
+      },
+      required: ['content'],
+    },
+    async handler({ content, new: isNew, only } = {}) {
+      if (typeof content !== 'string' || !content.trim()) throw new Error('content is the parser text to lint, a non-empty string.');
+      let wanted = null;
+      if (only !== undefined && only !== null) {
+        if (!Array.isArray(only)) throw new Error('only is a list of rule ids, e.g. ["R01"].');
+        const known = new Set(PARSER_RULES.map(r => r.id));
+        const bad = only.filter(id => !known.has(id));
+        if (bad.length) throw new Error(`Unknown rule id(s) ${JSON.stringify(bad.slice(0, 5))}. Rules: ${[...known].join(', ')}.`);
+        wanted = only.length ? only : null;
+      }
+      const res = lintParser(content, { new: isNew === true, only: wanted });
+      return JSON.stringify({
+        parsed: res.parsed,
+        wouldRefuseSave: !res.lintError && res.findings.some(f => f.severity === 'error'),
+        counts: res.counts,
+        findings: res.findings,
+        ...(res.lintError ? { lintError: res.lintError } : {}),
+        mode: isNew === true ? 'new' : 'inherited',
+        ...(wanted ? { only: wanted } : {}),
+        disclaimer: PARSER_LINT_DISCLAIMER,
+      }, null, 2);
     },
   },
 
@@ -312,7 +490,7 @@ export const tools = [
   // ─── sdl_create_dashboard ─────────────────────────────────────────────────
   {
     name: 'sdl_create_dashboard',
-    description: `Create a dashboard from a complete dashboard-JSON document via createDashboardV2, filed at the given scope. THIS IS THE PREFERRED WAY TO DEPLOY A NEW DASHBOARD: it accepts the whole document (configType, duration, description, tabs[]) in one call, unlike sdl_put_file which writes the raw config file. It also avoids the console's stub-append trap, where creating an empty dashboard in the UI and pasting JSON after the existing "{graphs: []}" stub yields "Content is invalid json / Additional text after JSON object" and leaves an empty dashboard behind. To deploy to a SITE, pass scope as "<accountId>:<siteId>". Duplicate names ARE allowed (the console itself makes "<name> - Copy" siblings); set failIfNameExists to refuse instead. Names reject punctuation with only "Invalid name" as the error: accepted are letters, digits, space, hyphen, underscore, dot and slash; rejected are ( ) [ ] { } : , & ' % #. ${SCOPE_NOTE}`,
+    description: `Create a dashboard from a complete dashboard-JSON document via createDashboardV2, filed at the given scope. THIS IS THE PREFERRED WAY TO DEPLOY A NEW DASHBOARD: it accepts the whole document (configType, duration, description, tabs[]) in one call, unlike sdl_put_file which writes the raw config file. It also avoids the console's stub-append trap, where creating an empty dashboard in the UI and pasting JSON after the existing "{graphs: []}" stub yields "Content is invalid json / Additional text after JSON object" and leaves an empty dashboard behind. To deploy to a SITE, pass scope as "<accountId>:<siteId>". Duplicate names ARE allowed (the console itself makes "<name> - Copy" siblings); set failIfNameExists to refuse instead. Names reject punctuation with only "Invalid name" as the error: accepted are letters, digits, space, hyphen, underscore, dot and slash; rejected are ( ) [ ] { } : , & ' % #. ${DASHBOARD_LINT_NOTE} ${DASHBOARD_CHECK_NOTE} ${SCOPE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -320,13 +498,18 @@ export const tools = [
         config: { type: ['string', 'object'], description: 'The full dashboard JSON document, as a JSON string or an object:{"configType":"TABBED","duration":"24h","description":"...","tabs":[{"tabName":"Overview","graphs":[{"title":"Events","graphStyle":"number","query":"...","layout":{"x":0,"y":0,"w":20,"h":10}}]}]}. Each tab label key is "tabName", NOT "name" (a tab with only "name" is refused as "one of the tabs in dashboard has a blank name"). Panel layout is a 60-column grid: w=60 is full width, w=30 half, w=20 a third. Validated as JSON, and every tab checked for a non-empty tabName, before the mutation is sent.' },
         isPublic: { type: 'boolean', default: true, description: 'Share with all users in scope (the console\'s "Public" badge). DEFAULTS TO TRUE, unlike the raw API. access.owner is the calling identity, so with a service-account token a private dashboard is readable via API but INVISIBLE in the console to the human operator at any scope, which looks exactly like a failed deploy. Set false only if the dashboard should stay private to the service account.' },
         failIfNameExists: { type: 'boolean', description: 'Refuse if a dashboard of this name already exists at this scope. Default false, which permits siblings. Costs one extra listing call.' },
+        skipLint: SKIP_LINT_PROP,
+        skipDashboardChecks: SKIP_DASHBOARD_CHECKS_PROP,
         scope: scopeProp,
       },
       required: ['name', 'config'],
     },
-    async handler({ name, config, isPublic, failIfNameExists, scope }) {
+    async handler({ name, config, isPublic, failIfNameExists, scope, skipLint, skipDashboardChecks }) {
+      // A config that does not parse is left to createDashboard, which names the JSON error.
+      let { lint, dashboardChecks } = checkDashboardSave(config, { skipLint: skipLint === true, skipDashboardChecks: skipDashboardChecks === true, siteId: siteOf(scope) });
+      if (lint && lint.checked === false) lint = null;
       const result = await createDashboard({ name, config, isPublic, failIfNameExists, scope });
-      return JSON.stringify({ status: 'created', scope: scope ?? null, dashboard: result }, null, 2);
+      return JSON.stringify({ status: 'created', scope: scope ?? null, dashboard: result, ...(lint ? { lint } : {}), ...(dashboardChecks ? { dashboardChecks } : {}) }, null, 2);
     },
   },
 
@@ -400,6 +583,96 @@ export const tools = [
     async handler({ id, name, scope }) {
       const result = await deleteDashboard({ id, name, scope });
       return JSON.stringify(result, null, 2);
+    },
+  },
+
+  // ─── sdl_dashboard_validate ───────────────────────────────────────────────
+  {
+    name: 'sdl_dashboard_validate',
+    description: `Validate a dashboard before or after deploying it, without changing anything. Give the dashboard as config (an object or JSON / augmented JSON text) or fetch a deployed one by udoId or path. It runs (1) the panel lint and the static dashboard check that sdl_create_dashboard and sdl_put_file run on a save. Every static finding keeps its rule severity, and refusesSave marks the ones a save would refuse (${DASHBOARD_SAVE_POLICY.refuse.join(', ')}; the others are warnings on a save); wouldRefuseSave is true when the panel lint has an error or a finding has refusesSave. Then (2) unless replay is false, replays every runnable panel query through the PowerQuery runner with the given scope: up to ${DASHBOARD_THRESHOLDS.concurrency} at a time, ${DASHBOARD_THRESHOLDS.timeoutMs / 1000} s per panel, the first maxRows rows each. Panels are walked as the sdl-dashboard scripts walk them: every tab of a TABBED dashboard, otherwise the top-level graphs. Markdown and filter panels are skipped, and a panel that writes a lookup table (| savelookup) is never run. Each panel comes back with status (ok, empty, slow over ${DASHBOARD_THRESHOLDS.slowPanelMs} ms, error, skipped) and verdict (PASS, WARN when the result shape does not fit the panel style, EMPTY, FAIL, SKIP), its row count, columns, a few sample rows, matchCount and elapsed time; the summary adds counts, the slowest panel and an acceptance check (no failures, slowest panel at most ${DASHBOARD_THRESHOLDS.slowPanelMs} ms, parallel wall clock at most ${DASHBOARD_THRESHOLDS.wallClockMs} ms). The window defaults to the dashboard's own duration, else 7 days. Replay costs one query per panel. With replay false and config given there is no tenant call. With a "<accountId>:<siteId>" scope the static check also flags panels with no site.id term for that site (S01, a warning on a save); the replay adds the site term itself, as powerquery_run does. Pass outputFile to keep the full result on disk.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: ['string', 'object'], description: 'The dashboard document, as an object or as JSON or augmented JSON text (the console format, comments and unquoted keys allowed). Give this, udoId or path, exactly one.' },
+        udoId: { type: 'string', description: 'udoId of a deployed dashboard to fetch first (from sdl_list_files). Needs one account or site in scope.' },
+        path: { type: 'string', description: 'Path of a name-addressed dashboard to fetch first, e.g. "/dashboards/Example". Needs one account or site in scope.' },
+        replay: { type: 'boolean', description: 'Replay each panel query on the tenant. Default true. False runs the static checks only.' },
+        startTime: { type: 'string', description: 'Replay window start: ISO 8601 UTC, or a span before endTime such as "24h" or "7d". Default: the dashboard duration, else 7d.' },
+        endTime: { type: 'string', description: 'Replay window end: ISO 8601 UTC, a span before now, or "now" (the default).' },
+        maxRows: { type: 'number', description: `Rows kept per panel (the row count still reports every row). Default ${REPLAY_MAX_ROWS}, at most ${REPLAY_MAX_ROWS_CAP}.` },
+        outputFile: { type: 'string', description: 'Optional absolute path on the machine running this MCP server. The full result (every panel with its query and sample rows) is written there as JSON and the response carries the summary and a compact panel list. Must be inside S1_OUTPUT_DIRS (default: home and temp). Refuses to overwrite unless overwrite is true.' },
+        overwrite: { type: 'boolean', description: 'Allow outputFile to replace an existing file.' },
+        scope: { type: 'string', description: `Scope for the replay and for a udoId or path fetch: "<accountId>", "<accountId>:<siteId>", a comma-separated list of account ids (replay only, not a fetch), or "all". Handled as on powerquery_run. ${SCOPE_NOTE}` },
+      },
+      required: [],
+    },
+    async handler({ config, udoId, path, replay = true, startTime, endTime, maxRows, outputFile, overwrite, scope } = {}) {
+      const given = [config !== undefined && config !== null && config !== '', !!udoId, !!path].filter(Boolean).length;
+      if (given !== 1) throw new Error('Pass exactly one of config, udoId or path.');
+      if (outputFile) resolveOutputPath(outputFile, { overwrite: overwrite === true });
+      const cap = Math.max(1, Math.min(REPLAY_MAX_ROWS_CAP, Math.floor(Number(maxRows) || REPLAY_MAX_ROWS)));
+
+      let content = config;
+      let source = { kind: 'config' };
+      if (udoId || path) {
+        if (scope === null || (typeof scope === 'string' && scope.includes(','))) {
+          throw new Error('Fetching a dashboard by udoId or path reads one account or site: pass scope "<accountId>" or "<accountId>:<siteId>", or pass the dashboard as config.');
+        }
+        const file = await configFile({ name: path, udoId, scope });
+        if (!file) {
+          return JSON.stringify({
+            status: 'notFound',
+            scope: scope ?? null,
+            hint: 'No dashboard at that address AT THIS SCOPE. A site-scoped dashboard is invisible from account scope; list it with sdl_list_files at the scope it was created in and retry with its udoId.',
+          }, null, 2);
+        }
+        content = file.content;
+        source = { kind: udoId ? 'udoId' : 'path', udoId: file.udoId ?? null, name: file.name ?? null, version: file.version ?? null };
+      }
+
+      const doc = parseDashboard(content);
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+        return JSON.stringify({ parsed: false, source, note: 'The dashboard is not JSON or augmented JSON, so it was not checked.' }, null, 2);
+      }
+      const window = replayWindow(startTime, endTime, doc);
+      const siteId = siteOf(scope);
+      // The panel lint as a save runs it, reported in full here (skipLint: true never refuses).
+      const { skipLint: _unused, ...lintRest } = checkDashboardWrite(doc, { skipLint: true }) || {};
+      const lint = lintRest.panels ? lintRest : null;
+      const runQuery = replay === false ? null : async (query, { startTime: s, endTime: e }) => {
+        const r = await lrqRun(query, { startTime: s, endTime: e, maxRows: cap, scope, signal: AbortSignal.timeout(DASHBOARD_THRESHOLDS.timeoutMs) });
+        return { rows: r.rows, totalRows: r.totalRows, columns: r.columns, matchCount: r.matchCount, elapsedMs: r.elapsedMs };
+      };
+      const res = await validateDashboard(doc, {
+        runQuery,
+        startTime: window.startTime,
+        endTime: window.endTime,
+        siteId,
+        lintedQueries: dashboardPanels(doc).map(p => p.query),
+        skipPanel: panel => (SAVELOOKUP_RE.test(panel.query) ? 'writes a lookup table (| savelookup); a read-only validation does not run it' : null),
+      });
+      const lintErrors = (lint?.panels || []).some(p => p.findings.some(f => f.severity === 'error'));
+      const findings = res.static.findings.map(f => ({ ...f, refusesSave: refusesSave(f) }));
+      const out = {
+        parsed: true,
+        source,
+        scope: scope ?? null,
+        siteId,
+        replay: replay !== false,
+        window: replay === false ? null : window,
+        maxRows: cap,
+        wouldRefuseSave: lintErrors || findings.some(f => f.refusesSave),
+        lint: lint || null,
+        static: { ...res.static, findings },
+        summary: res.summary,
+        panels: res.panels,
+      };
+      if (outputFile) {
+        const w = writeOutput(outputFile, JSON.stringify(out, null, 2), { overwrite: overwrite === true });
+        const compact = res.panels.map(p => ({ key: p.key, status: p.status, verdict: p.verdict, rows: p.rows ?? null, elapsedMs: p.elapsedMs ?? null, ...(p.error ? { error: p.error } : {}), ...(p.reason ? { reason: p.reason } : {}) }));
+        return JSON.stringify({ ...out, panels: compact, outputFile: w.path, bytesWritten: w.bytes, sha256: w.sha256 }, null, 2);
+      }
+      return JSON.stringify(out, null, 2);
     },
   },
 

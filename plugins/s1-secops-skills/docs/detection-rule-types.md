@@ -33,7 +33,7 @@ the fields the binding reconciler needs:
 - For **scheduled** rules: project the enriched identity columns (`device_host`, `device_agentid`, `device_agentuuid`, `src_ip`) and map them with `entityMappings`.
 
 Deploy asset enrichment first, then the detection. See the asset enrichment solution
-([`docs/solutions/asset-enrichment.md`](./solutions/asset-enrichment.md)) and the full tested binding
+([`plugins/s1-secops-skills/docs/solutions/asset-enrichment.md`](./solutions/asset-enrichment.md)) and the full tested binding
 matrix in [detection-asset-binding.md](./detection-asset-binding.md).
 
 ## At a glance

@@ -1,6 +1,6 @@
 ## Querying logs via the mgmt console API: the foolproof procedure
 
-Every time somebody rolls their own `requests.post(...)` for a PowerQuery, one of the same six things goes wrong: wrong auth prefix, wrong endpoint path, a wrong or missing scope, missing `X-Dataset-Query-Forward-Tag`, no retry on transient 5xx, or 0 rows and the wrong debugging reflex. The fix is: do not hand-roll the call. Use the `powerquery_run` MCP tool from `s1-secops-mcp`. It runs on the user's machine, so it works from Cowork, where the sandbox cannot reach `*.sentinelone.net`. On the user's host (Claude Code or a terminal), `scripts/pq.py` is the Python equivalent; it reads credentials from environment variables or the OS keychain.
+Every time somebody rolls their own `requests.post(...)` for a PowerQuery, one of the same six things goes wrong: wrong auth prefix, wrong endpoint path, a wrong or missing scope, missing `X-Dataset-Query-Forward-Tag`, no retry on transient 5xx, or 0 rows and the wrong debugging reflex. The fix is: do not hand-roll the call. Use the `powerquery_run` MCP tool from `s1-secops-mcp`. It runs on the user's machine, so it works from a client sandbox that cannot reach `*.sentinelone.net` itself. On the user's host (a local shell), `scripts/pq.py` is the Python equivalent; it reads credentials from environment variables or the OS keychain.
 
 ### Step 0: pick the right surface before you write a query
 
@@ -26,7 +26,7 @@ If the user names a vendor ("Example Source", "Zscaler", "Okta", "FortiGate") an
 
 That single tool call handles launch, polling, forward-tag, cancel and retry, and returns `matchCount`, `columns`, `rows` and the `effectiveQuery` it sent. Add `outputFile` (absolute path on the user's machine) when the result is large: the full result is written as `.csv`, `.jsonl` or JSON and only a summary plus a 5-row preview comes back.
 
-Host-only Python equivalent (Claude Code or a terminal):
+Host-only Python equivalent (a local shell):
 
 ```python
 import sys
@@ -156,7 +156,7 @@ Auth is the same `Authorization: ApiToken` header as REST; no extra credentials.
 
 Use UAM whenever the user is working with *alerts* as first-class entities, triaging, filtering, adding notes, resolving, bulk-assigning, rather than the older `GET /web/api/v2.1/threats` surface.
 
-In Cowork and any MCP client, use the `s1-secops-mcp` tools: `uam_list_alerts` (filters, paging, `scopeIds` for one account or site on a multi-account token), `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, and `uam_available_actions` (read `isDisabled` / `disabledReason` before naming why an action failed). The Python wrapper and CLI below are host-only (Claude Code or a terminal on the user's machine; credentials from environment variables or the OS keychain).
+In any MCP client, use the `s1-secops-mcp` tools: `uam_list_alerts` (filters, paging, `scopeIds` for one account or site on a multi-account token), `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, and `uam_available_actions` (read `isDisabled` / `disabledReason` before naming why an action failed). The Python wrapper and CLI below are host-only (a local shell on the user's machine; credentials from environment variables or the OS keychain).
 
 ```python
 import sys
@@ -224,7 +224,7 @@ Everything else in this skill talks to `<tenant>.sentinelone.net/web/api/v2.1/..
 **Host and wire contract:**
 
 - Prod (US1): `https://ingest.us1.sentinelone.net`. This is the SentinelOne ingest host, shared between raw log ingest and OCSF alert ingest. Configure `S1_HEC_INGEST_URL` as an environment variable or in the OS keychain (`s1-secops-mcp setup`); the host-only Python client also takes a `--uam-url` flag.
-- From Cowork or any MCP client, push the alert with the `uam_post_alert` tool (one alert per call). The Python client below is host-only.
+- From any MCP client, push the alert with the `uam_post_alert` tool (one alert per call). The Python client below is host-only.
 - Auth: `Authorization: Bearer <JWT>`. NOT `ApiToken`. The mgmt-console JWT from `S1_CONSOLE_API_TOKEN` works; the endpoint rejects `ApiToken ...` with HTTP 401 `"Unsupported auth type"`. Alert creation and IOCs remain console-token operations. Only raw log ingest over the event collector (`/services/collector/raw` and `/event`) uses the SDL Log Write Key, and that is a separate path on the same host.
 - Body: concatenated JSON (one or more objects back-to-back, optionally newline-separated), gzip-compressed. `Content-Encoding: gzip` is mandatory. zstd also accepted.
 - Scope: `S1-Scope: <accountId>` or `<accountId>:<siteId>[:<groupId>]` is mandatory on `/v1/alerts`.
@@ -453,7 +453,7 @@ Rules of thumb:
 
 ### Step 2: discover the schema for one source
 
-Call `powerquery_schema_discover` with the exact source name as `dataSourceName` (`maxEvents` up to 50, `startTime` such as `"24h"` or `"7d"`, optional `scope`). It returns full event attributes and drops `logVolume` metering rows, reporting how many in `excludedMeteringRows`. For a larger sample, run `powerquery_run` with `queryType: "LOG"`, `query: "dataSource.name='<name>'"`, and `outputFile`, then read the field names from the written file. Persist the field list for the session with the Write tool (for example `sdl_schemas_<YYYY-MM-DD>.json` in the outputs folder).
+Call `powerquery_schema_discover` with the exact source name as `dataSourceName` (`maxEvents` up to 50, `startTime` such as `"24h"` or `"7d"`, optional `scope`). It returns full event attributes and drops `logVolume` metering rows, reporting how many in `excludedMeteringRows`. For a larger sample, run `powerquery_run` with `queryType: "LOG"`, `query: "dataSource.name='<name>'"`, and `outputFile`, then read the field names from the written file. Persist the field list for the session with your client's file-write tool (for example `sdl_schemas_<YYYY-MM-DD>.json` in the outputs folder).
 
 Host-only Python equivalent, which also classifies fields into principal / action keys:
 
@@ -560,9 +560,9 @@ PQ building blocks the script wraps live in the `powerquery` skill at `examples/
 
 ## CTO report generation pipeline
 
-A source-agnostic pipeline for producing CTO-grade Word + PowerPoint reports on any SDL data source. Three scripts, one JSON artefact. The collector calls the tenant, so it runs on the user's host (Claude Code or a terminal); the renderers make no tenant calls. In Cowork, collect the same aggregates with parallel `powerquery_run` calls and write them to `data.json` with the Write tool, then run the renderers.
+A source-agnostic pipeline for producing CTO-grade Word + PowerPoint reports on any SDL data source. Three scripts, one JSON artefact. The collector calls the tenant, so it runs on the user's host (a local shell); the renderers make no tenant calls. In a client sandbox, collect the same aggregates with parallel `powerquery_run` calls and write them to `data.json` with your client's file-write tool, then run the renderers.
 
-1. `scripts/build_source_report.py --source "<vendor>" --window <7d|24h|...>`. Runs dimension probes, a unified per-principal query, and a timeline aggregate against the tenant via `scripts/pq.py`, then writes `reports/<slug>_<window>/data.json`. Probes which of `user`, `src.ip.address`, `src.hostname`, `action`, `event.type` actually carry values, so the renderer can skip sections that would otherwise be empty.
+1. `scripts/build_source_report.py --source "<vendor>" --days 7`. Runs dimension probes, a unified per-principal query, and a timeline aggregate against the tenant via `scripts/pq.py`, then writes `reports/<slug>_<window>/data.json`. Probes which of `user`, `src.ip.address`, `src.hostname`, `action`, `event.type` actually carry values, so the renderer can skip sections that would otherwise be empty.
 2. `scripts/render_charts.py <data.json>`. Emits PNG charts into `reports/<slug>_<window>/charts/`. Pure function of the JSON, no tenant calls.
 3. `scripts/build_docx.py <data.json>` and `scripts/build_pptx.py <data.json>`. Read the same JSON, emit `<Slug>_CTO_Report_<window>.docx` and `<Slug>_CTO_Deck_<window>.pptx` next to it. Every chart, section, stat card, and recommendation is gated on `data["dims"]` so a dimension-sparse source (e.g. Windows Event Logs has only `event.type`) produces a shorter but coherent report, not a broken one with empty tiles.
 
@@ -597,7 +597,7 @@ Order: `user`, then `src.hostname`, then `src.ip.address`, then none. The collec
 
 ```text
 # From the skill root on the user's host, with credentials in the environment or the OS keychain.
-python scripts/build_source_report.py --source "<vendor>" --window <7d|24h|...>
+python scripts/build_source_report.py --source "<vendor>" --days 7
 python scripts/render_charts.py reports/<slug>_<window>/data.json
 python scripts/build_docx.py    reports/<slug>_<window>/data.json
 python scripts/build_pptx.py    reports/<slug>_<window>/data.json
@@ -615,7 +615,7 @@ The collector creates `reports/<slug>_<window>/` on first run. The `reports/` di
 - **Site/Group inventory**: `/sites`, `/groups`, `/accounts` are the tenant-structure endpoints; many resources require filtering by `siteIds` / `accountIds`.
 - **Bulk action audit**: `/activities` is the system-wide audit log; filter by `activityTypes` and `createdAt__gte`.
 - **Push alerts INTO UAM** -- build one OCSF alert carrying its indicators inline in `finding_info.related_events[]`, then call `uam_post_alert` (host-only Python: `UAMAlertInterfaceClient.post_alerts([alert], scope=...)`) once per alert (loop for many). There is no separate indicator POST: `/v1/indicators` accepts neither the console token nor the Log Write Key. See "UAM Alert Interface" above for the required fields and the one-alert-per-POST rule. Use for pipeline integrations, synthetic-alert generation, and detection testing.
-- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --window <7d|24h>` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
+- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --days 7` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
 
 Consult the per-tag reference files for exact parameter names, the above are orientation, not copy-paste ready.
 
@@ -718,7 +718,7 @@ Action types observed: `singularity_response_trigger`, `manual_trigger`, `http_t
 ## Using s1-secops-mcp tools for direct console operations
 
 Console operations use the `s1-secops-mcp` MCP tools, which run on the user's machine and reach
-`*.sentinelone.net` where the Cowork sandbox cannot. Use `s1_api_get`, `s1_api_post`,
+`*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot. Use `s1_api_get`, `s1_api_post`,
 `s1_api_download` (binary responses), `uam_list_alerts`, `uam_get_alert`, `uam_set_status`, `uam_set_verdict`,
 `uam_assign_alert`, and the other MCP tools directly. The skill's Python scripts are host-only. The server reads credentials
 from environment variables or the OS keychain and masks tokens in every response; if a credential
@@ -726,8 +726,8 @@ is missing, ask the user to run `s1-secops-mcp setup` on their machine.
 
 ## STAR / Custom Detection rule lifecycle
 
-- **Update in place:** `PUT /web/api/v2.1/cloud-detection/rules/{id}` requires the FULL body `{data, filter}`; omitting `filter` returns HTTP 400 "filter: Missing data for required field". PUT resets the rule to the body's `status` (typically Disabled), so re-enable afterward.
+- **Update in place:** `PUT /web/api/v2.1/cloud-detection/rules/{id}` requires the FULL body `{data, filter}`; omitting `filter` returns HTTP 400 "filter: Missing data for required field". PUT resets the rule to the body's `status` (typically Disabled), so re-enable afterward. `s1_api_put` checks the payload and lints the body before sending, as `s1_api_post` does on create (see "Checks on save" in [detection-rules.md](detection-rules.md)).
 - **Delete:** `DELETE /web/api/v2.1/cloud-detection/rules` with `{"filter": {"ids": [...], "siteIds" | "accountIds": [...]}}` (a `DELETE` on `/rules/{id}` returns 405).
-- **List:** always pass `isLegacy=false`, or the response omits scheduled / PowerQuery rules without an error.
+- **List:** always pass `isLegacy=false`, or the response omits scheduled / PowerQuery rules without an error. `s1_api_get` adds it unless you set `isLegacy` yourself.
 - **Scheduled rules run on a pre-aggregated data layer**: the evaluator rejects `dataset` and `datasource` as the source and `savelookup` anywhere. Before the first `| group` it also rejects `now()`, `querystart` / `queryend` / `queryspan`, CIDR and wildcard lookups, and exact lookups over 10,000 rows; all of these work after the first `group`. `timebucket` must be at least 30 seconds, and the body must include a `group`. Keep `topK` and time-shifted `timebucket` out of scheduled bodies too. Measured table: `powerquery` skill, `references/detection-rules.md` ("Scheduled-rule limits"). Logic that needs a rejected form runs as an HA watchdog (`hyperautomation` skill).
 - **Lookup-reading rules are account-scope only.** Lookup tables / datatables are ACCOUNT-level objects, so any rule whose PQ body reads one (`| lookup ... from <table>`) can only be created with `filter.accountIds`; site-scoped creation of lookup-reading rules is invalid.

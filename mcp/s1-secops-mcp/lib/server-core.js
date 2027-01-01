@@ -8,7 +8,8 @@
  *   - ALL_TOOLS:                        for tests
  *
  * stdio-transport imports dispatch() and feeds it parsed JSON-RPC envelopes;
- * it owns serialization and framing. (The HTTP transport was removed in 1.5.0.)
+ * it owns serialization and framing. http/lib/mcp-http.js wraps the same dispatch() for
+ * MCP Streamable HTTP.
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -24,7 +25,9 @@ import { tools as tiTools }         from '../tools/threat-intel.js';
 import { tools as dacTools }        from '../tools/dac.js';
 import { tools as assetTools }      from '../tools/asset-inventory.js';
 import { tools as caseTools }       from '../tools/cases.js';
-import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials } from './credentials.js';
+import { tools as detectionLabTools } from '../tools/detection-lab.js';
+import { tools as skillTools }      from '../tools/skills.js';
+import { getCreds, hasS1Creds, hasSdlCreds, loadCredentials, secretValues } from './credentials.js';
 import { hasHecCreds } from './uam-ingest.js';
 import { redact } from './redact.js';
 import { VERSION } from './version.js';
@@ -48,14 +51,14 @@ function loadSocContext() {
       try { return readFileSync(p, 'utf-8'); } catch { /* skip */ }
     }
   }
-  return '# SentinelOne SOC Analyst Context\n\n_CLAUDE.md not found. Place it in your Cowork project folder, or set S1_CLAUDE_MD_PATH to an absolute path._';
+  return '# SentinelOne SOC Analyst Context\n\n_CLAUDE.md not found. Place it in the project folder the MCP client starts this server in, or set S1_CLAUDE_MD_PATH to an absolute path._';
 }
 
 const SOC_CONTEXT = loadSocContext();
 
 // ─── Tool registry ────────────────────────────────────────────────────────────
 
-export const ALL_TOOLS = [...pqTools, ...mgmtTools, ...sdlTools, ...haTools, ...uamIngestTools, ...tiTools, ...dacTools, ...assetTools, ...caseTools];
+export const ALL_TOOLS = [...pqTools, ...mgmtTools, ...sdlTools, ...haTools, ...uamIngestTools, ...tiTools, ...dacTools, ...assetTools, ...caseTools, ...detectionLabTools, ...skillTools];
 
 /** A tool with an `available()` check (the threat-intel tools) is listed only when it returns true. */
 export function isListed(t) {
@@ -67,12 +70,13 @@ export function isListed(t) {
 for (const t of ALL_TOOLS) {
   if (t.__gated) continue;
   const inner = t.handler;
-  t.handler = async (args = {}) => {
+  t.handler = async (args = {}, ctx = {}) => {
     gate(t.name, args);
     // Scope guard (lib/scope-guard.js): a call that would span every account needs a scope.
     const { args: scoped, applied } = await scopeGate(t.name, args);
     const warning = await restScopeWarning(t.name, scoped).catch(() => null);
-    let out = await inner(scoped);
+    // ctx carries per-call extras such as progress(); handlers that do not use it ignore it.
+    let out = await inner(scoped, ctx);
     if (applied) out = attachScopeApplied(out, applied);
     if (warning) out = attachScopeWarning(out, warning);
     return out;
@@ -146,9 +150,111 @@ function log(...args) {
   process.stderr.write(redact('[s1-secops-mcp] ' + args.join(' ')) + '\n');
 }
 
+// ─── Progress notifications ───────────────────────────────────────────────────
+// A long tool call (detection_prove) reports progress with notifications/progress when the
+// client asked for it by sending params._meta.progressToken on tools/call. The transport
+// registers how a notification is written (stdio: one JSON line on stdout).
+
+let notificationSink = null;
+
+/** The transport registers a function that writes one JSON-RPC notification. */
+export function setNotificationSink(fn) {
+  notificationSink = typeof fn === 'function' ? fn : null;
+}
+
+/** progress({progress, total?, message?}) for one call, or undefined when the client gave no token. */
+export function progressReporter(token) {
+  if (token === undefined || token === null || !notificationSink) return undefined;
+  let last = 0;
+  return ({ progress, total, message } = {}) => {
+    // The progress value must increase with every notification.
+    last = Number.isFinite(progress) && progress > last ? progress : last + 1;
+    notificationSink({
+      jsonrpc: '2.0',
+      method: 'notifications/progress',
+      params: { progressToken: token, progress: last, ...(Number.isFinite(total) ? { total } : {}), ...(message ? { message: redact(String(message)).slice(0, 500) } : {}) },
+    });
+  };
+}
+
+// ─── Cancellation ────────────────────────────────────────────────────────────
+// Every tools/call gets an AbortSignal (ctx.signal). It aborts when the client sends
+// notifications/cancelled for that request id, or when the transport shuts down (SIGINT /
+// SIGTERM) through abortInFlight. Tools that hold tenant state (detection_prove) watch it and
+// clean up before returning; the others ignore it.
+
+// Each call gets its own entry, so two calls that share a request id (two sessions of one caller
+// that both start at id 1) never overwrite each other: both stay abortable at shutdown.
+const inFlightCalls = new Map();   // unique call key -> { requestId, controller, done }
+let callSeq = 0;
+// Set once shutdown starts: a tool call that arrives after that is refused before its handler
+// runs, so nothing new (a temporary rule) is created that the exit could leave behind.
+let stopping = null;
+
+/**
+ * Abort one in-flight tools/call (notifications/cancelled). Returns true when it was found.
+ * When more than one running call has that request id, the cancellation is ambiguous and none is
+ * aborted, so a cancel meant for one call never stops another.
+ */
+export function cancelRequest(requestId, reason) {
+  const want = String(requestId);
+  const matches = [...inFlightCalls.values()].filter(c => c.requestId === want);
+  if (matches.length !== 1) {
+    if (matches.length > 1) log(`Cancellation ignored: ${matches.length} running calls share that request id`);
+    return false;
+  }
+  matches[0].controller.abort(reason ? `cancelled by the client: ${String(reason).slice(0, 200)}` : 'cancelled by the client');
+  return true;
+}
+
+export function inFlightCount() { return inFlightCalls.size; }
+
+/**
+ * Abort every in-flight tools/call and wait for them to finish (their cleanup), at most graceMs.
+ * Returns { calls, settled }: settled is false when the grace period ran out first.
+ */
+/** Refuse every tool call that arrives from now on (the process is stopping). */
+export function beginShutdown(reason) {
+  stopping = String(reason || 'the server is stopping');
+}
+
+export async function abortInFlight(reason, graceMs = 60000) {
+  const calls = [...inFlightCalls.values()];
+  for (const c of calls) c.controller.abort(reason);
+  if (!calls.length) return { calls: 0, settled: true };
+  let timer;
+  const timeout = new Promise(r => { timer = setTimeout(() => r(false), graceMs); });
+  const settled = await Promise.race([Promise.allSettled(calls.map(c => c.done)).then(() => true), timeout]);
+  clearTimeout(timer);
+  return { calls: calls.length, settled };
+}
+
 // ─── dispatch ────────────────────────────────────────────────────────────────
 
-export async function dispatch(method, params, id) {
+/**
+ * Content items a handler passes through whole (skill_script_run: images and files). Text is
+ * redacted in place. Binary items (an image, or a file returned as a base64 blob, which includes
+ * text files over the inline limit) cannot be edited safely, so one that holds a configured secret
+ * is withheld and replaced by a short note.
+ */
+export function redactPassthrough(c) {
+  if (c?.type === 'text') return { ...c, text: redact(c.text, { patterns: false }) };
+  if (c?.type === 'resource' && typeof c.resource?.text === 'string') {
+    return { ...c, resource: { ...c.resource, text: redact(c.resource.text, { patterns: false }) } };
+  }
+  const b64 = c?.type === 'image' || c?.type === 'audio' ? c.data
+    : c?.type === 'resource' && typeof c.resource?.blob === 'string' ? c.resource.blob : null;
+  if (typeof b64 !== 'string') return c;
+  let secrets = [];
+  try { secrets = secretValues().filter(Boolean); } catch { /* never let redaction throw */ }
+  if (!secrets.length) return c;
+  const buf = Buffer.from(b64, 'base64');
+  if (!secrets.some(v => buf.includes(Buffer.from(String(v), 'utf8')))) return c;
+  const name = c.type === 'resource' ? String(c.resource.uri || 'a file') : `an ${c.type}`;
+  return { type: 'text', text: `[Withheld ${name.slice(0, 200)}: it contains a configured secret value.]` };
+}
+
+export async function dispatch(method, params, id, { signal, caller } = {}) {
   switch (method) {
 
     case 'initialize': {
@@ -162,7 +268,7 @@ export async function dispatch(method, params, id) {
         serverInfo: SERVER_INFO,
         instructions: 'SentinelOne MCP server providing PowerQuery, Mgmt Console API, SDL API, and Hyperautomation tools. Load the "soc_analyst" prompt at session start for full operating context. '
           + (readOnlyMode()
-            ? 'This server is in READ-ONLY mode (S1_READ_ONLY): tools that change the tenant are refused. When a refusal says so, tell the user how to enable write (s1-secops-mcp-launch.sh install --read-write, then restart Claude Desktop) and do not look for another way to make the change.'
+            ? 'This server is in READ-ONLY mode (S1_READ_ONLY): tools that change the tenant are refused. When a refusal says so, tell the user how to enable write (s1-secops-mcp-launch.sh install --read-write, then restart the MCP client or reload this server in it) and do not look for another way to make the change.'
             : 'WRITE IS ENABLED: tools can change the SentinelOne tenant. Confirm intent with the user before any action that creates, changes or deletes tenant objects.'),
       });
     }
@@ -282,9 +388,27 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
       if (!handler) {
         return err(id, -32602, `Tool not found: ${toolName}`);
       }
+      if (stopping) {
+        return err(id, -32000, `Not started: ${stopping}. Try again in a moment.`);
+      }
 
+      const controller = new AbortController();
+      // An outside signal (the HTTP transport's: the client disconnected) aborts the call too.
+      const onOuterAbort = () => controller.abort(signal.reason || 'the client disconnected');
+      if (signal) { if (signal.aborted) onOuterAbort(); else signal.addEventListener('abort', onOuterAbort, { once: true }); }
+      const key = `${++callSeq}`;
+      const running = Promise.resolve().then(() => handler(args, { progress: progressReporter(params?._meta?.progressToken), signal: controller.signal, caller }));
+      inFlightCalls.set(key, { requestId: id === undefined || id === null ? null : String(id), controller, done: running.catch(() => {}) });
       try {
-        const output = await handler(args);
+        const output = await running;
+        // A handler that returns a whole MCP result (skill_script_run: text plus output files).
+        if (output && typeof output === 'object' && output.__mcpResult) {
+          const r = output.__mcpResult;
+          return ok(id, {
+            content: (r.content || []).map(redactPassthrough),
+            isError: !!r.isError,
+          });
+        }
         const text = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
         return ok(id, {
           // Success output: exact configured secrets only, never pattern masking
@@ -298,7 +422,15 @@ Apply the SOC analyst context from the soc_analyst prompt throughout.`,
           content: [{ type: 'text', text: redact(`Error: ${e.message}`) }],
           isError: true,
         });
+      } finally {
+        inFlightCalls.delete(key);
+        if (signal) signal.removeEventListener('abort', onOuterAbort);
       }
+    }
+
+    case 'notifications/cancelled': {
+      if (cancelRequest(params?.requestId, params?.reason)) log(`Request ${String(params?.requestId).slice(0, 40)} cancelled by the client`);
+      return null;
     }
 
     case 'notifications/initialized':

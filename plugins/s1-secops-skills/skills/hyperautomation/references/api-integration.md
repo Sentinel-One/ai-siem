@@ -10,7 +10,7 @@ Two values drive all API interactions with the console:
 | `S1_CONSOLE_API_TOKEN` | Console User (personal) API token (generated in Settings → Users → API Token) |
 
 They resolve from environment variables first, then the OS keychain (stored with
-`s1-secops-mcp setup`). There is no credentials file. From Cowork or any MCP client, make
+`s1-secops-mcp setup`). There is no credentials file. From any MCP client, make
 every call below through the `s1-secops-mcp` tools: `s1_api_get` for the checks and lists,
 `ha_import_workflow` / `s1_api_post` for imports and actions. The tools inject the
 `Authorization` header and mask the token in their output. The `curl` and JavaScript

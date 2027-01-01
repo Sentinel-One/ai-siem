@@ -105,7 +105,7 @@ export function resolveInputPath(p, kind, label) {
   const roots = allowedRoots();
   if (roots.length === 0) {
     throw new Error(`${label} ${target} refused: no folder is shared with this container. Ask the user to run `
-      + '"s1-secops-mcp-launch.sh install --output-dir <folder>" (Windows: -OutputDir), restart Claude Desktop, and put the '
+      + '"s1-secops-mcp-launch.sh install --output-dir <folder>" (Windows: -OutputDir), restart the MCP client, and put the '
       + 'repository inside that folder (Windows: under /output). Or pass the rule files inline with `files`.');
   }
   let st;

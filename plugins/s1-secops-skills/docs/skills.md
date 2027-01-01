@@ -1,6 +1,6 @@
 # Skills Reference
 
-Each skill is a folder containing a `SKILL.md` that Claude reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All ten skills are bundled in the `s1-secops-skills` plugin.
+Each skill is a folder containing a `SKILL.md` that your AI assistant reads when a relevant request triggers it. The SKILL.md encodes confirmed API schemas, field requirements, and procedural knowledge. All ten skills are bundled in the `s1-secops-skills` plugin.
 
 Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They run on the user's machine and read credentials from environment variables or the OS keychain, so they work from Cowork, whose sandbox cannot reach `*.sentinelone.net`. The Python scripts listed below are host-only: they run from Claude Code or a terminal and read the same environment variables or keychain entries. No skill reads or writes a credentials file, and when a value is missing the skills ask the user to run `s1-secops-mcp setup` rather than ask for a token in chat.
 
@@ -14,7 +14,7 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 - Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 843 Management Console operations across 120 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
 - Unified Alert Management (UAM): GraphQL-based multi-source alert inbox with filter, triage, note, status, and verdict mutations
-- Purple AI: natural-language questions with `purple_ai_query` (a written answer, or a suggested PowerQuery that Claude reviews and runs with `powerquery_run`), and alert summaries with `purple_ai_alert_summary`
+- Purple AI: natural-language questions with `purple_ai_query` (a written answer, or a suggested PowerQuery that the assistant reviews and runs with `powerquery_run`), and alert summaries with `purple_ai_alert_summary`
 - Hyperautomation: workflow list/get/import/export/delete
 - Case Management: the `case_*` tools list, read, open and triage cases (site or account level, with or without alerts), add notes, tasks, IOCs and collaboration messages, attach files, manage watchers and assets, move alerts in and out, and manage creation rules and their inheritance (reference: `references/CASE_MANAGEMENT.md`). Case state and alert state are independent.
 - Asset Inventory: GraphQL reads with `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get` and `asset_inventory_filter_values` (reference: `references/ASSET_INVENTORY_GRAPHQL.md`)

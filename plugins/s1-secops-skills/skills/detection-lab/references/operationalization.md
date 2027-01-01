@@ -39,7 +39,7 @@ Tests: `tests/test_plan.py`.
 
 ## Selector (`dl_select.py`)
 
-`python3 $S/dl_select.py plan registry.json context.json [--evidence evidence.json] --out plan.json` and `demo registry.json fixture.json --out demo.json`.
+`python3 $S/dl_select.py plan registry.json context.json > plan.json` and `demo registry.json fixture.json --out demo.json`.
 
 - Offline and deterministic: it executes nothing and opens no connection. Output is a plan: selected variants with canonical id, run form, parameters, stage and order, cost, reasons; skipped variants with a reason; required approvals; a coverage assessment by (intent, source family).
 - Stages: CONTEXT, TRIAGE, EXPANSION, TIMELINE, FINDINGS. Only collected evidence opens an expansion. An existing alert is a lead that raises priority; it never expands by itself.
@@ -65,7 +65,7 @@ Tests: `tests/test_select.py`, `tests/test_plan.py`. Fixture: `tests/fixtures/se
 - Console: `dl_console.py` and `console-contract.md`.
 
 ```bash
-python scripts/dl_select.py plan registry.json context2.json --out plan.json
+python scripts/dl_select.py plan registry.json context2.json > plan.json
 python scripts/dl_select.py demo registry.json tests/fixtures/investigations/02_sensitive_drive_download.json
 python scripts/dl_console.py registry.json console_request.json --out console_response.json
 ```

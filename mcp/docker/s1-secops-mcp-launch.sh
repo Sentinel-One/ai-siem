@@ -20,12 +20,20 @@
 #   s1-secops-mcp-launch.sh config  [options]      print the mcpServers JSON with this
 #                                                  launcher's absolute path (other clients)
 #     options: --image IMG  --profile P  --output-dir DIR  --claude-md FILE
+#              --default-output-dir (share ~/s1-secops-mcp/output with the
+#                            container so outputFile works; --output-dir wins)
 #              --read-write (allow s1-secops-mcp tools that change the tenant;
 #                            read-only is the default, see docs/read-only.md)
-#              --config-path FILE (install only; default is Claude Desktop's config)
-#              --claude-code (install only; register the server with
-#                             `claude mcp add-json --scope user` instead; automatic
-#                             when install runs inside Claude Code)
+#              --config-path FILE (install only; the file the chosen client reads)
+#     install targets (one at a time; default is Claude Desktop):
+#              --claude-code (register with `claude mcp add-json --scope user`;
+#                             automatic when install runs inside Claude Code)
+#              --copilot     (GitHub Copilot CLI: ${COPILOT_HOME:-~/.copilot}/mcp-config.json)
+#              --vscode      (VS Code agent mode: mcp.json in the VS Code user folder)
+#              --quick       (AWS Quick desktop app: writes ~/s1-secops-mcp/aws-quick/mcp.json
+#                             to import as a local connector)
+#              The Copilot, VS Code and Quick targets never replace an
+#              s1-secops-mcp entry that does not run this launcher.
 #
 # Credentials live in the macOS keychain, the Linux Secret Service, or, under
 # WSL without a Secret Service, Windows Credential Manager via powershell.exe.
@@ -40,9 +48,10 @@
 #   "s1-secops-mcp": { "command": "/abs/path/s1-secops-mcp-launch.sh", "args": ["s1-secops-mcp"] }
 #
 # Environment
-#   S1_MCP_IMAGE   image (default sentinelone/secops-mcps:1.7.3)
+#   S1_MCP_IMAGE   image (default sentinelone/secops-mcps:1.7.8)
 #   S1_PROFILE     keychain profile (default "default")
 #   S1_OUTPUT_DIR  host directory mounted at the same path so outputFile works
+#                  (off unless set; install --output-dir / --default-output-dir set it)
 #   S1_CLAUDE_MD_PATH  host CLAUDE.md, mounted read-only into the container
 #   S1_READ_ONLY   passed to s1-secops-mcp when set (default inside: true)
 #   S1_MAX_TENANT_ACCOUNTS, S1_ALLOW_TENANT_WIDE  scope guard settings, passed
@@ -56,7 +65,7 @@
 set -eu
 
 SERVICE=sentinelone-mcp
-IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.7.3}
+IMAGE=${S1_MCP_IMAGE:-sentinelone/secops-mcps:1.7.8}
 PROFILE=${S1_PROFILE:-default}
 
 die() { trace "die: $*"; echo "s1-secops-mcp-launch: $*" >&2; exit 2; }
@@ -69,13 +78,15 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --image) [ $# -ge 2 ] || die "--image needs a value"; IMAGE=$2; shift 2 ;;
     --profile) [ $# -ge 2 ] || die "--profile needs a value"; PROFILE=$2; shift 2 ;;
-    -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
+    -h|--help) sed -n '/^set -eu$/q;2,$p' "$0"; exit 0 ;;
     *) break ;;
   esac
 done
 [ $# -ge 1 ] || die "missing command (s1-secops-mcp | setup | status | install | config | versions | notices | help)"
 CMD=$1; shift
-OUTPUT_DIR=""; CLAUDE_MD=""; CONFIG_PATH=""; READ_WRITE=""; CLAUDE_CODE=""
+OUTPUT_DIR=""; CLAUDE_MD=""; CONFIG_PATH=""; READ_WRITE=""; TARGET=""; DEFAULT_OUT=""
+# The folder --default-output-dir shares with the container.
+DEFAULT_OUTPUT_DIR="$HOME/s1-secops-mcp/output"
 # setup, status, install and config take their options after the command too
 # (`setup --profile P`); servers pass everything after the name through.
 case "$CMD" in
@@ -92,7 +103,13 @@ case "$CMD" in
       # has no effect from 1.6.0: Shodan is a built-in tool, on whenever SHODAN_API_KEY is stored.
       if [ "$1" = --with-shodan ]; then echo "s1-secops-mcp-launch: --with-shodan is no longer needed: Shodan is built into s1-secops-mcp and is on when SHODAN_API_KEY is stored (setup)." >&2; shift; continue; fi
       if [ "$1" = --read-write ]; then READ_WRITE=1; shift; continue; fi
-      if [ "$1" = --claude-code ]; then [ "$CMD" = install ] || die "--claude-code is for install only"; CLAUDE_CODE=1; shift; continue; fi
+      if [ "$1" = --default-output-dir ]; then DEFAULT_OUT=1; shift; continue; fi
+      case "$1" in
+        --claude-code|--copilot|--vscode|--quick)
+          [ "$CMD" = install ] || die "$1 is for install only"
+          [ -z "$TARGET" ] || [ "$TARGET" = "${1#--}" ] || die "choose one install target: --claude-code, --copilot, --vscode or --quick"
+          TARGET=${1#--}; shift; continue ;;
+      esac
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --image) IMAGE=$2 ;;
@@ -103,7 +120,9 @@ case "$CMD" in
         *) die "unknown option for $CMD: $1" ;;
       esac
       shift 2
-    done ;;
+    done
+    # An explicit --output-dir wins over the default folder.
+    [ -z "$DEFAULT_OUT" ] || [ -n "$OUTPUT_DIR" ] || OUTPUT_DIR=$DEFAULT_OUTPUT_DIR ;;
   s1-secops-mcp|s1|purple-mcp|purple|virustotal-mcp|virustotal|vt|shodan-mcp|shodan)
     case "${1:-}" in --image|--profile) die "put $1 before the server name: $0 $1 <value> $CMD" ;; esac ;;
 esac
@@ -317,43 +336,58 @@ tcc_blocked() {
   case "$1" in "$HOME"/Documents/*|"$HOME"/Desktop/*|"$HOME"/Downloads/*) return 0 ;; esac
   return 1
 }
-# The Claude Desktop entry for launcher $1. No secrets: paths and names only.
-# One server from 1.6.0; the merge below removes older purple-mcp, virustotal and
-# shodan entries that ran this launcher.
+# The client entry for launcher $1. No secrets: paths and names only.
+# $2 is the top-level key (mcpServers, or servers for VS Code), $3 an optional
+# "type" value, and $4 non-empty adds "tools": ["*"] (GitHub Copilot CLI).
+# One server from 1.6.0; the Claude Desktop merge below removes older purple-mcp,
+# virustotal and shodan entries that ran this launcher.
 mcp_json() {
   _l=$(json_str "$1"); _i=$(json_str "$IMAGE"); _p=""; _e=""
+  _k=${2:-mcpServers}; _ty=${3:-}; _to=${4:-}
   [ "$PROFILE" = default ] || _p=", \"--profile\", $(json_str "$PROFILE")"
   [ -z "$OUTPUT_DIR" ] || _e="\"S1_OUTPUT_DIR\": $(json_str "$OUTPUT_DIR")"
   [ -z "$CLAUDE_MD" ] || _e="${_e:+$_e, }\"S1_CLAUDE_MD_PATH\": $(json_str "$CLAUDE_MD")"
   # Read-only is the default; only --read-write writes the opt-out.
   [ -z "$READ_WRITE" ] || _e="${_e:+$_e, }\"S1_READ_ONLY\": \"false\""
-  printf '{\n  "mcpServers": {\n'
-  printf '    "s1-secops-mcp": {\n      "command": %s,\n      "args": ["--image", %s%s, "s1-secops-mcp"]' "$_l" "$_i" "$_p"
+  printf '{\n  "%s": {\n    "s1-secops-mcp": {\n' "$_k"
+  [ -z "$_ty" ] || printf '      "type": "%s",\n' "$_ty"
+  printf '      "command": %s,\n      "args": ["--image", %s%s, "s1-secops-mcp"]' "$_l" "$_i" "$_p"
   [ -z "$_e" ] || printf ',\n      "env": {%s}' "$_e"
+  [ -z "$_to" ] || printf ',\n      "tools": ["*"]'
   printf '\n    }\n  }\n}\n'
 }
-# Merge: keep every other server and setting, replace our entry, and drop older
-# entries that ran this launcher under another name (purple-mcp, virustotal,
-# shodan before 1.6.0; virustotal-mcp earlier still).
+# Merge: keep every other server and setting and replace our entry. Arguments:
+# config file, new entries, top-level key, and a strict flag.
+#   Claude Desktop (not strict): our name is always replaced, and older entries
+#   that ran this launcher under another name are dropped (purple-mcp,
+#   virustotal, shodan before 1.6.0; virustotal-mcp earlier still).
+#   Copilot, VS Code and Quick (strict): an existing entry with our name is
+#   replaced only when it runs this launcher; otherwise the merge fails and the
+#   file is left alone. Nothing else is removed.
 MERGE_JS='function run(argv) {
   ObjC.import("Foundation");
   function rd(p) { var s = $.NSString.stringWithContentsOfFileEncodingError(p, $.NSUTF8StringEncoding, null); return s.isNil() ? null : ObjC.unwrap(s); }
-  var add = JSON.parse(rd(argv[1])).mcpServers, raw = rd(argv[0]), cfg = {};
+  var key = argv[2] || "mcpServers", strict = argv[3] === "1";
+  var add = JSON.parse(rd(argv[1]))[key], raw = rd(argv[0]), cfg = {};
   if (raw !== null && raw.trim() !== "") {
     try { cfg = JSON.parse(raw); } catch (e) { throw new Error("invalid JSON in " + argv[0] + ": " + e.message); }
   }
   if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error(argv[0] + " is not a JSON object");
-  var s = (cfg.mcpServers && typeof cfg.mcpServers === "object" && !Array.isArray(cfg.mcpServers)) ? cfg.mcpServers : {};
+  var s = (cfg[key] && typeof cfg[key] === "object" && !Array.isArray(cfg[key])) ? cfg[key] : {};
   Object.keys(s).forEach(function (k) {
-    if (!(k in add) && JSON.stringify(s[k]).indexOf("s1-secops-mcp-launch") >= 0) { delete s[k]; console.log("removed old entry " + k); }
+    var ours = JSON.stringify(s[k]).indexOf("s1-secops-mcp-launch") >= 0;
+    if (strict) {
+      if ((k in add) && !ours) throw new Error(argv[0] + " already has an entry named " + k + " that this launcher did not write. Rename or remove it, then run install again.");
+    } else if (!(k in add) && ours) { delete s[k]; console.log("removed old entry " + k); }
   });
   Object.keys(add).forEach(function (k) { s[k] = add[k]; });
-  cfg.mcpServers = s;
+  cfg[key] = s;
   return JSON.stringify(cfg, null, 2);
 }'
 MERGE_PY='import json, sys
-cfg_path, new_path = sys.argv[1:3]
-add = json.load(open(new_path, encoding="utf-8"))["mcpServers"]
+cfg_path, new_path, key, strict = (sys.argv[1:5] + ["mcpServers", ""])[:4]
+strict = strict == "1"
+add = json.load(open(new_path, encoding="utf-8"))[key]
 try:
     raw = open(cfg_path, encoding="utf-8").read()
 except FileNotFoundError:
@@ -366,13 +400,17 @@ if raw.strip():
         sys.exit("invalid JSON in %s: %s" % (cfg_path, e))
 if not isinstance(cfg, dict):
     sys.exit("%s is not a JSON object" % cfg_path)
-s = cfg.get("mcpServers") if isinstance(cfg.get("mcpServers"), dict) else {}
+s = cfg.get(key) if isinstance(cfg.get(key), dict) else {}
 for k in list(s):
-    if k not in add and "s1-secops-mcp-launch" in json.dumps(s[k]):
+    ours = "s1-secops-mcp-launch" in json.dumps(s[k])
+    if strict:
+        if k in add and not ours:
+            sys.exit("%s already has an entry named %s that this launcher did not write. Rename or remove it, then run install again." % (cfg_path, k))
+    elif k not in add and ours:
         del s[k]
         print("removed old entry " + k, file=sys.stderr)
 s.update(add)
-cfg["mcpServers"] = s
+cfg[key] = s
 print(json.dumps(cfg, indent=2))'
 
 case "$CMD" in
@@ -413,11 +451,12 @@ case "$CMD" in
     # Claude Code: register the server with `claude mcp add-json` (user scope)
     # instead of editing Claude Desktop's file. Chosen with --claude-code, or
     # automatically when install runs inside Claude Code (CLAUDECODE is set).
-    if [ -z "$CONFIG_PATH" ] && [ -z "$CLAUDE_CODE" ] && [ -n "${CLAUDECODE:-}" ]; then
-      CLAUDE_CODE=1
+    if [ -z "$CONFIG_PATH" ] && [ -z "$TARGET" ] && [ -n "${CLAUDECODE:-}" ]; then
+      TARGET=claude-code
       echo "Running inside Claude Code: registering s1-secops-mcp with Claude Code. The Claude Desktop config is not changed; to configure Claude Desktop too, run install again from a terminal without --claude-code." >&2
     fi
-    if [ -n "$CLAUDE_CODE" ]; then
+    [ -n "$TARGET" ] || TARGET=desktop
+    if [ "$TARGET" = claude-code ]; then
       TMPD=$(mktemp -d "${TMPDIR:-/tmp}/s1mcp.XXXXXX")
       trap 'rm -rf "$TMPD"' EXIT
       mcp_json "$DEST" > "$TMPD/new.json"
@@ -483,22 +522,47 @@ open(tmp,"w",encoding="utf-8").write(json.dumps(cfg,indent=2)+"\n"); os.replace(
       fi
     fi
 
-    if [ -z "$CLAUDE_CODE" ]; then
-    if [ -z "$CONFIG_PATH" ]; then
-      case "$OS" in
-        Darwin) CONFIG_PATH="$HOME/Library/Application Support/Claude/claude_desktop_config.json" ;;
-        *) CONFIG_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/Claude/claude_desktop_config.json" ;;
-      esac
-    fi
+    if [ "$TARGET" != claude-code ]; then
+    # Every file-based client goes through the same merge: what differs is the
+    # file, the top-level key, the entry's "type" and "tools", and whether an
+    # existing entry with our name may be replaced (strict = only if ours).
+    KEY=mcpServers; ETYPE=""; ETOOLS=""; STRICT=""
+    case "$TARGET" in
+      desktop)
+        LABEL="Claude Desktop config"
+        if [ -z "$CONFIG_PATH" ]; then
+          case "$OS" in
+            Darwin) CONFIG_PATH="$HOME/Library/Application Support/Claude/claude_desktop_config.json" ;;
+            *) CONFIG_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/Claude/claude_desktop_config.json" ;;
+          esac
+        fi ;;
+      copilot)
+        # GitHub Copilot CLI user config; COPILOT_HOME moves the ~/.copilot folder.
+        LABEL="GitHub Copilot CLI config"; ETYPE=local; ETOOLS=1; STRICT=1
+        [ -n "$CONFIG_PATH" ] || CONFIG_PATH="${COPILOT_HOME:-$HOME/.copilot}/mcp-config.json" ;;
+      vscode)
+        # The default profile's mcp.json sits next to the user settings.json.
+        LABEL="VS Code user MCP config"; KEY=servers; ETYPE=stdio; STRICT=1
+        if [ -z "$CONFIG_PATH" ]; then
+          case "$OS" in
+            Darwin) CONFIG_PATH="$HOME/Library/Application Support/Code/User/mcp.json" ;;
+            *) CONFIG_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/mcp.json" ;;
+          esac
+        fi ;;
+      quick)
+        # A file of our own for the AWS Quick desktop app's Import dialog.
+        LABEL="AWS Quick import file"; STRICT=1
+        [ -n "$CONFIG_PATH" ] || CONFIG_PATH="$HOME/s1-secops-mcp/aws-quick/mcp.json" ;;
+    esac
     TMPD=$(mktemp -d "${TMPDIR:-/tmp}/s1mcp.XXXXXX")
     trap 'rm -rf "$TMPD"' EXIT
-    mcp_json "$DEST" > "$TMPD/new.json"
+    mcp_json "$DEST" "$KEY" "$ETYPE" "$ETOOLS" > "$TMPD/new.json"
     MERGED=""
     if [ "$OS" = Darwin ] && [ -x /usr/bin/osascript ]; then
       printf '%s\n' "$MERGE_JS" > "$TMPD/merge.js"
-      MERGED=$(/usr/bin/osascript -l JavaScript "$TMPD/merge.js" "$CONFIG_PATH" "$TMPD/new.json") || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
+      MERGED=$(/usr/bin/osascript -l JavaScript "$TMPD/merge.js" "$CONFIG_PATH" "$TMPD/new.json" "$KEY" "$STRICT") || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
     elif command -v python3 >/dev/null 2>&1; then
-      MERGED=$(python3 -I -c "$MERGE_PY" "$CONFIG_PATH" "$TMPD/new.json") || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
+      MERGED=$(python3 -I -c "$MERGE_PY" "$CONFIG_PATH" "$TMPD/new.json" "$KEY" "$STRICT") || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
     fi
     if [ -n "$MERGED" ]; then
       mkdir -p "$(dirname "$CONFIG_PATH")"
@@ -508,18 +572,28 @@ open(tmp,"w",encoding="utf-8").write(json.dumps(cfg,indent=2)+"\n"); os.replace(
         echo "Backup of your previous config: $BAK" >&2
       fi
       printf '%s\n' "$MERGED" > "$CONFIG_PATH.tmp.$$" && mv -f "$CONFIG_PATH.tmp.$$" "$CONFIG_PATH"
-      echo "Claude Desktop config updated: $CONFIG_PATH" >&2
+      echo "$LABEL updated: $CONFIG_PATH" >&2
       if [ -n "$READ_WRITE" ]; then
         echo "NOTICE: s1-secops-mcp is configured with write enabled (S1_READ_ONLY=false). Its tools can change your SentinelOne tenant; every change runs as the user that owns the API token and is written to the server audit log. Use a least-privilege service user. See docs/read-only.md." >&2
       else
         echo "s1-secops-mcp is configured read-only (the default): tools that change the tenant are refused. To allow them, run install again with --read-write." >&2
       fi
     else
-      echo "No JSON tool found (osascript or python3), so the config was not edited. Add this entry to your MCP client config (and remove any older purple-mcp, virustotal or shodan entries that run this launcher):" >&2
+      if [ "$TARGET" = desktop ]; then
+        echo "No JSON tool found (osascript or python3), so the config was not edited. Add this entry to your MCP client config (and remove any older purple-mcp, virustotal or shodan entries that run this launcher):" >&2
+      else
+        echo "No JSON tool found (osascript or python3), so $CONFIG_PATH was not edited. Add this entry to it:" >&2
+      fi
       cat "$TMPD/new.json"
     fi
     fi
-    if [ -n "$CLAUDE_CODE" ]; then CLIENT="Claude Code"; else CLIENT="Claude Desktop"; fi
+    case "$TARGET" in
+      claude-code) CLIENT="Claude Code" ;;
+      copilot) CLIENT="GitHub Copilot CLI" ;;
+      vscode) CLIENT="VS Code" ;;
+      quick) CLIENT="the AWS Quick desktop app" ;;
+      *) CLIENT="Claude Desktop" ;;
+    esac
 
     if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       echo "Pulling $IMAGE ..." >&2
@@ -558,11 +632,17 @@ open(tmp,"w",encoding="utf-8").write(json.dumps(cfg,indent=2)+"\n"); os.replace(
     else
       echo "Built-in tools: Purple AI on, VirusTotal off, Shodan off until their keys can be stored (needs the keyring above, then $DEST setup)." >&2
     fi
-    if [ -n "$CLAUDE_CODE" ]; then
-      echo "Done. Exit Claude Code and start it again; /mcp lists s1-secops-mcp. Nothing needs starting in Docker Desktop." >&2
-    else
-      echo "Done. Quit Claude Desktop completely and open it again: it starts s1-secops-mcp itself. Nothing needs starting in Docker Desktop." >&2
-    fi
+    [ -z "$OUTPUT_DIR" ] || echo "Output folder shared with the container: $OUTPUT_DIR (pass outputFile paths inside it)." >&2
+    case "$TARGET" in
+      claude-code) echo "Done. Exit Claude Code and start it again; /mcp lists s1-secops-mcp. Nothing needs starting in Docker Desktop." >&2 ;;
+      copilot) echo "Done. Start a new GitHub Copilot CLI session to load s1-secops-mcp. Nothing needs starting in Docker Desktop." >&2 ;;
+      vscode) echo "Done. In VS Code, reload the window (or run MCP: List Servers and start s1-secops-mcp). Nothing needs starting in Docker Desktop." >&2 ;;
+      quick)
+        echo "Done. In the AWS Quick desktop app: Customize > Connectors > Create > Local connector > Import, and enter this path:" >&2
+        echo "  $CONFIG_PATH" >&2
+        echo "If the first start times out, edit the connector and raise Timeout (seconds) to 120. Nothing needs starting in Docker Desktop." >&2 ;;
+      *) echo "Done. Quit Claude Desktop completely and open it again: it starts s1-secops-mcp itself. Nothing needs starting in Docker Desktop." >&2 ;;
+    esac
     exit 0 ;;
 esac
 

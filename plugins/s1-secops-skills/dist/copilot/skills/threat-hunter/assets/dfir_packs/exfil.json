@@ -1,0 +1,296 @@
+{
+  "family": "exfil",
+  "queries": [
+    {
+      "id": "exf_usb_writes",
+      "family": "exfil",
+      "title": "Files written to USB or external devices",
+      "tactic": "TA0010",
+      "techniques": ["T1052.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "usb",
+        "kinds": ["file_create", "file_modify"],
+        "where": [{"role": "file_location", "op": "equals_any", "values": ["External Device"]}],
+        "keys": ["file_path"],
+        "optionalKeys": ["file_ext", "process"],
+        "sums": ["file_size"]
+      }
+    },
+    {
+      "id": "exf_print",
+      "family": "exfil",
+      "title": "Print spool files written",
+      "tactic": "TA0010",
+      "techniques": [],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "spool",
+        "kinds": ["file_create", "file_modify"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {"role": "file_path", "op": "contains_any", "values": ["spool"]},
+              {"role": "file_ext", "op": "equals_any", "values": ["spl", "shd"]}
+            ]
+          }
+        ],
+        "keys": ["file_path"],
+        "optionalKeys": ["process"]
+      }
+    },
+    {
+      "id": "exf_transfer_tools",
+      "family": "exfil",
+      "title": "Transfer and cloud upload tools run (rclone, scp, sftp, rsync, curl, wget, aws, gsutil)",
+      "tactic": "TA0010",
+      "techniques": ["T1567.002", "T1048"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "transfer",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "process_any",
+                "op": "contains_any",
+                "values": ["rclone", "scp", "sftp", "rsync", "curl", "wget", "aws", "gsutil", "megasync"]
+              },
+              {
+                "role": "cmdline",
+                "op": "contains_any",
+                "values": [
+                  " rclone ",
+                  " scp ",
+                  " sftp ",
+                  " rsync ",
+                  " curl ",
+                  " wget ",
+                  "aws s3",
+                  "gsutil",
+                  "createUploadSession",
+                  "dropboxapi"
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"], "cmdline"],
+        "optionalKeys": ["process_user"]
+      }
+    },
+    {
+      "id": "exf_cloud_sync",
+      "family": "exfil",
+      "title": "Cloud storage CLI and sync clients run (mega, Drive, OneDrive, Dropbox, iCloud, Box)",
+      "tactic": "TA0010",
+      "techniques": ["T1567.002"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "sync",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "process_any",
+                "op": "contains_any",
+                "values": [
+                  "megacmd",
+                  "megasync",
+                  "boxdrive",
+                  "drivefs",
+                  "googledrive",
+                  "onedrive",
+                  "dropbox",
+                  "icloud",
+                  "clouddocs"
+                ]
+              },
+              {
+                "role": "cmdline",
+                "op": "contains_any",
+                "values": [
+                  " mega-put ",
+                  " mega-cp ",
+                  " drivefs ",
+                  " googledrive ",
+                  " onedrive ",
+                  " dropbox ",
+                  " icloud ",
+                  "clouddocs"
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"], "cmdline"]
+      }
+    },
+    {
+      "id": "exf_web_storage",
+      "family": "exfil",
+      "title": "Web traffic to personal cloud storage and code hosting",
+      "tactic": "TA0010",
+      "techniques": ["T1567.002"],
+      "pivots": ["user", "host"],
+      "families": ["proxy"],
+      "leg": {
+        "name": "storage",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "domain",
+                "op": "contains_any",
+                "values": [
+                  "dropbox",
+                  "drive.google",
+                  "box.com",
+                  "mega.nz",
+                  "wetransfer",
+                  "github",
+                  "gitlab",
+                  "icloud.com",
+                  "mediafire.com",
+                  "swisstransfer.com"
+                ]
+              },
+              {
+                "role": "url",
+                "op": "contains_any",
+                "values": [
+                  "dropbox",
+                  "drive.google",
+                  "box.com",
+                  "mega.nz",
+                  "wetransfer",
+                  "icloud.com",
+                  "mediafire.com"
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": ["domain"],
+        "optionalKeys": ["action"],
+        "sums": ["bytes_out"]
+      }
+    },
+    {
+      "id": "exf_paste_sites",
+      "family": "exfil",
+      "title": "Web traffic to paste and public text sites",
+      "tactic": "TA0010",
+      "techniques": ["T1567.003"],
+      "pivots": ["user", "host"],
+      "families": ["proxy"],
+      "leg": {
+        "name": "paste",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "domain",
+                "op": "contains_any",
+                "values": [
+                  "pastebin.com",
+                  "gist.github.com",
+                  "ghostbin.com",
+                  "paste.ee",
+                  "rentry.co",
+                  "dpaste.com",
+                  "hastebin.com"
+                ]
+              },
+              {
+                "role": "url",
+                "op": "contains_any",
+                "values": [
+                  "pastebin.com",
+                  "gist.github.com",
+                  "ghostbin.com",
+                  "paste.ee",
+                  "rentry.co",
+                  "dpaste.com",
+                  "hastebin.com"
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": ["domain"],
+        "optionalKeys": ["action"],
+        "sums": ["bytes_out"]
+      }
+    },
+    {
+      "id": "exf_large_uploads",
+      "family": "exfil",
+      "title": "Uploads over 5 MB by destination",
+      "tactic": "TA0010",
+      "techniques": ["T1041", "T1048"],
+      "pivots": ["user", "host", "ip"],
+      "families": ["proxy", "network"],
+      "leg": {
+        "name": "uploads",
+        "kinds": ["any"],
+        "where": [{"role": "bytes_out", "op": "gt_num", "values": ["5000000"]}],
+        "keys": [["domain", "dst_ip"]],
+        "optionalKeys": ["action"],
+        "sums": ["bytes_out"]
+      }
+    },
+    {
+      "id": "saas_external_share",
+      "family": "exfil",
+      "title": "SharePoint and OneDrive files shared externally or by anonymous link",
+      "tactic": "TA0010",
+      "techniques": ["T1567"],
+      "pivots": ["user", "ip"],
+      "families": ["saas"],
+      "leg": {
+        "name": "share",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "cloud_operation",
+                "op": "contains_any",
+                "values": ["SharingInvitationCreated", "SharingSet", "AnonymousLinkCreated"]
+              },
+              {
+                "role": "event_type",
+                "op": "contains_any",
+                "values": ["SharingInvitationCreated", "SharingSet", "AnonymousLinkCreated"]
+              }
+            ]
+          }
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["src_ip"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

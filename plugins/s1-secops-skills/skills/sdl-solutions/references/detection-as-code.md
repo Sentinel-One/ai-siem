@@ -9,7 +9,7 @@ id, so a merge creates, updates, imports, retains or deletes rules as one review
 This is an orchestration playbook. The DaC engine runs in the console
 (`POST /web/api/v2.1/cloud-detection/rules/parse-vcs`); CI runs it through the official
 SentinelOne `detection-as-code` reference repository (GitHub Actions, MIT licence); and the
-s1-secops-mcp tools `dac_export`, `dac_diff` and `dac_apply` drive the same API from Claude for
+s1-secops-mcp tools `dac_export`, `dac_diff` and `dac_apply` drive the same API from an MCP client for
 bootstrap, review and repositories without CI. The endpoint contract (multipart bundle, diff
 response, export ZIP) is in the `mgmt-console-api` skill's `references/detection-rules.md`,
 section "Detection as Code endpoints".

@@ -1,0 +1,231 @@
+{
+  "family": "collection",
+  "queries": [
+    {
+      "id": "col_archive_tools",
+      "family": "collection",
+      "title": "Archive and compression tools run on the host or by the user",
+      "tactic": "TA0009",
+      "techniques": ["T1560.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "archive",
+        "kinds": ["process_start"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "process_any",
+                "op": "contains_any",
+                "values": ["7z", "rar", "winzip", "tar", "powershell"]
+              },
+              {"role": "cmdline", "op": "contains_any", "values": ["compress", "archive"]}
+            ]
+          }
+        ],
+        "keys": [["spawn_child", "process"], "cmdline"],
+        "optionalKeys": ["process_user"]
+      }
+    },
+    {
+      "id": "col_archive_outputs",
+      "family": "collection",
+      "title": "Archive files created (zip, 7z, rar, pst, mbox, tar)",
+      "tactic": "TA0009",
+      "techniques": ["T1560.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "archives",
+        "kinds": ["file_create"],
+        "where": [
+          {
+            "role": "file_ext",
+            "op": "equals_any",
+            "values": ["7z", "zip", "rar", "pst", "mbox", "tgz", "gz", "tar"]
+          }
+        ],
+        "keys": ["file_path"],
+        "optionalKeys": ["process"],
+        "sums": ["file_size"]
+      }
+    },
+    {
+      "id": "col_large_files",
+      "family": "collection",
+      "title": "Large files (over 50 MB) created or modified, by path",
+      "tactic": "TA0009",
+      "techniques": ["T1074.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "large",
+        "kinds": ["file_create", "file_modify"],
+        "where": [
+          {"role": "file_size", "op": "gt_num", "values": ["50000000"]},
+          {
+            "role": "file_ext",
+            "op": "equals_any",
+            "values": [
+              "zip",
+              "7z",
+              "rar",
+              "tar",
+              "gz",
+              "tgz",
+              "csv",
+              "xlsx",
+              "xls",
+              "pdf",
+              "docx",
+              "pptx",
+              "json",
+              "sql",
+              "pst",
+              "mbox"
+            ]
+          }
+        ],
+        "keys": ["file_path"],
+        "optionalKeys": ["process"],
+        "sums": ["file_size"]
+      }
+    },
+    {
+      "id": "col_staging_paths",
+      "family": "collection",
+      "title": "Sensitive file types written to Downloads, Desktop or Temp",
+      "tactic": "TA0009",
+      "techniques": ["T1074.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "staging",
+        "kinds": ["file_create", "file_modify"],
+        "where": [
+          {
+            "role": "file_path",
+            "op": "contains_any",
+            "values": ["\\Downloads\\", "\\Desktop\\", "\\Temp\\", "/Downloads/", "/Desktop/"]
+          },
+          {
+            "role": "file_ext",
+            "op": "equals_any",
+            "values": ["pdf", "docx", "xlsx", "pptx", "csv", "zip", "7z", "rar", "pst", "msg"]
+          }
+        ],
+        "keys": ["file_path"],
+        "optionalKeys": ["process"],
+        "sums": ["file_size"]
+      }
+    },
+    {
+      "id": "col_screen_capture",
+      "family": "collection",
+      "title": "Screenshots and screen recordings saved",
+      "tactic": "TA0009",
+      "techniques": ["T1113"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "screens",
+        "kinds": ["file_create", "file_modify"],
+        "where": [
+          {
+            "role": "file_path",
+            "op": "contains_any",
+            "values": [
+              "Screenshots",
+              "Screen Recordings",
+              "Snips",
+              "Microsoft.ScreenSketch_8wekyb3d8bbwe\\TempState"
+            ]
+          }
+        ],
+        "keys": ["file_ext"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "col_clipboard",
+      "family": "collection",
+      "title": "Clipboard history store (ActivitiesCache.db) touched",
+      "tactic": "TA0009",
+      "techniques": ["T1115"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "clipboard",
+        "kinds": ["any"],
+        "where": [
+          {"role": "file_path", "op": "contains_any", "values": ["ConnectedDevicesPlatform"]},
+          {"role": "file_path", "op": "contains_any", "values": ["ActivitiesCache.db"]}
+        ],
+        "keys": ["event_type"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    },
+    {
+      "id": "col_bulk_files",
+      "family": "collection",
+      "title": "File creation volume in 15-minute buckets",
+      "tactic": "TA0009",
+      "techniques": ["T1074.001"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "bulk",
+        "kinds": ["file_create"],
+        "keys": [["process_user", "user"]],
+        "bucketMinutes": 15,
+        "sums": ["file_size"]
+      }
+    },
+    {
+      "id": "col_mapped_drives",
+      "family": "collection",
+      "title": "Network drive mappings and typed Explorer paths written to the registry",
+      "tactic": "TA0009",
+      "techniques": ["T1039"],
+      "pivots": ["host", "user"],
+      "families": ["endpoint"],
+      "leg": {
+        "name": "drives",
+        "kinds": ["any"],
+        "where": [
+          {
+            "role": "event_type",
+            "op": "any",
+            "of": [
+              {
+                "role": "registry_path",
+                "op": "contains_any",
+                "values": ["Map Network Drive MRU", "TypedPaths"]
+              },
+              {
+                "role": "event_type",
+                "op": "all",
+                "of": [
+                  {
+                    "role": "registry_path",
+                    "op": "contains_any",
+                    "values": ["Software\\Microsoft\\Windows\\CurrentVersion\\Explorer"]
+                  },
+                  {"role": "registry_path", "op": "contains_any", "values": ["Network"]}
+                ]
+              }
+            ]
+          }
+        ],
+        "keys": ["registry_path"],
+        "optionalKeys": ["process"],
+        "bucketMinutes": 1440
+      }
+    }
+  ]
+}

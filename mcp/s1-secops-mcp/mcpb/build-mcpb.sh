@@ -7,8 +7,14 @@
 #   manifest.json        from mcpb/manifest.json
 #   CLAUDE.md            repo-root SOC analyst persona (default for the soc_analyst prompt)
 #   LICENSE
-#   server/index.js, server/lib/, server/tools/, server/package.json,
-#   server/README.md, server/CHANGELOG.md
+#   server/index.js, server/lib/ (.js and .json), server/tools/, server/package.json,
+#   server/README.md, server/CHANGELOG.md, server/script-allowlist.json
+#   skills/mgmt-console-api/{references/endpoint_index.json, references/tenant_capabilities.json,
+#     references/tags/_notes/*.md, spec/swagger_2_1.json}
+#   skills/hyperautomation/assets/{action-library.json, marketplace-templates.json}
+#     (the bundled API reference and action library the reference tools read; the manifest
+#     points S1_SKILLS_DIR at skills/. Skill scripts are not bundled, so skill_script_run is
+#     not listed by the extension.)
 # Never staged: tests/, data/, scripts/, node_modules/, any credential file.
 #
 # Packing (MCPB_PACKER):
@@ -47,10 +53,44 @@ MAN_VERSION="$(node -p "require('$HERE/manifest.json').version")"
 [ "$PKG_VERSION" = "$MAN_VERSION" ] || die "manifest version $MAN_VERSION != package.json version $PKG_VERSION"
 VERSION="$PKG_VERSION"
 
-# The manifest's tools array must match what the server registers, name for name. The
-# threat-intelligence tools register only when their key is set, so the check sets placeholder
-# keys; they are never sent anywhere.
-( cd "$MCP_DIR" && S1_KEYCHAIN=off VIRUSTOTAL_API_KEY=placeholder SHODAN_API_KEY=placeholder node --input-type=module -e "
+
+# ---- 2. Stage ----------------------------------------------------------------
+rm -rf "$STAGE"
+mkdir -p "$STAGE/server"
+cp "$HERE/manifest.json" "$STAGE/manifest.json"
+cp "$REPO_DIR/CLAUDE.md" "$STAGE/CLAUDE.md"
+cp "$REPO_DIR/LICENSE" "$STAGE/LICENSE"
+cp "$MCP_DIR/index.js" "$MCP_DIR/package.json" "$MCP_DIR/README.md" "$MCP_DIR/CHANGELOG.md" \
+   "$MCP_DIR/script-allowlist.json" "$STAGE/server/"
+mkdir -p "$STAGE/server/lib" "$STAGE/server/tools"
+cp "$MCP_DIR"/lib/*.js "$MCP_DIR"/lib/*.json "$STAGE/server/lib/"
+cp "$MCP_DIR"/tools/*.js "$STAGE/server/tools/"
+API_REF="$REPO_DIR/mgmt-console-api"
+HA_ASSETS="$REPO_DIR/hyperautomation/assets"
+for f in "$API_REF/references/endpoint_index.json" "$API_REF/references/tenant_capabilities.json" \
+         "$API_REF/spec/swagger_2_1.json" "$HA_ASSETS/action-library.json" "$HA_ASSETS/marketplace-templates.json"; do
+  [ -f "$f" ] || die "missing reference data: $f"
+done
+mkdir -p "$STAGE/skills/mgmt-console-api/references/tags/_notes" "$STAGE/skills/mgmt-console-api/spec" \
+         "$STAGE/skills/hyperautomation/assets"
+cp "$API_REF/references/endpoint_index.json" "$API_REF/references/tenant_capabilities.json" \
+   "$STAGE/skills/mgmt-console-api/references/"
+cp "$API_REF"/references/tags/_notes/*.md "$STAGE/skills/mgmt-console-api/references/tags/_notes/"
+cp "$API_REF/spec/swagger_2_1.json" "$STAGE/skills/mgmt-console-api/spec/"
+cp "$HA_ASSETS/action-library.json" "$HA_ASSETS/marketplace-templates.json" "$STAGE/skills/hyperautomation/assets/"
+
+# Normalise modes: the archive keeps file modes, and a 0600 file breaks a
+# different-user install. Directories 755, files 644, entry point 755.
+find "$STAGE" -type d -exec chmod 755 {} +
+find "$STAGE" -type f -exec chmod 644 {} +
+chmod 755 "$STAGE/server/index.js"
+
+# The manifest's tools array must match what the extension lists, name for name: the staged
+# server's tool list (imported from the stage, so a file missing from it fails here) with
+# S1_SKILLS_DIR at the staged skills/ folder. The threat-intelligence tools are
+# listed only when their key is set, so the check sets placeholder keys; they are never sent
+# anywhere.
+( cd "$STAGE/server" && S1_KEYCHAIN=off S1_SKILLS_DIR="$STAGE/skills" VIRUSTOTAL_API_KEY=placeholder SHODAN_API_KEY=placeholder node --input-type=module -e "
   const { TOOL_DEFS } = await import('./lib/server-core.js');
   const { readFileSync } = await import('fs');
   const man = JSON.parse(readFileSync('$HERE/manifest.json', 'utf-8'));
@@ -64,23 +104,6 @@ VERSION="$PKG_VERSION"
   }
   console.log('tools: ' + a.length + ' in manifest match the server registry');
 " ) || die "fix mcpb/manifest.json tools[]"
-
-# ---- 2. Stage ----------------------------------------------------------------
-rm -rf "$STAGE"
-mkdir -p "$STAGE/server"
-cp "$HERE/manifest.json" "$STAGE/manifest.json"
-cp "$REPO_DIR/CLAUDE.md" "$STAGE/CLAUDE.md"
-cp "$REPO_DIR/LICENSE" "$STAGE/LICENSE"
-cp "$MCP_DIR/index.js" "$MCP_DIR/package.json" "$MCP_DIR/README.md" "$MCP_DIR/CHANGELOG.md" "$STAGE/server/"
-mkdir -p "$STAGE/server/lib" "$STAGE/server/tools"
-cp "$MCP_DIR"/lib/*.js "$STAGE/server/lib/"
-cp "$MCP_DIR"/tools/*.js "$STAGE/server/tools/"
-
-# Normalise modes: the archive keeps file modes, and a 0600 file breaks a
-# different-user install. Directories 755, files 644, entry point 755.
-find "$STAGE" -type d -exec chmod 755 {} +
-find "$STAGE" -type f -exec chmod 644 {} +
-chmod 755 "$STAGE/server/index.js"
 
 # Refuse to pack anything that looks like a credential or tenant data.
 BAD="$(cd "$STAGE" && find . \( -name 'credentials.json*' -o -name '*.env' -o -name '.env*' \

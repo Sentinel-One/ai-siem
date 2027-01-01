@@ -27,6 +27,7 @@
 
 import { guardAlertsInMdrCases } from '../lib/cases.js';
 import { writeOutput, resolveOutputPath } from '../lib/output.js';
+import { checkRuleWrite } from '../lib/save-checks.js';
 import {
   apiGet, apiGetBinary, apiPost, apiPut, apiDelete, apiPatch, purpleAlertSummary, purpleLaunchQuery,
   uamListAlerts, uamGetAlert, uamAddNote, uamSetStatus, uamSetVerdict, uamAssignAlert, uamAvailableActions, alertScope,
@@ -48,6 +49,19 @@ const UAM_WRITE_SCOPE_PROPS = {
   },
 };
 const UAM_WRITE_RESULT_NOTE = 'Sends the same alertTriggerActions request as the console (scope = the alert\'s account, viewType ALL, one action, filter by alert id), then re-reads the alert and fails unless it shows the requested value. Returns {outcome: applied|already_set|scheduled, verified, before, after}. A refusal fails loudly: errorType MISSING_PERMISSION means the role lacks "Unified Alerts > <alert type> Alerts: Manage" (STAR, Endpoint, Identity, Mobile or Generic), and the error names the role and the missing permissions when the token can read its own role. Measured 2026-10-08 with a role lacking every Unified Alerts Manage permission: writes on a native STAR alert succeeded (the role has the legacy STAR Rule Alerts update permissions) and writes on a /v1/alerts-ingested alert failed MISSING_PERMISSION, so ingested alerts most likely need Generic Alerts: Manage.';
+
+// Custom Detection rule create / update checks (lib/save-checks.js), shared by s1_api_post and s1_api_put.
+const RULE_CHECKS_NOTE = 'CUSTOM DETECTION RULES: on a rule create (POST /web/api/v2.1/cloud-detection/rules) or update (PUT /web/api/v2.1/cloud-detection/rules/<id>) the body is checked before it is sent. (1) Payload: queryLang must be "1.0" or "2.0" ("powerQuery" is refused by the API), a scheduled or correlation rule needs queryLang "2.0", and a scheduled rule must set treatAsThreat "UNDEFINED" and networkQuarantine false (mitigation is not supported on scheduled rules; null is refused). A problem is refused with the fix; skipRuleChecks true sends it unchanged. (2) Lint: with queryLang "2.0", data.scheduledParams.query, data.s1ql and every correlation sub-query get the same PowerQuery lint as powerquery_run; an error-severity finding is refused naming the field, the rule and the fix, and skipLint true sends it unchanged. Findings that did not block come back under ruleChecks. Check a body first with powerquery_lint.';
+const RULE_CHECK_PROPS = {
+  skipLint: {
+    type: 'boolean',
+    description: 'Custom Detection rule create or update only: send the rule even when the PowerQuery lint finds an error in its query. Leave unset normally; the refusal names the field, the rule and the fix. Ignored on every other path.',
+  },
+  skipRuleChecks: {
+    type: 'boolean',
+    description: 'Custom Detection rule create or update only: send the body even when the payload checks (queryLang, and treatAsThreat / networkQuarantine on a scheduled rule) find a problem. Separate from skipLint so that skipping a lint finding never skips these. Ignored on every other path.',
+  },
+};
 
 /**
  * Defensive normalization for GET /cloud-detection/rules calls.
@@ -119,7 +133,7 @@ export const tools = [
     name: 's1_api_get',
     description: `Generic GET request to the SentinelOne Management Console REST API (v2.1). Use for ALL read operations: listing, counting, and exporting. The S1 API uses GET for every read: listing, counting, and exporting are always GET, never POST. The path starts with /web/api/v2.1/. Paths under /sdl/v2/api/ (the SDL REST API: datatables, saved searches) also work: the server sends them with "Bearer" auth, which that API requires, and "ApiToken" everywhere else. Returns raw JSON response. For paginated endpoints, use the cursor or skip/limit params. Count examples: path="/web/api/v2.1/agents/count" returns {"data":{"total":N}}; path="/web/api/v2.1/threats" params={"countOnly":true} returns pagination.totalItems. Export example: path="/web/api/v2.1/threats/export" (no extra params). Get agents by IDs: path="/web/api/v2.1/agents" params={"ids":"<id1>,<id2>"} (comma-separated query param).
 
-⚠️ CLOUD-DETECTION RULES, MANDATORY isLegacy=false: For any GET listing on /cloud-detection/rules (name search, queryType filter, scope filter) or a single rule at /cloud-detection/rules/<id> you MUST pass params.isLegacy=false. Without it the API returns only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error. This handler auto-injects isLegacy=false on those two path forms when the caller forgot it (other sub-paths such as /rules/export-vcs reject the parameter and are left alone), but always pass it explicitly so it shows up in audit logs. Promoting "empty response" to "tenant has zero scheduled detections" without isLegacy=false is the failure mode this guard exists to prevent. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
+CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API lists only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error, so an empty or small listing is easily misread as "the tenant has no scheduled detections". On a GET to /web/api/v2.1/cloud-detection/rules (the listing, with any name, queryType or scope filter) or /cloud-detection/rules/<id>, this tool adds isLegacy=false to the query parameters unless the caller already set isLegacy (in params or in the path query string), in which case the caller's value is sent unchanged. Other sub-paths such as /rules/export-vcs reject the parameter and are left alone. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -130,7 +144,7 @@ export const tools = [
         },
         params: {
           type: 'object',
-          description: 'Query string parameters as key-value pairs, e.g. {"limit": 20, "sortBy": "createdAt"}. For /cloud-detection/rules listings ALWAYS include {"isLegacy": false}; the handler auto-injects it as a safety net but explicit is better.',
+          description: 'Query string parameters as key-value pairs, e.g. {"limit": 20, "sortBy": "createdAt"}. For /cloud-detection/rules listings isLegacy=false is added unless you set isLegacy yourself.',
           additionalProperties: true,
         },
         outputFile: {
@@ -159,7 +173,7 @@ export const tools = [
   // ─── s1_api_post ──────────────────────────────────────────────────────────
   {
     name: 's1_api_post',
-    description: `Generic POST request to the SentinelOne Management Console REST API (v2.1). Use ONLY for write and action operations: create IOC, isolate agent, add exclusion, create custom detection rule, trigger RemoteOps, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/; use powerquery_run for LRQ and the sdl_datatable_* tools for datatables). NEVER use POST for listing, counting, or exporting; all reads are GET. POST to a read path returns HTTP 404 because the path does not exist in the API (e.g. POST /agents/ids, POST /threats/summary, POST /export/threats are all wrong). Before calling, find the path with python3 scripts/search_endpoints.py "<keyword>" and read its body fields with python3 scripts/describe_endpoint.py POST <path> (mgmt-console-api skill). The body is NOT auto-wrapped; pass the complete envelope, e.g. {"data": {...}, "filter": {...}}. IOC writes (/threat-intelligence/iocs) refuse a token whose user spans several accounts (HTTP 403, code 4030010): run them from an MCP entry whose token was minted at a single account or site (a separate keychain profile selected with S1_PROFILE).`,
+    description: `Generic POST request to the SentinelOne Management Console REST API (v2.1). Use ONLY for write and action operations: create IOC, isolate agent, add exclusion, create custom detection rule, trigger RemoteOps, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/; use powerquery_run for LRQ and the sdl_datatable_* tools for datatables). NEVER use POST for listing, counting, or exporting; all reads are GET. POST to a read path returns HTTP 404 because the path does not exist in the API (e.g. POST /agents/ids, POST /threats/summary, POST /export/threats are all wrong). Before calling, find the path with python3 scripts/search_endpoints.py "<keyword>" and read its body fields with python3 scripts/describe_endpoint.py POST <path> (mgmt-console-api skill). The body is NOT auto-wrapped; pass the complete envelope, e.g. {"data": {...}, "filter": {...}}. IOC writes (/threat-intelligence/iocs) refuse a token whose user spans several accounts (HTTP 403, code 4030010): run them from an MCP entry whose token was minted at a single account or site (a separate keychain profile selected with S1_PROFILE). ${RULE_CHECKS_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -178,11 +192,14 @@ export const tools = [
           description: 'Optional absolute path on the machine running this MCP server, for large query responses such as a GraphQL page of findings. The full JSON response is written there and only a summary (path, bytes, sha256, and for a GraphQL connection its totalCount, edge count and pageInfo) is returned. Must be inside S1_OUTPUT_DIRS (default: home and temp). Under the Docker launcher only the folder set with `install --output-dir` is shared with the host (Windows: pass paths under `/output`); if none is set, tell the user to run it rather than writing elsewhere.',
         },
         overwrite: { type: 'boolean', description: 'Allow outputFile to replace an existing file.' },
+        ...RULE_CHECK_PROPS,
       },
       required: ['path', 'body'],
     },
-    async handler({ path, body, outputFile, overwrite }) {
+    async handler({ path, body, outputFile, overwrite, skipLint, skipRuleChecks }) {
       if (outputFile) resolveOutputPath(outputFile, { overwrite: overwrite === true });
+      const ruleChecks = checkRuleWrite(path, body, { skipLint: skipLint === true, skipRuleChecks: skipRuleChecks === true });
+      const withChecks = r => (ruleChecks && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, ruleChecks } : ruleChecks ? { result: r, ruleChecks } : r);
       const result = await apiPost(path, body);
       // GraphQL returns HTTP 200 with errors[] when the operation failed. With no
       // usable data that is a failure, so surface it as one (isError) rather than
@@ -194,16 +211,16 @@ export const tools = [
       }
       if (outputFile) {
         const out = writeOutput(outputFile, JSON.stringify(result, null, 2), { overwrite: overwrite === true });
-        return JSON.stringify({ outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, ...connectionSummary(result) }, null, 2);
+        return JSON.stringify(withChecks({ outputFile: out.path, bytesWritten: out.bytes, sha256: out.sha256, ...connectionSummary(result) }), null, 2);
       }
-      return JSON.stringify(result, null, 2);
+      return JSON.stringify(withChecks(result), null, 2);
     },
   },
 
   // ─── s1_api_put ───────────────────────────────────────────────────────────
   {
     name: 's1_api_put',
-    description: `Generic PUT request to the SentinelOne Management Console REST API (v2.1). Use for full-replacement updates: update agent policies, replace exclusion rules, set system configuration, update firewall/device control rules, update group settings, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/). The body replaces the resource in full; include all required fields, not just the changed ones. To see an endpoint's parameters, body fields and permissions before calling, run python3 scripts/describe_endpoint.py <METHOD> <path> in the mgmt-console-api skill. Examples: path="/web/api/v2.1/accounts/{id}/policy" body={"data":{...policy fields...}}, path="/web/api/v2.1/system/configuration" body={"data":{...}}.`,
+    description: `Generic PUT request to the SentinelOne Management Console REST API (v2.1). Use for full-replacement updates: update agent policies, replace exclusion rules, set system configuration, update firewall/device control rules, update group settings, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/). The body replaces the resource in full; include all required fields, not just the changed ones. To see an endpoint's parameters, body fields and permissions before calling, run python3 scripts/describe_endpoint.py <METHOD> <path> in the mgmt-console-api skill. Examples: path="/web/api/v2.1/accounts/{id}/policy" body={"data":{...policy fields...}}, path="/web/api/v2.1/system/configuration" body={"data":{...}}. ${RULE_CHECKS_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -217,11 +234,14 @@ export const tools = [
           description: 'Full replacement body as JSON. Most S1 PUT endpoints use {"data": {...}} envelope. Include all required fields for the resource.',
           additionalProperties: true,
         },
+        ...RULE_CHECK_PROPS,
       },
       required: ['path', 'body'],
     },
-    async handler({ path, body }) {
+    async handler({ path, body, skipLint, skipRuleChecks }) {
+      const ruleChecks = checkRuleWrite(path, body, { skipLint: skipLint === true, skipRuleChecks: skipRuleChecks === true });
       const result = await apiPut(path, body);
+      if (ruleChecks) return JSON.stringify(result && typeof result === 'object' && !Array.isArray(result) ? { ...result, ruleChecks } : { result, ruleChecks }, null, 2);
       return JSON.stringify(result, null, 2);
     },
   },

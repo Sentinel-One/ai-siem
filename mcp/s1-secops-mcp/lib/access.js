@@ -19,7 +19,7 @@ import { redact } from './redact.js';
 export const ENV = 'S1_READ_ONLY';
 export const DOCS = 'docs/read-only.md';
 export const HOW_TO_ENABLE = 'To allow it, run "s1-secops-mcp-launch.sh install --read-write" '
-  + '(Windows: -ReadWrite) and restart Claude Desktop; with the Node install set S1_READ_ONLY=false '
+  + '(Windows: -ReadWrite) and restart the MCP client (or reload the server in it); with the Node install set S1_READ_ONLY=false '
   + `in the MCP client config. See ${DOCS}.`;
 
 // Tools that change tenant state. Classification is by effect, not by HTTP verb.
@@ -34,6 +34,7 @@ export const WRITE_TOOLS = new Set([
   'dac_apply',
   'case_create', 'case_update', 'case_triage', 'case_add_note', 'case_task', 'case_iocs',
   'case_alerts', 'case_assets', 'case_rule_apply', 'case_rules_scope',
+  'detection_prove',
 ]);
 
 // Tools that read or write depending on arguments.
@@ -53,8 +54,10 @@ export const READ_TOOLS = new Set([
   's1_api_get', 's1_api_download',
   'uam_list_alerts', 'uam_get_alert', 'uam_available_actions', 'purple_ai_alert_summary', 'purple_ai_query',
   'ti_vt_lookup', 'ti_vt_relationship', 'ti_shodan_host', 'ti_shodan_dns',
-  'powerquery_enumerate_sources', 'powerquery_schema_discover',
+  's1_api_search_endpoints', 's1_api_describe_endpoint', 'ha_find_action', 'skill_script_run',
+  'powerquery_enumerate_sources', 'powerquery_schema_discover', 'powerquery_lint',
   'sdl_list_files', 'sdl_get_file', 'sdl_list_dashboards', 'sdl_get_dashboard',
+  'sdl_parser_lint', 'sdl_dashboard_validate',
   'sdl_datatable_list', 'sdl_datatable_get', 'sdl_datatable_quota', 'sdl_datatable_get_content',
   'ha_list_workflows', 'ha_get_workflow', 'ha_export_workflow',
   'dac_export', 'dac_diff',
@@ -68,6 +71,7 @@ const DESTRUCTIVE = new Set([
   'sdl_delete_dashboard', 'sdl_save_dashboard_layout', 'ha_delete_workflow',
   'sdl_datatable_put_content', 'sdl_datatable_delete',
   'dac_apply', 'case_rule_apply', 'case_rules_scope', 'case_add_note', 'case_post_message', 'case_files',
+  'detection_prove',
 ]);
 
 let warnedValue = null;
@@ -255,7 +259,7 @@ export function gate(name, args = {}) {
 /** One stderr line per allowed write: what and where, never bodies, tokens or headers. */
 export function audit(name, args = {}) {
   const fields = { tool: name };
-  for (const k of ['path', 'inputFile', 'udoId', 'id', 'alertId', 'caseId', 'ruleId', 'action', 'workflowId', 'name', 'scope', 'accountIds', 'siteIds']) {
+  for (const k of ['path', 'inputFile', 'udoId', 'id', 'alertId', 'caseId', 'ruleId', 'action', 'workflowId', 'name', 'scope', 'accountIds', 'siteIds', 'accountId', 'siteId', 'tag']) {
     if (args[k] !== undefined && args[k] !== null && typeof args[k] !== 'object') fields[k] = String(args[k]).slice(0, 200);
   }
   if (Array.isArray(args.alertIds)) fields.alertIds = args.alertIds.length + ' alert(s)';

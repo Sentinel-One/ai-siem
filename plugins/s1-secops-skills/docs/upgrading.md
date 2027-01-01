@@ -5,10 +5,15 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.3`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.2 to 1.7.3](#172-to-173-plugin-1413).
+`-Image`). The current release is image `1.7.8`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.7 to 1.7.8](#177-to-178-plugin-1417).
 
-- [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413) (current release: image `1.7.3`, s1-secops-mcp `1.7.3`, plugin `1.4.13`)
+- [1.7.7 to 1.7.8 (plugin 1.4.17)](#177-to-178-plugin-1417) (current release: image `1.7.8`, s1-secops-mcp `1.7.8`, plugin `1.4.17`)
+- [1.7.6 to 1.7.7 (plugin 1.4.16)](#176-to-177-plugin-1416)
+- [1.7.5 to 1.7.6 (plugin 1.4.15)](#175-to-176-plugin-1415)
+- [1.7.4 to 1.7.5 (plugin 1.4.14)](#174-to-175-plugin-1414)
+- [1.7.3 to 1.7.4 (plugin 1.4.14)](#173-to-174-plugin-1414)
+- [1.7.2 to 1.7.3 (plugin 1.4.13)](#172-to-173-plugin-1413)
 - [1.7.0 or 1.7.1 to 1.7.2 (plugin 1.4.13)](#170-or-171-to-172-plugin-1413)
 - [1.6.9 to 1.7.0 (plugin 1.4.12)](#169-to-170-plugin-1412)
 - [1.6.8 to 1.6.9 (plugin 1.4.12)](#168-to-169-plugin-1412)
@@ -36,7 +41,183 @@ sections in between for what changed, then follow [1.7.2 to 1.7.3](#172-to-173-p
 - [1.5.0, 1.5.1 or 1.5.2 to 1.5.3](#150-151-or-152-to-153)
 - [1.4.x to 1.5.0](#14x-to-150)
 - [Older: 1.2.x / 1.3.x to 1.4.x](#older-12x--13x-to-14x)
+- [Remote edition](#remote-edition)
+- [Moving from the earlier Copilot or AWS Quick packages](#moving-from-the-earlier-copilot-or-aws-quick-packages)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.7 to 1.7.8 (plugin 1.4.17)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.8 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.8` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Remote edition:** run `sentinelone/secops-mcps:1.7.8 serve`, or run the local installer's
+   `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
+3. **Entra ID with both scopes and roles set:** a user token now needs the roles as well as the
+   scopes. Assign `MCP_ENTRA_REQUIRED_ROLES` to the users who should call before you upgrade, or
+   remove the setting if you meant it for app-only callers and pin the client with
+   `MCP_ENTRA_ALLOWED_CLIENT_IDS` instead.
+4. **Install plugin `1.4.17`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+5. **Quit and reopen** your MCP client.
+
+**What you get:**
+
+- **Cancelled calls clean up.** On the remote edition a client disconnect cancels its call, and a
+  stop gives running calls `MCP_SHUTDOWN_GRACE_MS` (default 4000) to clean up, so `detection_prove`
+  still deletes its temporary rule. Keep that value, plus `MCP_AUDIT_SHUTDOWN_MS` when the audit
+  trail is on, below the platform's shutdown grace period.
+- **Tighter remote edition.** Skill scripts read only the skill folders, `MCP_SCRIPT_PER_CALLER`
+  (default 1) stops one caller holding every script slot, returned images and files that contain a
+  configured secret are withheld, and the audit trail names write tools refused on a read-only
+  server ([remote-configuration.md](./remote-configuration.md)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.8 versions` shows `image_version` `1.7.8`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.8`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.8`.
+
+---
+
+## 1.7.6 to 1.7.7 (plugin 1.4.16)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.7 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.7` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Remote edition: switch to the one image and add `serve`.** There is no `1.7.7-http` tag. Run
+   `sentinelone/secops-mcps:1.7.7` with the `serve` command, for example
+   `docker run ... sentinelone/secops-mcps:1.7.7 serve`. Add `serve` to your own `docker run`,
+   compose `command:` or orchestrator arguments. The local installers (`--upgrade` / `-Upgrade`)
+   and the cloud kits (`up`) do this for you. Older `X.Y.Z-http` tags stay published.
+3. **Remote edition with write on: name the writers.** With `S1_READ_ONLY=false`, the server
+   refuses to start unless `MCP_WRITE_BEARER_TOKENS` (access keys) or `MCP_ENTRA_WRITE_ROLES`
+   (Entra ID) names the callers that may write. If every accepted caller should write, set
+   `MCP_ALLOW_ALL_CALLERS_WRITE=true`. The cloud kits and the local installers set it when write
+   is on; `MCP_AUTH=none` (loopback only) does not need it.
+4. **Install plugin `1.4.16`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+5. **Quit and reopen** your MCP client.
+
+`sdl_dashboard_check` is removed: use `sdl_dashboard_validate` with `replay: false`, which runs
+the same checks with no tenant call.
+
+**What you get:**
+
+- **One image for both editions.** `sentinelone/secops-mcps:1.7.7` runs the stdio server by
+  default and the Streamable HTTP server with `serve`, built from `mcp/docker/Dockerfile` on
+  Chainguard Python with the Node 24 runtime. The image carries Python, so `skill_script_run`
+  works on stdio too.
+- **One tool list.** `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action` and
+  `skill_script_run` are listed by both editions. The first three answer from the bundled API
+  reference and action library with no tenant call; `skill_script_run` runs one of 46 audited
+  offline skill scripts in a sandbox. The stdio server lists 77 tools with no threat-intelligence
+  keys, 79 with VirusTotal and 81 with both (one fewer without Python 3.10 or later, which
+  `skill_script_run` needs; it is not offered on Windows). The remote edition lists the same tools
+  except `s1_api_download`: a write key lists 76, 78 or 80, a read key 42, 44 or 46
+  ([mcp-tools.md](./mcp-tools.md#what-the-remote-edition-changes)).
+- **Write cannot open to every caller by accident.** The remote edition refuses to start with
+  write on and no write keys or write roles, unless `MCP_ALLOW_ALL_CALLERS_WRITE=true`
+  ([remote-security.md](./remote-security.md#write-access)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.7 versions` shows `image_version` `1.7.7`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.7`. For the remote
+edition, the container runs `sentinelone/secops-mcps:1.7.7 serve` (or your rebuilt image with
+`serve`), `GET /healthz` returns `200` and the server's startup line names version `1.7.7`.
+
+---
+
+## 1.7.5 to 1.7.6 (plugin 1.4.15)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.6 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.6` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients. A remote edition moves to `1.7.6-http`.
+2. **Install plugin `1.4.15`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+3. **Quit and reopen** your MCP client.
+
+The tool list is unchanged: 77 tools on the local (stdio) server.
+
+**What you get:**
+
+- **Parser checks catch an undefined pattern.** A field matcher such as `$timestamp=timestamp$`
+  must name a predefined pattern or one defined under `patterns:`. The parser linter (rule R23, in
+  `sdl_parser_lint`, the checks before an `sdl_put_file` save and the skill's `lint_parser.py`)
+  reports any other name before the save, which the platform would refuse with
+  `Unknown pattern "<name>"`.
+- **AWS deploy kit.** `down` and `leftovers` skip a write-once audit bucket that S3 still lists
+  for a short while after it was deleted.
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.6 versions` shows `image_version` `1.7.6`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.6`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.6`.
+
+---
+
+## 1.7.4 to 1.7.5 (plugin 1.4.14)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.5 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.5` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Plugin:** stays at `1.4.14`; nothing to install.
+3. **Quit and reopen** your MCP client.
+
+The local (stdio) server has the same 77 tools and the same behaviour as 1.7.4.
+
+**What you get:**
+
+- **Remote edition.** The same tools over Streamable HTTP for clients that connect over the network,
+  such as Microsoft Copilot Studio and VS Code: image `1.7.5-http`, bearer
+  or Microsoft Entra ID sign-in, read-only by default, a write tier for named callers, and an audit
+  trail to the Data Lake ([remote-server.md](./remote-server.md)).
+- **Self-hosting.** Deploy kits for AWS, Azure and Google Cloud, local installers for macOS and
+  Windows, and a reverse proxy guide ([self-hosting-cloud.md](./self-hosting-cloud.md),
+  [remote-install.md](./remote-install.md),
+  [self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md)).
+- **Client guides** for Copilot Studio, VS Code, GitHub Copilot and AWS Quick
+  ([copilot.md](./copilot.md), [aws-quick.md](./aws-quick.md)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.5 versions` shows `image_version` `1.7.5`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.5`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.5`.
+
+---
+
+## 1.7.3 to 1.7.4 (plugin 1.4.14)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.4 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.4` (Windows `-Image`). To use the server from GitHub
+   Copilot CLI, VS Code or AWS Quick instead, add `--copilot`, `--vscode` or `--quick`
+   ([installation.md](./installation.md#microsoft-copilot-and-aws-quick)).
+2. **Install plugin `1.4.14`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+3. **Quit and reopen** your MCP client.
+
+New options: `skipRuleChecks` on rule writes, `skipDashboardChecks` on dashboard saves, and
+`summary` on `powerquery_run`. `--default-output-dir` on the launcher shares a folder for
+`outputFile`.
+
+**What you get:**
+
+- **Checks before a save.** Detection rule bodies, dashboard panel queries and parsers are linted
+  when you save them, and a save with an error is refused with the fix. Rule payloads with a wrong
+  `queryLang`, or a scheduled rule with mitigation settings, are refused before the API sees them.
+- **New tools:** `powerquery_lint`, `sdl_parser_lint`, `sdl_dashboard_validate` (replays every
+  panel and reports a verdict per panel) and `detection_prove` (the detection-lab alert proof in
+  one call, with guaranteed cleanup).
+- **Other clients:** launcher targets and skill builds for GitHub Copilot and AWS Quick.
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.4 versions` shows `image_version` `1.7.4`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.4`.
 
 ---
 
@@ -1209,6 +1390,56 @@ Delete those lines. Nothing replaces them; the client uses the console token for
 Per-MCP logs: `~/Library/Logs/Claude/mcp-server-<name>.log` on macOS; on Windows, the `logs` folder next to the config Claude Desktop reads (for an MSIX install, `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\logs\`).
 
 ---
+
+## Remote edition
+
+The remote (HTTP) edition ([remote-server.md](./remote-server.md)) upgrades in one step that covers the server and the skills, and keeps your settings: the console URL and token, the access key, the port, read-only or write mode, and the public URL.
+
+**Local install.** Update your copy of the repository, or leave a clone as it is (the upgrade pulls it), then double-click `mcp/remote/Upgrade-macOS.command` or `mcp/remote/Upgrade-Windows.cmd`, or run:
+
+```bash
+mcp/remote/install/install.sh --upgrade
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -Upgrade
+```
+
+The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the image, restarts the server in the same mode, replaces the 10 skills in `~/.copilot/skills` and the `sentinelone-soc` agent, prints the version and lists the Copilot Studio files that changed. A copy made by the one-command install updates when you run that command again. Then quit VS Code completely and open it again, so it reads the new skills and tool list.
+
+**Cloud kits.** From a checkout of the new version, run the same `up` command you deployed with (`mcp/deploy/azure/deploy.sh up`, `mcp/deploy/aws/deploy.sh up` or `mcp/deploy/gcp/deploy.sh up`), with the same `--name` and, on Google Cloud, the same `--project`. It builds and deploys the new image and keeps your other settings ([self-hosting-cloud.md](./self-hosting-cloud.md)).
+
+**Your own reverse proxy.** Pull the new `sentinelone/secops-mcps:<version>` tag or rebuild from [`mcp/docker/Dockerfile`](../../../mcp/docker/Dockerfile), then recreate the container with the same settings and the `serve` command ([self-hosting-reverse-proxy.md](./self-hosting-reverse-proxy.md#upgrade)).
+
+**Copilot Studio.** The server URL and access key stay the same, so the connection keeps working; a dev tunnel keeps its URL until it expires. Copilot Studio keeps its own copies of the agent instructions, the skills and the knowledge file, from `plugins/s1-secops-skills/dist/copilot/studio/`. A local upgrade names the ones that changed, and those to remove; for a cloud or proxy deployment, compare that folder between the old and new versions. Update each in the agent on the **Build** tab:
+
+| Changed file | What to do |
+|---|---|
+| `studio/skills/<skill>.zip` | Under **Skills**, select the skill, choose **...** then **Replace**, and pick the new zip |
+| `studio/agent-instructions.md` | Replace all the text under **Instructions** with the new file, or choose **Upload** and pick it |
+| `studio/knowledge/00-soc-analyst-operating-guide.md` | Under **Knowledge**, remove the file, then add the new one with **+** |
+
+Keep only the knowledge files that `studio/knowledge/` holds. Save the agent, and publish it again if others use it. When the tool list changes, Copilot Studio shows the new list within a day; to see it at once, create a new connection ([Refresh the tool list](./copilot-studio.md#refresh-the-tool-list)).
+
+**Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `mcp/remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
+
+## Moving from the earlier Copilot or AWS Quick packages
+
+If you installed the earlier separate Copilot or Quick package, move to the builds in this repository as below. Your SentinelOne console token and settings carry over; only the files you imported into the clients change.
+
+### GitHub Copilot (VS Code, Copilot CLI and Copilot Studio)
+
+1. **Get this repository.** Use the one-command install in [copilot-vscode.md](./copilot-vscode.md#route-2-one-command), or download or clone it and open its `mcp/remote/` folder.
+2. **Run the installer or the upgrade.** Double-click `mcp/remote/Install-macOS.command` or `mcp/remote/Install-Windows.cmd` (the `Upgrade-` files do the same with `--upgrade`), or run `mcp/remote/install/install.sh --upgrade` (Windows: `powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1 -Upgrade`).
+3. **What carries over.** On its first run the installer moves the earlier package's settings folder, `~/.config/s1-secops-mcp-copilot` (Windows: `%LOCALAPPDATA%\s1-secops-mcp-copilot`), to `~/.config/s1-secops-mcp-http` (Windows: `%LOCALAPPDATA%\s1-secops-mcp-http`). That folder holds the console URL and API token, the access key, the saved port, image, read-only or write mode and public URL, and a dev tunnel's details. On macOS and Linux the installer also changes the line in your shell profile that loads the access key to the new folder. The move happens once, and only when the new folder does not exist yet. The server keeps the same container name (`s1-secops-mcp`) and Copilot registration (`s1-secops`), so the installer replaces both in place and installs the 10 skills and the agent again.
+4. **Copilot Studio.** The server URL and access key stay the same. Replace the agent's instructions, the 10 skills and the knowledge file with the files in the plugin's `dist/copilot/studio/` folder, as described under [Remote edition](#remote-edition), then save and publish the agent.
+5. Quit VS Code completely and open it again, so it reads the new skills and tool list. When everything works, delete the earlier package's folder.
+
+### AWS Quick
+
+1. **Connector.** Run `~/.local/bin/s1-secops-mcp-launch.sh install --quick` (Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File $HOME\bin\s1-secops-mcp-launch.ps1 install -Quick`), or the Step 1 command in [aws-quick.md](./aws-quick.md#step-1-install-the-launcher-and-store-credentials) if the launcher is not installed. Add `--read-write`, `--output-dir` or `--profile` if you used them. Your stored credentials are kept. In Quick, remove the old `s1-secops-mcp` connector and import the file the command prints ([Step 2](./aws-quick.md#step-2-add-the-s1-secops-mcp-connector)).
+2. **Skills.** Delete the skills you imported from the earlier package's folders, and upload the ten ZIPs from the plugin's `dist/quick/` folder instead ([Step 3](./aws-quick.md#step-3-add-the-skills)).
+3. **Knowledge.** If you added the earlier package's folder under **Knowledge** > **Local folders**, remove it, then attach the persona file from `dist/quick/` ([Step 4](./aws-quick.md#step-4-add-the-soc-analyst-persona)).
 
 ## Rolling back
 

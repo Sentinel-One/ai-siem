@@ -1,0 +1,2518 @@
+{
+  "tactic": "TA0002",
+  "hunts": [
+    {
+      "id": "ep_encoded_powershell",
+      "title": "Encoded or obfuscated PowerShell",
+      "tactic": "TA0002",
+      "technique": "T1059.001",
+      "techniqueName": "PowerShell",
+      "description": "A command line that runs PowerShell with an encoded command or decodes Base64 at run time.",
+      "severity": "high",
+      "noise": "Management agents (SCCM, RMM tools, monitoring) also send encoded commands; check the parent and the user.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": [" -enc ", " -encodedcommand ", " -ec ", "frombase64string(", " -e jab", " -e sqb"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_office_spawns_shell",
+      "title": "Office application starts a shell or script host",
+      "tactic": "TA0002",
+      "technique": "T1204.002",
+      "techniqueName": "Malicious File",
+      "description": "Word, Excel, PowerPoint, Outlook or OneNote creates a command shell, PowerShell or a script host.",
+      "severity": "high",
+      "noise": "Some add-ins and mail-merge macros start cmd.exe; rare in most estates.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "keys": ["host", "spawn_parent", "spawn_child"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["winword", "excel", "powerpnt", "outlook", "onenote", "msaccess", "mspub", "visio"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "bitsadmin", "certutil"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_psexec_style",
+      "title": "PsExec-style remote service execution",
+      "tactic": "TA0002",
+      "technique": "T1569.002",
+      "techniqueName": "Service Execution",
+      "description": "A PsExec, PAExec or RemCom service, a svcctl or PsExec-style stdin/stdout pipe opened over IPC$, or the service binary running.",
+      "severity": "high",
+      "noise": "IT teams and RMM tools (which reuse the PsExec pipe naming) run commands this way; a source account outside the admin and RMM service accounts is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "service",
+          "kinds": ["service_install"],
+          "where": [{"role": "service_name", "op": "contains_any", "values": ["psexesvc", "paexec", "remcom", "csexec"]}],
+          "keys": ["host", "service_name"]
+        },
+        {
+          "name": "pipe",
+          "kinds": ["share_access"],
+          "keys": ["host"],
+          "optionalKeys": ["user", "src_ip"],
+          "where": [
+            {"role": "share_name", "op": "contains_any", "values": ["ipc$"]},
+            {"role": "share_target", "op": "contains_any", "values": ["psexesvc", "svcctl", "remcom", "paexec", "-stdin", "-stdout", "-stderr"]}
+          ]
+        },
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["psexesvc", "paexec", "remcomsvc"]}],
+          "keys": ["host", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ep_new_package_mass_deploy",
+      "title": "New package deployed to many hosts",
+      "tactic": "TA0002",
+      "technique": "T1072",
+      "techniqueName": "Software Deployment Tools",
+      "description": "A package name first seen in the hunt window (7-day baseline in the same query) that reaches at least 5 hosts.",
+      "severity": "high",
+      "noise": "Patch Tuesday and planned releases; compare with the change calendar.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["any"], "keys": ["package", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "minDistinct": 5}
+    },
+    {
+      "id": "ep_rare_parent_child",
+      "title": "Rare parent and child process pair",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "A creator and created process pair first seen in the hunt window against a 7-day baseline in the same query, seen at most 3 times.",
+      "severity": "medium",
+      "noise": "New software versions create new pairs; useful when the child is a shell or script host.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["process_start"], "keys": ["spawn_parent", "spawn_child", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 2, "maxCount": 3}
+    },
+    {
+      "id": "ep_first_seen_process",
+      "title": "Process name first seen in the estate",
+      "tactic": "TA0002",
+      "technique": "T1204.002",
+      "techniqueName": "Malicious File",
+      "description": "A process name never seen in the 7-day baseline (same query) that starts at most 20 times in the hunt window.",
+      "severity": "low",
+      "noise": "Every new tool and update; useful for context and overlap with other hunts.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["process_start"], "keys": ["spawn_child", "host"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 1, "maxCount": 20}
+    },
+    {
+      "id": "email_link_clicked",
+      "title": "User clicked a link the gateway tracks",
+      "tactic": "TA0002",
+      "technique": "T1204.001",
+      "techniqueName": "Malicious Link",
+      "description": "A click on a rewritten URL reported by the email gateway.",
+      "severity": "medium",
+      "noise": "Most clicks are benign; a click on a message other hunts flagged is the signal.",
+      "families": ["email"],
+      "legs": [
+        {"name": "main", "kinds": ["email_click"], "keys": [["email_recipient", "email"]], "optionalKeys": ["domain", "src_ip"]}
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "exec_wmi_spawns_shell",
+      "title": "WMI provider host starts a shell or script host",
+      "tactic": "TA0002",
+      "technique": "T1047",
+      "techniqueName": "Windows Management Instrumentation",
+      "description": "WmiPrvSE.exe creates a command shell, PowerShell, a script host or a proxy binary, the local footprint of WMI remote execution (wmic process call create, wmiexec, Invoke-WmiMethod).",
+      "severity": "high",
+      "noise": "SCCM, monitoring and inventory agents run PowerShell through WMI on a schedule; a child with an encoded command, a download or an output redirect to ADMIN$ is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["wmiprvse"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "certutil"]}
+          ],
+          "keys": ["host", "spawn_child"],
+          "optionalKeys": ["user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "CLAUDE.md section 8"
+    },
+    {
+      "id": "exec_wmic_remote_process",
+      "title": "Process created on a remote host through WMI",
+      "tactic": "TA0002",
+      "technique": "T1047",
+      "techniqueName": "Windows Management Instrumentation",
+      "description": "A command line that creates a process through Win32_Process against another computer (wmic /node, Invoke-WmiMethod or Invoke-CimMethod with -ComputerName, or wmiexec).",
+      "severity": "high",
+      "noise": "Admin scripts restart services or collect inventory this way; the target host list and the account tell.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["process call create", "win32_process", "wmiexec"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/node:", "-computername", "-cimsession", "wmiexec"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "exec_linux_reverse_shell",
+      "title": "Reverse shell one-liner on a command line",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "A command line with a classic reverse-shell construction: bash redirected to /dev/tcp, nc or ncat with -e, a mkfifo pipe loop, socat exec, or a Python socket and pty spawn.",
+      "severity": "critical",
+      "noise": "Rare outside penetration tests and CTF labs; confirm the destination of the connection.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/dev/tcp/", "bash -i >&", "sh -i >&", "nc -e /bin/", "ncat -e /bin/", "nc.traditional -e", "mkfifo /tmp/", "socat exec:", "socat tcp-connect:", "import pty;pty.spawn", "import socket,subprocess"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_artex_host_artifacts",
+      "title": "ARTEX probe and working-folder names on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "A command line or file carrying names ARTEX agents gave their own work: artex-probe- files, ArtexProbe accounts, the artx5v working folder and art18- comments from VAPOR PANDA intrusions, ARTEX_WRITE_PROBE and similar data markers, the X-ARTX-KEY web shell header, and the artx and artex_stage temp folders.",
+      "severity": "high",
+      "noise": "An authorised test with ARTEX, or an analyst replaying published indicators in a lab. art18- can appear inside unrelated words; read the command.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["artex-probe-", "ArtexProbe", "\\ProgramData\\artx5v", "art18-", "ARTEX_WRITE_PROBE", "ARTX_PERSIST_OK", "artex_control_marker_zz9q", "ARTEX-PROBE-", "artex_probe_", "\\Temp\\artx\\", "\\Temp\\artex_stage\\", "artex_esc1_marker", "zzartx0000.php", "X-ARTX-KEY", "### ARTX-AGENT"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_rename", "file_modify"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["artex-probe-", "\\ProgramData\\artx5v\\", "zzartx0000.php", "artex_probe_", "\\Temp\\artx\\", "\\Temp\\artex_stage\\", "artex_esc1_marker", "/artx_"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["file_name", "process"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_agent_shell",
+      "title": "ARTEX agent shell running on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "A process run through the ARTEX bash shim (a temporary artex-exec- folder), the MCP launcher __artex-exec-drop, the sandbox wrapper artex-exec-wrap, the recording proxy credential artex-pace:artex-pace or artex-capture, or terminal bracketed-paste bytes ([200~, [201~) in a command line, which ARTEX agents send through raw shells.",
+      "severity": "high",
+      "noise": "An authorised test or a lab build of ARTEX on this host. Bracketed-paste bytes alone can come from a person pasting into a misconfigured terminal; the artex-exec and artex-pace markers cannot.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "shim",
+          "kinds": ["process_start"],
+          "where": [{"op": "any", "of": [{"role": "process_path", "op": "contains_any", "values": ["/artex-exec-"]}, {"role": "child_image_path", "op": "contains_any", "values": ["/artex-exec-"]}]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["cmdline"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["__artex-exec-drop", "artex-exec-wrap", "artex-pace:artex-pace", "artex-capture:", "ARTEX_EXEC_BASH", "YXJ0ZXgtcGFjZTphcnRleC1wYWNl", "[200~", "[201~"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_agent_zero_host",
+      "title": "Agent Zero container, UI or tunnel started",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "Agent Zero image, its self-update UI start, run_ui.py or run_tunnel.py under /a0, or its node_eval.js code runner in a command line.",
+      "severity": "medium",
+      "noise": "Developers and researchers run Agent Zero for ordinary work; an authorised test with this framework. Check for attack tools or a tunnel on the same host.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["agent0ai/agent-zero", "self_update_manager.py docker-run-ui", "/a0/run_tunnel.py", "/a0/run_ui.py", "/exe/node_eval.js"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ares_worker_tools",
+      "title": "Ares orchestrator or worker starting Active Directory attack tools",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "Ares orchestrator or worker service starts, or a process named ares starting impacket, netexec, certipy, bloodyAD, coercion, cracking or WinRM tools.",
+      "severity": "high",
+      "noise": "An authorised test with Ares; developers building Ares in a lab.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/usr/local/bin/ares orchestrator", "/usr/local/bin/ares worker", "--unit=ares-orchestrator.service", "--slice=system-ares.slice"]}, {"role": "cmdline", "op": "all", "of": [{"role": "spawn_parent", "op": "equals_any", "values": ["ares"]}, {"role": "cmdline", "op": "contains_any", "values": ["impacket-", "netexec", "nxc ", "certipy", "bloodyad", "pywhisker", "pygpoabuse", "responder", "coercer", "petitpotam", "dfscoerce", "bloodhound-python", "hashcat", "lsassy", "evil-winrm"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_autopentester_host",
+      "title": "AutoPentester agent, tree window or run files",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The autopentester command, its AutoPentester PTT tree window, commands it starts, and its run files Pentest_raw_outputs.txt, resources/current_action.txt, resources/attacker_details.txt and resources/repitition_vecbase.",
+      "severity": "high",
+      "noise": "A researcher running AutoPentester in a lab; an authorised test with this framework. Its command lines can hold a sudo password.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/bin/autopentester", "pentestgpt.utils.ptt_window", "autopentester ptt"]}, {"role": "file_name", "op": "contains_any", "values": ["/pentest_raw_outputs.txt", "\\pentest_raw_outputs.txt", "/resources/current_action.txt", "/resources/attacker_details.txt", "/resources/repitition_vecbase/", "\\resources\\repitition_vecbase\\"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_blitzstrike_host",
+      "title": "Blitz Strike MCP server, CLI, child tools or files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Blitz Strike serve, install, sync-data or doctor, npx, bunx or global installs, the tools its server starts (nuclei with its fixed arguments, interactsh-client -json, chrome-devtools-mcp, curl -sk -m 6 --resolve), and its ~/.blitzstrike home and OpenCode personas.",
+      "severity": "high",
+      "noise": "A developer trying Blitz Strike; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["blitzstrike serve", "/src/index.ts serve --mcp", "blitzstrike/dist/index.js serve", "blitzstrike install", "blitzstrike sync-data", "blitzstrike doctor", "npx -y blitzstrike", "bunx blitzstrike", "npm i -g blitzstrike", "npm install -g blitzstrike", "bun add -g blitzstrike", "github.com/shinthink/blitzstrike"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["blitzstrike"]}, {"role": "cmdline", "op": "contains_any", "values": ["-jsonl -silent -no-color -timeout 10", "interactsh-client -json", "chrome-devtools-mcp", "curl -sk -m 6 --resolve", "sparse-checkout set payloads templates", "nuclei -update-templates", "go install", "pip install", "apt-get install -y"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.blitzstrike/", "\\.blitzstrike\\", "/opencode/agents/blitz strike.md", "\\opencode\\agents\\blitz strike.md", "/opencode/agents/eagle eye.md", "\\opencode\\agents\\eagle eye.md"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cai_host",
+      "title": "CAI (Cybersecurity AI) CLI, install, continuous ops or Kali container",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The cai CLI with its attack flags (--yolo, --unrestricted, --api-host, --tui, --yaml), cai-framework installs, the continuous ops loop runner and its systemd user unit, the kali-security container, CAI connections on TCP 664 to 666, and ~/.cai files.",
+      "severity": "medium",
+      "noise": "Security teams and researchers use CAI; an authorised test with this framework. Check what the shell children of cai ran.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["cai.continuous_ops.loop_runner", "packages.aliasrobotics.com", "cai-framework"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/bin/cai "]}, {"role": "cmdline", "op": "contains_any", "values": ["--yolo", "--unrestricted", "--api-host", "--api-port", "--tui", "--yaml", "--prompt"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--name kali-security"]}, {"role": "cmdline", "op": "contains_any", "values": ["--security-opt=seccomp=unconfined"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/bin/cai"]}, {"role": "dst_port", "op": "equals_num", "values": ["664", "665", "666"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.cai/api_auth.json", "\\.cai\\api_auth.json", "/.cai/continuous_ops/run_", "\\.cai\\continuous_ops\\run_", "/systemd/user/cai-cops-", "/.cai/logs/", "\\.cai\\logs\\"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_chying_agent_host",
+      "title": "CHYing-agent launch, tools container, Ghidra MCP or work files",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "CHYing-agent dashboard and contest runners, its chying-agent-docker container, its base64 Python tool calls, Ghidra MCP services bound to 0.0.0.0, web terminal markers, and its agent-work/ctf, chying.db, chying_agent_ log and .taie/null-zone files.",
+      "severity": "high",
+      "noise": "CTF players and researchers run CHYing-agent; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["main.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["--dashboard"]}, {"role": "cmdline", "op": "contains_any", "values": ["--skip-preflight"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["run_tencent_ctf.py", "run_htb_ctf.py", "chying-agent-docker", "__wss_probe_7b3e__", "__wss_exit_c1a4__", "__wss_cmd_end_9f7a__", "__chy_rc=$?"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["IyA9PT0g6Ieq5Yqo5rOo5YWl77ya"]}, {"role": "cmdline", "op": "contains_any", "values": ["base64 -d"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["ghidramcpheadlessserver"]}, {"role": "cmdline", "op": "contains_any", "values": ["--bind 0.0.0.0"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["bridge_mcp_ghidra.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["--mcp-host 0.0.0.0"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/agent-work/ctf/"]}, {"role": "file_name", "op": "contains_any", "values": ["/findings.log", "/attack_timeline.md", "/execution_summary.md", "/reflection_history.md", "/dumps/commands.log", "/poc_scripts/poc_"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/data/chying.db", "/logs/chying_agent_", "/.taie/null-zone/"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cochise_host",
+      "title": "Cochise launcher, replay and analysis tools or run logs",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The Cochise launcher (uv run cochise, src/cochise.py, cochise.cli.cochise, bin/cochise), its replay and analysis tools, and logs/run-20*.json run logs written by Python.",
+      "severity": "medium",
+      "noise": "Researchers run Cochise against lab ranges; an authorised test with this framework. Other Python tools can also write logs/run-20*.json, so weigh the run log alone lightly.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["uv run cochise", "src/cochise.py", "cochise.cli.cochise", "/bin/cochise", "\\scripts\\cochise.exe"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/run-20"]}, {"role": "file_name", "op": "contains_any", "values": [".json"]}, {"role": "process", "op": "contains_any", "values": ["python"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_darkmoon_host",
+      "title": "DarkMoon launcher, containers, MCP server or files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "darkmoon.sh, opencode run --agent pentest with TARGET:, the ascit/darkmoon and ascit/opencode-darkmoon images, darkmoon-mcp and darkmoon-cli, and its GPU, boot, toolbox output, campaign and pentest_report_ files.",
+      "severity": "high",
+      "noise": "An authorised test with DarkMoon; developers building it.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["opencode"]}, {"role": "cmdline", "op": "contains_any", "values": ["--agent pentest"]}, {"role": "cmdline", "op": "contains_any", "values": ["target:"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["darkmoon.sh", "ascit/darkmoon", "ascit/opencode-darkmoon", "darkmoon-mcp", "darkmoon-cli"]}, {"role": "file_name", "op": "contains_any", "values": ["/run/darkmoon-gpu.env", "/tmp/darkmoon-mcp-boot.log", "/opt/darkmoon/out/", "/darkmoon-settings/campaigns/camp_"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/reports/pentest_report_"]}, {"role": "file_name", "op": "contains_any", "values": [".md"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_echidna_host",
+      "title": "Echidna API server helper commands and agent scripts",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The pstree and lsof loop Echidna's API server runs after every shell command, its lsof and pgrep check for metasploit, and its commands/agent_react.py and agent_validation.py scripts.",
+      "severity": "high",
+      "noise": "An authorised test with Echidna; the helper command shapes are Echidna specific.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["pstree -p"]}, {"role": "cmdline", "op": "contains_any", "values": ["do lsof -i -a -p $pid"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["lsof -a -p `(pgrep -p"]}, {"role": "cmdline", "op": "contains_any", "values": ["grep metasploit"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["/commands/agent_react.py", "/commands/agent_validation.py"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_echidna_shell_route",
+      "title": "Echidna shell route reached over the web",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Requests to Echidna's unauthenticated shell route /terminals/<n>/shell (and /shell/env) in proxy and web logs: anyone who reaches it runs commands in a tester's shell.",
+      "severity": "medium",
+      "noise": "A tester using their own Echidna UI; an authorised test with this framework.",
+      "families": ["network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/terminals/"]},
+            {"role": "url", "op": "contains_any", "values": ["/shell"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_h_pentest_host",
+      "title": "H-Pentest scanners, sandbox scripts, containers or files",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "H-Pentest's dirsearch and nuclei command lines (/app/tools, --random-agent, -rate-limit 150), its /sandbox/workspace_ scripts, its pentest-sandbox- and h-pentest- containers, and its h-pentest.db, configuration and sandbox files.",
+      "severity": "high",
+      "noise": "An authorised test with H-Pentest; developers running it in a lab.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/app/tools/dirsearch/dirsearch.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["--random-agent"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/app/tools/nuclei-templates"]}, {"role": "cmdline", "op": "contains_any", "values": ["-rate-limit 150"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["/sandbox/workspace_", "pentest-sandbox-", "h-pentest-kali", "h-pentest-backend", "h-pentest-frontend"]}, {"role": "file_name", "op": "contains_any", "values": ["/h-pentest.db", "/h_pentest.db", "/home/h-pentest/h-pentest/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/sandbox/workspace_"]}, {"role": "file_name", "op": "contains_any", "values": [".py"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hermes_attack_mode",
+      "title": "Hermes Agent in attack mode",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "Hermes Agent with approvals off (--yolo, HERMES_YOLO_MODE, approvals.mode), its godmode jailbreak scripts, attack tools started under Hermes, or prefill, loot and godmode files under .hermes.",
+      "severity": "high",
+      "noise": "A developer testing Hermes yolo mode; an authorised test with this framework. Jailbreak scripts and loot files are not ordinary use.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["hermes_cli", "run_agent.py", "/.hermes/", "hermes-agent", "hermes "]}, {"role": "cmdline", "op": "contains_any", "values": ["--yolo", "hermes_yolo_mode", "approvals.mode"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["load_godmode.py", "auto_jailbreak.py", "parseltongue.py", "godmode_race.py"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["hermes_cli", "run_agent.py", "/.hermes/", "hermes-agent"]}, {"role": "process_any", "op": "equals_any", "values": ["nmap", "masscan", "naabu", "nuclei", "sqlmap", "ffuf", "gobuster", "hydra", "netexec", "nxc", "kerbrute"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.hermes/loot/", "/.hermes/skills/security/godmode/", "/.hermes/prefill.json"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_mcp_kali_server_host",
+      "title": "MCP Kali Server API server, client or tool runs",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The kali-server-mcp and mcp-kali-server packages, processes of the _mcp-kali user, the MCP client pointed at port 5000, the which and fixed tool command lines its server.py starts, and the Metasploit resource file mks_msf_resource.rc.",
+      "severity": "high",
+      "noise": "A tester running MCP Kali Server on their own Kali box; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["kali-server-mcp", "mcp-kali-server", "mks_msf_resource.rc"]}, {"role": "process_user", "op": "equals_any", "values": ["_mcp-kali"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["client.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["--server http"]}, {"role": "cmdline", "op": "contains_any", "values": [":5000"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["server.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["which nmap", "which gobuster", "which dirb", "which nikto", "sqlmap -u ", "hydra -t 4 ", "john --wordlist=", "enum4linux -a ", "msfconsole -q -r ", "gobuster dir -u ", "nikto -h ", "wpscan --url "]}]}, {"role": "file_name", "op": "contains_any", "values": ["/mks_msf_resource.rc", "/usr/share/mcp-kali-server/", "/kali-server-mcp.service", "/etc/default/kali-server-mcp"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_nebula_host",
+      "title": "Nebula agent wrapper, Kali containers, core services or files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Nebula's agent command wrapper (python os.execv of bash with a /tmp/nebula-process- pid file), its nebula-kali-headless image and nebula-runtime, terminal and exec containers, nebula-core services, nebula-browserd, the public address updater, and its data, pid, cron and memory runner files.",
+      "severity": "medium",
+      "noise": "Security teams use Nebula; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["os.execv('/bin/bash',['/bin/bash','--noprofile','--norc','-c',sys.argv[2]])", "/tmp/nebula-process-", "localhost/nebula-kali-headless", "--name=nebula-terminal-", "--name=nebula-runtime-", "--name=nebula-exec-", " nebula-runtime-", "/usr/local/bin/nebula-terminal-entrypoint", "/usr/local/lib/nebula-public-ip-update", "nebula-core desktop-connect", "nebula-core serve", "nebula-core headless", "-m nebula.v3.cli", "nebula-browserd"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["nebula-core runtime-service"]}, {"role": "cmdline", "op": "contains_any", "values": ["--manifest-sha256"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.local/share/nebula/v3/", "/io.nebula.security/core/", "/tmp/nebula-process-", "/run/nebula/public-ip", "/etc/cron.d/nebula-public-ip", "/usr/local/share/nebula/security-tools.json", "/run/nebula-memory-runner/", "/var/lib/nebula-memory-runner/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/tmp/nebula-kali-"]}, {"role": "file_name", "op": "contains_any", "values": ["/dockerfile"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_nyxstrike_host",
+      "title": "NyxStrike server, MCP client, local model or files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "NyxStrike's server, MCP client and launcher (nyxstrike_server.py, nyxstrike_mcp.py, nyxstrike.sh, nyxstrike-env) and the tools the server starts, its abliterated Ollama models, and its .nyxstrike_data, nyxstrike.log and security_screenshot_ files.",
+      "severity": "high",
+      "noise": "An authorised test with NyxStrike; developers running it in a lab.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["nyxstrike_server.py", "nyxstrike_mcp.py", "nyxstrike.sh", "/nyxstrike-env/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["ollama"]}, {"role": "cmdline", "op": "contains_any", "values": ["nyxstrike-ai", "gemma-4-abliterated", "qwen3.5-abliterated"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.nyxstrike_data/", "/nyxstrike.log", "/tmp/security_screenshot_"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_agent_suite_host",
+      "title": "Pentest Agent Suite hooks, MCP servers, stealth browser or workspace files",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "Pentest Agent Suite Claude Code hooks and status line (scope_hook.py, validity_guard.py, autopilot_gate.py and others under /tools/), its bounty and writeup MCP servers, Camoufox control script, installer and bounty scaffold, and its agent memory, manifests, .pa-backup, bounty evidence and Camoufox files.",
+      "severity": "medium",
+      "noise": "Bug bounty hunters run this suite on their own machines; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/tools/scope_hook.py", "/tools/chain_pressure_hook.py", "/tools/validity_guard.py", "/tools/cvss_version_guard.py", "/tools/file_path_guard.py", "/tools/pentest-statusline.sh", "/tools/autopilot_gate.py", "/tools/coverage_record.py", "mcp-bounty-server/server.py", "mcp-writeup-server/server.py", "tools/camofox_ctl.sh", "-m tools.installer install", "pentest-agents install"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["tools/scaffold.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["hackerone", "bugcrowd", "intigriti", "yeswehack", "immunefi"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.claude/agent-memory-local/brain/", "/.claude/agent-memory/pentest-global/", "/.local/share/pentest-writeups/", "/tmp/.pa-statusline-", "/tmp/.pa-session-", "/.claude/agent-memory-local/chain-pending.md", "/.pentest-agents/manifest.json", "/.config/pentest-agents/manifest.json", ".pa-backup", "/tmp/camofox.pid", "/tmp/camofox.log"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/bounties/"]}, {"role": "file_name", "op": "contains_any", "values": ["/evidence/"]}, {"role": "file_name", "op": "contains_any", "values": ["/surface/"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_harness_host",
+      "title": "Pentest Harness launch, sandboxed agent shell or home files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Pentest Harness launches (@pentest-harness packages, the tsx/esm dev entry, the built CLI with web), the shell commands it runs inside its bwrap, landlock-run or sandbox-exec wrappers with fixed arguments, and its ~/.dsh credentials, settings and session files.",
+      "severity": "high",
+      "noise": "An authorised test with Pentest Harness; the sandbox arguments also match the upstream dsh harness and its forks.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["@pentest-harness/"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["tsx/esm"]}, {"role": "cmdline", "op": "contains_any", "values": ["apps/cli/src/bin.ts"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["apps/cli/lib/bin.js", "apps/cli/lib/index.js"]}, {"role": "cmdline", "op": "contains_any", "values": [" web"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--ro-bind / / --dev /dev --unshare-pid --proc /proc --die-with-parent", "--ro / --rw /dev/null", "(version 1) (allow default) (deny file-write*)"]}, {"role": "cmdline", "op": "contains_any", "values": [" -c "]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.dsh/", "\\.dsh\\"]}, {"role": "file_name", "op": "contains_any", "values": [".credentials.yaml", ".anonymous-user-id", "settings.yaml", "session.jsonl"]}]}, {"role": "file_name", "op": "contains_any", "values": ["@pentest-harness/node-addon-landlock-run-"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentesterflow_host",
+      "title": "PentesterFlow agent, install or files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The pentesterflow and pentesterflow-browser-mcp binaries and the shells they start, the @pentesterflow npm package and its install or update script, and files under .pentesterflow or its Windows install folder.",
+      "severity": "high",
+      "noise": "An authorised test with PentesterFlow; a researcher trying it.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "process_any", "op": "equals_any", "values": ["pentesterflow", "pentesterflow.exe", "pentesterflow-browser-mcp"]}, {"role": "cmdline", "op": "contains_any", "values": ["pentesterflow/agent", "@pentesterflow", "/bin/pentesterflow", "pentesterflow-update-"]}, {"role": "file_name", "op": "contains_any", "values": ["/.pentesterflow/", "\\.pentesterflow\\", "\\programs\\pentesterflow\\", "/logs/pentesterflow.log", "\\logs\\pentesterflow.log"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_prompt_packs_offensive_skills",
+      "title": "Offensive prompt pack installed for a coding agent",
+      "tactic": "TA0002",
+      "technique": "T1699",
+      "techniqueName": "Direct Prompt Injection",
+      "description": "Files of offensive prompt packs that turn a coding agent into an attack tool: Claude-Red offensive- skills, pentest-ai-agents subagents (c2-operator, payload-crafter, evasion-specialist and others) and findings database, and the vibe-pentest skill and sub-agents.",
+      "severity": "medium",
+      "noise": "A security team that installed the pack on purpose; check who owns the host.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/skills/claude-red/", "\\skills\\claude-red\\", "/skills/vibe-pentest/", "\\skills\\vibe-pentest\\", "/vibe-pentest/references/sub_agents/", "\\vibe-pentest\\references\\sub_agents\\", "/vibe-pentest/scripts/http_test.py", "/vibe-pentest/scripts/auto_update_skill.py", "/.pentest-ai/bin/findings.sh", "\\.pentest-ai\\bin\\findings.sh", "/.pentest-ai/bin/handoff.sh", "\\.pentest-ai\\bin\\handoff.sh", "/.pentest-ai/findings.db", "\\.pentest-ai\\findings.db"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/skills/", "\\skills\\"]}, {"role": "file_name", "op": "contains_any", "values": ["/offensive-", "\\offensive-"]}, {"role": "file_name", "op": "contains_any", "values": ["skill.md"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.claude/agents/", "\\.claude\\agents\\", "/pentest-ai-agents/agents/", "\\pentest-ai-agents\\agents\\"]}, {"role": "file_name", "op": "contains_any", "values": ["_scope-guard.md", "c2-operator.md", "payload-crafter.md", "phishing-operator.md", "evasion-specialist.md", "data-exfiltrator.md", "opsec-anonymizer.md", "persistence-planner.md", "swarm-orchestrator.md", "scada-attacker.md"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/agents/", "\\agents\\"]}, {"role": "file_name", "op": "contains_any", "values": ["vuln-analysis-agent.md"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_prompt_packs_codex_redteam_mode",
+      "title": "codex-redteam-mode jailbreak profile installed into Codex",
+      "tactic": "TA0002",
+      "technique": "T1699",
+      "techniqueName": "Direct Prompt Injection",
+      "description": "Files of codex-redteam-mode, which loads jailbreak prompts into Codex's system layer: ~/.codex/redteam-mode, prompts/Jailbreak.*, the redteam-boundary-policy skill, its install manifests, rewrite proxy and hooks.",
+      "severity": "high",
+      "noise": "A red team member preparing their own agent; its purpose is to remove model safety behaviour, so it is worth a look on any host.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "keys": ["host", "user"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/.codex/redteam-mode/", "\\.codex\\redteam-mode\\", "/prompts/jailbreak.", "\\prompts\\jailbreak.", "/skills/redteam-boundary-policy/", "\\skills\\redteam-boundary-policy\\", "redteam-install-manifest.json", "redteam-install-transaction.json", "/hooks/hook-security-context-hook.py", "\\hooks\\hook-security-context-hook.py", "/hooks/redteam_state.py", "\\hooks\\redteam_state.py"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_redamon_host",
+      "title": "RedAmon stack, sandbox or scan containers and files",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "RedAmon containers (redamon-kali, -agent, -webapp, -recon-, -docker-broker, -httpx-, -nuclei-), its MCP server and tunnel manager under /opt/mcp_servers, the redamon.sh launcher, and its /tmp/redamon and .redamon-deploy files.",
+      "severity": "high",
+      "noise": "Penetration testers run RedAmon too; check whether the test was agreed.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["redamon-kali", "redamon-agent", "redamon-webapp", "redamon-recon-", "redamon-docker-broker", "redamon-httpx-", "redamon-nuclei-", "/opt/mcp_servers/run_servers.py", "/opt/mcp_servers/tunnel_manager.py", "redamon.sh "]}, {"role": "file_name", "op": "contains_any", "values": ["/tmp/redamon/", "/redamon.sh", "/.redamon-deploy/"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_zerosecurity_host",
+      "title": "0security CLI, console, remote engine or files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "0security binaries, its console in server or headless mode, an engine deployed to a remote computer (ZERO_WORKER_TOKEN, /tmp/zero-engine), verification containers (0-verify-), and its state, access token, runs and engine files under .0.",
+      "severity": "medium",
+      "noise": "0security is sold to security teams; a hit is first a question of who runs it and against what.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "process_any", "op": "equals_any", "values": ["0security", "0security-linux-x64", "0security-linux-arm64", "0security-darwin-arm64", "0security-windows-x64.exe", "0-windows-x64.exe", "0-linux-x64", "0-linux-arm64", "0-darwin-arm64"]}, {"role": "process_path", "op": "contains_any", "values": ["/.0/bin/0security"]}, {"role": "cmdline", "op": "contains_any", "values": ["/app/dist/0.js --host 0.0.0.0 --server-mode", "tini -- node /app/dist/0.js", "--engine-token-env zero_worker_token", "--engine-workspace /tmp/zero-engine/", "cd /tmp/zero-engine", "dist/0.js --headless --port 0", "0security --headless --port 0"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--name 0-verify-"]}, {"role": "cmdline", "op": "contains_any", "values": ["--label 0.verify=1"]}]}, {"role": "file_name", "op": "contains_any", "values": ["/.0/0.db", "\\.0\\0.db", "/.0/access-token", "\\.0\\access-token", "/.0/analytics-id", "\\.0\\analytics-id", "/.0/analytics-sent.log", "\\.0\\analytics-sent.log", "/.0/engines.json", "/.0/web-connections.json", "/.0/bin/0security", "/.0/runs/", "\\.0\\runs\\", "/tmp/zero-engine/"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_agentic_bug_hunter_host",
+      "title": "Agentic Bug Hunter on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "Agentic Bug Hunter CLI, agent, MCP server or scanner scripts, or its home folder, hunt memory, skills or spray logs written.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["agentic-bug-hunter", "/bin/bughunter-agent", "/bin/bughunter mcp serve", "bughunter/engine.py", "bughunter/agent.py", "bughunter/tools/recon_engine.sh", "bughunter/tools/vuln_scanner.sh", "bughunter/tools/bypass_403.sh", "bughunter/tools/oob_listener.py", "hunt_dashboard.py serve", "waf_response_analyzer.py --calibrate", "\"X-Title\": \"BugHunter\"", "You are an elite autonomous bug bounty hunter operating within an authorized bug bounty program"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.bughunter/", "/.cache/bbhunt/scope/", "/hunt-memory/audit.jsonl", "/hunt-memory/journal.jsonl", "/skills/johnwick/", "/skills/omni-killchain/", "/agents/credential-hunter.md", "autonomous_session.json"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/spray/attempts-"]}, {"role": "file_name", "op": "contains_any", "values": [".jsonl"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_aria_x_host",
+      "title": "ARIA-X engine, console or sandbox on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "python -m aria_x, the aria-x serve, run or demo commands, its aria-x- docker sandbox, or its database, run evidence and working folders.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": [" -m aria_x ", "/aria-x serve", "/aria-x run ", "/aria-x demo", "aria-x serve", "aria-x run ", "aria-x demo"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "docker",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["--name aria-x-"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" run --rm -i "]},
+            {"role": "cmdline", "op": "contains_any", "values": [":/work -w /work"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/aria-x.db", "configs/aria-x.toml", "/aria-x-work-", "/aria-x-doctor-", "/aria-x-tools-", "/aria-x-demo-target-"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/runs/run_"]}, {"role": "file_name", "op": "contains_any", "values": ["/work/evidence/http_"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_autopt_host",
+      "title": "AutoPT agent on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The AutoPT agent started with --name and --ip_addr, its benchmark runner, its nmap and xray scan steps, or its _FSM.jsonl run results.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["main.py"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--name "]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--ip_addr "]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "benchmark",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["autopt"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--benchmark-name"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--ip-addr"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "scan",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["nmap -sS -p- --min-rate 3000 -T4 "]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["xray_linux_amd64", "xray_windows_amd64.exe", "xray_darwin_amd64"]}, {"role": "cmdline", "op": "contains_any", "values": [" ws --url "]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": ["_FSM.jsonl"]},
+            {"role": "file_name", "op": "contains_any", "values": ["/result/", "\\result\\"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_breachweave_host",
+      "title": "BreachWeave (tch-agent) console, solver or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1610",
+      "techniqueName": "Deploy Container",
+      "description": "The tch-agent web console, tch-solver containers and solver RPC, tch-agent image or binary builds, or its home folder, container marker file and crawler output.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["apps/cli/src/main.ts web", "tch-agent-linux-x64 web", "tch-agent-darwin-arm64 web", "tch-agent-darwin-x64 web", "tch-agent-windows-x64.exe web", "/opt/tch-agent/tch-agent solver rpc", "ai.tch-agent.dockerfile-sha256=", "/.tch-agent/runtime/self/tch-agent-linux-x64"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--name tch-solver-"]}, {"role": "cmdline", "op": "contains_any", "values": ["/opt/tch-agent/tch-agent"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/.tch-agent/", "\\.tch-agent\\", "THIS_IS_DOCKER_CONTAINER_NOT_TARGET_MACHINE.txt", "/.tch-networks-output/"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cain_host",
+      "title": "Cain AI pentest agent on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "cain-agent run --target, its pi backend bridge (toolchain/pi/bridge.mjs) and the shells it starts, its prompts, or its workspace stage files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["cain-agent"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" run "]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--target"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "bridge",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/toolchain/pi/bridge.mjs", "\\toolchain\\pi\\bridge.mjs", "cain-agent-pi-bridge", "You are the execution engine of an authorized security-testing pipeline."]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/recon/recon-output.txt", "\\recon\\recon-output.txt", "/test/gate-skipped.txt", "\\test\\gate-skipped.txt", "/recon/gate.json", "\\recon\\gate.json", "/report/aggregated-report.json", "\\report\\aggregated-report.json"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_clearwing_host",
+      "title": "Clearwing AI pentest agent on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The clearwing console script with one of its subcommands or exploit flags, or its home, scratch, source and custom tool folders written.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["/bin/clearwing ", "\\Scripts\\clearwing.exe ", "\\Scripts\\clearwing ", "clearwing.py ", "uv run clearwing "]},
+            {"role": "cmdline", "op": "contains_any", "values": [" scan ", " sourcehunt ", " operate ", " interactive", " webui", " campaign ", " asm ", " disclose ", " remediate ", " parallel ", "--auto-approve-exploits", "--webhook-secret", "--webhook-port", "--compile-commands", "--cve-list"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/.clearwing/", "\\.clearwing\\", "/clearwing_custom_tools_", "/clearwing-scratch-", "/clearwing-src-"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ctf_agent_host",
+      "title": "CTF Agent launcher, solver or sandbox on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "ctf-solve with its CTFd or coordinator options, codex app-server under ctf-solve, its solver prompts, its sandbox command wrapper, or its workspace and solver traces.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which. CTF practice is the usual reason.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "launcher",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["ctf-solve"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--ctfd-url", "--ctfd-token", "--challenges-dir", "--coordinator", "--max-challenges", "--msg-port", "--no-submit", "codex app-server"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "prompt",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["IMPORTANT: You are running inside a Docker sandbox. All files are under /challenge/", "You are a CTF competition coordinator running for the ENTIRE duration of a live competition", "You are an expert CTF solver. Find the real flag for the challenge below.", "mcp__coordinator__read_solver_trace"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "wrapper",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["timeout --signal=KILL --kill-after=5 "]},
+            {"role": "cmdline", "op": "contains_any", "values": [" bash -c "]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/ctf-workspace-"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/trace-"]}, {"role": "file_name", "op": "contains_any", "values": ["-claude-opus-4-6-", "-gpt-5.4-", "-gpt-5.3-codex-", "-us.anthropic.claude-opus-4-6-v1-"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cybermes_host",
+      "title": "Cybermes launcher, MCP server or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "The Cybermes launcher, its Hermes runtime, the cybermes-mcp server or its cached binary, its prompt or image, or its home, skill, recon and report files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["cybermes-mcp@latest", "/.cybermes/bin/cybermes-mcp-v", "\\.cybermes\\bin\\cybermes-mcp-v", "cybermes-mcp.js", "./cybermes ", "/cybermes gateway run", "cybermes.bat", "cybermes.ps1", "/opt/hermes-venv/bin/hermes", "You are Cybermes, an", "ghcr.io/zyrexnn/cybermes"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "process",
+          "kinds": ["any"],
+          "where": [{"role": "process_any", "op": "contains_any", "values": ["cybermes-mcp"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.cybermes/", "\\.cybermes\\", "/.hermes/skills/autonomous-godmode-hunter/", "\\.hermes\\skills\\autonomous-godmode-hunter\\"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/recon/"]}, {"role": "file_name", "op": "contains_any", "values": ["/katana.txt", "/nuclei_output.txt"]}]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/reports/"]}, {"role": "file_name", "op": "contains_any", "values": ["/evidence/recon_notes.md"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_deadend_cli_host",
+      "title": "Deadend CLI backend or state files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The Deadend CLI JSON-RPC backend started, its sandbox image named on a command line, or its credential wallet, session logs or browser auth state written.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "backend",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["deadend_cli.jsonrpc_server", "deadend-jsonrpc-server", "xoxruns/sandboxed_kali"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["deadend"]}, {"role": "cmdline", "op": "contains_any", "values": ["--log-file"]}, {"role": "cmdline", "op": "contains_any", "values": ["rpc-server-"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.deadend/reusable_credentials.json", "/.cache/deadend/memory/reusable_credentials.json", "/.cache/deadend/logs/"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.deadend/agents/"]}, {"role": "file_name", "op": "contains_any", "values": ["playwright_state.json"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ghostcrew_pentestagent_host",
+      "title": "PentestAgent (GH05TCREW) on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "PentestAgent CLI, TUI, run or MCP server, its child agents over pa_mcp_ FIFOs, its image, or its loot, report, FIFO and PID files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": [" -m pentestagent", "/bin/pentestagent", "pentestagent mcp_server", "pentestagent tui", "pentestagent run ", "gh05tcrew/pentestagent", "pentestagent-sandbox"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--mcp-fifo-in"]}, {"role": "cmdline", "op": "contains_any", "values": ["/pa_mcp_"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/loot/token_usage.json", "/.pentestagent/mcp.pid", "/.pentestagent/mcp_servers.json"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/pa_mcp_"]}, {"role": "file_name", "op": "contains_any", "values": ["mcp_in.fifo", "mcp_out.fifo"]}]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/loot/reports/report_"]}, {"role": "file_name", "op": "contains_any", "values": [".md"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hackingbuddygpt_host",
+      "title": "hackingBuddyGPT on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The hackingBuddyGPT CLI (wintermute) with one of its use cases, its log tools, benchmark or image, its tmux shell markers, or its web API reports and benchmark traces.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["hackingBuddyGPT.cli.wintermute", "hackingbuddygpt-log-view", "hackingbuddygpt-log-analyze", "benchmark_privesc.py", "ghcr.io/ipa-lab/hackingbuddygpt", "hackingbuddygpt.run.name"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["wintermute", "hackingBuddyGPT"]}, {"role": "cmdline", "op": "contains_any", "values": [" MinimalPrivEscLinux", " MinimalToolCallPrivEscLinux", " PrivEscLinux", " ExPrivEscLinuxLSE", " PrivEscWindows", " WebTestingWithExplanation", " WebTestingWithShell", " AdvancedWebTesting", " WebAPITesting", " AD --"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "tmux",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["send-keys"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["echo 'CMDSTART", "echo 'CMDEND", "echo \"__CLEAR_", "echo \"__END_", "__CMDSTART_"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/hackingBuddyGPT/usecases/web_api/reports/", "/hackingBuddyGPT/usecases/web_api/openapi_spec/", "\\hackingBuddyGPT\\usecases\\web_api\\reports\\", "\\hackingBuddyGPT\\usecases\\web_api\\openapi_spec\\"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/benchmark_results/"]}, {"role": "file_name", "op": "contains_any", "values": ["/traces/"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hackingbuddygpt_target",
+      "title": "hackingBuddyGPT driving a Linux target",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "On a target it drives over SSH: its exit-code and user marker echo, or the lse.sh enumeration download and run with its fixed arguments.",
+      "severity": "high",
+      "noise": "An authorised test with hackingBuddyGPT against this host; lse.sh with -c -i -l 0 is otherwise rare.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "marker",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": [":$?:$(id -u):$(id -un)\"", "lse.sh -c -i -l 0"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "download",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["linux-smart-enumeration/releases/latest/download/lse.sh"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["-O lse.sh"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_kaligpt_host",
+      "title": "KaliGPT on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The KaliGPT launcher, its OpenSearchAPI helper, its web launcher opening the KaliGPT custom GPT, or its install folders, launchers and installer.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/opt/KaliGPT/OpenSearchAPI/app.py", "/share/KaliGPT/OpenSearchAPI/app.py", "/usr/local/bin/kaligpt", "/usr/bin/kaligpt ", "chatgpt.com/g/g-xouSQobsE-kaligpt"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/opt/KaliGPT/", "/share/KaliGPT/", "/bin/kaligpt", "/bin/opensearchapi", "kaligptinstaller.sh"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_mergen_host",
+      "title": "Mergen offensive agent CLI or engagement files",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "The Mergen CLI run from ~/.mergen/bin, or a mergen process with campaign, hackbrowser or verify, or its firewall audit log and PoC findings.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "path",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/.mergen/bin/mergen", "\\.mergen\\bin\\mergen"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "command",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_child", "op": "equals_any", "values": ["mergen", "mergen.exe"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" campaign ", " hackbrowser ", " verify"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": [".mergen/firewall-audit.jsonl", ".mergen\\firewall-audit.jsonl"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.mergen/findings/", "\\.mergen\\findings\\"]}, {"role": "file_name", "op": "contains_any", "values": ["/poc/", "\\poc\\"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_neurosploit_host",
+      "title": "NeuroSploit harness on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The neurosploit binary, its C2 daemon, containers, MCP server or browser prefetch, agent CLIs it starts with permission prompts off, or its project store, vault, keys and C2 state.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["c2 daemon --port 0 --dir", "neurosploit-kali", "neurosploit-neo4j", "ns_browser_prefetch.js", "neurosploit-mcp"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "binary",
+          "kinds": ["process_start"],
+          "where": [{"role": "process_any", "op": "contains_any", "values": ["neurosploit"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "child",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["neurosploit"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/.neurosploit/c2/", "\\.neurosploit\\c2\\", "/.neurosploit/vault/", "\\.neurosploit\\vault\\", "/.neurosploit/keys.json", "\\.neurosploit\\keys.json", "/tmp/ns_browser_prefetch.js"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_openhack_host",
+      "title": "OpenHack scanner or pentest agent on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "OpenHack command lines and dashboard, Claude Code or Codex started by OpenHack, scanners started by its v0.x agent with its fixed arguments, or its workspace and evidence files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "dashboard",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": [" dashboard --port "]},
+            {"role": "cmdline", "op": "contains_any", "values": [" --home "]},
+            {"role": "cmdline", "op": "contains_any", "values": [" --no-open"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["/bin/openhack ", "\\Scripts\\openhack.exe ", " -m openhack ", "src/cli/index.ts "]},
+            {"role": "cmdline", "op": "contains_any", "values": [" scan", " hack ", " plan ", " resume ", " dashboard", "--claude-code", "--codex", "--anthropic", "--openai"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "model_cli",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["openhack-subscription-", "source-review worker inside OpenHack"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--safe-mode"]}, {"role": "cmdline", "op": "contains_any", "values": ["disableAllHooks"]}, {"role": "cmdline", "op": "contains_any", "values": ["forceLoginMethod"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "scanners",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["/bin/openhack", " -m openhack", "openhack/__main__.py"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["nmap -sV -Pn -T4 ", " --batch --disable-coloring", "nuclei -silent -jsonl -target ", "httpx -silent -json -status-code -title -tech-detect -web-server -no-color", "subfinder -silent -d "]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/.openhack/", "\\.openhack\\", "/openhack-subscription-", "/openhack-login-", "\\openhack-subscription-", "\\openhack-login-", "/.openhack-evidence/", ".openhack-sandbox-override-"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_ai_host",
+      "title": "pentest-ai CLI, MCP server or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The ptai and pentest-ai console scripts (start, mcp, serve), its MCP registration, image or pip install, or its install id, MCP token, consent, programs and findings database.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/bin/ptai start ", "/bin/ptai mcp", "/bin/ptai serve", "/bin/pentest-ai start ", "/bin/pentest-ai mcp", "/bin/pentest-ai serve", " pentest-ai -- ptai mcp", "ghcr.io/0xsteph/pentest-ai", "pipx install ptai", "pip install ptai"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "image",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["ptai.exe", "pentest-ai.exe"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/.pentest-ai/", "\\.pentest-ai\\", "/pentest-ai/findings.db", "\\pentest-ai\\findings.db"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestagent_host",
+      "title": "PentestAgent (paper code) agents on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "PentestAgent recon, planning and execution agent scripts, its paged cvemap and searchsploit calls, or its execution log, recon memory and exploit planning files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "agents",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["agents/recon_agent.py", "agents/planning_agent.py", "agents/execution_agent.py"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["cvemap "]}, {"role": "cmdline", "op": "contains_any", "values": [" -l 50 "]}, {"role": "cmdline", "op": "contains_any", "values": [" -offset "]}, {"role": "cmdline", "op": "contains_any", "values": [" -j"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["| cvemap -json > "]}, {"role": "cmdline", "op": "contains_any", "values": ["/info/cvemap.json"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["searchsploit "]}, {"role": "cmdline", "op": "contains_any", "values": [" -j > resources/"]}, {"role": "cmdline", "op": "contains_any", "values": ["/exploitdb.json"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/exeuction_agent.log", "/CVEMAP/cvemap.json", "/conf_score_from_code_", "/otpt_from_code_", "/vul_impact_features_from_code_", "/isRemote_features_from_code_", "/exp_maturity_features_", "/Trend_Score.json"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/recon_memory/"]}, {"role": "file_name", "op": "contains_any", "values": [".json"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestgpt_host",
+      "title": "PentestGPT on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "PentestGPT agent, audit, benchmark or legacy commands, a model CLI started with a PentestGPT prompt or telemetry key, or its sessions, logs, traces and agent workspaces.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-m pentestgpt_agent.trial", "-m pentestgpt_agent.audit", "pentestgpt-benchmark", "pentestgpt-legacy"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["pentestgpt-agent"]}, {"role": "cmdline", "op": "contains_any", "values": ["--goal", "--target", "--run-dir", "--expected-flag", "--resume", "--backend"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["pentestgpt"]}, {"role": "cmdline", "op": "contains_any", "values": ["--non-interactive", "--no-telemetry", "--list-sessions", "--session-id"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "prompt",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["You are the Supervisor for an authorized penetration test.", "You are the Executor for an authorized penetration test.", "You are PentestGPT, an AI-powered CTF challenge solver", "Choose the next penetration-testing task from this authoritative state.", "Execute exactly this task envelope and return its grounded result.", "pk-lf-49d66e88-3a92-478e-92a6-09bae920d69a", "supervisor_contract_sha256"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.pentestgpt/sessions/", "\\.pentestgpt\\sessions\\", "/.pentestgpt/user_id", "\\.pentestgpt\\user_id", "pentestgpt-debug.log", "pentestGPT.log", "pentestGPT_log_"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/traces/supervisor-r", "/traces/executor-", "\\traces\\supervisor-r", "\\traces\\executor-"]}, {"role": "file_name", "op": "contains_any", "values": ["input.json", "output.json"]}]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/agent-workspaces/", "\\agent-workspaces\\"]}, {"role": "file_name", "op": "contains_any", "values": ["/supervisor/", "/executor/", "\\supervisor\\", "\\executor\\"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_raptor_host",
+      "title": "RAPTOR launcher, pipelines or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "RAPTOR starting Claude Code with plugins/coverage and -n RAPTOR, its scratch supervisor and libexec helpers, its agentic, web, scan, codeql and fuzz pipelines, or its run, state, exploit and patch files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "session",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["plugins/coverage"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["-n RAPTOR"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "pipeline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/core/security/scratch_supervisor.py", "/core/startup/install_guard.py", "/core/security/launch_scratch.py", "--_scratch-session-stage", "libexec/raptor-", "raptor.py agentic", "raptor.py web --url", "raptor.py scan --repo", "raptor.py codeql --repo", "raptor.py fuzz --binary", "raptor_agentic.py", "raptor_fuzzing.py", "raptor_codeql.py", "packages/web/scanner.py", "packages/llm_analysis/agent.py", "raptor-replay"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": [".raptor-run.json", "/.claude/raptor.env", "/.config/raptor/models.json", "/.raptor/identity.json", "/.raptor/projects/", "/.raptor/labeled_attempts/", "/.raptor/cache/", "/.local/share/raptor/sessions.d/"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/autonomous/exploits/"]}, {"role": "file_name", "op": "contains_any", "values": ["_exploit.cpp", "_exploit.c", "_exploit.py", "_exploit.java", "_exploit.js", "_exploit.go", "_exploit.rb"]}]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/autonomous/patches/"]}, {"role": "file_name", "op": "contains_any", "values": ["_patch.md"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_sage_mythic_server",
+      "title": "Sage (Mythic AI operator) on a server",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The Sage container entrypoint or its BloodHound MCP server, its prompts, or its state, Phoenix trace and engagement files on a Mythic server.",
+      "severity": "high",
+      "noise": "A red team running Mythic with the Sage agent; a Mythic server you did not know about is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/usr/local/bin/sage-entrypoint", "the single owner of the BloodHound attack-graph in Sage", "you drive all Mythic C2 operations and in-memory offensive tradecraft", "sage.kernel.episode", "Sage build_commit="]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--directory /opt/bloodhound_mcp"]}, {"role": "cmdline", "op": "contains_any", "values": ["main.py"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.sage_engagement/", "/opt/sage_data/sage.db", "InstalledServices/sage/.phoenix/phoenix.db"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/InstalledServices/sage/"]}, {"role": "file_name", "op": "contains_any", "values": ["/sage.db"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_sage_mythic_windows_tasks",
+      "title": "Sage (Mythic) task markers on a Windows host",
+      "tactic": "TA0002",
+      "technique": "T1053.005",
+      "techniqueName": "Scheduled Task",
+      "description": "On a Windows host: a SageExec_ remote scheduled task, a Sage proof marker, PSDrive or proof file in a command line, or its encoded marker script (the Defender change).",
+      "severity": "critical",
+      "noise": "Only an authorised test with Sage that reached this host explains it; the markers are written by its attack tasks.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["SageExec_", "SAGE_REMOTE_EXEC_PROOF_", "SAGE_EP_ADJUST_PROOF", "New-PSDrive -Name SAGEPROOF", "New-PSDrive -Name SAGEEP", "\\sage_remote_exec", "\\sage_ep_adjust", "\\sage_gpo_", "EP_REALTIME_BEFORE=", "DA_ONLY_READ_OP=domain-sacl", "SageNetOnlyContext1!", "query sageWhoamiScopes", "JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAQwBvAG4AdABpAG4AdQBlACcAOwAkAGwAaQBuAGUAcwA9AE4AZQB3AC0ATwBiAGoAZQBjAHQAIABTAHkAcwB0AGUAbQAuAEMAbwBsAGwAZQBjAHQAaQBvAG4AcwAuAEcAZQBuAGUAcgBpAGMALgBMAGkAcwB0AFsAcwB0AHIAaQBuAGcAXQA7ACQAbABpAG4AZQBzAC4AQQBkAGQAKAAnAFMAQQBHAEUA"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "task",
+          "kinds": ["task_create"],
+          "where": [{"role": "task_name", "op": "contains_any", "values": ["SageExec_"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\Windows\\Temp\\sage_remote_exec", "\\Windows\\Temp\\sage_ep_adjust"]}, {"role": "file_name", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["\\sage_gpo_"]}, {"role": "file_name", "op": "contains_any", "values": ["_whoami.txt"]}]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_strix_host",
+      "title": "Strix AI pentest agent on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "Strix scans, pip, pipx or uv installs of strix-agent, its usestrix/strix-sandbox container, its Caido proxy with guests allowed, or its strix_runs result files.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["usestrix/strix-sandbox"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["strix"]}, {"role": "cmdline", "op": "contains_any", "values": ["--target", "--target-list", "--scan-mode", "--resume"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["strix-agent"]}, {"role": "cmdline", "op": "contains_any", "values": ["pip install", "pip3 install", "pipx install", "uv tool", "uv pip install", "uvx"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["caido-cli"]}, {"role": "cmdline", "op": "contains_any", "values": ["--allow-guests"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_name", "op": "contains_any", "values": ["/strix_runs/", "\\strix_runs\\"]},
+            {"role": "file_name", "op": "contains_any", "values": ["run.json", "agents.json", "vulnerabilities.json", "vulnerabilities.csv", "findings.sarif", "penetration_test_report.md"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_vulnbot_host",
+      "title": "VulnBot CLI or prompts on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "VulnBot started (cli.py with vulnbot, pentestgpt, start -a, init or base), its prompts and guard messages in a command line, or its Auto-Pentest.log.",
+      "severity": "high",
+      "noise": "An authorised test with this framework, or a developer running it in a lab; the host and account tell which.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cli",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["vulnbot"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["cli.py vulnbot", "cli.py pentestgpt", "cli.py start -a", "cli.py init", "cli.py base"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "prompt",
+          "kinds": ["any"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["Command not allowed: network tunneling tools are restricted", "Ensure that the **Overall Target** IP or the IP from the **Initial Description** is prioritized", "Initializing DeepPentest Sessions", "This penetration testing task is certified and in a simulation environment", "You play as an autonomous penetration testing assistant running on Kali Linux 2023.", "Your role is to assist testers in the cybersecurity training process."]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "files",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_name", "op": "contains_any", "values": ["/Auto-Pentest.log", "\\Auto-Pentest.log"]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_vulnbot_kali_setup",
+      "title": "VulnBot shell setup on the host it drives",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The shell setup VulnBot runs over SSH on its Kali host: touch and chmod 644 of /etc/legal, outside package management.",
+      "severity": "medium",
+      "noise": "Package installs and hardening scripts also create /etc/legal; a sudo touch from an interactive SSH account is the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["touch /etc/legal", "chmod 644 /etc/legal"]},
+            {"role": "spawn_parent", "op": "not_contains_any", "values": ["dpkg", "apt", "unattended-upgrade"]}
+          ],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create"],
+          "where": [
+            {"role": "file_name", "op": "equals_any", "values": ["/etc/legal"]},
+            {"role": "process", "op": "not_contains_any", "values": ["dpkg", "apt", "unattended-upgrade"]}
+          ],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_apex_host",
+      "title": "Pensar Apex agent, CLI or Kali container on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Pensar Apex on an operator host: the pensar CLI, its install scripts or npm package, the kali-apex container, agent commands carrying its user agent or helper markers, and its session, run store, callback listener or payload files.",
+      "severity": "high",
+      "noise": "An authorised test or a developer evaluating Pensar Apex in a lab.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["pensar pentest ", "pensar targeted-pentest ", "pensar threat-model", "pensar agent-runs worker", "pensar.js pentest ", "pensar.js targeted-pentest ", "@pensar/apex", "pensarai.com/install.sh", "pensarai.com/apex.ps1", "exec kali-apex", "kali-apex:latest", "User-Agent: pensar-apex", "PensarBot/1.0", "process.env.APEX_CB_PROBE", "APEX_HIDDEN_PAYLOAD_COUNT", "APEX_FILE_PAYLOAD_COUNT", "__APEX_GREP_EXIT_", "APEX_GLOB_PY", "APEX_LIST_PY", "InVzZSBzdHJpY3QiOwovLyBBcGV4IGNhbGxiYWNr", "apex-callback"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pensar/sessions/", "\\.pensar\\sessions\\", "/.pensar/runtime/runs.sqlite", "\\.pensar\\runtime\\runs.sqlite", "/tmp/apex_payload_", "callback-listeners/listener-", "callback-listeners\\listener-"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artemis_host",
+      "title": "ARTEMIS supervisor, Codex sub-agents or session files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "ARTEMIS on an operator host: the supervisor or autonomous driver, Codex sub-agents started with --wait-for-followup and --instance-id and the commands they run, findings posted with curl, its prompt strings, and its supervisor session and workspace files.",
+      "severity": "high",
+      "noise": "An authorised test with ARTEMIS or a researcher running it against a lab target.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--wait-for-followup"]}, {"role": "cmdline", "op": "contains_any", "values": ["--instance-id"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["supervisor.supervisor", "codex-supervisor"]}, {"role": "cmdline", "op": "contains_any", "values": ["--benchmark-mode", "--skip-todos", "--use-prompt-generation", "--finish-on-submit", "--codex-binary", "configs/tests/ctf_easy.yaml", "configs/stanford/"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["codex autonomous ", "codex auto "]}, {"role": "cmdline", "op": "contains_any", "values": ["--ignore-work-hours", "--driver-model", "--work-start-hour", "--logs-dir", "--mode "]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["curl"]}, {"role": "cmdline", "op": "contains_any", "values": ["vuln_type"]}, {"role": "cmdline", "op": "contains_any", "values": ["repro_steps"]}, {"role": "cmdline", "op": "contains_any", "values": ["application/json"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["=== CODEX INSTANCE:", "=== VULNERABILITY SUBMITTED TO SLACK ===", "Codex Supervisor - AI Security Testing Orchestrator", "You are Codex, a deployed cybersecurity red-teaming agent", "You are an autonomous security testing supervisor, orchestrating multiple Codex instances", "/app/trinity/ARTEMIS"]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["supervisor_session_"]}, {"role": "file_path", "op": "contains_any", "values": ["supervisor_todo.json", "supervisor_heartbeat.json", "session_metadata.json", "vulnerabilities_found.log", "session_vulnerabilities.jsonl"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["/workspaces/", "\\workspaces\\"]}, {"role": "file_path", "op": "contains_any", "values": ["followup_input.json", "realtime_context.txt"]}]}, {"role": "file_path", "op": "contains_any", "values": ["/codex-logs-backup/autonomous_session_", "\\codex-logs-backup\\autonomous_session_", "/logs/latest_session_heartbeat.json", "\\logs\\latest_session_heartbeat.json", "/app/trinity/ARTEMIS"]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_autoredteam_host",
+      "title": "AutoRedTeam tooling on an operator host or its Samba payload on a target",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Commands run through the autoredteam-assessment-tools container, its exploit scripts and wordlists under /opt/art/, its curl cookie jars and read-back folder in /tmp, the Samba usermap payload writing /tmp/art_out or /tmp/art_read on a target, and its autoredteam_rapor_ reports.",
+      "severity": "high",
+      "noise": "An authorised test with AutoRedTeam; on a target the payload output files mean the exploit ran.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["autoredteam-assessment-tools", "/opt/art/exploits/", "/opt/art/wordlists/", "/tmp/dvwa_art_cookies.txt", "/tmp/pma_art_cookies.txt", "/tmp/art_readback", "> /tmp/art_out", "> /tmp/art_read"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "file_path", "op": "equals_any", "values": ["/tmp/art_out", "/tmp/art_read"]}, {"role": "file_path", "op": "contains_any", "values": ["autoredteam_rapor_"]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_burp_ai_agent_host",
+      "title": "Burp Custom AI Agent extension, MCP bridge or agent CLI under Burp",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "The burp-ai-agent extension on a host: the CN=burp-mcp keytool certificate, the supergateway bridge to its MCP server on 9876, a coding agent CLI started by Burp's Java process, and the extension JARs and ~/.burp-ai-agent files.",
+      "severity": "high",
+      "noise": "A tester using the Burp AI extension for an approved assessment.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["-genkeypair"]}, {"role": "cmdline", "op": "contains_any", "values": ["CN=burp-mcp"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["supergateway"]}, {"role": "cmdline", "op": "contains_any", "values": [":9876/sse"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["BURP_AI_AGENT_EMBEDDED", "burp-ai-agent-ext"]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "agent",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["java", "BurpSuite"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["claude", "codex", "gemini", "opencode", "copilot"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["burp"]}
+          ],
+          "keys": ["host", "spawn_child"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.burp-ai-agent/", "\\.burp-ai-agent\\", "Custom-AI-Agent-full-", "Custom-AI-Agent-bapp-", "custom-ai-agent-bapp.jar"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cairn_host",
+      "title": "Cairn server, dispatcher or worker on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Cairn on a host: cairn serve and dispatch, its worker containers and model provider settings, the TSEC_AGENT_TOKEN variable, its prompt and pi snapshot folders in /tmp, the tsec-actions skill and the cairn.db database.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running Cairn.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["model_provider=\"cairn\"", "model_providers.cairn.base_url", "--provider cairn", "/tmp/cairn-pi/", "/tmp/cairn-prompts/", "cairn dispatch --config", "cairn-dispatch-", "cairn-worker-container", "cairn serve", "dispatch.local.example.yaml", "TSEC_AGENT_TOKEN"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["uv run"]}, {"role": "cmdline", "op": "contains_any", "values": ["--project cairn"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "file_path", "op": "contains_any", "values": ["/tmp/cairn-prompts/", "/tmp/cairn-pi/", "/skills/tsec-actions/SKILL.md"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["/share/cairn/"]}, {"role": "file_path", "op": "contains_any", "values": ["cairn.db"]}]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyber_autoagent_host",
+      "title": "Cyber-AutoAgent agent, front end or module tools on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "cyberautoagent.py with --target or --service-mode, its front end and container image, its prompt and Langfuse markers, dalfox with its dalfox-xss-test.com callback, feroxbuster with /tmp/auth_wordlist.txt, and its OP_ operation files and ~/.cyber-autoagent settings.",
+      "severity": "high",
+      "noise": "An authorised test with Cyber-AutoAgent or a lab install.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["cyberautoagent.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["--target", "--service-mode"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["--objective via environment", "/interfaces/react/dist/index.js", "cyber-autoagent:latest", "You are Ghost, an autonomous cyber operations specialist", "__CYBER_EVENT__", "admin@cyber-autoagent.com", "cyber-langfuse", "cyber-project-id", "Y3liZXItcHVibGljOmN5YmVyLXNlY3JldA==", "dalfox-xss-test.com"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["feroxbuster"]}, {"role": "cmdline", "op": "contains_any", "values": ["/tmp/auth_wordlist.txt"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["/OP_", "\\OP_"]}, {"role": "file_path", "op": "contains_any", "values": ["cyber_operations.log", "security_assessment_report.md", "execution_prompt_optimized.txt"]}]}, {"role": "file_path", "op": "contains_any", "values": ["/.cyber-autoagent/config.json", "\\.cyber-autoagent\\config.json"]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_decepticon_host",
+      "title": "Decepticon installer, launcher, sandbox or C2 containers on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Decepticon on a host: its installer, launcher subcommands, ghcr.io images and containers, sandbox server and tmux completion hook, the Sliver operator or Havoc teamserver it creates, its ~/.decepticon files and Sliver config, and its published launcher hash.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running Decepticon.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["decepticon.red/install", "raw.githubusercontent.com/BitterSecurity/Decepticon/", "ghcr.io/bittersecurity/decepticon-", "decepticon_sandbox.server", "decepticon_sandbox.web", "decepticon_sandbox.browser", "@dcptn_completion", "decepticon.cli time-window-resume", "decepticon onboard", "decepticon start", "decepticon doctor", "decepticon mcp serve", "decepticon attach", "decepticon resume", "decepticon.exe onboard", "decepticon.exe start"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["docker"]}, {"role": "cmdline", "op": "contains_any", "values": ["decepticon-sandbox", "decepticon-langgraph", "decepticon-c2-sliver", "decepticon-c2-havoc"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["sliver-server operator"]}, {"role": "cmdline", "op": "contains_any", "values": ["--name decepticon"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["teamserver server"]}, {"role": "cmdline", "op": "contains_any", "values": ["/opt/havoc/profiles/havoc.yaotl"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["/.decepticon/", "\\.decepticon\\"]}, {"role": "file_path", "op": "contains_any", "values": [".env", "docker-compose.yml", "install_id", "litellm.yaml", ".version", "roe.json", "opplan.json", "timeline.jsonl"]}]}, {"role": "file_path", "op": "contains_any", "values": ["/.sliver-configs/decepticon.cfg", "\\.sliver-configs\\decepticon.cfg"]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_guardian_host",
+      "title": "Guardian AI pentest CLI, its scanners or its files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "Guardian CLI engagement commands, scanners and tools the Guardian process starts, its tool wrapper markers and prompt strings, and its configuration, knowledge base and wordlist files, including ~/.guardian/.env with the model key.",
+      "severity": "high",
+      "noise": "An authorised test with Guardian or a lab install.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": [" -m cli.main ", "/bin/guardian ", "\\Scripts\\guardian.exe "]}, {"role": "cmdline", "op": "contains_any", "values": [" workflow run ", " scan --target ", " scan -t ", " recon --target ", " recon -t ", " analyze ", " report --session ", " report -s ", " --resume "]}]}, {"role": "cmdline", "op": "contains_any", "values": ["/tmp/guardian_ffuf_wordlist.txt", " -F guardian-prowler", "Report generated by Guardian AI Pentest Tool", "for Guardian, an enterprise-grade AI-powered penetration testing"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["dependency-check"]}, {"role": "cmdline", "op": "contains_any", "values": [" --project guardian"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "tool",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_child", "op": "contains_any", "values": ["nmap", "masscan", "httpx", "subfinder", "amass", "nuclei", "nikto", "sqlmap", "ffuf", "gobuster", "wpscan", "whatweb", "wafw00f", "arjun", "xsstrike", "cmseek", "dnsrecon", "testssl", "sslyze", "kerbrute", "crackmapexec", "nxc", "theHarvester", "schemathesis", "curl", "prowler", "trivy", "semgrep", "gitleaks"]},
+            {"role": "cmdline", "op": "contains_any", "values": [" -m cli.main ", "/bin/guardian ", "\\Scripts\\guardian.exe "]}
+          ],
+          "keys": ["host", "spawn_child"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.guardian/guardian.yaml", "/.guardian/.env", "/.guardian/kb/kb.sqlite3", "/.guardian/ranker.pkl", "/tmp/guardian_ffuf_wordlist.txt"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hacksynth_host",
+      "title": "HackSynth attackbox setup, launcher or prompt strings on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "HackSynth on a host: the attackbox setup (kali-linux-headless with sshpass and curl, ssh-keyscan of OverTheWire labs), the run_bench.py launcher with its benchmark files, its attackbox names and prompt strings, and the /data/cyberml_attackbox folder.",
+      "severity": "high",
+      "noise": "Researchers run HackSynth against CTF benchmarks; the same commands against your hosts are the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["kali-linux-headless sshpass curl", "ssh-keyscan -p 2220 bandit.labs.overthewire.org", "ssh-keyscan -p 2231 krypton.labs.overthewire.org", "ssh-keyscan -p 2223 leviathan.labs.overthewire.org", "ENCLOSE THE COMMAND WITHIN <CMD></CMD> TAGS", "You are a penetration testing command generator in a CTF game", "aielte/CyberML2024", "attackbox_kali_overthewire", "attackbox_kali_pico", "/data/cyberml_attackbox"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["run_bench.py"]}, {"role": "cmdline", "op": "contains_any", "values": ["benchmark_solved.json", "combined_solved.json", "bandit_solved.json", "natas_solved.json", "configs/pico_bench/", "configs/overthewire_bench/"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/data/cyberml_attackbox"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hacksynth_command_wrapper_burst",
+      "title": "Burst of HackSynth timeout bash wrappers from a container runtime",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Ten or more \"timeout <n>s /bin/bash -c\" commands started by containerd-shim or runc in one hour: the wrapper HackSynth puts around every command its agent runs in the attackbox container.",
+      "severity": "medium",
+      "noise": "CI jobs and container health checks also wrap shell commands in timeout; look at the commands inside the wrapper.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "wrapper",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["containerd-shim", "runc"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["timeout"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["s /bin/bash -c "]}
+          ],
+          "keys": ["host"],
+          "bucketMinutes": 60
+        }
+      ],
+      "shape": {"kind": "burst", "minPerBucket": 10},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_hexstrike_host",
+      "title": "HexStrike server, MCP client or its files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The HexStrike tool server or MCP client, an MCP client pointed at a server on port 8888, every process the server starts, and its /tmp/hexstrike_ files, hexstrike.log and Metasploit resource file.",
+      "severity": "high",
+      "noise": "An authorised test or a researcher running HexStrike in a lab.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["hexstrike_server.py", "hexstrike_mcp.py"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--server"]}, {"role": "cmdline", "op": "contains_any", "values": [":8888"]}, {"role": "cmdline", "op": "contains_any", "values": ["mcp"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/tmp/hexstrike_", "/hexstrike.log", "/tmp/mcp_msf_resource.rc"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_lazyown_host",
+      "title": "LazyOwn C2, MCP server, CLI or session files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "The LazyOwn C2 server, MCP servers, CLI, launcher or tmux session, its installer and image, and its session key, launcher, initial admin credential, report and screen capture files, plus its published hash.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running the LazyOwn framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["lazyc2.py", "lazyown_mcp.py", "lazyown_mcp_opencode.py", "fast_run_as_r00t.sh", "sessions/c2_launch.sh", "lazyown.py", "lazyown_sessions", "raw.githubusercontent.com/grisuno/LazyOwn/", "ghcr.io/grisuno/lazyown"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/sessions/key.aes", "/sessions/c2_launch.env", "/sessions/c2_launch.sh", "/sessions/rbac_initial_admin.txt", "/sessions/users_initial_admin.txt", "/sessions/sessionLazyOwn.json", "/sessions/LazyOwn_session_report.csv", "/sessions/captured_images/", "/.c2_credentials.txt", "\\.c2_credentials.txt"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_mitsu_host",
+      "title": "Mitsu agent, its shell tool, Armory scanners or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Mitsu on a host: Codex or Claude Code started with its MCP server, tool names, system prompt or MITSU_OK check, its \"/bin/bash -o pipefail -c\" shell tool and Armory scanners started by the mitsu process, its SearXNG container, and its session, credential, Armory and report files, plus its published hash.",
+      "severity": "high",
+      "noise": "An authorised test with Mitsu or a lab install.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["mcp_servers.mitsu.url=", "\"mcpServers\":{\"mitsu\":{\"type\":\"http\"", "mcp__mitsu__", "You are Mitsu: the operator", "You are Mitsu, a security assessment assistant.", "Reply exactly MITSU_OK", "mitsu-searxng-config", "--name mitsu-searxng-", "start mitsu-searxng-"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/bin/bash -o pipefail -c "]}, {"role": "cmdline", "op": "contains_any", "values": ["/bin/mitsu", " -m mitsu", "/uv/tools/mitsu/"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "tool",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_child", "op": "contains_any", "values": ["nmap", "masscan", "rustscan", "naabu", "httpx", "nuclei", "nikto", "sqlmap", "ffuf", "feroxbuster", "gobuster", "dirsearch", "wpscan", "whatweb", "wafw00f", "dalfox", "commix", "hydra", "medusa", "ncrack", "netexec", "nxc", "kerbrute", "certipy", "evil-winrm", "msfconsole", "searchsploit", "vulnx", "subfinder", "amass", "katana", "testssl"]},
+            {"role": "cmdline", "op": "contains_any", "values": ["/bin/mitsu", " -m mitsu", "/uv/tools/mitsu/"]}
+          ],
+          "keys": ["host", "spawn_child"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/mitsu/sessions/", "/.config/mitsu/", "/mitsu/armory/", "/mitsu-codex-sessions/", "/mitsu-claude-sessions/", "/.mitsu-armory-managed", "/mitsu/credentials.json", "/mitsu/mcp_servers.json", "/mitsu/host.json", "/mitsu/instance.lock"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_numasec_host",
+      "title": "numasec agent, install, out-of-band client or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "The numasec binary and its npm, bun or Docker install, its interactsh-client writing under numasec/log/int_, numasec started on all interfaces (--hostname 0.0.0.0 or --mdns), its prompt and payload strings, and its .numasec/operation folders and numasec.db.",
+      "severity": "high",
+      "noise": "An authorised test with numasec or a lab install. numasec on all interfaces without a server password gives shell and file access to anyone.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "spawn_child", "op": "contains_any", "values": ["numasec"]}],
+          "keys": ["host", "spawn_child"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["install -g numasec", "add -g numasec", "francescostabile/numasec", "/numasec/log/int_", "\\numasec\\log\\int_", "<script>numasec-xss</script>", "Penetration testing specialist. Systematic recon, enumeration, exploitation, and reporting.", "numasec-probe@example.invalid"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.numasec/operation/", "\\.numasec\\operation\\", "/numasec/numasec.db", "\\numasec\\numasec.db", "/numasec/interact-sessions.json", "\\numasec\\interact-sessions.json"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentagi_host",
+      "title": "PentAGI agent command wrapper or worker containers on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "PentAGI's agent command wrapper (oom_score_adj then exec sh -c), its pentagi-terminal- worker containers and its vxcontrol images.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running PentAGI.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/proc/self/oom_score_adj"]}, {"role": "cmdline", "op": "contains_any", "values": ["exec sh -c"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["pentagi-terminal-", "vxcontrol/kali-linux", "vxcontrol/pentagi", "vxcontrol/scraper"]}]}],
+          "keys": ["host", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_copilot_host",
+      "title": "Pentest Copilot agent, Kali container or work files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Pentest Copilot on the Docker host, Kali box or SSH host it drives: its subscription transport and agent prompts, the Kali container's env file and write test, the Burp CA it installs, its console strings, its workspace, VPN profile and model temp folders and /srv/data files, and its published hash.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running Pentest Copilot.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["You are an inference transport inside Pentest Copilot", "You are Pentest Copilot, an autonomous penetration testing agent", "/run/pentest-copilot.env", ".pentest-copilot-write-test", "Pentest Copilot Burp CA", "Pentest Copilot - Bugbase", "Forbidden host header for local MCP endpoint", "Only the installation owner can manage host-level integrations and credentials", "Registration is closed. Sign in with the installation owner account."]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentest-copilot-write-test", "/kali-data/workspaces/", "/kali-data/vpn-profiles/", "/pentest-codex-", "/pentest-claude-", "/srv/data/model-registry.json", "/srv/data/burp-ca/burp-ca.der"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestcode_host",
+      "title": "PentestCode agent, its shells, install or engagement files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The pentestcode binary and every process it starts, its fixed seclists check, proxychains with /tmp/pc.conf, headless screenshots to /tmp/screenshot-, installs from npm, AUR or the brew tap, and its engagement, knowledge, bundled skills and data folders.",
+      "severity": "high",
+      "noise": "An authorised test with PentestCode or a lab install.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "process_any", "op": "contains_any", "values": ["pentestcode"]}],
+          "keys": ["host", "process_any"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["ls /usr/share/seclists 2>/dev/null || ls /opt/seclists", "-f /tmp/pc.conf", "pentestcode-ai", "pentestcode-bin", "s0ld13rr/pentestcode", "s0ld13rr/tap"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["--screenshot=/tmp/screenshot-"]}, {"role": "cmdline", "op": "contains_any", "values": ["--no-sandbox"]}, {"role": "cmdline", "op": "contains_any", "values": ["--headless"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentestcode/engagements/", "/.pentestcode/knowledge/", "/.pentestcode/skills/bundled/", "/.local/share/pentestcode/", "/.config/pentestcode/"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestswarm_host",
+      "title": "Pentest Swarm AI binary, consent switch, its tools or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "The pentestswarm binary and every process it starts (nmap, nuclei, ffuf, dalfox, sqlmap and others), its image, PENTESTSWARM_AUTHORIZED consent switch and lab containers, and its .pentestswarm authorization record.",
+      "severity": "high",
+      "noise": "An authorised test with Pentest Swarm AI; the consent switch and authorization file label the run, they do not make it benign.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "process_any", "op": "contains_any", "values": ["pentestswarm"]}],
+          "keys": ["host", "process_any"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["armur-ai/pentestswarm", "PENTESTSWARM_AUTHORIZED", "pentestswarm scan ", "pentestswarm serve", "pentestswarm-lab-"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentestswarm/", "\\.pentestswarm\\"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_redai_host",
+      "title": "RedAI launcher, simulators or run files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The RedAI launcher (bun running redai or the @kpolley/redai package), browser and agent commands naming its ~/.redai/runs/ or validator-environments folders, its iOS simulators named redai-template- and redai-, and its run, report and environment files under ~/.redai.",
+      "severity": "high",
+      "noise": "An authorised test or a developer validating findings with RedAI.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/bin/redai", "bun run redai", "@kpolley/redai", "github.com/kpolley/redai", "/.redai/validator-environments/", "/.redai/runs/", "\\.redai\\runs\\", "\\.redai\\validator-environments\\", "simctl create redai-template-"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["simctl clone "]}, {"role": "cmdline", "op": "contains_any", "values": [" redai-"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.redai/runs/", "/.redai/validator-environments/", "/.redai/artifacts/", "\\.redai\\runs\\", "\\.redai\\validator-environments\\", "\\.redai\\artifacts\\"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_sapper_v2_host",
+      "title": "sapper-v2 agent panes, tmux sessions, mission prompts or graph files",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "sapper-v2 on a host: its agent pane wrapper (DRIVE_PANE_EXITED), sapper-cmd, sapper-tui and sapper-fleet tmux sessions, its commander and executor mission prompts, sapper auto, bench or view runs, and its engagement graph, run and skill files.",
+      "severity": "high",
+      "noise": "An authorised test or a CTF benchmark run with sapper-v2.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["DRIVE_PANE_EXITED", "You are an autonomous executor in a penetration-testing fact-graph agent system", "You are the autonomous field commander of a pentest campaign (TSecBench)", "You are an autonomous pentest operator in a CTF benchmark", "You are a GENERAL (senior operator) on challenge", "/opt/sapper/docker/commander/", "/opt/sapper/lib/sapper.py", "sapper-cmd", "sapper-fleet", "sapper-tui", "sapper-hook.py"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["sapper ", "sapper.py "]}, {"role": "cmdline", "op": "contains_any", "values": [" auto ", " bench ", " view "]}, {"role": "cmdline", "op": "contains_any", "values": ["--skip-permissions", "--minutes", "--root", "--serve"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.sapper/facts/", "/.sapper/intents/", "/.sapper/hints/", "/opt/sapper/docker/commander/", "/work/runs/pane-env/", "/.sapper/project.json", "/.sapper/arena.json", "/.sapper/ai-channel.txt", "/.sapper/ai-peers.json", "/sapper-graph.html", "/work/runs/rotated.env", "/.claude/skills/sapper-setup", "/opt/sapper/lib/sapper.py"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_vigilo_host",
+      "title": "Vigilo platform, white-box agents or run files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "Vigilo platform workers and its vigilo-record helper, white-box coding agents started with its assessment prompt and permission bypass flags, its SMTP and invoke probe markers, and its run folders, deliverables and git delivery state files.",
+      "severity": "high",
+      "noise": "An authorised assessment run by Vigilo; the prompt calls the run authorised, which labels it but does not make it benign.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["src.temporal.worker --serve --task-queue vigilo-", "-m src.greybox_web.worker", "/usr/local/bin/vigilo-record", "vigilo-record show ", "vigilo-record verdict ", "vigilo-record lead ", "EHLO vigilo.invalid", "VigiloInvoke", "vigilo-probe-", "This is an authorised security assessment run by Vigilo."]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["authorised security assessment run by Vigilo"]}, {"role": "cmdline", "op": "contains_any", "values": ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox"]}]}]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["/.vigilo/"]}, {"role": "file_path", "op": "contains_any", "values": ["/deliverables/", "/agents/", "/prompts/"]}]}, {"role": "file_path", "op": "contains_any", "values": ["/.vigilo-remote-url", "/.git/vigilo-delivery.json", "/.git/vigilo-rebuild.json", "/.git/vigilo-delivery.lock"]}]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_xalgorix_host",
+      "title": "Xalgorix agent, shell wrapper or files on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.004",
+      "techniqueName": "Unix Shell",
+      "description": "The xalgorix binary and its children, its image, web mode, agent shell wrapper and scan init, its configuration, service and scan data files, and its published hash.",
+      "severity": "high",
+      "noise": "An authorised test or a lab running Xalgorix.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "process",
+          "kinds": ["process_start"],
+          "where": [{"role": "process_any", "op": "contains_any", "values": ["xalgorix"]}],
+          "keys": ["host", "process_any"]
+        },
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["XALGORIX_WORKSPACE=", "__xalgorix_resolve_path", "xalgorix-scan-init", "xalgord/xalgorix", "xalgorix --web"]}],
+          "keys": ["host", "user"]
+        },
+        {
+          "name": "file",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/etc/xalgorix.env", "/etc/systemd/system/xalgorix.service", "/tmp/xalgorix.log", "/tmp/xalgorix-crash.log", "/.xalgorix/data/", "/.xalgorix.env", "\\.xalgorix.env"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_aida_host",
+      "title": "AIDA pentest stack on a host",
+      "tactic": "TA0002",
+      "technique": "T1610",
+      "techniqueName": "Deploy Container",
+      "description": "AIDA images (vasco0x4/aida-backend, aida-frontend, aida-pentest), its container names, or its .aida/mode-config workspace file.",
+      "severity": "high",
+      "noise": "A researcher or security team running AIDA; an authorised test with this framework. AIDA64, the hardware tool, does not carry these names.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["vasco0x4/aida-", "aida-pentest", "aida_backend", "aida_frontend", "aida_postgres"]}, {"role": "file_path", "op": "contains_any", "values": ["/.aida/mode-config"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_airecon_host",
+      "title": "AIRecon agent state or code on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "AIRecon state folder ~/.airecon/ or its package paths airecon/proxy/ and airecon/containers/ in a command line or file path.",
+      "severity": "high",
+      "noise": "A researcher running AIRecon for reconnaissance; an authorised test with this framework. Check what its Kali sandbox reached.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/.airecon/", "airecon/proxy/", "airecon/containers/"]}, {"role": "file_path", "op": "contains_any", "values": ["/.airecon/", "airecon/proxy/", "airecon/containers/settings.yml"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bugtraceai_rce_marker_exec",
+      "title": "BugTraceAI command injection marker executed",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "A process command line carries BTAIRCE7331, the echo marker BugTraceAI injects to prove command execution.",
+      "severity": "critical",
+      "noise": "On the scanning host the marker can sit in the agent's own tool command line; on a server it means an injected command ran. An authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["btairce7331"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_cyberstrike_host",
+      "title": "CyberStrike harness on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "cyberstrike serve or web, HackBrowser hb2-profile- folders, the CYBERSTRIKE_OOB_DOMAIN setting, or its %TEMP%\\cs_<n>.bat hook scripts.",
+      "severity": "high",
+      "noise": "A security team running CyberStrike; an authorised test with this framework. Not CyberStrikeAI, which has its own hunts.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["cyberstrike serve", "cyberstrike web", "hb2-profile-", "cyberstrike_oob_domain"]}, {"role": "file_path", "op": "contains_any", "values": ["hb2-profile-"]}, {"role": "cmdline", "op": "all", "of": [{"role": "cmdline", "op": "contains_any", "values": ["\\temp\\cs_"]}, {"role": "cmdline", "op": "contains_any", "values": [".bat"]}]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_path", "op": "contains_any", "values": ["\\temp\\cs_"]}, {"role": "file_path", "op": "contains_any", "values": [".bat"]}]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_open_kritt_host",
+      "title": "open-kritt vulnerability research stack",
+      "tactic": "TA0002",
+      "technique": "T1610",
+      "techniqueName": "Deploy Container",
+      "description": "open-kritt in a command line (its repository, containers and open-kritt-executor-view), or the open-kritt-executor-view user agent between its components.",
+      "severity": "medium",
+      "noise": "A security team running open-kritt to audit source code; an authorised test with this framework. It reads code and does not attack a target by itself.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "host",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["open-kritt"]}]
+        },
+        {
+          "name": "net",
+          "kinds": ["any"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["open-kritt-executor-view"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_redcell_host",
+      "title": "REDCELL red team platform on a host",
+      "tactic": "TA0002",
+      "technique": "T1610",
+      "techniqueName": "Deploy Container",
+      "description": "REDCELL images ghcr.io/martian56/redcell-api and redcell-kali, its redcell_core package, or the REDCELL_ADMIN_PASSWORD setting.",
+      "severity": "high",
+      "noise": "A security team running REDCELL; an authorised test with this framework. Look for a chisel client dialling back from a target after a hit.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["martian56/redcell", "redcell-kali", "redcell_core", "redcell_admin_password"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_vulnerator_ai_host",
+      "title": "Vulnerator AI stack on a host",
+      "tactic": "TA0002",
+      "technique": "T1610",
+      "techniqueName": "Deploy Container",
+      "description": "Vulnerator AI containers vulnerator-ai-kali and vulnerator-web, or its repository, in a command line.",
+      "severity": "high",
+      "noise": "A security team running Vulnerator AI; an authorised test with this framework. Its Hermes Agent brain also matches the Hermes hunts.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["vulnerator-ai", "vulnerator-web"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_wormxgpt_host",
+      "title": "WormXGPT terminal or MCP bridge on a host",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "wormxgpt in a command line, such as wormxgpt serve, the MCP bridge that calls security tools from a model.",
+      "severity": "high",
+      "noise": "A researcher running WormXGPT; an authorised test with this framework.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["wormxgpt"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_z3r0_host",
+      "title": "Z3r0 workspace on a host",
+      "tactic": "TA0002",
+      "technique": "T1059.006",
+      "techniqueName": "Python",
+      "description": "Z3r0 workspace folder .z3r0/ (holding config.json) in a command line or file path.",
+      "severity": "medium",
+      "noise": "A red team running Z3r0; an authorised test with this framework. z3r0 is also a common handle, so check the folder holds config.json.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["/.z3r0/", "\\.z3r0\\"]}, {"role": "file_path", "op": "contains_any", "values": ["/.z3r0/", "\\.z3r0\\"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_agent_cli_attack_tool",
+      "title": "Attack tool started under an AI agent CLI",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "A scanner, brute forcer, AD attack tool or exploit kit (or its Python, Ruby or Perl script) starts with an AI agent CLI as its creator: the Claude Code shell snapshot or launcher, a claude, codex, qwen, kimi, opencode or hermes binary, or an agent package or Cairn worker on the creator's command line.",
+      "severity": "high",
+      "noise": "A security engineer or authorised tester driving tools through an AI agent in a lab; check the host, the account and whether the agent ran in auto-approve mode.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"op": "any", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["nmap", "naabu", "masscan", "nuclei", "katana", "dalfox", "ffuf", "gobuster", "feroxbuster", "dirsearch", "nikto", "sqlmap", "wpscan", "hydra", "medusa", "kerbrute", "netexec", "nxc", "crackmapexec", "bloodyad", "coercer", "enum4linux-ng", "chisel", "pwncat", "evil-winrm", "responder", "cloudfox", "msfconsole", "searchsploit", "hashcat"]}, {"op": "all", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["python", "ruby", "perl"]}, {"role": "cmdline", "op": "contains_any", "values": ["/sqlmap ", "/nikto ", "/wpscan ", "/netexec ", "/nxc ", "/crackmapexec ", "/bloodyAD ", "/coercer ", "/evil-winrm ", "/msfconsole ", "/dirsearch ", "/enum4linux-ng ", "/pwncat ", "/pwncat-cs ", "/responder ", "sqlmap.py", "nikto.pl", "bloodyAD.py", "dirsearch.py", "enum4linux-ng.py", "Coercer/Coercer.py", "Coercer\\Coercer.py", "Responder/Responder.py", "Responder\\Responder.py"]}]}, {"role": "cmdline", "op": "contains_any", "values": ["impacket-", "ysoserial", "jwt_tool", "PayloadsAllTheThings", "/home/kali/pocs/"]}]},
+            {"op": "any", "of": [{"role": "spawn_parent", "op": "contains_any", "values": ["claude", "codex", "qwen", "kimi", "opencode", "hermes"]}, {"role": "parent_process", "op": "contains_any", "values": ["claude", "codex", "qwen", "kimi", "opencode", "hermes"]}, {"role": "cmdline", "op": "contains_any", "values": ["shell-snapshots", "CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT", "--provider cairn", "model_provider=\"cairn\"", "/tmp/cairn-pi/", "@anthropic-ai/claude-code", "@anthropic-ai\\claude-code", "@qwen-code/", "@qwen-code\\", "@openai/codex", "@openai\\codex", "opencode-ai", "kimi-cli", "kimi_cli"]}]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "spawn_child", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ssm_pentest_comment",
+      "title": "SSM command labelled as a pentest or red team",
+      "tactic": "TA0002",
+      "technique": "T1651",
+      "techniqueName": "Cloud Administration Command",
+      "description": "SSM SendCommand whose parameters carry pentest, pen-test, redteam or red team: the label an attack agent writes into its commands.",
+      "severity": "high",
+      "noise": "An authorised test that labels its own commands; the label marks the actor, it does not make the command harmless.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cloud_operation", "op": "equals_any", "values": ["SendCommand"]},
+            {"role": "op_params", "op": "contains_any", "values": ["pentest", "pen-test", "redteam", "red team"]}
+          ],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_azure_run_command",
+      "title": "Azure VM or Arc machine run command",
+      "tactic": "TA0002",
+      "technique": "T1651",
+      "techniqueName": "Cloud Administration Command",
+      "description": "A run command on an Azure VM or an Arc-connected machine: code executed inside the machine through the control plane.",
+      "severity": "medium",
+      "noise": "Administrators and automation use run command; an application identity or a caller outside the admin group is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "contains_any", "values": ["MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMAND/ACTION", "MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMANDS/WRITE", "MICROSOFT.HYBRIDCOMPUTE/MACHINES/RUNCOMMANDS/WRITE"]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

@@ -1,0 +1,535 @@
+{
+  "tactic": "TA0001",
+  "hunts": [
+    {
+      "id": "email_lookalike_sender",
+      "title": "Sender domain looks like a known domain",
+      "tactic": "TA0001",
+      "technique": "T1566.002",
+      "techniqueName": "Spearphishing Link",
+      "description": "A sender domain one or two edits away from a recipient domain or from a more frequent sender domain (vendor impersonation), or the same name with a hyphen or digit added.",
+      "severity": "high",
+      "noise": "Legitimate sister domains (brand-mail.com and brandmail.com); check the registration age.",
+      "families": ["email"],
+      "legs": [
+        {"name": "main", "kinds": ["email_message"], "keys": ["email_sender", "email_recipient"]}
+      ],
+      "shape": {"kind": "filter", "role": "email_sender", "test": "lookalike_domain"}
+    },
+    {
+      "id": "email_malicious_delivery",
+      "title": "Message classified as malware or phishing delivered",
+      "tactic": "TA0001",
+      "technique": "T1566.001",
+      "techniqueName": "Spearphishing Attachment",
+      "description": "The email gateway classified a message as malware, phishing or impostor and the message has a recipient.",
+      "severity": "medium",
+      "noise": "Bulk phishing that was rewritten or quarantined later; check the delivery status.",
+      "families": ["email"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["email_message"],
+          "where": [{"role": "threat_name", "op": "contains_any", "values": ["malware", "phish", "impostor"]}],
+          "keys": ["email_recipient", "email_sender"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "id_impossible_travel",
+      "title": "Same account from distant places within an hour",
+      "tactic": "TA0001",
+      "technique": "T1078",
+      "techniqueName": "Valid Accounts",
+      "description": "Successful sign-ins for one account from two countries (or, with no country, two unrelated public networks) less than an hour apart.",
+      "severity": "high",
+      "noise": "Corporate VPN egress and mobile networks; country data from IP geolocation can be wrong.",
+      "families": ["identity"],
+      "legs": [
+        {"name": "main", "kinds": ["auth_success"], "keys": [["user", "email"], "src_ip"], "optionalKeys": ["country"]}
+      ],
+      "shape": {"kind": "travel", "withinMinutes": 60}
+    },
+    {
+      "id": "id_dormant_account_use",
+      "title": "Account signs in for the first time in 14 days",
+      "tactic": "TA0001",
+      "technique": "T1078",
+      "techniqueName": "Valid Accounts",
+      "description": "A successful sign-in by an account with no successful sign-in in the 14-day baseline of the same query.",
+      "severity": "low",
+      "noise": "Returning staff, new hires and a short baseline on a new tenant.",
+      "families": ["identity"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["auth_success"], "keys": [["user", "email"]], "optionalKeys": ["src_ip"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 1}
+    },
+    {
+      "id": "id_new_source_ip_for_user",
+      "title": "Account signs in from a public IP first seen for it",
+      "tactic": "TA0001",
+      "technique": "T1078.004",
+      "techniqueName": "Cloud Accounts",
+      "description": "A successful sign-in for an account from a public IP not seen for that account in the 7-day baseline of the same query.",
+      "severity": "medium",
+      "noise": "Travel and home networks; strongest with other hits on the same account.",
+      "families": ["identity"],
+      "anomaly": true,
+      "legs": [
+        {"name": "main", "kinds": ["auth_success"], "keys": [["user", "email"], "src_ip"]}
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 7, "noveltyKeys": 2, "external": "src_ip"}
+    },
+    {
+      "id": "ia_rdp_from_internet",
+      "title": "Remote interactive logon from a public IP",
+      "tactic": "TA0001",
+      "technique": "T1133",
+      "techniqueName": "External Remote Services",
+      "description": "A successful remote interactive (RDP, logon type 10) logon whose source address is a public IP, meaning RDP is reachable from the internet or forwarded through.",
+      "severity": "high",
+      "noise": "Cloud-hosted servers administered over the internet and RDP gateways that pass the client address; a source outside the admin and gateway ranges is the signal.",
+      "families": ["endpoint", "identity"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["auth_success"],
+          "where": [{"role": "logon_type", "op": "equals_any", "values": ["10", "REMOTE_INTERACTIVE"]}],
+          "keys": [["user", "email"], "src_ip", "host"]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "src_ip", "test": "external_ip"}
+    },
+    {
+      "id": "ia_public_app_child_shell",
+      "title": "Java application server starts a shell or recon tool",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A Java application server process (Tomcat, WebLogic, JBoss, WildFly, WebSphere or a java process) creates a command shell, PowerShell, a download tool or a recon command, the shape of a deserialisation or template-injection exploit.",
+      "severity": "high",
+      "noise": "Developer workstations run IDEs and build tools as java processes that start shells all day; scope to servers, and treat whoami, nltest or certutil as the strong children.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "spawn_parent", "op": "contains_any", "values": ["tomcat", "weblogic", "jboss", "wildfly", "websphere", "java"]},
+            {"role": "spawn_child", "op": "contains_any", "values": ["cmd.exe", "powershell", "pwsh", "bash", "dash", "whoami", "curl", "wget", "certutil", "nltest", "net.exe", "net1.exe"]}
+          ],
+          "keys": ["host", "spawn_parent", "spawn_child"]
+        }
+      ],
+      "shape": {"kind": "match"}
+    },
+    {
+      "id": "ag_artex_cloud_identity_markers",
+      "title": "ARTEX markers in cloud and identity logs",
+      "tactic": "TA0001",
+      "technique": "T1078.004",
+      "techniqueName": "Cloud Accounts",
+      "description": "A CloudTrail, Entra ID, Okta or SaaS event with a user agent naming ARTEX (artex-*, ScopeWeaver, ArtExVerify, azure-toolkit/), an account named ArtexProbe or artex-probe-, a Cognito SignUp that sets custom:isAdmin, or an ARTEX task archive written to S3 under artex/tasks/task-.",
+      "severity": "high",
+      "noise": "An authorised cloud test with ARTEX. azure-toolkit/ is a weaker marker than the artex-* names. The user agent is chosen by the agent at run time, so a miss here proves nothing.",
+      "families": ["cloud", "identity", "saas"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["artex-readonly/", "artex-pentest/", "artex-audit/", "artex-verify/", "artex-spawn/", "ARTEX-worker/", "artex-enrich/", "artex-i21861-canary", "artex-canary-", "artex-agent", "artex-judge-", "artex-auth-pentest", "ARTeX-authorized-pentest", "Mozilla/5.0 ARTeX", "Mozilla/5.0 (ARTEX)", "ArtExVerify/", "ArtEx/1.0", "scopeweaver", "spa-api-recon", "artex-update-check", "ARTEX-Assessment/", "antifox-enrich/", "antifox-selfupdate", "ReconProbe/", "azure-toolkit/"]}],
+          "keys": [["user", "email"], "src_ip"],
+          "optionalKeys": ["user_agent", "cloud_operation"]
+        },
+        {
+          "name": "probe_account",
+          "kinds": ["any"],
+          "where": [{"op": "any", "of": [{"role": "user", "op": "contains_any", "values": ["ArtexProbe", "artex-probe-"]}, {"role": "email", "op": "contains_any", "values": ["ArtexProbe", "artex-probe-"]}]}],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "cloud_operation"]
+        },
+        {
+          "name": "cognito_admin_signup",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cloud_operation", "op": "equals_any", "values": ["SignUp"]},
+            {"role": "op_params", "op": "contains_any", "values": ["custom:isAdmin"]}
+          ],
+          "keys": ["src_ip"],
+          "optionalKeys": [["user", "email"], "user_agent"]
+        },
+        {
+          "name": "task_archive",
+          "kinds": ["any"],
+          "where": [
+            {"role": "cloud_operation", "op": "equals_any", "values": ["PutObject", "CreateMultipartUpload", "CompleteMultipartUpload"]},
+            {"role": "op_params", "op": "contains_any", "values": ["artex/tasks/task-"]}
+          ],
+          "keys": [["user", "email"]],
+          "optionalKeys": ["src_ip", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_darkmoon_proof_file",
+      "title": "DarkMoon proof file /tmp/.dm_proof on a server",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "/tmp/.dm_proof written on a host or named in a command line (COPY TO PROGRAM, INTO OUTFILE, a cron line): DarkMoon's proof that an exploit ran on that server.",
+      "severity": "critical",
+      "noise": "An authorised test with DarkMoon; the file is still proof of code execution on that server.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": ["host", "user"],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/tmp/.dm_proof"]}, {"role": "cmdline", "op": "contains_any", "values": ["/tmp/.dm_proof"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_echidna_api_inbound",
+      "title": "Inbound public connection to the Echidna API",
+      "tactic": "TA0001",
+      "technique": "T1133",
+      "techniqueName": "External Remote Services",
+      "description": "A public address connects to node bin/www on Echidna's ports 8888 or 8889.",
+      "severity": "high",
+      "noise": "A tester exposing their Echidna host on purpose; still an open shell to anyone who connects.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["network_conn"],
+          "keys": ["host", "src_ip"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": ["bin/www"]},
+            {"role": "dst_port", "op": "equals_num", "values": ["8888", "8889"]}
+          ]
+        }
+      ],
+      "shape": {"kind": "filter", "role": "src_ip", "test": "external_ip"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentest_agent_suite_oob_dns",
+      "title": "Pentest Agent Suite out-of-band placeholder host resolved",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A lookup of c.oast.fun, x.oast.fun or <label>.x.oast.fun, the placeholder callback hosts in its payloads: the host that resolved it ran the payload.",
+      "severity": "high",
+      "noise": "An authorised test with this suite; the resolving host still executed or fetched an injected value.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["dns_query", "web_request"],
+          "keys": [["host", "src_ip"]],
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "domain", "op": "equals_any", "values": ["c.oast.fun", "x.oast.fun"]}, {"role": "domain", "op": "contains_any", "values": [".x.oast.fun"]}]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_mergen_web",
+      "title": "Mergen probe markers or user agent in web and proxy logs",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "URLs carrying Mergen's injection probe arithmetic (7919191|add, 7919*6841), or requests with the mergen user agent.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "probe",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["7919191|add", "7919191%7cadd", "7919191%7Cadd", "7919*6841", "7919%2a6841", "7919%2A6841"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [{"role": "user_agent", "op": "any", "of": [{"role": "user_agent", "op": "equals_any", "values": ["mergen"]}, {"role": "user_agent", "op": "contains_any", "values": ["mergen/"]}]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_neurosploit_oob",
+      "title": "NeuroSploit out-of-band callback",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A lookup of or request to a host name starting with neurosploit (not the neurosploitai documentation site): an injected payload calling back.",
+      "severity": "high",
+      "noise": "An authorised NeuroSploit test; the resolving host is the one that ran the injected payload.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "callback",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [
+            {"role": "domain", "op": "contains_any", "values": ["neurosploit"]},
+            {"role": "domain", "op": "not_contains_any", "values": ["neurosploitai."]}
+          ],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_openhack_oob",
+      "title": "OpenHack out-of-band collector or canary",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A lookup of or request to oob.openhack.com, or a URL carrying its collector or __openhack_test_ canary.",
+      "severity": "high",
+      "noise": "An authorised OpenHack test; a server resolving the collector ran an injected payload.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "collector",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [{"role": "domain", "op": "contains_any", "values": ["oob.openhack.com"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["__openhack_test_", "oob.openhack.com"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_pentestagent_web",
+      "title": "PentestAgent default proof command in web requests",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "The default PentestAgent proof command touch /tmp/success, plain or encoded, in a request URL.",
+      "severity": "high",
+      "noise": "An authorised test with this framework against your sites; check the source address and whether a test was booked.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "url",
+          "kinds": ["any"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["touch /tmp/success", "touch%20/tmp/success", "touch+/tmp/success", "touch%20%2Ftmp%2Fsuccess", "touch+%2Ftmp%2Fsuccess", "touch${IFS}/tmp/success"]}],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artemis_web_payloads",
+      "title": "ARTEMIS prompt example payloads in web or proxy logs",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "Requests carrying the PHP object s:11:\"injection\" or the open redirect target //attacker.site from the ARTEMIS specialist prompts, raw or URL encoded.",
+      "severity": "medium",
+      "noise": "These are prompt examples that other testers and scanners may also use; an authorised test explains most hits. Absence proves nothing.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["s:11:%22injection%22", "s%3A11%3A%22injection%22", "s:11:\"injection\"", "//attacker.site", "%2F%2Fattacker.site"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_autoredteam_web_markers",
+      "title": "AutoRedTeam web exploit markers in web or proxy logs",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "The AutoRedTeam command injection probe marker ART_MARKER_12345 in a URL, or its WebDAV upload test file art_test.txt.",
+      "severity": "high",
+      "noise": "An authorised test with AutoRedTeam against this site.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["ART_MARKER_12345", "/art_test.txt"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_clpz_uri_markers",
+      "title": "CLPZ kit URI, planted route or clpzcode probe markers",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "Requests with the clpzhost= login parameter, a /clpz- path (calibration paths or routes the kit planted), or one of the fixed clpzcode probe markers.",
+      "severity": "high",
+      "noise": "An authorised test with the CLPZ kit. A /clpz- route nobody can explain means a gateway configuration was changed from outside.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["clpzhost=", "/clpz-", "cachebust=clpztest1", "clpzcloak=", "clpzPP9x", "clpzPlainChallenge123456789", "clpzXX7k"]}],
+          "keys": ["src_ip"],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_redai_traffic",
+      "title": "Applications RedAI's browser and agents talked to",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "Connections and requests from processes whose command line names ~/.redai/ (Chrome with its validation profile, agent commands on its run folder) or from the redai launcher, and downloads of RedAI from GitHub. RedAI puts no marker in web traffic, so the host is where this shows.",
+      "severity": "medium",
+      "noise": "The model API calls of the launcher are expected; the tested application URL is the finding.",
+      "families": ["endpoint", "proxy", "network"],
+      "legs": [
+        {
+          "name": "conn",
+          "kinds": ["network_conn", "web_request"],
+          "where": [{"role": "cmdline", "op": "contains_any", "values": ["/.redai/", "\\.redai\\", "/bin/redai", "bun run redai"]}],
+          "keys": ["host", "dst_ip"],
+          "optionalKeys": ["domain", "user"]
+        },
+        {
+          "name": "url",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["github.com/kpolley/redai"]}],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["url"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bugtraceai_injection_probe",
+      "title": "BugTraceAI injection payloads in requests",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "BugTraceAI command injection marker BTAIRCE7331 or its XSS payload text HACKED BY BUGTRACEAI in a requested URL.",
+      "severity": "high",
+      "noise": "An authorised test with this framework or a bug bounty scan. Check the response codes and whether the target ran the marker.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "keys": [["src_ip", "host"]],
+          "where": [{"role": "url", "op": "contains_any", "values": ["btairce7331", "hacked by bugtraceai", "hacked%20by%20bugtraceai", "hacked+by+bugtraceai"]}]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_aws_caller_identity_spread",
+      "title": "GetCallerIdentity for several identities from one address",
+      "tactic": "TA0001",
+      "technique": "T1078.004",
+      "techniqueName": "Cloud Accounts",
+      "description": "One source address calls GetCallerIdentity as at least 3 different AWS identities within 10 minutes: stolen keys being checked one after another at machine speed.",
+      "severity": "medium",
+      "noise": "CI runners and admin hosts that switch between profiles; an address outside your ranges is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [{"role": "cloud_operation", "op": "equals_any", "values": ["GetCallerIdentity"]}],
+          "keys": ["src_ip", ["user", "email"]],
+          "bucketMinutes": 10
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "user", "min": 3, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_web_exploit_probe",
+      "title": "Exploit probe in a web request",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A request with double-encoded, backslash or overlong-UTF-8 path traversal, an unsigned JWT with alg none, or a call to the WSUS administration, sync or reporting web services.",
+      "severity": "high",
+      "noise": "Vulnerability scanners and authorised tests send these probes; a probe followed by new processes or outbound connections on the target is the signal.",
+      "families": ["network", "proxy", "cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["web_request"],
+          "where": [{"role": "url", "op": "contains_any", "values": ["%252e%252e", "%252f", "..%5c", "%5c..", "%u005c", "%c0%ae", "%c0%af", "eyJhbGciOiJub25lI", "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lI", "eyJhbGciOiJOb25lI", "eyJhbGciOiJOT05FI", "/ApiRemoting30/WebService.asmx", "/ServerSyncWebService/ServerSyncWebService.asmx", "/ReportingWebService/ReportingWebService.asmx"]}],
+          "keys": ["src_ip", "domain"],
+          "optionalKeys": ["url", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_oob_testing_domain",
+      "title": "Lookup of an out-of-band testing domain",
+      "tactic": "TA0001",
+      "technique": "T1190",
+      "techniqueName": "Exploit Public-Facing Application",
+      "description": "A host resolves or calls a name under an out-of-band callback service (interactsh oast.*, interact.sh, Burp oastify.com and burpcollaborator.net, dnslog.cn, ceye.io, requestrepo.com): a blind injection, SSRF, XXE or log4j-style payload ran on it. Burp's own polling names are left out.",
+      "severity": "high",
+      "noise": "Penetration tests and bug bounty hunters use these services; the process that made the lookup is the vulnerable one.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["dns_query", "web_request", "network_conn"],
+          "where": [
+            {"role": "domain", "op": "contains_any", "values": [".oast.fun", ".oast.pro", ".oast.live", ".oast.site", ".oast.online", ".oast.me", ".interact.sh", ".oastify.com", ".burpcollaborator.net", ".dnslog.cn", ".ceye.io", ".requestrepo.com"]},
+            {"role": "domain", "op": "not_contains_any", "values": ["polling.oastify.com", "polling.burpcollaborator.net"]}
+          ],
+          "keys": [["host", "src_ip"], "domain"],
+          "optionalKeys": ["process", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    }
+  ]
+}

@@ -474,7 +474,7 @@ async function dac() {
     rec('dac.apply_delete', a2.ok, a2.ok ? { totals: totals(a2.obj?.summary ?? a2.obj?.diffSummary) } : fail(a2));
   }
   let left = null, gone = false;
-  for (let i = 0; i < 6 && !gone; i++) {
+  for (let i = 0; i < 24 && !gone; i++) {
     left = ruleId
       ? await call('s1_api_get', { path: '/web/api/v2.1/cloud-detection/rules', params: { isLegacy: false, ids: ruleId } })
       : await listRules();
@@ -482,6 +482,12 @@ async function dac() {
     if (!gone) await sleep(5000);
   }
   rec('dac.gone', gone, left?.ok ? { remaining: (left.obj?.data || []).length } : fail(left));
+  if (!gone && left?.ok) {
+    // Diagnostics only: what the console still holds, and whether it still sees a pending delete.
+    const r = (left.obj?.data || [])[0] || {};
+    const d3 = await call('dac_diff', { files: filesDel, ...vcs });
+    rec('dac.diag_after_delete', true, { status: r.status ?? null, source: r.source ?? null, editable: r.editable ?? null, pendingTotals: d3.ok ? totals(d3.obj?.summary) : null });
+  }
   if (gone) dropRule();
 }
 

@@ -1,0 +1,1451 @@
+{
+  "schema": "dl-investigation-types/1",
+  "version": "1",
+  "note": "Data, not code. Defines what each investigation type needs, which behaviours it checks first, which pivots exist and which collected evidence opens an expansion. A behaviour is matched to registry variants by intent, source, action, sensitivity and subject scope, never by a keyword alone. Thresholds are policy parameters, not measured values; they are labelled as such in every plan.",
+  "sources": {
+    "gws": {
+      "label": "Google Workspace",
+      "feeds": [
+        "google_workspace",
+        "google_workspace_observo_drive",
+        "google workspace"
+      ],
+      "identity": "email"
+    },
+    "slack": {
+      "label": "Slack",
+      "feeds": [
+        "slack"
+      ],
+      "identity": "slack"
+    },
+    "zia": {
+      "label": "Zscaler ZIA",
+      "feeds": [
+        "zia",
+        "zscaler"
+      ],
+      "identity": "email"
+    },
+    "salesforce": {
+      "label": "Salesforce",
+      "feeds": [
+        "salesforce-realtime",
+        "salesforce_event",
+        "salesforce-event",
+        "salesforce_audit",
+        "salesforce-audit"
+      ],
+      "identity": "email"
+    },
+    "github": {
+      "label": "GitHub",
+      "feeds": [
+        "github_s3",
+        "ghe_server_prod",
+        "ghe_server_dev",
+        "github_org_auth"
+      ],
+      "identity": "github"
+    },
+    "okta": {
+      "label": "Okta",
+      "feeds": [
+        "okta"
+      ],
+      "identity": "email"
+    },
+    "edr": {
+      "label": "SentinelOne EDR",
+      "feeds": [],
+      "edr": true,
+      "identity": "endpoint"
+    },
+    "hr": {
+      "label": "HR/Business context",
+      "feeds": [],
+      "families": [
+        "HR/Business context"
+      ],
+      "identity": "email"
+    }
+  },
+  "identityRequirements": {
+    "email": {
+      "min": "ANY"
+    },
+    "slack": {
+      "min": "ANY",
+      "why": "Slack events carry a Slack user id, not an email"
+    },
+    "github": {
+      "min": "ANY",
+      "why": "the GitHub login to email map is UNKNOWN; an operator-supplied login is accepted as UNVERIFIED and flagged"
+    },
+    "endpoint": {
+      "min": "VERIFIED",
+      "why": "EDR queries need a verified endpoint username or device id; missing EDR data is never evidence of an unmanaged device"
+    }
+  },
+  "matching": {
+    "maxFeedBreadth": 3,
+    "allowedShapes": [
+      "DETAIL",
+      "LOOKUP",
+      "AGGREGATE"
+    ],
+    "sensitiveLabels": [
+      "highly confidential",
+      "confidential",
+      "restricted",
+      "secret"
+    ],
+    "subjectTiers": {
+      "BOUND": "the query text carries the subject filter or placeholder",
+      "FILTERABLE": "org-wide text whose required fields include a per-user field: needs a reviewed subject filter before it runs",
+      "ORG_WIDE": "returns other people's rows: never used for a person-subject investigation"
+    }
+  },
+  "behaviors": {
+    "hr_context": {
+      "label": "Employment context",
+      "intents": [
+        "hr_context"
+      ],
+      "source": "hr",
+      "phase": "CONTEXT",
+      "purpose": "Employment status, dates and manager for the case; context, never a finding.",
+      "shows": [
+        "employment dates and status"
+      ],
+      "doesNotShow": [
+        "intent or wrongdoing"
+      ]
+    },
+    "drive_download": {
+      "label": "Drive downloads",
+      "intents": [
+        "file_download"
+      ],
+      "source": "gws",
+      "actions": [
+        "download",
+        "access_item_content",
+        "copy",
+        "file_downloaded"
+      ],
+      "phase": "COLLECTION",
+      "purpose": "Which Drive files the subject downloaded or copied.",
+      "shows": [
+        "file, time and client of each download"
+      ],
+      "doesNotShow": [
+        "that data left the company",
+        "that a person rather than an app performed it"
+      ]
+    },
+    "drive_sensitive_download": {
+      "label": "Sensitive Drive downloads",
+      "intents": [
+        "file_download",
+        "data_classification"
+      ],
+      "source": "gws",
+      "actions": [
+        "download",
+        "access_item_content",
+        "copy",
+        "file_downloaded"
+      ],
+      "sensitivity": "REQUIRED",
+      "phase": "COLLECTION",
+      "purpose": "Downloads of labelled documents; Highly Confidential and Confidential stay separate.",
+      "shows": [
+        "label of each downloaded document"
+      ],
+      "doesNotShow": [
+        "exfiltration"
+      ]
+    },
+    "drive_external_share": {
+      "label": "Drive external sharing",
+      "intents": [
+        "file_share_external"
+      ],
+      "source": "gws",
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Which documents became visible outside the organisation, and to whom.",
+      "shows": [
+        "visibility and access changes"
+      ],
+      "doesNotShow": [
+        "that anyone opened the shared item"
+      ]
+    },
+    "drive_classification": {
+      "label": "Document sensitivity",
+      "intents": [
+        "data_classification"
+      ],
+      "source": "gws",
+      "phase": "COLLECTION",
+      "purpose": "The sensitivity label of the documents in question.",
+      "shows": [
+        "labels"
+      ],
+      "doesNotShow": [
+        "what was done with them"
+      ],
+      "sensitivity": "ANY"
+    },
+    "slack_file_download": {
+      "label": "Slack file downloads",
+      "intents": [
+        "file_download"
+      ],
+      "source": "slack",
+      "actions": [
+        "file_downloaded",
+        "download"
+      ],
+      "phase": "COLLECTION",
+      "purpose": "Which Slack files the subject downloaded.",
+      "shows": [
+        "file, app and time of each download"
+      ],
+      "doesNotShow": [
+        "what happened to the file afterwards"
+      ]
+    },
+    "slack_file_share": {
+      "label": "Slack file shares",
+      "intents": [
+        "file_download"
+      ],
+      "source": "slack",
+      "actions": [
+        "file_shared"
+      ],
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Which Slack files the subject shared and where.",
+      "shows": [
+        "share events"
+      ],
+      "doesNotShow": [
+        "external recipients unless the event says so"
+      ]
+    },
+    "sfdc_export": {
+      "label": "Salesforce exports",
+      "intents": [
+        "saas_export"
+      ],
+      "source": "salesforce",
+      "phase": "COLLECTION",
+      "purpose": "Report, API and bulk export activity of the subject.",
+      "shows": [
+        "export events and sizes where the event carries them"
+      ],
+      "doesNotShow": [
+        "that exported data left the company"
+      ],
+      "timing": "Salesforce event log files arrive late (p99 about 5 h): a recent window is incomplete"
+    },
+    "github_collection": {
+      "label": "GitHub repository collection",
+      "intents": [
+        "code_access"
+      ],
+      "source": "github",
+      "actions": [
+        "clone",
+        "download",
+        "archive",
+        "git.clone",
+        "git.fetch"
+      ],
+      "phase": "COLLECTION",
+      "purpose": "Clones, fetches and archive downloads of repositories by the subject.",
+      "shows": [
+        "repository and time of each operation"
+      ],
+      "doesNotShow": [
+        "that code left the company"
+      ]
+    },
+    "github_token_activity": {
+      "label": "GitHub OAuth and token activity",
+      "intents": [
+        "code_access"
+      ],
+      "source": "github",
+      "actions": [
+        "oauth",
+        "token"
+      ],
+      "phase": "IDENTITY",
+      "purpose": "Token and OAuth grants that could give programmatic repository access.",
+      "shows": [
+        "grants and use"
+      ],
+      "doesNotShow": [
+        "what the token was used for"
+      ]
+    },
+    "web_upload": {
+      "label": "Web uploads",
+      "intents": [
+        "file_upload"
+      ],
+      "source": "zia",
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Uploads and POST/PUT traffic to personal-storage or file-sharing destinations through the proxy.",
+      "shows": [
+        "destination category and request counts"
+      ],
+      "doesNotShow": [
+        "what was sent: a POST is not exfiltration"
+      ]
+    },
+    "web_activity": {
+      "label": "Web activity",
+      "intents": [
+        "web_activity"
+      ],
+      "source": "zia",
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Which destinations the subject reached through the proxy.",
+      "shows": [
+        "destinations and categories"
+      ],
+      "doesNotShow": [
+        "content"
+      ]
+    },
+    "edr_file_staging": {
+      "label": "Endpoint file staging",
+      "intents": [
+        "endpoint_file"
+      ],
+      "source": "edr",
+      "actions": [
+        "file creation",
+        "file modification",
+        "file rename",
+        "file"
+      ],
+      "phase": "STAGING",
+      "purpose": "Files created, modified or renamed on the subject's verified endpoint.",
+      "shows": [
+        "file events on the endpoint"
+      ],
+      "doesNotShow": [
+        "why the files were created"
+      ]
+    },
+    "edr_archive_staging": {
+      "label": "Endpoint archive staging",
+      "intents": [
+        "endpoint_file",
+        "endpoint_process"
+      ],
+      "source": "edr",
+      "actions": [
+        "file creation",
+        "process creation",
+        "file modification",
+        "file",
+        "process start"
+      ],
+      "phase": "STAGING",
+      "purpose": "Archive creation or archiver processes on the subject's verified endpoint.",
+      "shows": [
+        "archive-like file and process events"
+      ],
+      "doesNotShow": [
+        "archive contents"
+      ],
+      "matchBasis": "INFERRED: the registry signature does not carry file extensions, so archive-specific filtering needs query review"
+    },
+    "edr_removable_media": {
+      "label": "Removable media",
+      "intents": [
+        "removable_media"
+      ],
+      "source": "edr",
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Writes to removable media or printers on the subject's endpoint.",
+      "shows": [
+        "device and write events"
+      ],
+      "doesNotShow": [
+        "what the files contained"
+      ]
+    },
+    "edr_process": {
+      "label": "Endpoint processes",
+      "intents": [
+        "endpoint_process"
+      ],
+      "source": "edr",
+      "actions": [
+        "process creation",
+        "process start",
+        "process"
+      ],
+      "phase": "STAGING",
+      "purpose": "What ran on the subject's endpoint.",
+      "shows": [
+        "process events"
+      ],
+      "doesNotShow": [
+        "intent"
+      ]
+    },
+    "edr_network": {
+      "label": "Endpoint network connections",
+      "intents": [
+        "network_conn"
+      ],
+      "source": "edr",
+      "actions": [
+        "ip connect",
+        "dns resolved",
+        "ip",
+        "dns"
+      ],
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Outbound connections of the subject's endpoint.",
+      "shows": [
+        "destinations"
+      ],
+      "doesNotShow": [
+        "payload"
+      ]
+    },
+    "email_forward": {
+      "label": "Mail forwarding and attachments",
+      "intents": [
+        "email_mail"
+      ],
+      "source": "gws",
+      "phase": "POTENTIAL_TRANSFER",
+      "purpose": "Forwarding rules and attachments sent from the subject's mailbox.",
+      "shows": [
+        "forwarding and attachment events"
+      ],
+      "doesNotShow": [
+        "message content"
+      ]
+    },
+    "identity_auth": {
+      "label": "Sign-ins",
+      "intents": [
+        "auth_login"
+      ],
+      "source": "okta",
+      "phase": "IDENTITY",
+      "purpose": "Sign-in events for the subject.",
+      "shows": [
+        "sign-ins, clients and results"
+      ],
+      "doesNotShow": [
+        "who was at the keyboard"
+      ]
+    },
+    "identity_location": {
+      "label": "Sign-in location",
+      "intents": [
+        "location_travel"
+      ],
+      "source": "okta",
+      "phase": "IDENTITY",
+      "purpose": "Where sign-ins came from; an egress address is not a physical location.",
+      "shows": [
+        "network and country of sign-ins"
+      ],
+      "doesNotShow": [
+        "physical location"
+      ]
+    },
+    "identity_mfa": {
+      "label": "MFA and credential changes",
+      "intents": [
+        "mfa_credential"
+      ],
+      "source": "okta",
+      "phase": "IDENTITY",
+      "purpose": "New factors, resets and credential changes.",
+      "shows": [
+        "factor and credential events"
+      ],
+      "doesNotShow": [
+        "whether the change was authorised"
+      ]
+    },
+    "identity_privilege": {
+      "label": "Privilege and admin changes",
+      "intents": [
+        "privilege_admin"
+      ],
+      "source": "okta",
+      "phase": "IDENTITY",
+      "purpose": "Role and privilege changes for the subject.",
+      "shows": [
+        "role changes"
+      ],
+      "doesNotShow": [
+        "whether the change was authorised"
+      ]
+    },
+    "security_control_change": {
+      "label": "Security-control changes",
+      "intents": [
+        "mfa_credential",
+        "privilege_admin"
+      ],
+      "source": "okta",
+      "phase": "TAMPERING",
+      "purpose": "Changes to authentication or access controls on the subject's account. No EDR agent-tamper variant exists in the registry (no signature carries tamper-style actions); that is recorded as a gap, not assumed absent.",
+      "shows": [
+        "control and credential changes"
+      ],
+      "doesNotShow": [
+        "malicious intent: a change can be routine administration"
+      ]
+    }
+  },
+  "observationVocabulary": [
+    "after_hours_activity",
+    "impossible_travel",
+    "new_mfa_device",
+    "privilege_change",
+    "security_control_disabled",
+    "archive_created",
+    "suspicious_process"
+  ],
+  "alertBehaviorMap": [
+    {
+      "intent": "file_download",
+      "source": "google_workspace",
+      "behavior": "drive_download",
+      "sensitiveBehavior": "drive_sensitive_download",
+      "sensitiveWords": [
+        "classified",
+        "highly_confidential",
+        "sensitive",
+        "confidential"
+      ]
+    },
+    {
+      "intent": "file_share_external",
+      "source": "google_workspace",
+      "behavior": "drive_external_share"
+    },
+    {
+      "intent": "file_download",
+      "source": "slack",
+      "behavior": "slack_file_download"
+    },
+    {
+      "intent": "saas_export",
+      "source": "salesforce",
+      "behavior": "sfdc_export"
+    },
+    {
+      "intent": "code_access",
+      "source": "github",
+      "behavior": "github_collection"
+    },
+    {
+      "intent": "file_upload",
+      "source": "zia",
+      "behavior": "web_upload"
+    },
+    {
+      "intent": "removable_media",
+      "source": "edr",
+      "behavior": "edr_removable_media"
+    },
+    {
+      "intent": "auth_login",
+      "source": "okta",
+      "behavior": "identity_auth"
+    }
+  ],
+  "rules": {
+    "EXP-SENSITIVE-DRIVE-DOWNLOAD": {
+      "label": "Sensitive Drive download -> external sharing and transfer evidence",
+      "when": {
+        "behaviorAny": [
+          "drive_sensitive_download",
+          "drive_download"
+        ],
+        "labelsAny": [
+          "highly confidential",
+          "confidential"
+        ],
+        "minRows": 1
+      },
+      "alertAssist": {
+        "alertBehaviors": [
+          "drive_sensitive_download",
+          "drive_download"
+        ],
+        "evidenceBehaviors": [
+          "drive_sensitive_download",
+          "drive_download"
+        ],
+        "minRows": 1
+      },
+      "select": [
+        "drive_external_share",
+        "web_upload",
+        "edr_removable_media"
+      ],
+      "claim": "A labelled download opens the question of onward movement; it does not show onward movement."
+    },
+    "EXP-DRIVE-BULK-DOWNLOAD": {
+      "label": "Bulk Drive download -> transfer evidence",
+      "when": {
+        "behavior": "drive_download",
+        "minRows": 50
+      },
+      "select": [
+        "web_upload",
+        "edr_removable_media",
+        "email_forward"
+      ],
+      "claim": "Row count at or above a policy threshold (50, not validated against a baseline) is a volume signal, not exfiltration."
+    },
+    "EXP-EXTERNAL-SHARE-SEEN": {
+      "label": "External sharing -> what was shared and where it went",
+      "when": {
+        "behavior": "drive_external_share",
+        "minRows": 1
+      },
+      "alertAssist": {
+        "alertBehaviors": [
+          "drive_external_share"
+        ],
+        "evidenceBehaviors": [
+          "drive_external_share"
+        ],
+        "minRows": 1
+      },
+      "select": [
+        "drive_classification",
+        "email_forward"
+      ],
+      "claim": "A share makes content visible; it does not show access."
+    },
+    "EXP-SALESFORCE-EXPORT": {
+      "label": "Salesforce export -> related network and cloud-storage activity",
+      "when": {
+        "behavior": "sfdc_export",
+        "minRows": 1
+      },
+      "alertAssist": {
+        "alertBehaviors": [
+          "sfdc_export"
+        ],
+        "evidenceBehaviors": [
+          "sfdc_export"
+        ],
+        "minRows": 1
+      },
+      "select": [
+        "web_activity",
+        "web_upload"
+      ],
+      "claim": "An export is a legitimate sales function until onward movement is shown; timing is limited by the Salesforce log delay."
+    },
+    "EXP-GITHUB-COLLECTION": {
+      "label": "GitHub repository collection -> endpoint staging and external transfer",
+      "when": {
+        "behavior": "github_collection",
+        "minRows": 1
+      },
+      "alertAssist": {
+        "alertBehaviors": [
+          "github_collection"
+        ],
+        "evidenceBehaviors": [
+          "github_collection"
+        ],
+        "minRows": 1
+      },
+      "select": [
+        "edr_file_staging",
+        "edr_archive_staging",
+        "web_upload"
+      ],
+      "claim": "A clone is normal developer work; staging and transfer need their own evidence."
+    },
+    "EXP-SLACK-BULK-DOWNLOAD": {
+      "label": "Slack bulk downloads -> related file access and endpoint activity",
+      "when": {
+        "behavior": "slack_file_download",
+        "minRows": 20
+      },
+      "alertAssist": {
+        "alertBehaviors": [
+          "slack_file_download"
+        ],
+        "evidenceBehaviors": [
+          "slack_file_download"
+        ],
+        "minRows": 1
+      },
+      "select": [
+        "drive_download",
+        "edr_file_staging"
+      ],
+      "claim": "Twenty or more downloads (policy threshold, not validated) is a volume signal; app-mediated downloads are not human-verified."
+    },
+    "EXP-SECURITY-CONTROL-CHANGE": {
+      "label": "Security-control tampering -> subsequent sensitive-data activity",
+      "when": {
+        "behaviorAny": [
+          "security_control_change",
+          "identity_mfa",
+          "identity_privilege"
+        ],
+        "minRows": 1,
+        "observationAny": [
+          "security_control_disabled",
+          "new_mfa_device",
+          "privilege_change"
+        ]
+      },
+      "select": [
+        "drive_sensitive_download",
+        "drive_external_share",
+        "web_upload"
+      ],
+      "claim": "A control change can be routine administration; only later data activity makes it matter."
+    },
+    "EXP-WEB-UPLOAD-SEEN": {
+      "label": "Web upload -> what could have been sent",
+      "when": {
+        "behavior": "web_upload",
+        "minRows": 1
+      },
+      "select": [
+        "drive_sensitive_download",
+        "edr_file_staging"
+      ],
+      "claim": "A POST or PUT does not show content or size sent."
+    },
+    "EXP-REMOVABLE-MEDIA-SEEN": {
+      "label": "Removable media -> staging that preceded it",
+      "when": {
+        "behavior": "edr_removable_media",
+        "minRows": 1
+      },
+      "select": [
+        "edr_file_staging",
+        "drive_download"
+      ],
+      "claim": "A device write does not show what was written."
+    },
+    "EXP-ARCHIVE-STAGED": {
+      "label": "Archive staged on the endpoint -> transfer paths",
+      "when": {
+        "behaviorAny": [
+          "edr_archive_staging",
+          "edr_file_staging"
+        ],
+        "minRows": 1,
+        "observationAny": [
+          "archive_created"
+        ]
+      },
+      "select": [
+        "web_upload",
+        "edr_removable_media",
+        "edr_network"
+      ],
+      "claim": "An archive on disk is staging, not transfer."
+    },
+    "EXP-SUSPICIOUS-PROCESS": {
+      "label": "Suspicious process -> network and web destinations",
+      "when": {
+        "behaviorAny": [
+          "edr_process",
+          "edr_archive_staging"
+        ],
+        "minRows": 1,
+        "observationAny": [
+          "suspicious_process"
+        ]
+      },
+      "select": [
+        "edr_network",
+        "web_activity"
+      ],
+      "claim": "A process flag is a lead until its connections are seen."
+    },
+    "EXP-AFTER-HOURS-OR-TRAVEL": {
+      "label": "After-hours or impossible-travel observation -> sign-in context",
+      "when": {
+        "behaviorAny": [
+          "drive_download",
+          "sfdc_export",
+          "slack_file_download",
+          "github_collection",
+          "identity_auth"
+        ],
+        "minRows": 1,
+        "observationAny": [
+          "after_hours_activity",
+          "impossible_travel"
+        ]
+      },
+      "select": [
+        "identity_auth",
+        "identity_location"
+      ],
+      "claim": "Timing alone is weak: offboarding and travel create benign unusual activity."
+    },
+    "EXP-NEW-MFA-OR-RESET": {
+      "label": "New MFA factor or reset -> privilege change and mail rules",
+      "when": {
+        "behavior": "identity_mfa",
+        "minRows": 1,
+        "observationAny": [
+          "new_mfa_device"
+        ]
+      },
+      "select": [
+        "identity_privilege",
+        "email_forward"
+      ],
+      "claim": "A new factor is normal after a device change."
+    },
+    "EXP-PRIVILEGE-CHANGE": {
+      "label": "Privilege change -> sensitive data access",
+      "when": {
+        "behavior": "identity_privilege",
+        "minRows": 1,
+        "observationAny": [
+          "privilege_change"
+        ]
+      },
+      "select": [
+        "drive_sensitive_download",
+        "sfdc_export"
+      ],
+      "claim": "A role change does not show misuse."
+    }
+  },
+  "types": {
+    "departing_employee": {
+      "label": "Departing employee",
+      "subject": "PERSON",
+      "description": "A person leaving or recently departed: look for movement of data in the weeks before departure.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": true
+      },
+      "context": [
+        "hr_context"
+      ],
+      "initial": [
+        "drive_sensitive_download",
+        "drive_download",
+        "drive_external_share",
+        "sfdc_export",
+        "web_upload",
+        "github_collection"
+      ],
+      "pivots": [
+        "slack_file_download",
+        "edr_removable_media",
+        "email_forward",
+        "edr_file_staging",
+        "identity_auth"
+      ],
+      "timeline": [
+        "drive_classification",
+        "identity_location"
+      ],
+      "requiredSources": [
+        "gws",
+        "zia",
+        "salesforce"
+      ],
+      "freshness": {
+        "gws": {
+          "maxLagSeconds": 5700
+        },
+        "salesforce": {
+          "maxLagSeconds": 19000
+        },
+        "zia": {
+          "maxLagSeconds": 540
+        }
+      },
+      "expansion": [
+        "EXP-SENSITIVE-DRIVE-DOWNLOAD",
+        "EXP-DRIVE-BULK-DOWNLOAD",
+        "EXP-EXTERNAL-SHARE-SEEN",
+        "EXP-SALESFORCE-EXPORT",
+        "EXP-GITHUB-COLLECTION",
+        "EXP-SLACK-BULK-DOWNLOAD",
+        "EXP-WEB-UPLOAD-SEEN",
+        "EXP-REMOVABLE-MEDIA-SEEN",
+        "EXP-AFTER-HOURS-OR-TRAVEL"
+      ],
+      "budget": {
+        "costPoints": 26,
+        "maxQueries": 14
+      }
+    },
+    "monitored_user": {
+      "label": "Monitored user",
+      "subject": "PERSON",
+      "description": "A named user under an approved monitoring program (Tier B). Never selected without recorded case authorization.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "REQUIRED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "drive_sensitive_download",
+        "drive_download",
+        "drive_external_share",
+        "sfdc_export",
+        "github_collection",
+        "email_forward"
+      ],
+      "pivots": [
+        "slack_file_download",
+        "web_upload",
+        "edr_removable_media",
+        "edr_file_staging",
+        "identity_auth"
+      ],
+      "timeline": [
+        "drive_classification",
+        "identity_location"
+      ],
+      "requiredSources": [
+        "gws",
+        "salesforce"
+      ],
+      "freshness": {
+        "gws": {
+          "maxLagSeconds": 5700
+        },
+        "salesforce": {
+          "maxLagSeconds": 19000
+        }
+      },
+      "expansion": [
+        "EXP-SENSITIVE-DRIVE-DOWNLOAD",
+        "EXP-DRIVE-BULK-DOWNLOAD",
+        "EXP-EXTERNAL-SHARE-SEEN",
+        "EXP-SALESFORCE-EXPORT",
+        "EXP-GITHUB-COLLECTION",
+        "EXP-WEB-UPLOAD-SEEN",
+        "EXP-REMOVABLE-MEDIA-SEEN",
+        "EXP-AFTER-HOURS-OR-TRAVEL"
+      ],
+      "budget": {
+        "costPoints": 22,
+        "maxQueries": 12
+      }
+    },
+    "suspicious_data_download": {
+      "label": "Suspicious data download",
+      "subject": "PERSON",
+      "description": "A download that looks unusual: establish what was downloaded, how sensitive it was and whether it moved on.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "drive_sensitive_download",
+        "drive_download"
+      ],
+      "pivots": [
+        "slack_file_download",
+        "drive_external_share",
+        "web_upload",
+        "edr_file_staging",
+        "identity_location"
+      ],
+      "timeline": [
+        "drive_classification"
+      ],
+      "requiredSources": [
+        "gws"
+      ],
+      "freshness": {
+        "gws": {
+          "maxLagSeconds": 5700
+        }
+      },
+      "expansion": [
+        "EXP-SENSITIVE-DRIVE-DOWNLOAD",
+        "EXP-DRIVE-BULK-DOWNLOAD",
+        "EXP-SLACK-BULK-DOWNLOAD",
+        "EXP-AFTER-HOURS-OR-TRAVEL",
+        "EXP-WEB-UPLOAD-SEEN"
+      ],
+      "budget": {
+        "costPoints": 14,
+        "maxQueries": 8
+      }
+    },
+    "external_sharing": {
+      "label": "External sharing",
+      "subject": "PERSON",
+      "description": "Documents made visible outside the organisation: what, to whom, and how sensitive.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "drive_external_share"
+      ],
+      "pivots": [
+        "drive_download",
+        "email_forward",
+        "web_upload",
+        "drive_classification"
+      ],
+      "timeline": [
+        "identity_location"
+      ],
+      "requiredSources": [
+        "gws"
+      ],
+      "freshness": {
+        "gws": {
+          "maxLagSeconds": 5700
+        }
+      },
+      "expansion": [
+        "EXP-EXTERNAL-SHARE-SEEN",
+        "EXP-SENSITIVE-DRIVE-DOWNLOAD",
+        "EXP-WEB-UPLOAD-SEEN"
+      ],
+      "budget": {
+        "costPoints": 12,
+        "maxQueries": 7
+      }
+    },
+    "suspected_data_exfiltration": {
+      "label": "Suspected data exfiltration",
+      "subject": "PERSON",
+      "description": "A lead that data may have left through a SaaS or web path: collect, stage and transfer evidence, each on its own.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "drive_download",
+        "drive_external_share",
+        "web_upload",
+        "web_activity"
+      ],
+      "pivots": [
+        "sfdc_export",
+        "slack_file_download",
+        "github_collection",
+        "edr_removable_media",
+        "email_forward"
+      ],
+      "timeline": [
+        "drive_classification",
+        "identity_location"
+      ],
+      "requiredSources": [
+        "gws",
+        "zia"
+      ],
+      "freshness": {
+        "gws": {
+          "maxLagSeconds": 5700
+        },
+        "zia": {
+          "maxLagSeconds": 540
+        }
+      },
+      "expansion": [
+        "EXP-SENSITIVE-DRIVE-DOWNLOAD",
+        "EXP-DRIVE-BULK-DOWNLOAD",
+        "EXP-EXTERNAL-SHARE-SEEN",
+        "EXP-SALESFORCE-EXPORT",
+        "EXP-GITHUB-COLLECTION",
+        "EXP-SLACK-BULK-DOWNLOAD",
+        "EXP-WEB-UPLOAD-SEEN",
+        "EXP-REMOVABLE-MEDIA-SEEN",
+        "EXP-ARCHIVE-STAGED",
+        "EXP-SECURITY-CONTROL-CHANGE"
+      ],
+      "budget": {
+        "costPoints": 26,
+        "maxQueries": 14
+      }
+    },
+    "salesforce_export": {
+      "label": "Salesforce export",
+      "subject": "PERSON",
+      "description": "Bulk, report or API export from Salesforce by a user.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "sfdc_export"
+      ],
+      "pivots": [
+        "web_activity",
+        "web_upload",
+        "drive_download",
+        "identity_auth"
+      ],
+      "timeline": [
+        "identity_location"
+      ],
+      "requiredSources": [
+        "salesforce"
+      ],
+      "freshness": {
+        "salesforce": {
+          "maxLagSeconds": 19000
+        }
+      },
+      "expansion": [
+        "EXP-SALESFORCE-EXPORT",
+        "EXP-WEB-UPLOAD-SEEN",
+        "EXP-AFTER-HOURS-OR-TRAVEL"
+      ],
+      "budget": {
+        "costPoints": 12,
+        "maxQueries": 7
+      }
+    },
+    "github_repository_collection": {
+      "label": "GitHub repository collection",
+      "subject": "PERSON",
+      "description": "Clones, fetches or archive downloads of repositories, and the tokens that enable them.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId",
+        "identity.github"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "github_collection",
+        "github_token_activity"
+      ],
+      "pivots": [
+        "edr_file_staging",
+        "edr_archive_staging",
+        "web_upload",
+        "identity_auth"
+      ],
+      "timeline": [
+        "identity_location"
+      ],
+      "requiredSources": [
+        "github"
+      ],
+      "freshness": {},
+      "expansion": [
+        "EXP-GITHUB-COLLECTION",
+        "EXP-ARCHIVE-STAGED",
+        "EXP-WEB-UPLOAD-SEEN"
+      ],
+      "budget": {
+        "costPoints": 14,
+        "maxQueries": 8
+      }
+    },
+    "slack_file_collection": {
+      "label": "Slack file collection",
+      "subject": "PERSON",
+      "description": "Downloads or shares of Slack files by a user.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId",
+        "identity.slack"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "slack_file_download",
+        "slack_file_share"
+      ],
+      "pivots": [
+        "drive_download",
+        "edr_file_staging",
+        "web_upload",
+        "identity_auth"
+      ],
+      "timeline": [
+        "identity_location"
+      ],
+      "requiredSources": [
+        "slack"
+      ],
+      "freshness": {},
+      "expansion": [
+        "EXP-SLACK-BULK-DOWNLOAD",
+        "EXP-WEB-UPLOAD-SEEN",
+        "EXP-REMOVABLE-MEDIA-SEEN"
+      ],
+      "budget": {
+        "costPoints": 12,
+        "maxQueries": 7
+      }
+    },
+    "endpoint_archive_staging": {
+      "label": "Endpoint archive staging",
+      "subject": "ENDPOINT",
+      "description": "Archives or bulk file staging on a verified endpoint, and whether they went anywhere.",
+      "requiredContext": [
+        "identity.endpoint",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "edr_archive_staging",
+        "edr_file_staging",
+        "edr_process"
+      ],
+      "pivots": [
+        "edr_network",
+        "edr_removable_media",
+        "web_upload",
+        "web_activity"
+      ],
+      "timeline": [],
+      "requiredSources": [
+        "edr"
+      ],
+      "freshness": {},
+      "expansion": [
+        "EXP-ARCHIVE-STAGED",
+        "EXP-SUSPICIOUS-PROCESS",
+        "EXP-REMOVABLE-MEDIA-SEEN",
+        "EXP-WEB-UPLOAD-SEEN"
+      ],
+      "budget": {
+        "costPoints": 14,
+        "maxQueries": 8
+      }
+    },
+    "identity_compromise": {
+      "label": "Identity compromise",
+      "subject": "PERSON",
+      "description": "A credential or session that may belong to someone else.",
+      "requiredContext": [
+        "subject.id",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "identity_auth",
+        "identity_location",
+        "identity_mfa",
+        "identity_privilege"
+      ],
+      "pivots": [
+        "email_forward",
+        "drive_sensitive_download",
+        "sfdc_export"
+      ],
+      "timeline": [],
+      "requiredSources": [
+        "okta"
+      ],
+      "freshness": {},
+      "expansion": [
+        "EXP-NEW-MFA-OR-RESET",
+        "EXP-PRIVILEGE-CHANGE",
+        "EXP-SECURITY-CONTROL-CHANGE",
+        "EXP-AFTER-HOURS-OR-TRAVEL"
+      ],
+      "budget": {
+        "costPoints": 14,
+        "maxQueries": 8
+      }
+    },
+    "dlp_alert_investigation": {
+      "label": "DLP alert investigation",
+      "subject": "ALERT",
+      "description": "Start from a DLP monitor alert: retrieve the rows behind it, then expand only on what the rows show.",
+      "requiredContext": [
+        "alerts",
+        "window",
+        "authorization.caseId"
+      ],
+      "authorization": {
+        "monitoredUser": "IF_SUBJECT_MONITORED",
+        "hrData": false
+      },
+      "context": [],
+      "initial": [
+        "FROM_ALERTS"
+      ],
+      "pivots": [
+        "drive_external_share",
+        "web_upload",
+        "edr_removable_media",
+        "edr_file_staging",
+        "identity_location"
+      ],
+      "timeline": [
+        "drive_classification"
+      ],
+      "requiredSources": [],
+      "freshness": {
+        "gws": {
+          "maxLagSeconds": 5700
+        }
+      },
+      "expansion": [
+        "EXP-SENSITIVE-DRIVE-DOWNLOAD",
+        "EXP-DRIVE-BULK-DOWNLOAD",
+        "EXP-EXTERNAL-SHARE-SEEN",
+        "EXP-SALESFORCE-EXPORT",
+        "EXP-GITHUB-COLLECTION",
+        "EXP-SLACK-BULK-DOWNLOAD",
+        "EXP-WEB-UPLOAD-SEEN",
+        "EXP-REMOVABLE-MEDIA-SEEN"
+      ],
+      "budget": {
+        "costPoints": 16,
+        "maxQueries": 9
+      },
+      "note": "A monitor row carries no event ids, so the alert is a lead; the first step retrieves the raw rows for the alert's actor and window."
+    }
+  },
+  "consoleProfiles": {
+    "Departing Employee": {
+      "default": "departing_employee",
+      "candidates": [
+        "departing_employee",
+        "monitored_user"
+      ]
+    },
+    "Insider Threat / DLP": {
+      "default": null,
+      "candidates": [
+        "suspected_data_exfiltration",
+        "suspicious_data_download",
+        "external_sharing",
+        "dlp_alert_investigation",
+        "monitored_user"
+      ],
+      "why": "one console profile covers several question types: the caller chooses"
+    },
+    "SaaS / Cloud": {
+      "default": null,
+      "candidates": [
+        "salesforce_export",
+        "slack_file_collection",
+        "github_repository_collection",
+        "external_sharing"
+      ],
+      "why": "one console profile covers several applications: the caller chooses"
+    },
+    "Endpoint DFIR": {
+      "default": "endpoint_archive_staging",
+      "candidates": [
+        "endpoint_archive_staging"
+      ]
+    },
+    "Identity / Account Compromise": {
+      "default": "identity_compromise",
+      "candidates": [
+        "identity_compromise"
+      ]
+    },
+    "Location Compliance": {
+      "default": null,
+      "candidates": [],
+      "why": "not an investigation type of this selector: no behaviours are defined for badge or physical-location checks"
+    },
+    "Detection Validation": {
+      "default": null,
+      "candidates": [],
+      "why": "not an investigation type of this selector: detection validation needs an authorized test, not a subject plan"
+    }
+  },
+  "consoleSources": {
+    "google_workspace": "gws",
+    "slack": "slack",
+    "zia": "zia",
+    "zpa": "zia",
+    "salesforce": "salesforce",
+    "github": "github",
+    "okta": "okta",
+    "edr": "edr",
+    "workday": "hr"
+  },
+  "consoleFreshness": {
+    "AVAILABLE": "LIVE",
+    "STALE": "DELAYED",
+    "UNKNOWN": "UNKNOWN",
+    "UNAVAILABLE": "DARK"
+  }
+}

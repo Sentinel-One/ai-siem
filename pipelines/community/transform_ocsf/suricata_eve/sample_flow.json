@@ -1,0 +1,35 @@
+{
+  "timestamp": "2026-12-01T12:00:00.000000+0000",
+  "flow_id": 199561980090010,
+  "event_type": "flow",
+  "src_ip": "192.0.2.10",
+  "src_port": 49200,
+  "dest_ip": "203.0.113.80",
+  "dest_port": 80,
+  "proto": "TCP",
+  "app_proto": "http",
+  "flow": {
+    "pkts_toserver": 6,
+    "pkts_toclient": 4,
+    "bytes_toserver": 415,
+    "bytes_toclient": 286,
+    "start": "2026-12-01T12:00:00.112000+0000",
+    "end": "2026-12-01T12:00:00.687000+0000",
+    "age": 0,
+    "state": "closed",
+    "reason": "shutdown",
+    "alerted": true
+  },
+  "tcp": {
+    "tcp_flags": "1b",
+    "tcp_flags_ts": "1b",
+    "tcp_flags_tc": "1b",
+    "syn": true,
+    "fin": true,
+    "psh": true,
+    "ack": true,
+    "state": "closed",
+    "ts_max_regions": 1,
+    "tc_max_regions": 1
+  }
+}

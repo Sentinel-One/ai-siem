@@ -5,7 +5,7 @@
 **Auth:** same `Authorization: ApiToken <token>` header as REST; no extra permission grant required beyond the RBAC entries under "Unified Alerts".
 **Primary entry points:** the `s1-secops-mcp` tools `uam_list_alerts`, `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_available_actions`, `uam_post_alert` and `uam_ingest_alert`. They run on the user's machine, so they work from Cowork. The three write tools send the console's exact request and verify the change by re-reading the alert; see "What the console sends" below.
 **Global or multi-account token:** an unscoped `uam_list_alerts` lists every account's alerts. Pass `scopeIds: ["<accountId>"]` (or a site id with `scopeType: "SITE"`) for the account or site the user named; each listed alert carries `accountId` and `siteId`. The write tools and `uam_available_actions` act in the alert's own account without a scope (s1-secops-mcp 1.5.3+).
-**Host-only Python entry points:** `scripts/unified_alerts.py` (module) and `scripts/call_unified_alerts.py` (CLI), for Claude Code or a terminal on the user's machine, with credentials from environment variables or the OS keychain.
+**Host-only Python entry points:** `scripts/unified_alerts.py` (module) and `scripts/call_unified_alerts.py` (CLI), for a local shell on the user's machine, with credentials from environment variables or the OS keychain.
 **Upstream docs:** <https://community.sentinelone.com/s/article/000010170>
 
 ---

@@ -4,7 +4,7 @@ There is **no dedicated `testParser` REST endpoint** on the SDL tenant. The in-c
 
 ## Prerequisites
 
-- The `s1-secops-mcp` MCP server is connected (`sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, `powerquery_run`, `powerquery_schema_discover`). It runs on the user's machine and reads credentials from environment variables or the OS keychain; `hec_ingest` needs `S1_HEC_INGEST_URL` and the SDL Log Write Key in `S1_HEC_TOKEN`. The `sdl-api` skill's Python client can do the same from the user's host only; it cannot reach the tenant from the Cowork sandbox.
+- The `s1-secops-mcp` MCP server is connected (`sdl_parser_lint`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, `powerquery_run`, `powerquery_schema_discover`). It runs on the user's machine and reads credentials from environment variables or the OS keychain; `hec_ingest` needs `S1_HEC_INGEST_URL` and the SDL Log Write Key in `S1_HEC_TOKEN`. The `sdl-api` skill's Python client can do the same from the user's host only; it cannot reach the tenant from a client sandbox such as Claude Cowork's.
 - You have a draft parser JSON and a sample log file.
 
 ## Full loop (MCP tool calls)
@@ -13,8 +13,10 @@ There is **no dedicated `testParser` REST endpoint** on the SDL tenant. The in-c
 1. Deploy
    sdl_get_file  {path: "/logParsers/<name>"}
      -> if it exists, note version; bump metadata.version in the draft
+   sdl_parser_lint {content: <draft parser>, new: true}
+     -> fix every error-severity finding first (wouldRefuseSave must be false)
    sdl_put_file  {path: "/logParsers/<name>", content: <draft parser>, expectedVersion: <version>}
-     -> omit expectedVersion only when the file does not exist yet
+     -> omit expectedVersion only when the file does not exist yet; the save is linted again
 
 2. Ingest a sample
    Embed a unique nonce IN the payload (for example append " claude_test=<12 hex chars>" to
@@ -40,7 +42,8 @@ A duplicate-`Nonce` response (`status: "success", message: "ignoring request, du
 
 | Symptom | Likely cause |
 |---|---|
-| `sdl_put_file` → `error/client/badParam` | JSON syntax error. Run the body through a JSON5-tolerant validator; watch for unmatched braces or trailing commas inside format strings. |
+| `sdl_put_file` → `Parser not saved. Parser lint found ...` | The save lint found an ERROR before anything reached the tenant. Each listed finding names the rule, line and fix; correct them and save again. Run `sdl_parser_lint` (or `scripts/lint_parser.py`) on the draft first to see the same findings. |
+| `sdl_put_file` → `Content is invalid json [...]` or another SDL rejection | SDL rejected the file. The bracket carries the server's reason, line and column (for example `[content=Unknown pattern "ts", lineNumber=1, columnNumber=60]`): go to that line and column. Text that does not parse as augmented JSON at all (unmatched braces, a stray comma) is caught earlier by the save lint as R00. |
 | HEC ingest → `error/client/badParam` with "unknown parser" | Wrong `parser:` header name, or putFile hadn't replicated yet (retry after a few seconds). |
 | `powerquery_run` returns rows but expected fields are null | Line format didn't match. Check: regex escaping (`\\d` not `\d`), delimiter mismatches, `halt: true` on an earlier format eating the line, `message`-as-field-name mistake. |
 | `powerquery_run` returns zero rows | The nonce filter does not match, or the window is too short. Widen to a few hours. **Also check event time:** if the parser sets event time from a field in the log (a `timestamp` rewrite off `createdDateTime`/`activityDateTime`/etc.), events are stamped at the log's own time, not ingest time, so a log a few hours old falls outside a `10m`/`1h` window seconds after you ingest it. Widen the window to `hours: 24` or `168` (or filter by a `claude_test=<nonce>` field instead of time). |
@@ -114,7 +117,7 @@ Synthesizing samples is also the right move when the user is preparing a parser 
 
 ## Pre-flight check: 4 mandatory attributes and OCSF field names
 
-Before deploying, run a two-step pre-flight on every parser you're about to ship. It is local Python with no network calls, so it runs anywhere, including the Cowork sandbox:
+Before deploying, run a two-step pre-flight on every parser you're about to ship. It is local Python with no network calls, so it runs anywhere, including a client sandbox:
 
 ```python
 import os, pathlib

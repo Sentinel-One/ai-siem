@@ -6,7 +6,7 @@ the console view (Active) whose Missing Protection includes `EPP`. Remediation i
 devices that can take an agent, and device review or segmentation for the rest.
 
 This solution is read-only. It deploys nothing and writes nothing to the tenant: no lookup table, no
-rule, no workflow, no dashboard. The deliverable is a report Claude writes from live data (an HTML
+rule, no workflow, no dashboard. The deliverable is a report the agent writes from live data (an HTML
 artifact by default, `.docx` on request). Every number in it comes from a query listed in its method
 appendix.
 

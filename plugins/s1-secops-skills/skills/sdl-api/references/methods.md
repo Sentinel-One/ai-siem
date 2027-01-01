@@ -8,8 +8,8 @@ response uses a slash-delimited hierarchy; `success` prefix = OK,
 
 The rows below refer to client methods on `SDLClient` (in `scripts/sdl_client.py`)
 and CLI subcommands (in `scripts/sdl_cli.py`). Both are host-only: they run from
-Claude Code or a terminal on the user's machine, with credentials from
-environment variables or the OS keychain. From Cowork or any MCP client, use the
+a local shell on the user's machine, with credentials from
+environment variables or the OS keychain. From any MCP client, use the
 `s1-secops-mcp` equivalents: `sdl_list_files` / `sdl_get_file` / `sdl_put_file` /
 `sdl_delete_file` for config files, `powerquery_run` (with `queryType: "LOG"` for
 raw events) instead of the deprecated V1 query methods, and

@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the four orchestrator skills (`sdl-solutions`, `soc-investigator`, `threat-hunter` and `detection-lab`), the primitive Claude skills, and the MCP server that reaches the live APIs.
+This document explains how the layers of the SentinelOne AI analyst stack fit together, top-down: the CLAUDE.md operating instructions that drive every session, the four orchestrator skills (`sdl-solutions`, `soc-investigator`, `threat-hunter` and `detection-lab`), the primitive skills, and the MCP server that reaches the live APIs.
 
 ---
 
@@ -25,7 +25,7 @@ flowchart TD
         HUNT -->|a proven hunt becomes a rule| LAB
     end
 
-    subgraph PRIM["Primitive skills (SKILL.md): procedural knowledge Claude reads when a request triggers them"]
+    subgraph PRIM["Primitive skills (SKILL.md): procedural knowledge the assistant reads when a request triggers them"]
         PQ["<b>powerquery</b><br/>PowerQuery authoring and execution"]
         DASH["<b>sdl-dashboard</b><br/>Dashboard JSON authoring and deployment"]
         PARSER["<b>sdl-log-parser</b><br/>Parser authoring and validation"]
@@ -38,7 +38,7 @@ flowchart TD
     end
 
     subgraph MCP["MCP Server: live API access, outside the Cowork sandbox proxy"]
-        S1MCP["<b>s1-secops-mcp</b><br/>PowerQuery, SDL API, Hyperautomation, Mgmt REST, UAM, UAM ingest,<br/>Case Management, Detection as Code, Asset Inventory, Purple AI questions,<br/>built-in VirusTotal and Shodan lookups"]
+        S1MCP["<b>s1-secops-mcp</b><br/>PowerQuery, SDL API, Hyperautomation, Mgmt REST, UAM, UAM ingest,<br/>Case Management, Detection as Code, Asset Inventory, Purple AI questions,<br/>built-in VirusTotal and Shodan lookups, skill reference and sandboxed scripts"]
         OPT["<b>optional (your choice)</b><br/>other MCP servers from their official sources, e.g. another<br/>threat-intel provider (see connect-optional-tools.md)"]
     end
 
@@ -61,33 +61,35 @@ flowchart TD
 - Alert classification rules (no CRITICAL verdict without independent threat intel confirmation)
 - Anomaly detection checklist (frequency, timing, geolocation, privilege, chain anomalies)
 
-`s1-secops-mcp` exposes `CLAUDE.md` as an MCP resource (`sentinelone://soc-context`) and prompt (`soc_analyst`). Claude reads it at session start. The file lives in `s1-secops-skills/CLAUDE.md`; editing it and restarting the MCP server immediately changes Claude's operating behaviour.
+`s1-secops-mcp` exposes `CLAUDE.md` as an MCP resource (`sentinelone://soc-context`) and prompt (`soc_analyst`). The assistant reads it at session start. The file lives in `s1-secops-skills/CLAUDE.md`; editing it and restarting the MCP server immediately changes the assistant's operating behaviour.
 
 ### s1-secops-mcp
 
-A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. There is no HTTP transport and no shared team server: each user runs their own instance with their own credentials.
+A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. Each user runs their own instance with their own credentials. The remote edition (`mcp/s1-secops-mcp/http/`) serves the same tools over authenticated HTTP to clients that connect over the network, such as Copilot Studio ([remote-server.md](remote-server.md)).
 
 Every request the server sends, to the console, SDL, HEC, VirusTotal and Shodan, carries `User-Agent: s1-secops-mcp/<version>`, and Purple AI requests carry the same string as their `userAgent`. The skills' host-side Python clients send `User-Agent: s1-secops-skills/<plugin version>`. Use these labels to find or filter this traffic in proxy and audit logs.
 
 Bulk results do not have to pass through the model's context: `powerquery_run`, `s1_api_get`, `s1_api_post`, `s1_api_download` and `ha_export_workflow` take an `outputFile` (an absolute path inside `S1_OUTPUT_DIRS`, default home and temp; files are created mode 0600 and never overwritten unless `overwrite` is true) and return a summary instead.
 
-It registers 73 MCP tools across nine groups. The four VirusTotal and Shodan tools are listed only when their API key is stored, so a client sees 69 tools with no threat-intel keys, 71 with VirusTotal only, and 73 with both:
+It registers 81 MCP tools across eleven groups. The four VirusTotal and Shodan tools are listed only when their API key is stored, so a client sees 77 tools with no threat-intel keys, 79 with VirusTotal only, and 81 with both (one fewer where Python 3.10 or later is missing, because `skill_script_run` needs it):
 
 | Group | Tools | API surface |
 |---|---|---|
-| PowerQuery | `powerquery_enumerate_sources`, `powerquery_run` (PQ or LOG, `slices` + `merge`, `outputFile`), `powerquery_schema_discover` | SDL LRQ API |
+| PowerQuery | `powerquery_enumerate_sources`, `powerquery_run` (PQ or LOG, `slices` + `merge`, `outputFile`, `summary`), `powerquery_schema_discover`, `powerquery_lint` | SDL LRQ API |
 | Mgmt Console | `s1_api_get`, `s1_api_post`, `s1_api_put`, `s1_api_patch`, `s1_api_delete`, `s1_api_download`, `uam_list_alerts`, `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_available_actions`, `purple_ai_alert_summary`, `purple_ai_query` | S1 REST API v2.1 + UAM GraphQL + Purple AI GraphQL |
 | Threat intelligence | `ti_vt_lookup`, `ti_vt_relationship` (with `VIRUSTOTAL_API_KEY`), `ti_shodan_host`, `ti_shodan_dns` (with `SHODAN_API_KEY`) | VirusTotal API v3, Shodan API |
-| SDL | `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete`, `hec_ingest` | SDL config, dashboards, datatables (`/sdl/v2/api/datatables`, Bearer) and event collector |
+| SDL | `sdl_list_files`, `sdl_get_file`, `sdl_parser_lint`, `sdl_dashboard_validate`, `sdl_put_file`, `sdl_delete_file`, `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_share_dashboard`, `sdl_save_dashboard_layout`, `sdl_delete_dashboard`, `sdl_datatable_list`, `sdl_datatable_get`, `sdl_datatable_quota`, `sdl_datatable_get_content`, `sdl_datatable_create`, `sdl_datatable_put_content`, `sdl_datatable_update`, `sdl_datatable_delete`, `hec_ingest` | SDL config, dashboards, datatables (`/sdl/v2/api/datatables`, Bearer) and event collector |
 | Hyperautomation | `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow`, `ha_delete_workflow` | HA public + v1 API |
 | UAM Ingest | `uam_ingest_alert`, `uam_post_alert` | UAM Alert Interface (`/v1/alerts`) |
 | Detection as Code | `dac_export`, `dac_diff`, `dac_apply` | Custom detection rules `export-vcs` and `parse-vcs` (REST v2.1) |
+| Detection Lab | `detection_prove` | Custom detection rules (REST v2.1), HEC, UAM GraphQL |
+| Skill reference and scripts | `s1_api_search_endpoints`, `s1_api_describe_endpoint`, `ha_find_action`, `skill_script_run` | None: the bundled API reference, the Hyperautomation action library and the audited offline skill scripts, run in a sandbox |
 | Asset Inventory | `asset_inventory_counts`, `asset_inventory_search`, `asset_inventory_get`, `asset_inventory_filter_values` | Asset Inventory GraphQL (`/web/api/v2.1/graphql`) |
 | Case Management | `case_list`, `case_get`, `case_for_alert`, `case_metadata`, `case_rules`, `case_create`, `case_update`, `case_triage`, `case_add_note`, `case_task`, `case_iocs`, `case_post_message`, `case_alerts`, `case_files`, `case_watchers`, `case_assets`, `case_rule_apply`, `case_rules_scope` | Case Management GraphQL (`/web/api/v2.1/cases/graphql`) |
 
 Two credentials split the ingest surface: `hec_ingest` uses the SDL Log Write Key (`S1_HEC_TOKEN`), and the UAM Ingest tools use the console API token (see [credentials.md](./credentials.md)). Indicators have no separate ingest path: they ride inside the alert, in `finding_info.related_events[]`.
 
-**Read-only by default.** One gate in the server (`lib/access.js`) classifies every tool as Read (35), Write (33) or Conditional (5). Unless `S1_READ_ONLY=false` is set, any call that would change the tenant is refused before a network request is made; read and query calls always run. When write is enabled, a write is still refused if no console token is configured (except `hec_ingest`) or the token is a JWT that has expired, and each allowed write logs one stderr audit line with no bodies or tokens. The console role of the token's user remains the authoritative control. Details and the per-tool lists: [read-only.md](./read-only.md).
+**Read-only by default.** One gate in the server (`lib/access.js`) classifies every tool as Read (42), Write (34) or Conditional (5). Unless `S1_READ_ONLY=false` is set, any call that would change the tenant is refused before a network request is made; read and query calls always run. When write is enabled, a write is still refused if no console token is configured (except `hec_ingest`) or the token is a JWT that has expired, and each allowed write logs one stderr audit line with no bodies or tokens. The console role of the token's user remains the authoritative control. Details and the per-tool lists: [read-only.md](./read-only.md).
 
 Full tool reference: [mcp-tools.md](./mcp-tools.md)
 
@@ -107,14 +109,14 @@ Any other MCP server runs next to s1-secops-mcp as its own entry in the client, 
 
 ### Skills (SKILL.md files)
 
-Each skill folder contains a `SKILL.md` that Claude reads when a relevant request triggers the skill. SKILL.md files encode:
+Each skill folder contains a `SKILL.md` that the assistant reads when a relevant request triggers the skill. SKILL.md files encode:
 
 - API endpoint paths and required field schemas (confirmed against live API, not just swagger)
 - Non-obvious requirements and exact field names, confirmed by testing
 - MCP tool guidance (which tool to use for which operation); the MCP tools are the primary path
 - Host-only Python script reference for Claude Code or terminal use, where the scripts read the same environment variables or keychain entries
 
-The skills are read-only procedural knowledge. They do not execute API calls directly when loaded: they instruct Claude on *how* to use the MCP tools (and, on the host, the scripts) to execute operations correctly.
+The skills are read-only procedural knowledge. They do not execute API calls directly when loaded: they instruct the assistant on *how* to use the MCP tools (and, on the host, the scripts) to execute operations correctly.
 
 `sdl-solutions` is the umbrella skill in this layer: for a request to deploy one of the 16 packaged solutions ([list](./solutions/README.md)) it runs first, collects parameters, previews, and orchestrates the primitive skills in dependency order, instead of each skill being invoked independently.
 
@@ -168,36 +170,36 @@ The Cowork sandbox runs API calls through a proxy that blocks outbound HTTPS to 
 ```mermaid
 sequenceDiagram
     actor User
-    participant Claude
+    participant AI as AI assistant
     participant MCP as s1-secops-mcp
 
-    User->>Claude: "Investigate alert abc-123"
-    Note over Claude: reads CLAUDE.md instructions for investigation protocol
-    Claude->>MCP: uam_get_alert(abc-123)
-    MCP-->>Claude: alert details, notes, history
-    Claude->>MCP: s1_api_get(/agents, uuid)
-    MCP-->>Claude: asset context
-    Claude->>MCP: s1_api_get(/threats, filter=alert)
-    MCP-->>Claude: threat context
+    User->>AI: "Investigate alert abc-123"
+    Note over AI: reads CLAUDE.md instructions for investigation protocol
+    AI->>MCP: uam_get_alert(abc-123)
+    MCP-->>AI: alert details, notes, history
+    AI->>MCP: s1_api_get(/agents, uuid)
+    MCP-->>AI: asset context
+    AI->>MCP: s1_api_get(/threats, filter=alert)
+    MCP-->>AI: threat context
 
-    Note over Claude: reads powerquery SKILL.md, writes hunt query
-    Claude->>MCP: powerquery_enumerate_sources
-    MCP-->>Claude: confirm data sources present
-    Claude->>MCP: purple_ai_query(question) (optional)
-    MCP-->>Claude: suggested PowerQuery
-    Claude->>MCP: powerquery_run(hunt_query)
-    MCP-->>Claude: corroborating telemetry
+    Note over AI: reads powerquery SKILL.md, writes hunt query
+    AI->>MCP: powerquery_enumerate_sources
+    MCP-->>AI: confirm data sources present
+    AI->>MCP: purple_ai_query(question) (optional)
+    MCP-->>AI: suggested PowerQuery
+    AI->>MCP: powerquery_run(hunt_query)
+    MCP-->>AI: corroborating telemetry
 
-    Note over Claude: IOC extracted from telemetry
-    Claude->>MCP: ti_vt_lookup(hash)
-    MCP-->>Claude: multi-engine verdict
-    Claude->>MCP: ti_vt_relationship(ip, related_threat_actors)
-    MCP-->>Claude: attribution
-    Claude->>MCP: ti_shodan_host(ip)
-    MCP-->>Claude: exposed ports, services, host CVEs
+    Note over AI: IOC extracted from telemetry
+    AI->>MCP: ti_vt_lookup(hash)
+    MCP-->>AI: multi-engine verdict
+    AI->>MCP: ti_vt_relationship(ip, related_threat_actors)
+    MCP-->>AI: attribution
+    AI->>MCP: ti_shodan_host(ip)
+    MCP-->>AI: exposed ports, services, host CVEs
     Note over MCP: or your org's approved threat-intel MCP,<br/>connected next to s1-secops-mcp
 
-    Note over Claude: generates SOC report (.docx) with verdict,<br/>MITRE mapping, IOC table, and recommendations
+    Note over AI: generates SOC report (.docx) with verdict,<br/>MITRE mapping, IOC table, and recommendations
 ```
 
 ---
@@ -213,7 +215,7 @@ ai-siem/
     CLAUDE.md                       SOC Analyst persona and operating instructions
     README.md                       Overview, install and upgrade
     THIRD_PARTY_NOTICES.md          Third-party components, licenses and service terms
-    docs/                           Detailed documentation (this folder)
+    plugins/s1-secops-skills/docs/                           Detailed documentation (this folder)
       architecture.md               How all layers fit together (this file)
       installation.md               Install with Docker or Node
       docker.md                     The image and the host launchers
@@ -240,8 +242,10 @@ ai-siem/
       threat-hunter/                Proactive threat and CVE hunting across all sources
       detection-lab/                Design, prove and tune one custom detection; detections.ai intake
     scripts/build.sh                Builds the plugin and the per-skill .skill files
-    dist/                           The .plugin bundle and the ten .skill files
+    dist/                           The .plugin bundle, the ten .skill files, and the GitHub Copilot and AWS Quick packages
   mcp/
-    s1-secops-mcp/                  MCP server (Node.js): 73 tools, stdio
-    docker/                         Image build (one server, distroless), dispatcher, host keychain launchers and their tests
+    mcp/s1-secops-mcp/                  MCP server (Node.js): 81 tools, stdio; the remote HTTP edition in http/
+    mcp/docker/                         One image for stdio and `serve` (HTTP), dispatcher, and the host keychain launchers
+    mcp/deploy/                         Self-hosting kits for the remote edition on AWS, Azure and Google Cloud
+    mcp/remote/                         Local installers for the remote edition on macOS and Windows
 ```

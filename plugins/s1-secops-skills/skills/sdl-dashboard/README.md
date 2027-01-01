@@ -1,6 +1,6 @@
-# sdl-dashboard (Claude skill)
+# sdl-dashboard (agent skill)
 
-A Claude skill for designing, authoring, and deploying SentinelOne **Singularity Data Lake (SDL) dashboards**: from a single panel to a full multi-tab SOC dashboard. Covers all panel types, multi-tab layouts, parameters, and full dashboard JSON authoring with community examples.
+An agent skill for designing, authoring, and deploying SentinelOne **Singularity Data Lake (SDL) dashboards**: from a single panel to a full multi-tab SOC dashboard. Covers all panel types, multi-tab layouts, parameters, and full dashboard JSON authoring with community examples.
 
 ## Install
 
@@ -16,11 +16,13 @@ In Cowork/Claude Code, the path is:
 /sessions/<session>/mnt/.claude/skills/sdl-dashboard/
 ```
 
+These paths are for Claude. For GitHub Copilot (CLI and VS Code) and AWS Quick, follow the installation guide (`docs/installation.md` in the s1-secops-skills source repo, `plugins/s1-secops-skills/docs/installation.md` in ai-siem).
+
 Or install the full plugin (recommended) to get all the SentinelOne SecOps skills together.
 
 ## Usage
 
-Dashboards are authored as JSON and deployed through the `s1-secops-mcp` MCP server (`sdl_create_dashboard` on first create, then `sdl_put_file` by `udoId` with `expectedVersion`; see `s1-secops-mcp/README.md` in the s1-secops-skills source repo, not shipped in the plugin). The server runs on your machine and reads credentials from environment variables or the OS keychain (`s1-secops-mcp setup`), so it works from Cowork. Use alongside:
+Dashboards are authored as JSON and deployed through the `s1-secops-mcp` MCP server (`sdl_create_dashboard` on first create, then `sdl_put_file` by `udoId` with `expectedVersion`; see the s1-secops-mcp README: `s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped in the plugin). The server runs on your machine and reads credentials from environment variables or the OS keychain (`s1-secops-mcp setup`), so it works from a client sandbox too. Use alongside:
 
 - **`sdl-api`**: config-file addressing rules (udoId, CAS guard) for the deploy
 - **`powerquery`**: to validate and compose the queries inside panels before embedding them (`powerquery_run`)
@@ -77,16 +79,16 @@ does not, rather than shipping empty panels.
 
 ## Layout
 
-- `SKILL.md`: instructions Claude reads when the skill triggers.
+- `SKILL.md`: instructions the agent reads when the skill triggers.
 - `references/panel-type-cheatsheet.md`: JSON schema for every panel type with annotated examples.
 - `references/common-queries.md`: ready-to-use PQ queries for security, network, identity, and compliance dashboards.
 - `references/community-examples.md`: full dashboard JSON examples from the SentinelOne community.
 - `references/lessons-learned.md`: source-agnostic patterns and field requirements from production engagements (PowerQuery feature gaps, full-text cost, naming hygiene, discriminator handling, mandatory validation runner).
 - `references/evidence-report-template.md`: required schema for the per-panel JSON, markdown, and PDF the validation runner produces.
-- `scripts/panel_safety_check.py`: pre-deploy linter for known-bad panel patterns (local, no network). Run before every deploy.
-- `scripts/validate_dashboard.py`: host-only post-deploy panel replay (it calls the tenant, so it does not run in the Cowork sandbox); persists per-panel evidence (sample rows, row count, matchCount, elapsed, errors) and emits a markdown report. In Cowork the same evidence comes from one `powerquery_run` call per panel.
+- `scripts/panel_safety_check.py`: pre-deploy linter for known-bad panel patterns (local, no network). The offline route to the static checks that the `sdl_dashboard_validate` MCP tool and every dashboard save run.
+- `scripts/validate_dashboard.py`: host-only post-deploy panel replay (it calls the tenant, so it does not run in a client sandbox such as Claude Cowork's); persists per-panel evidence (sample rows, row count, matchCount, elapsed, errors) and emits a markdown report. From any MCP client the same evidence comes from `sdl_dashboard_validate`, which replays every panel in the MCP server.
 - `scripts/render_validation_pdf.py`: renders the evidence JSON (local, no network) into a leadership-ready PDF with cover, per-tab sections, sample-data tables, and an empty-result appendix.
 
 ## Mandatory log-evidence report
 
-Every dashboard delivered with this skill ships with a log-evidence report: per-panel replay through `powerquery_run` (or `scripts/validate_dashboard.py` on the host), then `scripts/render_validation_pdf.py`. The PDF is the leadership deliverable, the markdown stays in version control. See `references/evidence-report-template.md` for the full schema and what a passing dashboard's report looks like.
+Every dashboard delivered with this skill ships with a log-evidence report: per-panel replay through `sdl_dashboard_validate` (or `scripts/validate_dashboard.py` on the host), then `scripts/render_validation_pdf.py`. The PDF is the leadership deliverable, the markdown stays in version control. See `references/evidence-report-template.md` for the full schema and what a passing dashboard's report looks like.

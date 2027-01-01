@@ -13,7 +13,7 @@ Human guides live in `docs/` in the source repo (not shipped in the plugin):
 - `docs/detections-ai.md` (source repo): detections.ai detections, hunt packages and indicators
   into SentinelOne, with worked examples
 
-The procedure Claude follows is [`SKILL.md`](SKILL.md).
+The procedure the agent follows is [`SKILL.md`](SKILL.md).
 
 ## What is here
 

@@ -150,7 +150,7 @@ If requested, correlate the host activity with available proxy, firewall, web, D
 
 ## Phase 5: Analyze each host in isolation
 
-Fill `analysis/CONTEXT.md` (case file, not shipped) from `assets/postmortem/context_template.md` with incident questions, sources, host roles and windows, confirmed case/alert history, policy and exclusions, known response sessions, normal application behavior, candidate Storylines and manifest gaps. Cite each item and identify customer-reported facts. Give one isolated analyst subagent per host the brief below. In a single-agent environment such as Cowork, perform one isolated sequential pass per host with the same inputs and outputs. Synthesize across hosts only after the individual passes.
+Fill `analysis/CONTEXT.md` (case file, not shipped) from `assets/postmortem/context_template.md` with incident questions, sources, host roles and windows, confirmed case/alert history, policy and exclusions, known response sessions, normal application behavior, candidate Storylines and manifest gaps. Cite each item and identify customer-reported facts. Give one isolated analyst subagent per host the brief below. In a client without subagents, perform one isolated sequential pass per host with the same inputs and outputs. Synthesize across hosts only after the individual passes.
 
 ### Per-host analyst brief
 

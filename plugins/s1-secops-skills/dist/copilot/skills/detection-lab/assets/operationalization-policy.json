@@ -1,0 +1,124 @@
+{
+  "schema": "dl-ops-policy/1",
+  "version": "1",
+  "note": "Generic, tenant-free rules for the Operationalization Planner (dl_plan.py) and the investigation selector (dl_select.py). Keywords are leads read off the query text, never proof of behaviour. Change a rule here, bump version, and the planner cache invalidates.",
+  "intents": [
+    {"id": "file_download", "group": "data_movement", "keywords": ["download", "downloaded", "fetch", "retriev"], "weight": 3},
+    {"id": "file_share_external", "group": "data_movement", "keywords": ["share", "shared", "external", "visibility", "public", "anyone", "link_sharing"], "weight": 3},
+    {"id": "file_upload", "group": "data_movement", "keywords": ["upload", "uploaded", "putobject"], "weight": 3},
+    {"id": "saas_export", "group": "data_movement", "keywords": ["export", "bulk", "extract", "reportexport", "dump"], "weight": 3},
+    {"id": "code_access", "group": "data_movement", "keywords": ["clone", "git.", "repo", "push", "pull_request", "commit"], "weight": 2},
+    {"id": "email_mail", "group": "data_movement", "keywords": ["mail", "gmail", "smtp", "forward", "attachment", "mailbox"], "weight": 2},
+    {"id": "removable_media", "group": "data_movement", "keywords": ["usb", "removable", "mount", "airdrop", "print"], "weight": 3},
+    {"id": "data_classification", "group": "data_movement", "keywords": ["classification", "label", "confidential", "sensitive", "dlp"], "weight": 2},
+    {"id": "auth_login", "group": "identity", "keywords": ["login", "logon", "signin", "sign_in", "authentication", "session", "sso"], "weight": 2},
+    {"id": "mfa_credential", "group": "identity", "keywords": ["mfa", "factor", "authenticator", "password", "credential", "reset", "token"], "weight": 2},
+    {"id": "privilege_admin", "group": "identity", "keywords": ["admin", "role", "privilege", "permission", "grant", "iam", "impersonat"], "weight": 2},
+    {"id": "location_travel", "group": "identity", "keywords": ["geo", "country", "city", "travel", "vpn", "location", "ipaddress"], "weight": 1},
+    {"id": "web_activity", "group": "network", "keywords": ["url", "web", "proxy", "browse", "domain", "category", "dns"], "weight": 1},
+    {"id": "network_conn", "group": "network", "keywords": ["connection", "port", "netflow", "network", "traffic"], "weight": 1},
+    {"id": "endpoint_process", "group": "endpoint", "keywords": ["process", "cmdline", "commandline", "powershell", "script"], "weight": 1},
+    {"id": "endpoint_file", "group": "endpoint", "keywords": ["file.path", "file.name", "filepath", "tgt.file"], "weight": 1},
+    {"id": "cloud_infra", "group": "cloud", "keywords": ["aws", "cloudtrail", "gcp", "azure", "bucket", "iam"], "weight": 1},
+    {"id": "ai_usage", "group": "ai", "keywords": ["chatgpt", "openai", "claude", "prompt", "genai", "llm", "copilot", "gemini"], "weight": 2},
+    {"id": "source_health", "group": "operations", "keywords": ["heartbeat", "ingest", "logvolume", "silent", "lag", "health", "coverage"], "weight": 1},
+    {"id": "hr_context", "group": "context", "keywords": ["workday", "terminat", "offboard", "hire", "manager", "cost_center", "employee"], "weight": 1}
+  ],
+  "intentGroups": {
+    "data_movement": {"dashboard": "Insider Threat & Data Protection"},
+    "identity": {"dashboard": "Investigation & Telemetry Intelligence"},
+    "network": {"dashboard": "Investigation & Telemetry Intelligence"},
+    "endpoint": {"dashboard": "Investigation & Telemetry Intelligence"},
+    "cloud": {"dashboard": "Investigation & Telemetry Intelligence"},
+    "ai": {"dashboard": "Insider Threat & Data Protection"},
+    "operations": {"dashboard": "SOC Detection & Operational Health"},
+    "context": {"dashboard": "Investigation & Telemetry Intelligence"},
+    "unclassified": {"dashboard": "Investigation & Telemetry Intelligence"}
+  },
+  "sensitiveIntents": ["file_download", "file_share_external", "file_upload", "saas_export", "code_access", "email_mail", "removable_media", "data_classification"],
+  "automationMarkers": ["bot", "service", "automation", "impersonat", "system", "glean", "app"],
+  "primaryDestinationOrder": [
+    "EXISTING_DETECTION_REUSE", "EXISTING_DETECTION_TUNE", "NEW_STAR_CANDIDATE", "NEW_PQ_MONITOR_CANDIDATE", "CORRELATION_CANDIDATE",
+    "HYPERAUTOMATION", "ALERT_ENRICHMENT", "INVESTIGATION_LIBRARY", "THREAT_HUNT", "DASHBOARD", "MERGE", "RETIRE", "NEEDS_VALIDATION"
+  ],
+  "reviewMap": {
+    "STRONG_DETECTION_CANDIDATE": "NEW_PQ_MONITOR_CANDIDATE",
+    "REUSABLE_INVESTIGATION": "INVESTIGATION_LIBRARY",
+    "CONTEXTUAL_ENRICHMENT": "ALERT_ENRICHMENT",
+    "CORRELATION_CANDIDATE": "CORRELATION_CANDIDATE",
+    "HYPERAUTOMATION_OPPORTUNITY": "HYPERAUTOMATION",
+    "REDUNDANT_OR_OBSOLETE": "RETIRE",
+    "UNVERIFIED_OR_BROKEN": "NEEDS_VALIDATION"
+  },
+  "correlationPairs": [
+    {"families": ["Google Workspace", "Slack"], "key": "actor email", "note": "file shared or downloaded in Drive, then moved in Slack"},
+    {"families": ["Google Workspace", "Zscaler ZIA/ZPA"], "key": "actor email", "note": "sensitive share, then upload to personal storage"},
+    {"families": ["Salesforce", "Zscaler ZIA/ZPA"], "key": "actor email", "note": "bulk export, then web upload; Salesforce Event Log File lag bounds the sequence"},
+    {"families": ["GitHub", "Zscaler ZIA/ZPA"], "key": "login to email map (not verified)", "note": "clone or download, then external upload"},
+    {"families": ["Okta", "Google Workspace"], "key": "actor email", "note": "authentication anomaly, then data access"}
+  ],
+  "costModel": {
+    "feedVolumeClass": {"HIGH": 50000000, "MEDIUM": 1000000},
+    "structural": {"join": 2, "union": 2, "noSelector": 3, "noGroupOnListing": 1, "wildcardSearch": 2, "lookup": 1},
+    "classes": {"LOW": 0, "MEDIUM": 2, "HIGH": 4}
+  },
+  "investigationTypes": {
+    "departing_employee": {
+      "description": "A person leaving or recently departed: look for bulk movement of data before departure.",
+      "initialIntents": ["file_download", "file_share_external", "saas_export", "file_upload", "code_access"],
+      "expansion": [
+        {"when": "external_share_seen", "intents": ["file_upload", "email_mail", "web_activity"]},
+        {"when": "bulk_download_seen", "intents": ["file_upload", "removable_media", "email_mail"]},
+        {"when": "code_access_seen", "intents": ["file_upload", "web_activity"]},
+        {"when": "after_hours_or_travel_seen", "intents": ["auth_login", "location_travel"]}
+      ],
+      "requiresAuthorization": false
+    },
+    "monitored_user_review": {
+      "description": "A named monitored user under an approved program (Tier B). Never selected without recorded authorization.",
+      "initialIntents": ["file_download", "file_share_external", "saas_export", "code_access", "email_mail"],
+      "expansion": [
+        {"when": "external_share_seen", "intents": ["file_upload", "web_activity"]},
+        {"when": "bulk_download_seen", "intents": ["file_upload", "removable_media"]},
+        {"when": "after_hours_or_travel_seen", "intents": ["auth_login", "location_travel"]}
+      ],
+      "requiresAuthorization": true
+    },
+    "account_compromise": {
+      "description": "A credential or session that may belong to someone else.",
+      "initialIntents": ["auth_login", "mfa_credential", "privilege_admin", "location_travel"],
+      "expansion": [
+        {"when": "new_mfa_or_reset_seen", "intents": ["privilege_admin", "email_mail"]},
+        {"when": "privilege_change_seen", "intents": ["file_download", "saas_export"]},
+        {"when": "impossible_travel_seen", "intents": ["web_activity", "network_conn"]}
+      ],
+      "requiresAuthorization": false
+    },
+    "data_exfiltration": {
+      "description": "An alert or lead about data leaving through a SaaS or web path.",
+      "initialIntents": ["file_download", "file_upload", "web_activity", "file_share_external"],
+      "expansion": [
+        {"when": "bulk_download_seen", "intents": ["removable_media", "email_mail", "saas_export"]},
+        {"when": "external_share_seen", "intents": ["data_classification", "email_mail"]},
+        {"when": "upload_seen", "intents": ["data_classification", "web_activity"]}
+      ],
+      "requiresAuthorization": false
+    },
+    "endpoint_triage": {
+      "description": "A host-centred question: what ran, what it touched, where it connected.",
+      "initialIntents": ["endpoint_process", "endpoint_file", "network_conn"],
+      "expansion": [
+        {"when": "suspicious_process_seen", "intents": ["web_activity", "network_conn", "auth_login"]},
+        {"when": "removable_media_seen", "intents": ["file_upload", "removable_media"]}
+      ],
+      "requiresAuthorization": false
+    }
+  },
+  "selection": {
+    "initialMax": 5,
+    "totalMax": 14,
+    "perCapabilityRepresentatives": 1,
+    "costBudgetPoints": 18,
+    "weights": {"intentFit": 5, "alertFit": 3, "validationBonus": 2, "fieldVerifiedBonus": 2, "costPenaltyPerClass": 1, "stalePenalty": 2, "capabilityValue": 1}
+  }
+}

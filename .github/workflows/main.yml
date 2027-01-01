@@ -32,7 +32,7 @@ jobs:
 
       - name: TruffleHog OSS
         id: trufflehog
-        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47 # v3.101.0
         continue-on-error: true
         with:
           path: ./
@@ -170,7 +170,7 @@ jobs:
           git push origin "$NEW_TAG"
 
       - name: Create GitHub Release with asset
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.NEW_TAG }}          # e.g. v_1_7_0
           name: v${{ env.NEW_VERSION }}         # e.g. v1.7.0 (matches existing releases)

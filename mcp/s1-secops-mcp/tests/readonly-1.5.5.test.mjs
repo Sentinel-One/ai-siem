@@ -78,6 +78,7 @@ const WRITE_ARGS = {
   case_assets: { action: 'add', caseId: 'c1', assetIds: ['a1'] },
   case_rule_apply: { action: 'delete', ruleId: 'r1', scopeIds: ['1'] },
   case_rules_scope: { linked: false, confirm: true, scopeIds: ['1'] },
+  detection_prove: { rule: { data: { name: 'DLTEST-abcd x' } }, seed: {}, tag: 'abcd', accountId: '1' },
 };
 
 test('every tool is classified, and the classification covers exactly the registered tools', () => {

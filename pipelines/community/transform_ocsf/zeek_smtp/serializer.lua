@@ -14,7 +14,10 @@
 -- (Unknown), because Zeek smtp.log logs SMTP message transfers without local
 -- directionality; the ocsf/examples dossier lists 400903, which is Scan in
 -- OCSF 1.3.0. OCSF 1.3.0 email_activity has no connection_info attribute, and
--- email.message_uid is a string (not an integer).
+-- email.message_uid is a string (not an integer). Display names in `from` and
+-- `to` headers are stripped to bare addresses for OCSF email_t compliance;
+-- raw headers that differ from the extracted addresses are kept in
+-- unmapped.raw_from / unmapped.raw_to.
 --
 -- Records that do not look like smtp.log (none of mailfrom, rcptto, from, to,
 -- subject, msg_id, helo, last_reply, trans_depth) are returned unchanged.
@@ -56,6 +59,79 @@ end
 function toStringVal(v)
     if v == nil or v == "" or v == "-" then return nil end
     return tostring(v)
+end
+
+function trimStr(s)
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- Extract bare address from RFC 5322 mailbox string (e.g. "Name <a@b>" -> "a@b").
+-- Returns addr, changed (true when raw differed from extracted addr).
+function extractEmailAddress(raw)
+    local s = toStringVal(raw)
+    if not s then return nil, false end
+    local trimmed = trimStr(s)
+    local inside = trimmed:match("<([^<>]+)>")
+    if inside then
+        local addr = trimStr(inside)
+        if addr ~= "" then return addr, (trimmed ~= addr) end
+    end
+    return trimmed, false
+end
+
+-- Split comma-separated RFC 5322 address list while ignoring commas in quotes.
+function splitHeaderAddresses(raw)
+    if type(raw) ~= "string" then return nil end
+    local parts = {}
+    local buf = {}
+    local inQuotes = false
+    local escaped = false
+    for i = 1, #raw do
+        local c = raw:sub(i, i)
+        if escaped then
+            buf[#buf + 1] = c
+            escaped = false
+        elseif c == "\\" and inQuotes then
+            buf[#buf + 1] = c
+            escaped = true
+        elseif c == '"' then
+            buf[#buf + 1] = c
+            inQuotes = not inQuotes
+        elseif c == "," and not inQuotes then
+            local item = trimStr(table.concat(buf))
+            if item ~= "" then table.insert(parts, item) end
+            buf = {}
+        else
+            buf[#buf + 1] = c
+        end
+    end
+    local last = trimStr(table.concat(buf))
+    if last ~= "" then table.insert(parts, last) end
+    if #parts > 0 then return parts end
+    return nil
+end
+
+function extractEmailList(raw)
+    local items = toStringArray(raw)
+    if not items then return nil, nil, false end
+    local addrs = {}
+    local rawItems = {}
+    local changed = false
+    for _, item in ipairs(items) do
+        local split = splitHeaderAddresses(item)
+        if split then
+            for _, entry in ipairs(split) do
+                table.insert(rawItems, entry)
+                local addr, didChange = extractEmailAddress(entry)
+                if addr then
+                    table.insert(addrs, addr)
+                    if didChange then changed = true end
+                end
+            end
+        end
+    end
+    if #addrs == 0 then return nil, nil, false end
+    return addrs, rawItems, changed
 end
 
 function toStringArray(v)
@@ -151,8 +227,10 @@ function processEvent(event)
     if type(event) ~= "table" then return event end
     local mailfrom = toStringVal(getField(event, "mailfrom"))
     local rcptto = toStringArray(getField(event, "rcptto"))
-    local fromHeader = toStringVal(getField(event, "from"))
-    local toHeader = toStringArray(getField(event, "to"))
+    local fromHeaderRaw = toStringVal(getField(event, "from"))
+    local fromHeader, fromChanged = extractEmailAddress(fromHeaderRaw)
+    local toHeaderRaw = getField(event, "to")
+    local toHeader, toRawList, toChanged = extractEmailList(toHeaderRaw)
     local subject = toStringVal(getField(event, "subject"))
     local msgId = toStringVal(getField(event, "msg_id"))
     local helo = toStringVal(getField(event, "helo"))
@@ -226,6 +304,8 @@ function processEvent(event)
     result.email = {}
     setNestedField(result, "email.from", fromHeader)
     setNestedField(result, "email.to", toHeader)
+    if fromChanged then setNestedField(result, "unmapped.raw_from", fromHeaderRaw) end
+    if toChanged then setNestedField(result, "unmapped.raw_to", toRawList) end
     setNestedField(result, "email.smtp_from", mailfrom)
     setNestedField(result, "email.smtp_to", rcptto)
     setNestedField(result, "email.cc", toStringArray(getField(event, "cc")))

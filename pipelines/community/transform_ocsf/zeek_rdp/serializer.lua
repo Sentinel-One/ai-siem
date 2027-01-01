@@ -10,10 +10,12 @@
 -- (event.id.orig_h), plus epoch-seconds and ISO 8601 timestamps emitted as
 -- UTC epoch milliseconds without os.time() table conversion.
 --
--- Zeek reports requested_color_depth as strings like "32bit" or integers, and
--- encryption_method as strings like "RC4_128BIT". Numeric values are parsed
--- into remote_display.color_depth and tls.key_length when unambiguous; the
--- raw strings stay in unmapped when they cannot be parsed cleanly.
+-- Zeek reports requested_color_depth as strings like "32bit" or integers,
+-- parsed into remote_display.color_depth. Native RDP fields
+-- (security_protocol, encryption_method, client_dig_product_id) stay in
+-- unmapped rather than placing non-TLS values in tls.version / tls.key_length
+-- or a product ID in agent version. When security_protocol indicates
+-- SSL/TLS/HYBRID, tls.version is set to "Unknown" (matching zeek_x509).
 --
 -- Records that do not look like rdp.log (none of cookie, result,
 -- security_protocol, client_name, client_build, requested_color_depth,
@@ -75,7 +77,7 @@ function parseBitInt(v)
     local n = toNumber(v)
     if n then return math.floor(n) end
     if type(v) == "string" then
-        local d = v:match("^(%d+)[bB][iI][tT]$") or v:match("_(%d+)[bB][iI][tT]$")
+        local d = v:match("^(%d+)[bB][iI][tT]$")
         if d then return tonumber(d) end
     end
     return nil
@@ -120,8 +122,8 @@ end
 local MAPPED_KEYS = {
     ts = true, uid = true, ["id.orig_h"] = true, ["id.orig_p"] = true,
     ["id.resp_h"] = true, ["id.resp_p"] = true, cookie = true, result = true,
-    security_protocol = true, client_name = true, client_build = true,
-    client_dig_product_id = true, desktop_width = true, desktop_height = true,
+    client_name = true, client_build = true,
+    desktop_width = true, desktop_height = true,
     auth_success = true,
     _path = true, _write_ts = true, _system_name = true,
 }
@@ -205,13 +207,11 @@ function processEvent(event)
     setNestedField(result, "src_endpoint.ip", origH)
     setNestedField(result, "src_endpoint.port", toNumber(getField(event, "id.orig_p")))
     setNestedField(result, "src_endpoint.hostname", clientName)
-    local prodId = toStringVal(getField(event, "client_dig_product_id"))
-    if clientBuild or prodId then
-        local agent = {type_id = 9, type = "Remote Access"}
-        setNestedField(agent, "name", clientBuild)
-        setNestedField(agent, "version", prodId)
+    if clientBuild then
         result.src_endpoint = result.src_endpoint or {}
-        result.src_endpoint.agent_list = {agent}
+        result.src_endpoint.agent_list = {
+            {name = clientBuild, type_id = 9, type = "Remote Access"},
+        }
     end
     result.dst_endpoint = {}
     setNestedField(result, "dst_endpoint.ip", respH)
@@ -230,10 +230,9 @@ function processEvent(event)
     setNestedField(result, "connection_info.direction_id", 0)
     setNestedField(result, "connection_info.direction", "Unknown")
 
-    -- RDP-specific fields
+    -- RDP-specific fields (security_protocol and encryption_method stay in unmapped)
     setNestedField(result, "identifier_cookie", cookie)
     setNestedField(result, "status_detail", rdpResult)
-    setNestedField(result, "protocol_ver", secProto)
 
     local authSuccess = toBool(getField(event, "auth_success"))
     if authSuccess == true then
@@ -244,14 +243,13 @@ function processEvent(event)
         result.status = "Failure"
     end
 
-    -- TLS metadata only when security_protocol indicates SSL/TLS/HYBRID
-    local keyLen = encMethodRaw and parseBitInt(encMethodRaw) or nil
+    -- TLS metadata only when security_protocol indicates SSL/TLS/HYBRID;
+    -- rdp.log does not record the TLS protocol version or cipher key length.
     if secProto then
         local upper = string.upper(secProto)
         if upper:find("SSL", 1, true) or upper:find("TLS", 1, true)
             or upper:find("HYBRID", 1, true) then
-            result.tls = {version = secProto}
-            if keyLen then result.tls.key_length = keyLen end
+            result.tls = {version = "Unknown"}
         end
     end
 

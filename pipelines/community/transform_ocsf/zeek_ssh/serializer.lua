@@ -14,7 +14,10 @@
 --   * auth_success == true  -> 1 (Open), status_id 1 (Success)
 --   * auth_success == false -> 4 (Fail), status_id 2 (Failure)
 --   * auth_success unset    -> 6 (Traffic)
--- Negotiated algorithms and host key fields remain under unmapped.
+-- Negotiated algorithms, host key fields and auth_attempts remain under
+-- unmapped (OCSF count tracks event occurrences, not auth attempts).
+-- remote_location follows Zeek geo-data.zeek: dst_endpoint.location when
+-- direction is OUTBOUND, src_endpoint.location otherwise.
 --
 -- Records that do not look like ssh.log (none of version, auth_success,
 -- auth_attempts, client, server, hassh, hasshServer, cipher_alg, kex_alg,
@@ -217,6 +220,12 @@ function processEvent(event)
         setNestedField(result, "metadata.loggers", {{name = systemName}})
     end
 
+    -- Direction (needed for remote_location attribution per Zeek geo-data.zeek)
+    local dirRaw = toStringVal(getField(event, "direction"))
+    local dirInfo = dirRaw and DIRECTION_MAP[string.upper(dirRaw)] or nil
+    local locPrefix = (dirInfo and dirInfo[1] == 2)
+        and "dst_endpoint.location." or "src_endpoint.location."
+
     -- Endpoints
     local origH = toStringVal(getField(event, "id.orig_h"))
     local respH = toStringVal(getField(event, "id.resp_h"))
@@ -227,16 +236,6 @@ function processEvent(event)
             {name = client, type_id = 9, type = "Remote Access"},
         })
     end
-    setNestedField(result, "src_endpoint.location.city",
-        toStringVal(getField(event, "remote_location.city")))
-    setNestedField(result, "src_endpoint.location.country",
-        toStringVal(getField(event, "remote_location.country_code")))
-    setNestedField(result, "src_endpoint.location.region",
-        toStringVal(getField(event, "remote_location.region")))
-    setNestedField(result, "src_endpoint.location.lat",
-        toNumber(getField(event, "remote_location.latitude")))
-    setNestedField(result, "src_endpoint.location.long",
-        toNumber(getField(event, "remote_location.longitude")))
 
     result.dst_endpoint = {}
     setNestedField(result, "dst_endpoint.ip", respH)
@@ -246,6 +245,17 @@ function processEvent(event)
             {name = server, type_id = 9, type = "Remote Access"},
         })
     end
+
+    setNestedField(result, locPrefix .. "city",
+        toStringVal(getField(event, "remote_location.city")))
+    setNestedField(result, locPrefix .. "country",
+        toStringVal(getField(event, "remote_location.country_code")))
+    setNestedField(result, locPrefix .. "region",
+        toStringVal(getField(event, "remote_location.region")))
+    setNestedField(result, locPrefix .. "lat",
+        toNumber(getField(event, "remote_location.latitude")))
+    setNestedField(result, locPrefix .. "long",
+        toNumber(getField(event, "remote_location.longitude")))
 
     -- Connection info
     local ipVer = origH and (string.find(origH, ":", 1, true) and 6 or 4) or nil
@@ -257,8 +267,6 @@ function processEvent(event)
     end
     setNestedField(result, "connection_info.protocol_name", "tcp")
     setNestedField(result, "connection_info.protocol_num", 6)
-    local dirRaw = toStringVal(getField(event, "direction"))
-    local dirInfo = dirRaw and DIRECTION_MAP[string.upper(dirRaw)] or nil
     if dirInfo then
         setNestedField(result, "connection_info.direction_id", dirInfo[1])
         setNestedField(result, "connection_info.direction", dirInfo[2])
@@ -269,7 +277,7 @@ function processEvent(event)
 
     -- SSH-specific attributes
     setNestedField(result, "protocol_ver", version)
-    setNestedField(result, "count", authAttempts)
+    setNestedField(result, "unmapped.auth_attempts", authAttempts)
     if hassh then
         result.client_hassh = {
             fingerprint = {algorithm_id = 1, algorithm = "MD5", value = hassh},

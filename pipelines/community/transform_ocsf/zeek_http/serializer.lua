@@ -19,8 +19,10 @@
 -- names (not IP addresses), so it stays in unmapped rather than going into
 -- http_request.x_forwarded_for.
 --
--- Records that do not look like http.log (none of method, uri, status_code,
--- host, user_agent, trans_depth) are returned unchanged.
+-- Records that carry a non-http `_path` or do not look like http.log (none
+-- of method, uri, status_code, host, user_agent, trans_depth) are returned
+-- unchanged. Clear-text Basic-Auth `password` is masked as "[REDACTED]" in
+-- unmapped rather than copied verbatim.
 
 local CLASS_UID = 4002
 local CATEGORY_UID = 4
@@ -122,7 +124,8 @@ local MAPPED_KEYS = {
     user_agent = true, request_body_len = true, response_body_len = true,
     status_code = true, status_msg = true, origin = true, accept = true,
     accept_language = true, accept_encoding = true, tags = true,
-    username = true, _path = true, _write_ts = true, _system_name = true,
+    username = true, password = true, _path = true, _write_ts = true,
+    _system_name = true,
 }
 
 function copyUnmappedFields(event, result)
@@ -156,31 +159,63 @@ function addHeader(list, name, value)
     end
 end
 
--- Split Zeek uri into URL scheme (if absolute), path and query_string.
-function parseUri(uri)
+-- Parse authority ("host", "host:port", "[ipv6]", "[ipv6]:port") into host, port.
+function parseHostPort(authority)
+    if not authority or authority == "" then return nil, nil end
+    local v6host, v6port = authority:match("^%[([^%]]+)%]:(%d+)$")
+    if v6host then return v6host, tonumber(v6port) end
+    local v6only = authority:match("^%[([^%]]+)%]$")
+    if v6only then return v6only, nil end
+    local host, port = authority:match("^([^:%s]+):(%d+)$")
+    if host then return host, tonumber(port) end
+    if authority:find(":", 1, true) then return authority, nil end
+    return authority, nil
+end
+
+-- Split Zeek uri into URL scheme, authority host, authority port, path and query_string.
+function parseUri(uri, methodUpper)
+    if methodUpper == "CONNECT" then
+        local host, port = parseHostPort(uri)
+        return nil, host, port, nil, nil
+    end
     local scheme, rest = uri:match("^(https?)://(.+)$")
+    local uriHost, uriPort = nil, nil
     local pathAndQuery = uri
     if scheme then
         local slash = rest:find("/", 1, true)
-        if slash then
+        local q = rest:find("?", 1, true)
+        local authEnd = #rest
+        if slash and (not q or slash < q) then
+            authEnd = slash - 1
             pathAndQuery = rest:sub(slash)
+        elseif q then
+            authEnd = q - 1
+            pathAndQuery = rest:sub(q)
         else
-            local q = rest:find("?", 1, true)
-            pathAndQuery = q and rest:sub(q) or "/"
+            pathAndQuery = "/"
+        end
+        local authority = rest:sub(1, authEnd)
+        uriHost, uriPort = parseHostPort(authority)
+        if not uriPort then
+            uriPort = (scheme == "https") and 443 or 80
         end
     end
     local qpos = pathAndQuery:find("?", 1, true)
     if qpos then
         local pathPart = pathAndQuery:sub(1, qpos - 1)
         local queryPart = pathAndQuery:sub(qpos + 1)
-        return scheme, (pathPart ~= "" and pathPart or "/"),
+        return scheme, uriHost, uriPort, (pathPart ~= "" and pathPart or "/"),
             (queryPart ~= "" and queryPart or nil)
     end
-    return scheme, pathAndQuery, nil
+    return scheme, uriHost, uriPort, pathAndQuery, nil
 end
 
 function processEvent(event)
     if type(event) ~= "table" then return event end
+    local pathTag = toStringVal(getField(event, "_path"))
+    if pathTag and string.lower(pathTag) ~= "http" then
+        return event
+    end
     local methodRaw = toStringVal(getField(event, "method"))
     local uriRaw = toStringVal(getField(event, "uri"))
     local statusCode = toNumber(getField(event, "status_code"))
@@ -259,15 +294,20 @@ function processEvent(event)
     setNestedField(result, "http_request.length",
         toNumber(getField(event, "request_body_len")))
 
+    local urlHost = hostRaw
     if hostRaw or uriRaw then
-        setNestedField(result, "http_request.url.hostname", hostRaw)
-        setNestedField(result, "http_request.url.port", respP)
+        local scheme, uriHost, uriPort, pathPart, queryPart = nil, nil, nil, nil, nil
         if uriRaw then
-            local scheme, pathPart, queryPart = parseUri(uriRaw)
-            setNestedField(result, "http_request.url.scheme", scheme)
-            setNestedField(result, "http_request.url.path", pathPart)
-            setNestedField(result, "http_request.url.query_string", queryPart)
+            scheme, uriHost, uriPort, pathPart, queryPart = parseUri(uriRaw, methodUpper)
         end
+        local hostName, hostPort = parseHostPort(hostRaw)
+        urlHost = uriHost or hostName or hostRaw
+        local urlPort = uriPort or hostPort or respP
+        setNestedField(result, "http_request.url.hostname", urlHost)
+        setNestedField(result, "http_request.url.port", urlPort)
+        setNestedField(result, "http_request.url.scheme", scheme)
+        setNestedField(result, "http_request.url.path", pathPart)
+        setNestedField(result, "http_request.url.query_string", queryPart)
     end
 
     local reqHeaders = {}
@@ -314,15 +354,17 @@ function processEvent(event)
         setNestedField(result, "unmapped.tags", tags)
     end
 
-    -- Preserve basic-auth username as observable and unmapped
+    -- Preserve basic-auth username as observable and unmapped; redact password
     local username = toStringVal(getField(event, "username"))
     if username then setNestedField(result, "unmapped.username", username) end
+    local password = toStringVal(getField(event, "password"))
+    if password then setNestedField(result, "unmapped.password", "[REDACTED]") end
 
     -- Observables
     local observables = {}
     addObservable(observables, "src_endpoint.ip", 2, "IP Address", origH)
     addObservable(observables, "dst_endpoint.ip", 2, "IP Address", respH)
-    addObservable(observables, "http_request.url.hostname", 1, "Hostname", hostRaw)
+    addObservable(observables, "http_request.url.hostname", 1, "Hostname", urlHost)
     addObservable(observables, "http_request.user_agent", 16,
         "HTTP User-Agent", uaRaw)
     addObservable(observables, "unmapped.username", 4, "User Name", username)

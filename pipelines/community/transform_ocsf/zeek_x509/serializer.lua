@@ -85,6 +85,8 @@ function secondsToMs(sec)
     return math.floor(us / 1000)
 end
 
+-- Epoch seconds (number/numeric string) or ISO 8601 -> epoch ms (UTC).
+-- Used for log timestamps (ts, _write_ts) where values > 1e11 are ms.
 function toEpochMs(v)
     local n = toNumber(v)
     if n then
@@ -104,6 +106,15 @@ function toEpochMs(v)
     local secs = daysFromCivil(tonumber(y), tonumber(mo), tonumber(d)) * 86400
         + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s) - offset
     return secondsToMs(secs + frac)
+end
+
+-- Certificate validity fields in Zeek x509.log are always epoch seconds
+-- (or ISO 8601 strings); avoid the >1e11 ms heuristic so RFC 5280
+-- 9999-12-31 (253402300799 s) is not misread as 1978-01-11.
+function certTimeMs(v)
+    local n = toNumber(v)
+    if n then return math.floor(n * 1000) end
+    return toEpochMs(v)
 end
 
 function fingerprintAlgo(fp)
@@ -244,8 +255,8 @@ function processEvent(event)
     setNestedField(cert, "version", certVer)
     setNestedField(cert, "issuer", issuer)
     setNestedField(cert, "subject", subject)
-    setNestedField(cert, "created_time", toEpochMs(notBefore))
-    setNestedField(cert, "expiration_time", toEpochMs(notAfter))
+    setNestedField(cert, "created_time", certTimeMs(notBefore))
+    setNestedField(cert, "expiration_time", certTimeMs(notAfter))
     if subject and issuer then
         cert.is_self_signed = (subject == issuer)
     end

@@ -52,7 +52,7 @@ MDR or analyst verdict, or corroboration from a second independent source.
 
 | Library | Size |
 |---|---|
-| Hunts | 410, covering 139 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 280 of them hunt agentic attack frameworks: 215 framework hunts over 82 frameworks (ARTEX among them) and 65 agent behaviour hunts |
+| Hunts | 418, covering 142 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 288 of them are agentic: 215 framework hunts over 82 attack frameworks (ARTEX among them), 65 agent behaviour hunts and 8 hunts over the AI activity the SentinelOne agent records |
 | DFIR queries | 83, in 16 packs (evasion, identity, exfiltration, collection, cloud, persistence, impact and more) |
 | CVE playbooks | 10 classes of exposure, plus a generic exploitation set |
 | Hunt shapes | match, first seen, distinct count, burst, filter, volume, beacon, fail then success, impossible travel |
@@ -61,19 +61,19 @@ Hunts per tactic:
 
 | Tactic | Hunts | Tactic | Hunts |
 |---|---|---|---|
-| Execution | 93 | Defense Impairment | 18 |
+| Execution | 96 | Defense Impairment | 18 |
 | Command and Control | 70 | Impact | 15 |
 | Reconnaissance | 58 | Lateral Movement | 12 |
-| Credential Access | 34 | Stealth | 10 |
-| Persistence | 33 | Privilege Escalation | 9 |
-| Initial Access | 23 | Exfiltration | 7 |
+| Credential Access | 36 | Stealth | 10 |
+| Persistence | 34 | Privilege Escalation | 9 |
+| Initial Access | 25 | Exfiltration | 7 |
 | Discovery | 22 | Collection | 6 |
 
 Hunts per source family (a hunt can run on several):
 
 | Family | Hunts |
 |---|---|
-| Endpoint | 271 |
+| Endpoint | 279 |
 | Network | 136 |
 | Proxy | 127 |
 | Cloud | 70 |

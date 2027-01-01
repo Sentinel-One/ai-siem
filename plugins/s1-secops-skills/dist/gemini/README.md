@@ -1,6 +1,6 @@
 # SentinelOne SecOps skills for the Gemini web app
 
-s1-secops-skills 1.7.9. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.10. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 The complete guide (server and Okta setup, write access, using the skills, troubleshooting and upgrades) is [Gemini web app](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/gemini.md).
 
@@ -44,7 +44,7 @@ To update a skill, open it, choose **Replace** and pick the ZIP from the later p
 
 The server is read-only by default. The person who runs it turns write access on and chooses who may write.
 
-`threat-hunter` includes 376 of its 410 hunts here. `references/not-included-in-gemini.md` in the skill lists the others, and the skill reports them as not covered.
+`threat-hunter` includes 384 of its 418 hunts here. `references/not-included-in-gemini.md` in the skill lists the others, and the skill reports them as not covered.
 
 ## License and support
 

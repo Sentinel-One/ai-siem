@@ -18,7 +18,7 @@ Decision guide:
 
 - The signal is one event you can describe with a boolean filter, **single-event**.
 - The signal is "N occurrences" or "A then B" across several events, correlated by a user/host/IP, **correlation**.
-- The signal is "this value combination has never been seen before" (new process on a host, new destination for a host), **First Seen**. Fall back to a baseline lookup plus a scheduled rule when the detection needs a pipe, a command-line field, more than 5 tracked fields, an exclusion, or Detection as Code management (see pattern 6).
+- The signal is "this value combination has never been seen before" (new process on a host, new destination for a host), **First Seen**. Fall back to a baseline lookup plus a scheduled rule when the detection needs a pipe, the command line itself as the new value, more than 5 tracked fields, or Detection as Code management (see pattern 6).
 - The signal needs `group`, `estimate_distinct`, `sum`, a `lookup` / anti-join, or any pipe, **scheduled**.
 - The scheduled evaluator rejects the query, or the alert body has to be built from the result, **HA watchdog**.
 
@@ -566,14 +566,14 @@ s1ql:        event.type = 'Process Creation' AND endpoint.os = 'linux'
 uebaParams:  {"entitiesAndFields": [["endpoint.name"], ["tgt.process.name"]], "windowMinutes": 10080}
 ```
 
-The filter is boolean only. The tracked fields go in `entitiesAndFields` (at most 5 in total, and
-the product of the group sizes at most 4), and `windowMinutes` sets the baseline lookback (1 to 30
+The filter is boolean only, and it can test a command line. The tracked fields go in
+`entitiesAndFields`, one field per group (at most 5 in total), and `windowMinutes` sets the baseline lookback (1 to 30
 days). The full body, validation table and lifecycle are in the `mgmt-console-api` skill's
 `references/detection-rules.md`, "First Seen rules".
 
 Use a baseline lookup plus a scheduled rule instead when the detection needs a pipe or an
-aggregation, a command-line field, more than 5 tracked fields, a Detection Exclusion or Detection
-as Code management, none of which First Seen supports today. The UEBA solution's NEW-BEHAVIOR
+aggregation, the command line itself as the new value, more than 5 tracked fields or Detection as
+Code management. A First Seen rule does accept a Detection Exclusion. The UEBA solution's NEW-BEHAVIOR
 and GEO-NEW detections are the tested form of that fallback: a baseline table refreshed on a
 schedule, and a rule that keeps live rows with no baseline entry
 (`| lookup ... by ... | filter !(baseline_col = *)`). See

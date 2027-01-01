@@ -21,7 +21,7 @@ import dl_packet  # noqa: E402
 import dl_payload  # noqa: E402
 import dl_prove_plan  # noqa: E402
 import dl_seed  # noqa: E402
-from dl_common import FACTS, field_basis_hash  # noqa: E402
+from dl_common import FACTS, field_basis_hash, firstseen_denied  # noqa: E402
 
 def _load(p):
     with open(p) as fh:
@@ -764,7 +764,23 @@ class PluginAlignment(unittest.TestCase):
     def test_first_seen_cmdline_in_filter(self):
         s = copy.deepcopy(GOLDEN["g4_firstseen_new_admin_tool.json"])
         s["firstSeen"]["query"] = s["query"] = "src.process.cmdline contains 'x'"
-        self.assertFalse(dl_payload.build(s, "1", None)["ok"])
+        errs = dl_payload.build(s, "1", None)["errors"]
+        self.assertFalse([e for e in errs if "cmdline" in e])  # accepted in the filter, refused only when tracked
+        self.assertNotIn("E_FIRSTSEEN_DENIED_FIELD", rules(dl_lint.lint_spec(s, "uebafirstseen")))
+        self.assertEqual(dl_classify.signals_for(s)["first_seen_denied"], [])
+        s["firstSeen"]["entitiesAndFields"] = [["endpoint.name"], ["src.process.cmdline"]]
+        self.assertTrue([e for e in dl_payload.build(s, "1", None)["errors"] if "cmdline" in e])
+        reason = dl_classify.classify(s)["reason"]
+        self.assertIn("used in the filter but not tracked", reason)
+        for fld in ("event.time", "event.id", "message"):  # exact names, so message.text is still trackable
+            with self.subTest(fld):
+                s["firstSeen"]["entitiesAndFields"] = [["endpoint.name"], [fld]]
+                self.assertTrue([e for e in dl_payload.build(s, "1", None)["errors"] if fld in e and "denylisted" in e])
+                self.assertIn("E_FIRSTSEEN_DENIED_FIELD", rules(dl_lint.lint_spec(s, "uebafirstseen")))
+                self.assertEqual(dl_classify.signals_for(s)["first_seen_denied"], [fld])
+        self.assertFalse(firstseen_denied("message.text"))
+        s["firstSeen"]["entitiesAndFields"] = [["endpoint.name", "src.process.user"]]
+        self.assertIn("W_FIRSTSEEN_FIELD_GROUP", rules(dl_lint.lint_spec(s, "uebafirstseen")))
 
     def test_mitre_native_warns_about_older_consoles(self):
         r = dl_payload.build(GOLDEN["g1_events_defender_disabled.json"], "1", None, mitre_native=True)
@@ -789,6 +805,13 @@ class PluginAlignment(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(ing["spacingSeconds"] > 0, spaced)
                 self.assertEqual("batches" in ing["args"]["logContent"], spaced)
+
+    def test_first_seen_plan_holds_after_active(self):
+        for name, hold in (("g4_firstseen_new_admin_tool.json", 120), ("g2_scheduled_password_spray.json", None)):
+            with self.subTest(name):
+                steps = dl_prove_plan.plan(copy.deepcopy(GOLDEN[name]), "fs-hold-1", "1")["steps"]
+                ing = next(x for x in steps if x["step"] == "ingest_negatives")
+                self.assertEqual((ing.get("hold") or {}).get("seconds"), hold)
 
     def test_plan_runs_rules_independently(self):
         p = dl_prove_plan.plan(GOLDEN["g3_correlation_disable_then_clear.json"], "T0001", "1")

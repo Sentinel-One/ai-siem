@@ -152,7 +152,7 @@ Microsoft Entra ID or Okta sign-in, read-only by default, and an audit record fo
 | Where | How | Guide |
 |---|---|---|
 | AWS, Azure or Google Cloud | `mcp/deploy/<cloud>/deploy.sh up` | [Cloud self-hosting](self-hosting-cloud.md) |
-| Your own reverse proxy | `sentinelone/secops-mcps:1.7.9` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
+| Your own reverse proxy | `sentinelone/secops-mcps:1.7.10` with `serve`, behind TLS | [Reverse proxy](self-hosting-reverse-proxy.md) |
 | Your machine (macOS, Linux, Windows) | One-line or double-click installer | [Local install](remote-install.md) |
 
 Overview, configuration and security: [Remote edition](remote-server.md).

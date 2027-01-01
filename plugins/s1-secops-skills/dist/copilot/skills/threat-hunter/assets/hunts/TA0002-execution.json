@@ -2513,6 +2513,71 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_policy_violation",
+      "title": "AI prompt, response or tool call that broke policy",
+      "tactic": "TA0002",
+      "technique": "T1698",
+      "techniqueName": "Indirect Prompt Injection",
+      "description": "The AI security evaluation of a prompt, a response, a tool call or a loaded skill is Violation, or the content was blocked. The finding name says which check fired, such as prompt injection or secrets.",
+      "severity": "medium",
+      "noise": "People who paste secrets or source code by mistake. A violation on a tool call or on a prompt the agent wrote itself (origin Agent), and one that was not blocked, come first.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_prompt", "ai_response", "ai_tool_call", "ai_tool_result", "ai_skill_load"],
+          "where": [{"op": "any", "of": [{"role": "ai_verdict", "op": "equals_any", "values": ["Violation"]}, {"role": "ai_action", "op": "equals_any", "values": ["Blocked"]}]}],
+          "keys": ["host", "ai_agent"],
+          "optionalKeys": ["user", "ai_finding", "ai_action", "ai_tool", "ai_session"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_approval_bypass",
+      "title": "AI agent running without approval prompts",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "An AI agent session or tool call whose permission mode skips the approval of each action, such as bypassPermissions in Claude Code or yolo in Gemini CLI. Whatever reaches the agent, including text in a web page or a file, can then run commands with nobody asked.",
+      "severity": "medium",
+      "noise": "Developers who turn approvals off in a container or a throwaway VM. Servers, administrator accounts and sessions that also have a policy violation or a credential read are the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_session_start", "ai_prompt", "ai_tool_call"],
+          "where": [{"role": "ai_permission_mode", "op": "contains_any", "values": ["bypass", "yolo"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["ai_agent", "ai_permission_mode", "ai_session"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_tool_denied",
+      "title": "Repeated denied tool calls by an AI agent",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "At least 3 tool calls of one AI agent on one host end as Denied. An agent steered by injected text keeps trying other ways to do what was refused.",
+      "severity": "low",
+      "noise": "A strict permission setup denies harmless calls all day; read which tools were refused and what ran straight after.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_tool_result"],
+          "where": [{"role": "ai_tool_status", "op": "equals_any", "values": ["Denied"]}],
+          "keys": ["host", "ai_agent"]
+        }
+      ],
+      "shape": {"kind": "threshold", "minCount": 3},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

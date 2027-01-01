@@ -230,5 +230,41 @@ class CliExposesTheFixedShape(unittest.TestCase):
         self.assertEqual(args.verdict, "TRUE_POSITIVE_MALWARE")
 
 
+class IndicatorFieldFallback(unittest.TestCase):
+    """get_alert_indicators asks again for the older fields when a console refuses the newer ones."""
+
+    class Console:
+        def __init__(self, refuse, message="Validation error (FieldUndefined@[alert/indicators/primary]) : undefined"):
+            self.refuse, self.message, self.queries = refuse, message, []
+
+        def post(self, path, json_body=None, params=None, allow_retry=False):
+            self.queries.append(json_body["query"])
+            if self.refuse and "eventSearchParams" in json_body["query"]:
+                return {"errors": [{"message": self.message}]}
+            return {"data": {"alert": {"id": ALERT, "indicators": [{"uid": "i1"}]}}}
+
+    def test_new_console_is_asked_once(self):
+        c = self.Console(False)
+        self.assertEqual(ua.get_alert_indicators(c, ALERT), [{"uid": "i1"}])
+        self.assertEqual(len(c.queries), 1)
+        self.assertIn("primary", c.queries[0])
+
+    def test_older_console_gets_the_older_fields(self):
+        c = self.Console(True)
+        self.assertEqual(ua.get_alert_indicators(c, ALERT), [{"uid": "i1"}])
+        self.assertEqual(len(c.queries), 2)
+        self.assertNotIn("primary", c.queries[1])
+
+    def test_other_errors_and_explicit_fields_are_not_retried(self):
+        c = self.Console(True, "Unauthorized")
+        with self.assertRaises(ua.UAMError):
+            ua.get_alert_indicators(c, ALERT)
+        self.assertEqual(len(c.queries), 1)
+        c = self.Console(True)
+        with self.assertRaises(ua.UAMError):
+            ua.get_alert_indicators(c, ALERT, fields="uid eventSearchParams { filter }")
+        self.assertEqual(len(c.queries), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

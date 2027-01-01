@@ -34,6 +34,8 @@ Skill: `mgmt-console-api`.
 - *"Get me the details for alert `<alert id>`, including any associated agent and threat info"*
 - *"Is alert `<alert id>` part of a case? Summarise the case"*
 - *"Add the note `<text>` to alert `<alert id>` and read it back"* (write)
+- *"What triggered alert `<alert id>`? Find the event behind it"*
+- *"Create a draft automatic action that resolves blocked `<signature>` alerts with a note on `<site>`, and show me what it would match"* (write)
 
 ## Investigation
 
@@ -59,6 +61,7 @@ No alert ID at all (SWEEP mode, alert-agnostic):
 **Across every source and ATT&CK tactic.** Skill: `threat-hunter`.
 
 - *"Hunt across all our logs for the last 7 days, every ATT&CK tactic, and tell me what no alert caught"*
+- *"What have AI agents done on our endpoints this week? Look for denied tool calls, skipped approvals and new MCP servers"*
 - *"Which of our open CVEs are KEV-listed, and is there any sign of exploitation on the affected hosts?"*
 - *"Show me our ATT&CK coverage: which techniques our logs can see, and where the blind spots are"*
 - *"Hunt for signs of ransomware staging across every source this week"*
@@ -235,6 +238,11 @@ Skill: `sdl-log-parser`.
 - *"Validate my parser and ingest a test event to confirm the fields look right"* (write)
 - *"Write a parser for these CEF log lines, with OCSF field mapping"* with sample lines pasted in
 - *"Lint this parser"* with the parser pasted in
+
+**From a machine that runs the SentinelOne agent.** Skills: `mgmt-console-api`, `sdl-log-parser`.
+
+- *"Collect the IIS logs from `<server>` with the SentinelOne agent and parse them"* (write)
+- *"Which log collection rules are on `<site>`, and is each one still sending events?"*
 
 ## Data Lake files and events
 

@@ -1,7 +1,8 @@
 # Playbook: Onboard a new data source
 
-Turn a raw log stream that is already reaching the tenant into a fully operationalised source:
-normalised to OCSF, enriched with device and user context, then made useful with a dashboard,
+Turn a raw log stream into a fully operationalised source. The logs can already be reaching the tenant,
+or sit in a file on a machine that runs the SentinelOne agent, which can collect them. The source is
+then normalised to OCSF, enriched with device and user context, then made useful with a dashboard,
 MITRE-mapped detections, and a Hyperautomation flow. The whole thing runs from one short prompt,
 for example `onboard cisco_meraki logs` or `onboard the Mimecast source`.
 
@@ -70,7 +71,28 @@ If live discovery finds nothing, ask the user to upload a raw sample of the sour
 proceed from the sample. Confirm the source is sending now (recent `timestamp` values), not a
 stale historical trickle, before building anything on top of it.
 
-**When the source is not sending yet, pick the ingest path first.** Data Pipelines (DPM) offers
+**When the source is not sending yet, pick the ingest path first.**
+
+**The log is a file on a machine that has the SentinelOne agent: use the agent.** A log collection rule
+reads the file and sends each line to the Data Lake, with no second collector to install. It covers
+flat files on Windows, Linux and macOS, container logs, Windows event channels and the macOS unified
+log. Order of work:
+
+1. Get the path, the operating system and a few sample lines. Check that the agents meet the minimum
+   version (`mgmt-console-api/references/LOG_COLLECTION.md`, Before you start).
+2. Write and deploy the parser from the sample (Step 1 below), with the log's own time mapped to
+   `timestamp`.
+3. With the user's agreement on the scope, create the rule with the path and the parser name. Start
+   with one group when the site is large.
+4. Query `dataSource.collector='S1:LogCollection'`. First events normally arrive within 1 to 5
+   minutes. The events already carry `endpoint.name`, `agent.uuid`, `site.id` and `logfile`, so use
+   `endpoint.name` as `HOST_FIELD`.
+
+Only new lines are collected, so load history with HEC and the same parser. Rule bodies, field
+behaviour and what to check when nothing arrives are in
+`mgmt-console-api/references/LOG_COLLECTION.md`.
+
+**Everything else: Data Pipelines or HEC.** Data Pipelines (DPM) offers
 ready integrations (a source plus an OCSF serializer), so the events arrive already parsed: the
 "Logs already parsed in DPM" row above. For a source with no integration, the Generic Collector
 (site version 2.47.0 or later) pulls on a schedule from an HTTP API or an object store

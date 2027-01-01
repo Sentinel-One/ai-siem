@@ -1,4 +1,4 @@
-// Dispatcher for the SentinelOne SecOps MCP image (1.7.9).
+// Dispatcher for the SentinelOne SecOps MCP image (1.7.10).
 //
 // The image has no shell, no package manager and no init. This script is the entry point, run by
 // the image's node (ENTRYPOINT /nodejs/bin/node):

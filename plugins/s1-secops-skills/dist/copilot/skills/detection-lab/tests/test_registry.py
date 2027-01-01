@@ -3,7 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -209,8 +209,9 @@ class Cli(unittest.TestCase):
             self.assertEqual(R.main(["validate-evidence", str(t / "e.json")]), 0)
             lag = t / "lag.tsv"
             lag.write_text("dataSource.name\tserverHost\tn\tp50_s\tp95_s\tmax_s\tneg_lt_minus5s\n-\tfeed-a\t10\t205\t296\t648\t0\n")
-            rc = R.main(["advisor", str(t / "e.json"), "--tenant", "lab", "--observed", "2026-12-17", "--lag", str(lag),
-                         "--lag-query-id", "q", "--lag-start", "2026-12-16T00:00:00Z", "--lag-end", "2026-12-17T00:00:00Z", "--out", str(t / "out")])
+            day = datetime.now(timezone.utc).date()  # claims expire, so the evidence is dated today
+            rc = R.main(["advisor", str(t / "e.json"), "--tenant", "lab", "--observed", str(day), "--lag", str(lag),
+                         "--lag-query-id", "q", "--lag-start", f"{day - timedelta(days=1)}T00:00:00Z", "--lag-end", f"{day}T00:00:00Z", "--out", str(t / "out")])
             self.assertEqual(rc, 0)
             self.assertTrue((t / "out" / "fam.feed-a.json").exists())
             self.assertTrue((t / "out" / "fam.advisor.md").exists())

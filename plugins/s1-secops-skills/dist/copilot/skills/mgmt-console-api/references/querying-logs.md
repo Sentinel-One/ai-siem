@@ -269,7 +269,8 @@ nothing.
 not read it. On the inline path it stays `[]`, which is expected and not a failure.
 
 **The `Indicator` GraphQL type has these fields: `type`, `uid`, `title`, `description`,
-`message`, `severity`, plus the `observables` sub-selection.** There is no `name` and no
+`message`, `severity`, `primary`, `eventTime`, plus the `observables` and `eventSearchParams`
+sub-selections.** There is no `name` and no
 `category`; asking for either returns
 `Validation error (FieldUndefined@[alert/indicators/name]) : Field 'name' in type 'Indicator' is undefined`
 before the query executes. (`indicator.name` and `indicator.category` DO exist, but they are SDL

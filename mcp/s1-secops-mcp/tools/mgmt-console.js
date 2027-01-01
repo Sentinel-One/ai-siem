@@ -10,7 +10,7 @@
  *   purple_ai_alert_summary Get a Purple AI natural-language summary for a specific UAM alert
  *   purple_ai_query         Ask Purple AI a natural-language question (answer and/or PowerQuery)
  *   uam_list_alerts         List/search UAM alerts via GraphQL
- *   uam_get_alert           Get full alert details (notes, history)
+ *   uam_get_alert           Get full alert details (indicators, notes, history)
  *   uam_add_note            Add analyst note to an alert
  *   uam_set_status          Update alert status (NEW, IN_PROGRESS, RESOLVED), verified
  *   uam_set_verdict         Set the analyst verdict, verified
@@ -423,7 +423,7 @@ CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API
         },
         detectionProduct: {
           type: 'string',
-          description: 'Filter by detection product. e.g. "EDR", "STAR", "CLOUD".',
+          description: 'Filter by detection product. e.g. "EDR", "STAR", "CLOUD", "CWS" (server and Linux agent alerts).',
         },
         searchText: {
           type: 'string',
@@ -474,7 +474,7 @@ CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API
   // ─── uam_get_alert ────────────────────────────────────────────────────────
   {
     name: 'uam_get_alert',
-    description: `Get full details for a specific UAM alert including analyst notes and history. ALWAYS call this before making a verdict; notes may contain MDR verdicts (False Positive / Benign / Resolved) that take precedence over detection engine severity. Returns alert fields, the alert's accountId, accountName, siteId and siteName (where it is now; use them as the scope for follow-up queries and actions), detectionScope when the alert was detected under a different account or site, plus a notes array from the alertNotes query and a history array from alertHistory (createdAt, eventType such as STATUS, ANALYST_VERDICT or USER_ASSIGNMENT, eventText; up to 500 entries, historyTotalCount gives the full count and historyTruncated is true when more exist).`,
+    description: `Get full details for a specific UAM alert including its indicators, analyst notes and history. ALWAYS call this before making a verdict; notes may contain MDR verdicts (False Positive / Benign / Resolved) that take precedence over detection engine severity. Returns alert fields, the alert's accountId, accountName, siteId and siteName (where it is now; use them as the scope for follow-up queries and actions), detectionScope when the alert was detected under a different account or site, plus a notes array from the alertNotes query and a history array from alertHistory (createdAt, eventType such as STATUS, ANALYST_VERDICT or USER_ASSIGNMENT, eventText; up to 500 entries, historyTotalCount gives the full count and historyTruncated is true when more exist). indicators lists what the detection saw: type, uid, title, description, message, severity, primary, eventTime, observables, and eventSearchParams (startTime, endTime, filter) to find the event in Event Search. triggerMarked is true when exactly one indicator is marked as the trigger, and triggerIndicatorUid names it; when it is false (normal for scheduled rules), do not call any indicator the trigger. indicators is null with indicatorsError when the console did not return them; the rest of the alert is still complete.`,
     inputSchema: {
       type: 'object',
       properties: {

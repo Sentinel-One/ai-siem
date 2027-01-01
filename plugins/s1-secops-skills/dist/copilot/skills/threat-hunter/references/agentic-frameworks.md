@@ -15,6 +15,8 @@ Copyright (c) 2026 ThreatDefence Pty Ltd and contributors; license text in
   probe strings, domains), and in cloud and identity logs.
 - **Behaviour hunts** (`ag_bhv_*`): what an attacking agent does, so a renamed, modified or unknown
   framework is still found.
+- **AI agent activity hunts** (`ag_ai_*`): prompts, tool calls, MCP servers and skills of the AI tools on
+  your own endpoints, as recorded by the SentinelOne agent.
 - **Published indicators** (`assets/iocs/agentic-attack-frameworks.txt`): the frameworks' addresses,
   domains, URLs and hashes, for the IOC sweep.
 - **The standard pipeline**: every `ag_` hunt compiles per source, runs in Tier 0 and escalates like
@@ -46,6 +48,102 @@ The 65 behaviour hunts by theme:
 | Cloud reconnaissance and access | Permission mapping, DryRun and access-denied sweeps, scripted Graph bursts, new application credentials or roles, instance access changes, remote run commands, deleted diagnostic settings |
 | Host persistence and movement | SSH key and boot script persistence, memory-only or kernel-worker lookalike processes, network logon fan-out, remote process listing bursts |
 | Command and control | Request-collection and callback services, transfer tools calling tunnels, AdaptixC2, VShell and FRP or NPS tunnels |
+
+## AI agent activity recorded by the SentinelOne agent
+
+The SentinelOne agent can record what AI tools on an endpoint do: sessions, prompts, tool calls, MCP
+servers and loaded skills. Six of the `ag_ai_*` hunts read those events, and the two indicator hunts
+read the agent's `Behavioral Indicators` events. Together they show what the AI agent was asked and what
+it tried, where the `ag_bhv_*` hunts show what its processes did. Run both:
+`--hunts 'ag_ai_*,ag_bhv_*'`.
+
+| Hunt | Finds | Severity |
+|---|---|---|
+| `ag_ai_policy_violation` | A prompt, response, tool call or skill evaluated as Violation, or blocked | medium |
+| `ag_ai_approval_bypass` | An agent session that skips the approval of each action | medium |
+| `ag_ai_tool_denied` | Three or more denied tool calls by one agent on one host | low |
+| `ag_ai_tool_credential_access` | Tool call arguments that name SSH keys, cloud, Git, registry or Kubernetes credentials, browser logins, NTDS.dit or LSASS | high |
+| `ag_ai_skill_tampering_indicator` | The `AiAgentSkillTampering` indicator: a process that is not an AI agent changed a skill | high |
+| `ag_ai_infostealer_indicator` | The `AiAgentInfostealer` indicator: an AI agent accessed stored credentials | high |
+| `ag_ai_mcp_server_first_seen` | An MCP server not seen in the 14-day baseline (baseline hunt) | low |
+| `ag_ai_skill_first_seen` | A skill not seen in the 14-day baseline (baseline hunt) | low |
+
+`AiAgentSkillTampering` and `AiAgentInfostealer` do not raise alerts by default. Nobody sees them
+unless a hunt or a custom detection looks for them, so always run these two hunts.
+
+### The events
+
+All the AI events carry `event.category = 'ai'` under `dataSource.name = 'SentinelOne'`, and
+`src.process.*` is the AI agent's process.
+
+| `event.type` | Main fields |
+|---|---|
+| `AI Session Start`, `AI Session End` | `event.ai.session.startReason`, `endReason`, `workingDirectory`, `permissionMode` |
+| `AI Prompt Submit` | `event.ai.prompt.content`, `origin`, `truncated` |
+| `AI Prompt Completed` | `event.ai.response.content`, `status`, `truncated` |
+| `AI Tool Call Start` | `event.ai.toolCall.name`, `type` (`builtin`, `mcp_tool`), `arguments` |
+| `AI Tool Call End` | `event.ai.toolCall.name`, `status` (`Success`, `Denied`), `result` |
+| `AI Skill Load` | `event.ai.skill.name`, `path`, `hash`, `scriptPaths` |
+
+- Every event carries `event.ai.agent.name`, `event.ai.agent.version` and `event.ai.session.id`. Read
+  one session in time order to see which prompt led to which tool call.
+- The arguments are only on `AI Tool Call Start` and the status only on `AI Tool Call End`. Join them on
+  `event.ai.toolCall.id`.
+- MCP tool calls also carry `event.ai.mcpServer.name`.
+- Prompts, responses, tool calls and skills carry `event.ai.evaluation.verdict` (`Clean`, `Violation`)
+  and `event.ai.evaluation.action` (`None`, `Blocked`). The reasons are an array: query
+  `event.ai.findings[*].name` and `event.ai.findings[*].category`. `event.ai.findings.name` returns
+  nothing and gives no error.
+- Prompt and response text can hold personal data and secrets. Keep it out of the report and cite the
+  session id.
+
+### No AI activity, or no AI telemetry
+
+An empty result for `event.category = 'ai'` has two meanings, so check before you write "no AI use".
+This query counts AI sessions and starts of common AI tools per endpoint:
+
+```text
+dataSource.name='SentinelOne' event.type in ('Process Creation', 'AI Session Start')
+| let ai = event.type == 'AI Session Start' ? 1 : 0,
+      tool = (event.type == 'Process Creation' and tgt.process.name matches '(?i)^(claude|codex|gemini|cursor|windsurf|ollama|opencode)(\\.exe)?$') ? 1 : 0
+| group ai_sessions = sum(ai), ai_tool_starts = sum(tool) by endpoint.name
+| filter ai_sessions > 0 or ai_tool_starts > 0
+| sort -ai_tool_starts
+| limit 100
+```
+
+| Result | Meaning | Report as |
+|---|---|---|
+| `ai_sessions` above 0 | The endpoint sends AI telemetry | Covered |
+| `ai_tool_starts` above 0, `ai_sessions` 0 | An AI tool runs and its activity is not recorded | A coverage gap, with the endpoints |
+| No rows | None of these tools started in the window. A tool with another process name, a tool that runs inside `node` or `python`, or AI used in a browser does not show here | No AI tool from the list seen, which is not proof of no AI use |
+
+To close the gap, check these with the console owner:
+
+- **Licences:** Endpoint Complete, Prompt for Employees, Prompt for AI code assistants and the Prompt
+  Agentic AI add-on.
+- **Endpoint:** Windows 11 or later with Windows agent 26.3 or later, and the AI security module and
+  browser extension installed. Check the product documentation for other platforms.
+- **Policy:** the AI Security engine on. Some event types can also need a policy override that turns on
+  `promptSubmit`, `promptCompleted`, `sessionStart`, `sessionEnd`, `skillLoad`, `toolCallStart` and
+  `toolCallEnd` under `deepVisibility.ai`. An agent applies only one policy override, so add these keys
+  to the override it already has.
+
+When telemetry is turned on after the schema cache was built, the `ag_ai_*` hunts are skipped with a
+reason such as "role ai_permission_mode is not present", because the registry measures only fields the
+cache shows. Limit two `LOG` searches to `dataSource.name='SentinelOne'` and the last 24 hours: one
+for `event.category='ai'`, one for `event.type='Behavioral Indicators'`. Add the `event.ai.*` fields
+from the first and the `indicator.*` fields from the second to the cached `SentinelOne` schema, then
+build the registry again from `registry-plan`. The two indicator hunts need `indicator.name`, which a
+normal schema sample can miss. The registry reads the last 24 hours unless you set `--hours`, so the
+window must hold AI activity.
+
+### Do not exclude AI tools
+
+Do not add an exclusion for an AI tool, or for its hash, to quiet these hunts or the
+alerts of a developer's machine. The agent then raises no alert and mitigates nothing for whatever that
+tool starts, which is the access an attacker who steers the tool wants. Read the noise note of the hunt
+and tune the one hunt or detection instead.
 
 ## ARTEX
 

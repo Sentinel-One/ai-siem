@@ -43,7 +43,7 @@ The installer also sets up Copilot and the skills on that host. That does no har
 Pull the published image, or build it from the repository:
 
 ```bash
-docker pull sentinelone/secops-mcps:1.7.9
+docker pull sentinelone/secops-mcps:1.7.10
 # or
 docker build -f mcp/docker/Dockerfile -t s1-secops-mcp-http:local .
 ```

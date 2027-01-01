@@ -159,10 +159,11 @@ test('s1_api_post writes are labelled by what they do: path for REST, mutation n
   assert.equal(gql('mutation { ... @skip(if: false) { addAlertNote(a: 1) { deleted } } }'), 1, 'an inline fragment with no type');
   for (const odd of [undefined, null, '', 'not graphql', 'mutation {', 'mutation { "', 5]) assert.equal(gql(odd), 3);
   assert.equal(act(undefined), 3);
-  const t0 = Date.now();
+  const cpu0 = process.cpuUsage(); // processor time, so a busy machine cannot fail it
   for (const c of ['(', '{', 'mutation{', 'mutation ', '()']) gql(c.repeat(200_000 / c.length));
   assert.equal(gql(`mutation { ...f0 } ${Array.from({ length: 3000 }, (_, i) => `fragment f${i} on M { ...f${i + 1} }`).join(' ')}`), 3, 'a long chain of fragments');
-  assert.ok(Date.now() - t0 < 2000, 'a hostile document is labelled in linear time');
+  const cpu = process.cpuUsage(cpu0);
+  assert.ok((cpu.user + cpu.system) / 1000 < 2000, 'a hostile document is labelled in linear time');
   assert.equal(activityFor('tools/call', { writes: true, tool: 's1_api_post' }), 3);
   assert.equal(activityFor('tools/call', { writes: false, tool: 's1_api_post', args: { path: '/web/api/v2.1/cloud-detection/rules' } }), 2);
   // The rule agrees with the summary of every POST in the bundled API reference.

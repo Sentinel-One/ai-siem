@@ -56,7 +56,7 @@ The answer is built from the tool results. Verdicts, queries and changes come fr
 
 A companion holds reference data or scripts for its skill. When a step needs one, pick it with `@` in the same chat. If an API operation or a packaged action is not in one part, look in the other.
 
-The Gemini package of `threat-hunter` carries 376 of the 410 hunts. The skill reports the others as not covered. See [Hunts in the Gemini build](gemini.md#hunts-in-the-gemini-build).
+The Gemini package of `threat-hunter` carries 384 of the 418 hunts. The skill reports the others as not covered. See [Hunts in the Gemini build](gemini.md#hunts-in-the-gemini-build).
 
 ---
 

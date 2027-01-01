@@ -5,10 +5,11 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.9`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.8 to 1.7.9](#178-to-179-plugin-1418).
+`-Image`). The current release is image `1.7.10`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.9 to 1.7.10](#179-to-1710-plugin-1419).
 
-- [1.7.8 to 1.7.9 (plugin 1.4.18)](#178-to-179-plugin-1418) (current release: image `1.7.9`, s1-secops-mcp `1.7.9`, plugin `1.4.18`)
+- [1.7.9 to 1.7.10 (plugin 1.4.19)](#179-to-1710-plugin-1419) (current release: image `1.7.10`, s1-secops-mcp `1.7.10`, plugin `1.4.19`)
+- [1.7.8 to 1.7.9 (plugin 1.4.18)](#178-to-179-plugin-1418)
 - [1.7.7 to 1.7.8 (plugin 1.4.17)](#177-to-178-plugin-1417)
 - [1.7.6 to 1.7.7 (plugin 1.4.16)](#176-to-177-plugin-1416)
 - [1.7.5 to 1.7.6 (plugin 1.4.15)](#175-to-176-plugin-1415)
@@ -45,6 +46,40 @@ sections in between for what changed, then follow [1.7.8 to 1.7.9](#178-to-179-p
 - [Remote edition](#remote-edition)
 - [Moving from the earlier Copilot or AWS Quick packages](#moving-from-the-earlier-copilot-or-aws-quick-packages)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.9 to 1.7.10 (plugin 1.4.19)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.10 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.10` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Remote edition:** run `sentinelone/secops-mcps:1.7.10 serve`, or run the local installer's
+   `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
+3. **Install plugin `1.4.19`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+4. **Quit and reopen** your MCP client.
+
+**What you get:**
+
+- **What triggered an alert.** `uam_get_alert` returns the alert's indicators, says whether one is
+  marked as the trigger, and gives the filter that finds the event in Event Search
+  ([mcp-tools.md](./mcp-tools.md)).
+- **Logs from machines that already run the agent.** Ask for a log file to be collected and the
+  skills create the collection rule, attach a parser and check that events arrive.
+- **AI agent activity hunts.** Eight hunts for what AI agents do on your endpoints
+  ([threat-hunter.md](./threat-hunter.md)).
+- **First Seen rules.** The linter accepts a command line in the filter, refuses fields the rule cannot
+  track, and warns when a group lists more than one field
+  ([detection-rule-types.md](./detection-rule-types.md)).
+- **Limits on automatic alert actions**, event collection filters and Application Control are covered
+  in `mgmt-console-api`.
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.10 versions` shows `image_version` `1.7.10`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.10`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.10`.
 
 ---
 

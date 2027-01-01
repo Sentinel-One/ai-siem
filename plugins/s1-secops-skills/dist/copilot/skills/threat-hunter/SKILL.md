@@ -81,7 +81,8 @@ The CLAUDE.md evidence rules apply to every sentence. In particular:
 | standard | The default, and every continuous run | Tier 0 baseline, Tier 1 targeted, Tier 2 DFIR for entities that earn it, report |
 | deep | After an incident, or a quarterly review | `--tier full` over a longer window (sliced), Tier 2 for every qualifying entity, long lookback |
 | threat-led | New KEV entries, a vendor advisory, "are we exposed to X" | Loop A steps 1 and 2 (run case, registry), Loop B: rank the tenant's exploitable CVEs, hunt the exposed assets with the mapped playbooks and sweep published indicators, then Loop D |
-| agentic | AI agent attack frameworks, ARTEX, a red or purple team exercise | Loop A steps 1 and 2, Tier 0 with `--hunts 'ag_*'` (framework and agent behaviour hunts), the indicator sweep from `assets/iocs/agentic-attack-frameworks.txt`, Tier 2 for any hit, then Loop D. A pentest marker labels a hit and never makes it benign: `references/agentic-frameworks.md` |
+| agentic | AI agent attack frameworks, ARTEX, a red or purple team exercise | Loop A steps 1 and 2, Tier 0 with `--hunts 'ag_*'` (framework, agent behaviour and AI activity hunts), the indicator sweep from `assets/iocs/agentic-attack-frameworks.txt`, Tier 2 for any hit, then Loop D. A pentest marker labels a hit and never makes it benign: `references/agentic-frameworks.md` |
+| AI agent activity | AI tools on your own endpoints: prompts, tool calls, MCP servers, skills | `--hunts 'ag_ai_*,ag_bhv_*'`. Check that AI telemetry is on before you report no AI activity: `references/agentic-frameworks.md` |
 
 A standard run normally includes a threat-led pass (Loop B) when vulnerability data is licensed.
 
@@ -276,7 +277,7 @@ check `mode.readOnly` in the `sentinelone://credentials-status` resource.
 | `references/tiers-and-budgets.md` | Choosing a mode, query budgets, what each tier costs |
 | `references/dfir-packs.md` | Tier 2: entry rules, stages, the pivot map |
 | `references/threat-led-hunting.md` | Loop B: the GraphQL, prioritisation, playbooks, optional government sources |
-| `references/agentic-frameworks.md` | Hunting AI agent attack frameworks (ARTEX and others): the `ag_` hunts, the indicator sweep, reading a hit during a red team exercise |
+| `references/agentic-frameworks.md` | Hunting AI agent attack frameworks (ARTEX and others): the `ag_` hunts, the indicator sweep, reading a hit during a red team exercise; AI agent activity recorded by the SentinelOne agent |
 | `references/threat-intel.md` | VirusTotal, Shodan, detections.ai hunt packages and indicator sweeps, deciding a match, other intel sources |
 | `references/continuous-operation.md` | Scheduling, state, backoff, suppressions, tenant tuning, private packs, promotion to detections |
 | `references/reporting.md` | Writing the hunt report and the SOC leader report for a confirmed incident |

@@ -1511,7 +1511,7 @@ def entity_scope(view, entity_type, values, selection, types):
 
 
 def hunt_selected(hunt_id, hunt_filter):
-    """A --hunts entry names a hunt id, or a prefix when it ends in * (ag_* is every agentic framework hunt)."""
+    """A --hunts entry names a hunt id, or a prefix when it ends in * (ag_* is every agentic hunt: frameworks, agent behaviour and AI activity)."""
     return any(hunt_id.startswith(f[:-1]) if f.endswith("*") else hunt_id == f for f in hunt_filter)
 
 

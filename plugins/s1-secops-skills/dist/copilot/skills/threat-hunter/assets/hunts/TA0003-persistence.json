@@ -840,6 +840,28 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_skill_tampering_indicator",
+      "title": "AI agent skill changed by another process (AiAgentSkillTampering)",
+      "tactic": "TA0003",
+      "technique": "T1546",
+      "techniqueName": "Event Triggered Execution",
+      "description": "The agent recorded the behavioural indicator AiAgentSkillTampering: a process that is not an AI agent changed a skill file, so the next session that loads the skill follows the new instructions. It raises no alert by default.",
+      "severity": "high",
+      "noise": "Editors, git and package managers update skills on purpose. Read the writing process and the new content of the skill.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["behavior_indicator"],
+          "where": [{"role": "indicator_name", "op": "equals_any", "values": ["AiAgentSkillTampering"]}],
+          "keys": ["host", "process"],
+          "optionalKeys": ["user", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

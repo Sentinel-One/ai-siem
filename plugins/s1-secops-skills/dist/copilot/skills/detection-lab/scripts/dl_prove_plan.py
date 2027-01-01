@@ -83,6 +83,7 @@ COUNT_POLL_S = 10               # indexed-count waits
 SPACING_S = 15
 # Staged proof: how long only the negative twins sit in front of an Active rule before the positives go in.
 QUIET_REALTIME_S = 180          # real-time alerts land in seconds (measured: first_seen inside the HEC call)
+FIRSTSEEN_HOLD_S = 120          # a First Seen event sent 52 s after Active did not alert; the same event later did (measured)
 QUIET_SCHEDULED_RUNS = 2        # scheduled runs that must see the negatives and stay silent
 # A score whose evidence does not record runIntervalMinutes judges the quiet period against the longer proof interval.
 PROOF_INTERVAL_DEFAULT = PROOF_SLOW_INTERVAL
@@ -368,6 +369,10 @@ def plan(spec: dict, tag: str, account: str, site: str | None = None, asset_offs
     if rtype != "scheduled":
         steps = [x for x in steps if x.get("when") != "scheduled"]
     if rtype == "uebafirstseen":
+        ing = next(i for i, s in enumerate(steps) if s["step"] == "ingest_negatives")
+        steps[ing] = dict(steps[ing], hold={"seconds": FIRSTSEEN_HOLD_S, "from": "ruleActiveAt", "why": (
+            "a First Seen rule can miss an event sent in its first minute or two as Active, and a negative sent then is "
+            "silent whether or not the rule is right")})
         steps.insert(next(i for i, x in enumerate(steps) if x["step"] == "seed") + 1, {"step": "ingest_baseline", "tool": "hec_ingest", "args": {"endpoint": "event", "logContent": "<seed.baseline.logContent>"},
                          "pass": "Baseline events (\"_phase\": \"baseline\") are ingested and indexed BEFORE enable: First Seen learns only "
                                  "values it can see when it activates, and alerts on any value first seen after."})

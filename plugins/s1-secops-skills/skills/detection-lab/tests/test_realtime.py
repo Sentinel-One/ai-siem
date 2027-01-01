@@ -176,6 +176,21 @@ class FirstSeen(unittest.TestCase):
         self.assertEqual(res["baselineValues"], 1)
         self.assertNotIn("baselineIncomplete", res)
 
+    def test_baseline_reads_only_the_first_field_of_a_group(self):
+        fs = dict(FS, entitiesAndFields=[["actor.user.name", "src.process.user"]])
+
+        def e(minute, **kw):
+            return dict({"timestamp": D0 + minute * MIN}, **{k.replace("__", "."): v for k, v in kw.items()})
+        # measured: a value the baseline holds only under the second field alerts once when it is seen live
+        res = RT.firstseen_replay([e(10, src__process__user="amy"), e(1500, src__process__user="amy")],
+                                  fs, D0 + DAY, D0 + 2 * DAY, ts, D0)
+        self.assertEqual((res["alerts"], res["baselineValues"]), (1, 0))
+        # a value held under the first field is known, and live events fall back to the second field
+        res = RT.firstseen_replay([e(10, actor__user__name="amy"), e(1500, src__process__user="amy"),
+                                   e(1510, src__process__user="bob"), e(1520, actor__user__name="bob")],
+                                  fs, D0 + DAY, D0 + 2 * DAY, ts, D0)
+        self.assertEqual(res["alerts"], 1)
+
     def test_expiry_range(self):
         # a.exe last seen in the baseline 23h before activation, then again 2h after it: more than 24h unseen
         rows = [p(60, "h1", "a.exe"), p(24 * 60 + 120 + 10, "h1", "a.exe")]

@@ -562,6 +562,79 @@
         "event.network.direction",
         "connection_info.direction"
       ]
+    },
+    "ai_agent": {
+      "entity": null,
+      "paths": [
+        "event.ai.agent.name"
+      ]
+    },
+    "ai_session": {
+      "entity": null,
+      "paths": [
+        "event.ai.session.id"
+      ]
+    },
+    "ai_permission_mode": {
+      "entity": null,
+      "paths": [
+        "event.ai.session.permissionMode"
+      ]
+    },
+    "ai_verdict": {
+      "entity": null,
+      "paths": [
+        "event.ai.evaluation.verdict"
+      ]
+    },
+    "ai_action": {
+      "entity": null,
+      "paths": [
+        "event.ai.evaluation.action"
+      ]
+    },
+    "ai_finding": {
+      "entity": null,
+      "paths": [
+        "event.ai.findings[*].name",
+        "event.ai.findings[*].category"
+      ]
+    },
+    "ai_tool": {
+      "entity": null,
+      "paths": [
+        "event.ai.toolCall.name"
+      ]
+    },
+    "ai_tool_args": {
+      "entity": null,
+      "paths": [
+        "event.ai.toolCall.arguments"
+      ]
+    },
+    "ai_tool_status": {
+      "entity": null,
+      "paths": [
+        "event.ai.toolCall.status"
+      ]
+    },
+    "mcp_server": {
+      "entity": null,
+      "paths": [
+        "event.ai.mcpServer.name"
+      ]
+    },
+    "ai_skill": {
+      "entity": null,
+      "paths": [
+        "event.ai.skill.name"
+      ]
+    },
+    "ai_skill_path": {
+      "entity": null,
+      "paths": [
+        "event.ai.skill.path"
+      ]
     }
   },
   "derived": {
@@ -1350,6 +1423,54 @@
           "Add-MailboxPermission",
           "Add-RecipientPermission",
           "Add-MailboxFolderPermission"
+        ]
+      }
+    ],
+    "ai_session_start": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Session Start"
+        ]
+      }
+    ],
+    "ai_prompt": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Prompt Submit"
+        ]
+      }
+    ],
+    "ai_response": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Prompt Completed"
+        ]
+      }
+    ],
+    "ai_tool_call": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Tool Call Start"
+        ]
+      }
+    ],
+    "ai_tool_result": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Tool Call End"
+        ]
+      }
+    ],
+    "ai_skill_load": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Skill Load"
         ]
       }
     ]

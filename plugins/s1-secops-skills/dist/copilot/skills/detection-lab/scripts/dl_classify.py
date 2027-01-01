@@ -39,7 +39,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from dl_common import FACTS, emit, load_json, strip_strings  # noqa: E402
+from dl_common import FACTS, emit, firstseen_denied, load_json, strip_strings  # noqa: E402
 
 FIRST_SEEN_WORDS = re.compile(r"\b(first[- ]time|first[- ]seen|for the first time|never (?:been )?seen|not seen before|rarely seen|new (?:to|for) (?:this|the|that|a|each) (?:host|user|account|endpoint|machine|device|environment|tenant))\b", re.I)
 ABSENCE_WORDS = re.compile(r"\b(stopp?ed (?:sending|reporting|logging)|went silent|no (?:events|logs|heartbeat)|absence|missing heartbeat)\b", re.I)
@@ -105,12 +105,10 @@ def _no_condition_after_agg(raw: str) -> bool:
 
 
 def _denied_first_seen(spec: dict) -> list[str]:
-    """Tracked fields or First Seen filter fields the First Seen denylist refuses (last token cmdline)."""
+    """Tracked fields the First Seen denylist refuses (dl_common.firstseen_denied). The filter may use them."""
     fs = spec.get("firstSeen") or {}
     tracked = [str(f) for g in fs.get("entitiesAndFields") or [] for f in (g if isinstance(g, list) else [g])]
-    used = re.findall(r"[A-Za-z_][\w.]*", strip_strings(fs.get("query") or ""))
-    denied = FACTS["firstseen_denied_terminal_tokens"]
-    return sorted({f for f in tracked + used if f.split(".")[-1].lower() in denied})
+    return sorted({f for f in tracked if firstseen_denied(f)})
 
 
 def signals_for(spec: dict) -> dict:
@@ -172,7 +170,7 @@ def classify(spec: dict, capabilities: dict | None = None) -> dict:
     if sig["first_seen"]:
         if sig["first_seen_denied"]:
             return out("scheduled", 2, f"The behaviour is 'never seen before', but First Seen denies {', '.join(sig['first_seen_denied'])} "
-                                       "(command-line fields are refused in the filter and the tracked fields): take the newness key from "
+                                       "(the field can be used in the filter but not tracked): take the newness key from "
                                        "another event that carries it, or keep the baseline in a lookup for a scheduled rule.",
                        fallback={"type": "uebafirstseen", "when": "the newness key is moved to a field First Seen accepts"})
         if caps.get("firstSeen", True):

@@ -42,6 +42,9 @@ SEMANTICS = {
     "firstseen.baseline": {"status": "measured", "text": "values already in the data at activation are learned and do not "
                                                         "alert (2026-12-09 and 2026-12-17)"},
     "firstseen.tuple": {"status": "measured", "text": "newness is per tuple: a value known on one entity alerted on another"},
+    "firstseen.group": {"status": "measured", "text": "fields in one group are fallback names for one value: a live event "
+                                                     "uses the first field that is present, and the baseline is built from "
+                                                     "the first listed field only (2027-01-01)"},
     "firstseen.repeat": {"status": "measured", "text": "one alert per new tuple: the same tuple again minutes later did not "
                                                       "alert"},
     "firstseen.expiry": {"status": "assumed", "text": "whether a value expires after windowMinutes unseen (the window is at "
@@ -315,6 +318,7 @@ def firstseen_replay(rows: Iterable[dict], fs: dict, activate_ns: int, end_ns: i
                      baseline_from_ns: int | None) -> dict:
     """Activation at activate_ns. The baseline is every cached event in [activate - windowMinutes, activate)."""
     groups = entity_groups(fs.get("entitiesAndFields"), "firstSeen.entitiesAndFields")
+    first_fields = [g[:1] for g in groups]  # the baseline reads the first listed field of each group (firstseen.group)
     wmin = minutes(fs.get("windowMinutes"), 1440, "firstSeen.windowMinutes")
     win = wmin * NS_MIN
     b_lo = activate_ns - win
@@ -323,7 +327,7 @@ def firstseen_replay(rows: Iterable[dict], fs: dict, activate_ns: int, end_ns: i
         t = ts_of(r)
         if t is None or not (b_lo <= t < end_ns):
             continue
-        k = group_key(r, groups)
+        k = group_key(r, first_fields if t < activate_ns else groups)
         if k is None:
             skipped += 1
             continue

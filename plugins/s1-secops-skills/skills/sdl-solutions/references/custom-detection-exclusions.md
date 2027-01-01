@@ -46,7 +46,7 @@ Whatever the prompt leaves out, confirm it with the questions below before deplo
 
 This solution can build the exclusion into any of three STAR Custom Detection rule types. **Always ask which one before configuring anything else**, because the parameters and the exclusion mechanic differ by type:
 
-First Seen rules (`queryType: "uebafirstseen"`) take an exclusion only as a clause in their own filter, for example `AND !(tgt.process.name in:anycase ('<name>', '<name>'))` in `data.s1ql`; the API accepts this form. The platform's Detection Exclusions feature does not apply to First Seen rules.
+First Seen rules (`queryType: "uebafirstseen"`) take an exclusion as a clause in their own filter or as an attached Detection Exclusion. See "First Seen rules" below.
 
 | | Single-event (`queryType: "events"`) | Correlation (`queryType: "correlation"`) | Scheduled (`queryType: "scheduled"`) |
 |---|---|---|---|
@@ -64,6 +64,41 @@ Prompt to ask:
 > "Should this exclusion go in a **single-event rule** (inline list, fires per event), a **correlation rule** (inline list inside the correlation sub-queries, fires on multi-event thresholds/sequences), or a **scheduled detection** (CSV exclusion list + lookup anti-join + effectiveness dashboard)?"
 
 If single-event, follow "Single-event rule path" and stop there. If correlation, follow "Correlation rule path" and stop there. If scheduled, follow "How the exclusion works" plus Steps 1 to 6 (the lookup / anti-join playbook).
+
+## First Seen rules
+
+Two ways to exclude known-good values. Both rebuild the rule's baseline, so make the change once,
+with the full list.
+
+- **In the filter:** add a clause to `data.s1ql`, for example
+  `AND !(tgt.process.name in:anycase ('<name>', '<name>'))`. Best for a short list that belongs to
+  one rule.
+- **As a Detection Exclusion:** a named query that is managed apart from the rule and can be attached
+  to several rules. An event that matches it raises no alert from those rules.
+
+These requests are the ones behind the console page and are not in the published API specification,
+so read the result back after each write:
+
+```text
+POST /web/api/v2.1/cloud-detection/exclusions
+{"data": {"name": "<name>", "query": "tgt.process.name = '<name>'"}, "filter": {"accountIds": ["<accountId>"]}}
+
+PUT /web/api/v2.1/cloud-detection/exclusions/<exclusionId>
+{"data": {"name": "<name>", "query": "<query>", "ruleIds": ["<ruleId>"]}}
+
+DELETE /web/api/v2.1/cloud-detection/exclusions
+{"filter": {"ids": ["<exclusionId>"], "accountIds": ["<accountId>"]}}
+```
+
+- `ruleIds` is the whole list of attached rules: `[]` detaches them all, and leaving it out keeps the
+  current ones. Read the exclusion first and send every rule that should stay attached.
+- Check it with `GET /web/api/v2.1/cloud-detection/rules?ids=<ruleId>&isLegacy=false`: the rule lists
+  the exclusion under `exclusionIds`.
+- Attaching, detaching or changing the exclusion's query moves an Active First Seen rule back to
+  `Activating`, for 1 to 4 minutes when measured. Allow for a gap in alerts until it is `Active`
+  again, or attach the exclusion while the rule is a Draft.
+- Prove it with two new values: one that matches the exclusion (no alert) and one that does not
+  (alert). Without the second, silence proves nothing.
 
 ## Single-event rule path
 

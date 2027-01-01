@@ -52,6 +52,7 @@ FACTS: dict[str, Any] = {
     "firstseen_window_min": 1440,
     "firstseen_window_max": 43200,
     "firstseen_denied_terminal_tokens": ("cmdline",),  # measured; the full list is server-side
+    "firstseen_denied_exact": ("event.time", "event.id", "message"),  # measured 2027-01-01 (denylist exact_aliases)
     "firstseen_active_rules_max": 10,
     "firstseen_components_max": 5,      # 6 single groups: "produces 6 component(s); must not exceed 5"
     "firstseen_alias_product_max": 4,   # 3+3 aliases: "maximum product of entities is 4"; 2+2+1 accepted
@@ -63,6 +64,12 @@ FIELD_RE = re.compile(FACTS["field_regex"])
 TECH_RE = re.compile(r"^T\d{4}(\.\d{3})?$")
 TACTIC_RE = re.compile(r"^TA\d{4}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+
+def firstseen_denied(field) -> bool:
+    """True when First Seen refuses to track the field: by its last token (cmdline) or its exact name (event.time)."""
+    name = str(field).strip().lower()
+    return name.split(".")[-1] in FACTS["firstseen_denied_terminal_tokens"] or name in FACTS["firstseen_denied_exact"]
 
 
 HOST_ANCHOR = "serverHost="

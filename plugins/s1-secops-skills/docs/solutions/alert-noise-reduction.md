@@ -3,7 +3,7 @@
 Cut the noise in a SentinelOne alert queue. This solution finds the small number of sources and
 signatures that dominate alert volume, separates ingested and already-actioned noise from real
 detections, and deploys the fixes: an ingestion-filter recommendation, an auto-resolve
-Hyperautomation flow, an optional exclusion or correlation rule, and a noise-vs-signal dashboard.
+step (an automatic alert action rule for a simple condition, or a Hyperautomation flow), an optional exclusion or correlation rule, and a noise-vs-signal dashboard.
 
 Most alert fatigue in a modern SIEM is not a detection-tuning problem, it is an ingestion problem:
 a third-party source (a firewall, proxy, DNS or email gateway, cloud audit feed) forwards its own

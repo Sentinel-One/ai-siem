@@ -530,6 +530,50 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_mcp_server_first_seen",
+      "title": "MCP server first seen in the estate",
+      "tactic": "TA0001",
+      "technique": "T1195.001",
+      "techniqueName": "Compromise Software Dependencies and Development Tools",
+      "description": "An AI agent calls a tool of an MCP server with no call in the 14-day baseline. A new server gives the agent new actions, and its tool descriptions and results are text the agent follows.",
+      "severity": "low",
+      "noise": "Teams add MCP servers on purpose; check the server against the approved list.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_tool_call"],
+          "keys": ["mcp_server", "host"],
+          "optionalKeys": ["user", "ai_agent"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 1},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_skill_first_seen",
+      "title": "AI agent skill first seen in the estate",
+      "tactic": "TA0001",
+      "technique": "T1195.001",
+      "techniqueName": "Compromise Software Dependencies and Development Tools",
+      "description": "An AI agent loads a skill with no load in the 14-day baseline. A skill is instructions, and often scripts, that the agent follows with the rights of the user.",
+      "severity": "low",
+      "noise": "New and renamed skills are routine; a skill loaded from a download or temporary folder, or on one host only, is worth reading.",
+      "families": ["endpoint"],
+      "anomaly": true,
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_skill_load"],
+          "keys": ["ai_skill", "host"],
+          "optionalKeys": ["user", "ai_skill_path"]
+        }
+      ],
+      "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 1},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

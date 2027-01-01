@@ -1,7 +1,8 @@
 # Solution: Data source onboarding
 
-Turn a raw log stream that is already reaching the tenant into a fully operationalised source:
-normalised to OCSF, enriched with device and user context, then made useful with a dashboard,
+Turn a raw log stream into a fully operationalised source. The logs can already be reaching the tenant,
+or sit in a file on a machine that runs the SentinelOne agent, in which case the agent collects them
+first. The source is then normalised to OCSF, enriched with device and user context, then made useful with a dashboard,
 MITRE-mapped detections, and a SOC threat-response Hyperautomation playbook. The whole thing runs
 from one short prompt.
 

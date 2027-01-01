@@ -156,11 +156,25 @@ closing.
 `severity_id >= 4` (cast with `number()` if the column may be string-typed).
 
 On Windows Agent 26.3 and later, an alert's severity is calculated only from the detection logic that
-is active, and each indicator carries the time it fired. For the same activity, expect more alerts at
+is active. For the same activity, expect more alerts at
 Informational and fewer at Medium and above than agents before 26.3 produce. A High+ filter, or an
 unfiltered UAM query (which hides Informational alerts), therefore shows less of the picture on these
-agents. Include Informational when you count or compare alerts across agent versions, and pivot to
-Event Search from the indicator time.
+agents. Include Informational when you count or compare alerts across agent versions.
+
+## Name the trigger only when the alert marks it
+
+Read `indicators`, `triggerMarked` and `triggerIndicatorUid` from `uam_get_alert`. Each indicator has
+`primary`, `eventTime` and `eventSearchParams` (the steps to reach the event are in the
+`mgmt-console-api` skill's `references/UNIFIED_ALERTS.md`, "From an alert to the event that triggered
+it"). `indicators: null` means the console did not return them, not that there are none.
+
+- Exactly one indicator with `primary: true`: that is the trigger. Cite it.
+- None marked: write "the alert does not mark its trigger". Run each indicator's `filter`, then build
+  the order from the storyline by `event.time`. Do not name the first or the most severe indicator as
+  the cause.
+- An `eventTime` within about a second of `detectedAt` is the detection time. Take the time of the
+  activity from the event itself, and use that in the timeline and in any detection-gap figure.
+- Agent alerts carry the product `EDR` on workstations and `CWS` on servers and Linux. Count both.
 
 ## PowerQuery syntax rules (non-negotiable)
 

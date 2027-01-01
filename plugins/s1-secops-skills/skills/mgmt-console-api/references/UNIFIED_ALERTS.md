@@ -97,7 +97,7 @@ Filter syntax: `fieldId=value` (stringEqual), `fieldId=v1,v2` (stringIn), `field
 |---|---|---|---|
 | `alerts` | Primary alert list | `list_alerts`, `paginate_alerts` | Connection (edges/pageInfo/totalCount). `filters:` is `[FilterInput!]` (AND-joined). |
 | `alert(id)` | Fetch one alert | `get_alert` | Returns `Alert` with all enrichment fields. |
-| `alert(id) { indicators }` | The alert's rendered indicators | `get_alert_indicators` | This is what the inline `POST /v1/alerts` path populates and what the console Indicators tab renders, so it is what an ingest round-trip must be validated against. `Indicator` has `type`, `uid`, `title`, `description`, `message`, `severity`, plus the `observables { name value type }` sub-selection. No `name`, no `category`: either fails the whole query with `FieldUndefined`. |
+| `alert(id) { indicators }` | The alert's rendered indicators | `get_alert_indicators` | This is what the inline `POST /v1/alerts` path populates and what the console Indicators tab renders, so it is what an ingest round-trip must be validated against. `Indicator` has `type`, `uid`, `title`, `description`, `message`, `severity`, `primary`, `eventTime`, plus the `eventSearchParams { startTime endTime filter type }` and `observables { name value type }` sub-selections. No `name`, no `category`: either fails the whole query with `FieldUndefined`. See "From an alert to the event that triggered it". |
 | `alertWithRawIndicators` | Alert + raw indicator JSON | `get_alert_with_raw_indicators` | Nested shape: `{ alert { ... }, rawIndicators }`. `rawIndicators` is a SCALAR (a JSON list): sub-selecting it returns `SubselectionNotAllowed`, so request it bare. Only `POST /v1/indicators` fills it, and that endpoint accepts neither the console API token nor the Log Write Key, so on ingested alerts it is `[]`. Read `alert.indicators` via `get_alert_indicators` instead. |
 | `alertColumnMetadata` | Discover fields/enums | `column_metadata` | Tells you what you can filter, sort, group on; enum values per field. |
 | `alertAvailableActions` | What can be triggered | `available_actions` | Needs `filter` (OrFilter); no filter ⇒ returns 0. `scope` is optional but changes the answer: an unscoped call can return fewer actions than the alert's own ACCOUNT scope (15 against 17 on one console). Pass the alert's account as `scope: {scopeIds, scopeType}`, as the console does; it also passes `viewType: ALL`. |
@@ -349,6 +349,8 @@ From live `alertAvailableActions` on a Singularity Platform tenant with EDR, Ide
 | `S1/aiInvestigation/run` | AI_INVESTIGATION | Kick off AI investigation |
 | `MARKETPLACE/<uuid>` | varies | Marketplace-installed apps (Virustotal, Carbon Black, etc.) |
 
+**Identity response actions** (Okta suspend, unsuspend and reset password; Entra block and unblock) are offered per alert. Call `uam_available_actions` at SITE scope and offer only what is enabled. Alerts posted through the ingest API are not offered them. Prerequisites: [platform-controls.md](platform-controls.md#identity-response-actions).
+
 **AI Investigation availability is per alert type, not severity.** `S1/aiInvestigation/run` is enabled on third-party platform alerts from Low to Critical, and disabled with `disabledReason: "This alert type is not supported by AI investigations"` on Info-severity platform alerts and on scheduled custom-rule alerts. Read `isDisabled` per alert from `alertAvailableActions`; do not infer it from severity.
 
 ---
@@ -430,8 +432,74 @@ csv = uam.export_alerts_csv(c, filters=[
 | `Alert Note with ID ... does not have mgmt_note_id set, unable to [edit\|delete], try again later!` | Note freshly created; management-side id hasn't propagated. | Retry after 30-120s. The wrapper does this automatically. |
 | No actions returned from `alertAvailableActions` | Called it with no filter, or with a filter that matches no alert this token can see (an unknown id returns `{"data": [], "errors": null}`, no error). | Pass a non-empty `or_filter(...)` by a real alert id, and the alert's account as `scope`. |
 | **0 results with no error** when filtering `status="OPEN"` | `"OPEN"` is not a valid UAM status enum value. Returns 0 results and raises no GraphQL error. | Use `"NEW"` instead. Valid status values are `NEW`, `IN_PROGRESS`, `RESOLVED` only. |
-| `Validation error (FieldUndefined@[alert/indicators/name]) : Field 'name' in type 'Indicator' is undefined` | Selecting `name` or `category` on `Indicator`. Neither field exists, and either one fails the whole query before it executes. | Select from `type`, `uid`, `title`, `description`, `message`, `severity`, plus the `observables` sub-selection. `indicator.name` / `indicator.category` are SDL PowerQuery fields on EDR behavioural-indicator events, an unrelated schema. |
+| `Validation error (FieldUndefined@[alert/indicators/name]) : Field 'name' in type 'Indicator' is undefined` | Selecting `name` or `category` on `Indicator`. Neither field exists, and either one fails the whole query before it executes. | Select from `type`, `uid`, `title`, `description`, `message`, `severity`, `primary`, `eventTime`, plus the `eventSearchParams` and `observables` sub-selections. `indicator.name` / `indicator.category` are SDL PowerQuery fields on EDR behavioural-indicator events, an unrelated schema. |
 | **0 results with no error** when filtering `status="FALSE_POSITIVE"` | `"FALSE_POSITIVE"` is an `analystVerdict` value, not a `status` value. Returns 0 results without an error. | To filter by analyst verdict, use `fieldId="analystVerdict"` with `stringEqual {value: "FALSE_POSITIVE_USER_ERROR"}` (or whichever verdict value). Status and analystVerdict are separate fields. |
+
+---
+
+## From an alert to the event that triggered it
+
+An alert's indicators say what the detection saw, which one triggered the alert when the alert marks
+it, and how to find the event in Event Search. `uam_get_alert` returns them in `indicators`, with
+`triggerMarked` and `triggerIndicatorUid`. When `indicators` is `null`, `indicatorsError` says why the
+console did not return them, and the rest of the alert is still complete.
+
+To read the same fields yourself, send this query with `s1_api_post` to
+`/web/api/v2.1/unifiedalerts/graphql`:
+
+```graphql
+query($id: ID!) {
+  alert(id: $id) {
+    detectedAt storylineId detectionSource { product }
+    indicators { type severity primary eventTime message uid
+                 eventSearchParams { startTime endTime filter type } }
+  }
+}
+```
+
+`eventSearchParams` needs its sub-selection. Its `filter` covers five minutes either side of
+`eventTime` and runs unchanged in Event Search and as the first line of a PowerQuery.
+
+**Decide whether the trigger is marked:**
+
+| What the alert holds | Read it as |
+|---|---|
+| Exactly one indicator with `primary: true` (`triggerMarked` is `true`) | That indicator is the trigger |
+| Indicators, none with `primary: true` | The trigger is not marked. Say so; do not pick the first, the only or the most severe one |
+| No indicators | Work from the alert's file, process and storyline |
+
+Treat `eventTime` as the time of the event only when it differs from `detectedAt` by more than about
+a second. When they match, it is the detection time, and the real time comes from the steps below.
+
+**Alerts from rules** carry the product `STAR`, and the rule type decides what they mark:
+
+- **Single-event and First Seen rules** have one indicator and mark it as primary. Its `eventTime` is
+  the detection time, which can be a minute after the event. The two queries below reach the original
+  event.
+- **Scheduled rules** can have several indicators and mark none, because the result of a query
+  triggered the alert and not one event. Run the rule's own query over its lookback window.
+
+1. Run the indicator's `filter` in its window and keep three columns:
+
+   ```text
+   <filter> | columns s1_orig_event_search.query_string, s1_orig_event_search.start_time, s1_orig_event_search.end_time
+   ```
+
+2. Run `query_string`, in parentheses, as the filter of a second query. Use `start_time` and
+   `end_time` (epoch milliseconds) as the window, widened by a second on each side. `start_time` is
+   the time of the event.
+
+**Alerts from the agent** (`EDR` for workstations, `CWS` for servers and Linux): when the trigger is
+not marked, run each indicator's `filter`. A behavioural indicator returns its `Behavioral Indicators`
+event, and that event's `event.time` is the real time. An indicator from a file scan can return
+nothing. For the order of events, query the storyline and sort by `event.time`:
+
+```text
+agent.uuid = "<uuid>" src.process.storyline.id = "<storylineId>" | columns event.time, event.type, indicator.name, src.process.cmdline | sort event.time | limit 200
+```
+
+Agent alerts from Windows Server and Linux carry the product `CWS`, so a filter on
+`detectionProduct = EDR` alone leaves them out. Use both values to list agent alerts.
 
 ---
 

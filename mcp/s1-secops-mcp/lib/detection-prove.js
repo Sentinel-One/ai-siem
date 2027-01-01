@@ -63,7 +63,7 @@ export const RULE_TYPES = Object.freeze(['events', 'correlation', 'uebafirstseen
 /**
  * Protocol constants. Each one names where it comes from; change it there first.
  *   dl_prove_plan.py: ACTIVE_POLL_S, ACTIVE_MAX_MIN, COUNT_POLL_S (and the 10 min index poll limit),
- *     QUIET_REALTIME_S, QUIET_SCHEDULED_RUNS, PROOF_INTERVAL_DEFAULT (dl_common.PROOF_SLOW_INTERVAL),
+ *     QUIET_REALTIME_S, FIRSTSEEN_HOLD_S, QUIET_SCHEDULED_RUNS, PROOF_INTERVAL_DEFAULT (dl_common.PROOF_SLOW_INTERVAL),
  *     ALERT_POLL_MIN, BUDGET_MIN, RESEND_MIN, SPACING_S, ALERT_LAND_MIN.
  *   prove-it-fires.md: the same values in "The sequence" steps 4, 5, 6 and 8 and the Timings table.
  */
@@ -73,6 +73,7 @@ export const PROTOCOL = Object.freeze({
   COUNT_POLL_S: 10,
   INDEX_MAX_MIN: 10,
   QUIET_REALTIME_S: 180,
+  FIRSTSEEN_HOLD_S: 120,
   QUIET_SCHEDULED_RUNS: 2,
   PROOF_INTERVAL_DEFAULT: 5,
   ALERT_POLL_S: 60,
@@ -310,7 +311,7 @@ export function validateProveArgs(args = {}) {
   const alertTimeoutMin = positiveNumber(args.alertTimeoutMinutes, 'alertTimeoutMinutes', { min: 1, max: 120, dflt: PROTOCOL.ALERT_BUDGET_MIN });
   const indexTimeoutMin = positiveNumber(args.indexTimeoutMinutes, 'indexTimeoutMinutes', { min: 1, max: 30, dflt: PROTOCOL.INDEX_MAX_MIN });
   const latePassSeconds = type === 'scheduled' ? latePassSecondsFor(interval) : 0;
-  const budget = (type === 'uebafirstseen' ? indexTimeoutMin : 0) + activeTimeoutMin + 2 * indexTimeoutMin
+  const budget = (type === 'uebafirstseen' ? indexTimeoutMin + PROTOCOL.FIRSTSEEN_HOLD_S / 60 : 0) + activeTimeoutMin + 2 * indexTimeoutMin
     + quietSeconds / 60 + alertTimeoutMin + latePassSeconds / 60 + PROTOCOL.ALERT_LAND_MIN;
   const deadlineMin = positiveNumber(args.deadlineMinutes, 'deadlineMinutes', { min: 5, max: PROTOCOL.MAX_DEADLINE_MIN, dflt: Math.min(PROTOCOL.MAX_DEADLINE_MIN, Math.ceil(budget)) });
 
@@ -753,6 +754,13 @@ export async function runProof(plan, { ops, clock = realClock, progress, signal,
       ev.ruleActiveAt = isoOf(activeAtMs);
       ev.timeline.active = ev.ruleActiveAt;
       note('wait_active', `Active ${Math.round((activeAtMs - enabledMs) / 1000)} s after enable`);
+
+      // 5a. A First Seen rule can miss an event sent in its first minute or two as Active. A negative sent then would
+      //     stay silent whether or not the rule is right, so hold before sending anything.
+      if (plan.type === 'uebafirstseen') {
+        await wait(P.FIRSTSEEN_HOLD_S * 1000);
+        note('hold_active', `${P.FIRSTSEEN_HOLD_S} s after Active before the first event`);
+      }
 
       // 6. Negatives alone (real-time types send them now), then the exact indexed count.
       if (plan.type !== 'scheduled') await sendPhase('negatives');

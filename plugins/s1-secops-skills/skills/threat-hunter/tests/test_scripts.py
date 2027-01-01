@@ -60,6 +60,29 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(hc.validate(lib), [])
         self.assertGreaterEqual(len(lib["hunts"]), 100)
 
+    def test_ai_activity_hunts_compile_on_ai_events_only(self):
+        """Every ag_ai_ hunt compiles where the source sends AI events and skips where it does not.
+        Findings are an array: the plain event.ai.findings.name path returns nothing, without an error."""
+        lib = hc.load_library(pack_paths=[])
+        roles = lib["roles"]
+        ai = [p for r, spec in roles["roles"].items() if r.startswith("ai_") or r == "mcp_server" for p in spec["paths"]]
+        self.assertIn("event.ai.findings[*].name", ai)
+        self.assertNotIn("event.ai.findings.name", ai)
+        base = ["endpoint.name", "src.process.name", "src.process.user", "indicator.name"]
+        types = {kind[0]["values"][0]: {"n": 9, "fields": {f: 9 for f in base + ai}}
+                 for name, kind in roles["kinds"].items() if name.startswith("ai_")}
+        types["Behavioral Indicators"] = {"n": 9, "fields": {f: 9 for f in base}}
+        on = hc.SourceView("SentinelOne", {"discriminator": "event.type", "types": types}, roles)
+        off = hc.SourceView("SentinelOne", registry()["sources"]["SentinelOne"], roles)
+        hunts = [h for h in lib["hunts"] if h["id"].startswith("ag_ai_")]
+        self.assertEqual(len(hunts), 8)
+        for hunt in hunts:
+            leg = hunt["legs"][0]
+            self.assertIn("dataSource.name = 'SentinelOne'", hc.build_query(on, leg, hunt["shape"], 1)[0])
+            if leg["kinds"] != ["behavior_indicator"]:
+                with self.assertRaises(hc.Unresolved, msg=hunt["id"]):
+                    hc.build_query(off, leg, hunt["shape"], 1)
+
     def test_literal_escaping_refuses_control_and_bidi_characters(self):
         self.assertIsNotNone(hc.value_problem("a\nb"))
         self.assertIsNotNone(hc.value_problem("a‮b"))

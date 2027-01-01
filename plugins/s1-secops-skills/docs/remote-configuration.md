@@ -55,7 +55,7 @@ One image serves both editions. It is built from [`mcp/docker/Dockerfile`](../..
 
 | Published tag | Local tag the installers build | Contents | Start it with |
 |---|---|---|---|
-| `sentinelone/secops-mcps:1.7.9` | `s1-secops-mcp-http:local` | The server (stdio and HTTP front ends), the skills and Python, for every offline script except the report builders | `serve`, for example `docker run ... sentinelone/secops-mcps:1.7.9 serve` |
+| `sentinelone/secops-mcps:1.7.10` | `s1-secops-mcp-http:local` | The server (stdio and HTTP front ends), the skills and Python, for every offline script except the report builders | `serve`, for example `docker run ... sentinelone/secops-mcps:1.7.10 serve` |
 
 Without a command the image runs the stdio server, which is what the host launcher uses; see [docker.md](docker.md).
 

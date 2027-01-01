@@ -22,7 +22,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from dl_common import (FACTS, FIELD_RE, TACTIC_RE, TECH_RE, emit, field_gate, finding, load_json,  # noqa: E402
+from dl_common import (FACTS, FIELD_RE, TACTIC_RE, TECH_RE, emit, field_gate, finding, firstseen_denied, load_json,  # noqa: E402
                        spec_queries, strip_strings)
 
 # Query rules come from the shared PowerQuery linter (pq_lint.py, vendored unchanged from the powerquery skill:
@@ -46,18 +46,18 @@ def lint_spec(spec: dict, rule_type: str | None) -> list[dict]:
             sub_rt = "correlation"  # a sub-query is a filter expression
         elif label.startswith("firstSeen") or rt == "uebafirstseen":
             sub_rt = "uebafirstseen"
-            if re.search(r"\b[\w.]*cmdline\b", strip_strings(q)):
-                f.append({**finding("E_FIRSTSEEN_DENIED_FIELD", "error", "A command-line field in a First Seen filter is rejected (denylist terminal_token='cmdline'), not only when tracked.",
-                                    "Filter on another field; keep the command line out of First Seen rules."), "where": label})
         for x in lint_query(q, sub_rt):
             x["where"] = label
             f.append(x)
     for g in ((spec.get("firstSeen") or {}).get("entitiesAndFields") or []) if rt == "uebafirstseen" else []:
+        if isinstance(g, list) and len(g) > 1:
+            f.append(finding("W_FIRSTSEEN_FIELD_GROUP", "warning", f"Group {g} lists fallback names for one value: the first field present on the event is used, and the baseline reads only {g[0]!r}.",
+                             "Use one field per group. To track fields together, give each its own group."))
         for fld in g if isinstance(g, list) else []:
             if str(fld).strip().startswith("#"):
                 f.append(finding("E_SHORTCUT_FIELD", "error", f"Tracked field {fld!r} is a shortcut field.", "Use the full field name."))
-            elif str(fld).strip().split(".")[-1].lower() in FACTS["firstseen_denied_terminal_tokens"]:
-                f.append(finding("E_FIRSTSEEN_DENIED_FIELD", "error", f"Tracked field {fld!r} is denylisted for First Seen.", "Track a field other than the command line."))
+            elif firstseen_denied(fld):
+                f.append(finding("E_FIRSTSEEN_DENIED_FIELD", "error", f"Tracked field {fld!r} is denylisted for First Seen.", "Track another field, such as the process name, user or host. The filter can still test this one."))
     mitre = spec.get("mitre") or []
     if not mitre:
         f.append(finding("E_MITRE_MISSING", "error", "Every detection carries at least one ATT&CK technique and tactic."))

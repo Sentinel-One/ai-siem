@@ -176,7 +176,7 @@ sequenceDiagram
     User->>AI: "Investigate alert abc-123"
     Note over AI: reads CLAUDE.md instructions for investigation protocol
     AI->>MCP: uam_get_alert(abc-123)
-    MCP-->>AI: alert details, notes, history
+    MCP-->>AI: alert details, indicators, notes, history
     AI->>MCP: s1_api_get(/agents, uuid)
     MCP-->>AI: asset context
     AI->>MCP: s1_api_get(/threats, filter=alert)

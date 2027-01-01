@@ -7,17 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added - s1-secops-mcp 1.7.9 and s1-secops-skills plugin 1.4.18: Okta sign-in, read and write access by group, and Google Gemini
+### Added - s1-secops-mcp 1.7.10 and s1-secops-skills plugin 1.4.19: sign-in and access by group, Google Gemini, alert indicators, and log collection with the agent
 
-- One image, `sentinelone/secops-mcps:1.7.9` for linux/amd64 and linux/arm64.
+- Brings s1-secops-skills from MCP 1.7.8 and plugin 1.4.17 to MCP 1.7.10 and plugin 1.4.19.
+- One image, `sentinelone/secops-mcps:1.7.10` for linux/amd64 and linux/arm64.
 - The shared service signs people in with Okta as well as Microsoft Entra ID or an access key. One group can read and another can also make changes: see [identity-providers.md](plugins/s1-secops-skills/docs/identity-providers.md).
 - The AWS, Azure and Google Cloud kits set up Okta with `--auth okta`, and limit writes to an Entra ID role with `--entra-write-roles`.
 - The audit trail records the caller's Okta or Entra ID user id, including people refused at sign-in, and comes with a ready-made dashboard: see [audit-trail.md](plugins/s1-secops-skills/docs/audit-trail.md).
+- `uam_get_alert` returns the indicators behind an alert, and says when the alert marks one of them as its trigger.
+- The skills set up log collection through the SentinelOne agent on Windows, Linux, macOS and containers: they create the rule, attach a parser and check that events arrive.
+- Automatic alert action rules can be created, changed and removed, with a daily limit on how many endpoints or file hashes a rule can act on.
+- Eight hunts for the AI agent activity that the SentinelOne agent records: see [threat-hunter.md](plugins/s1-secops-skills/docs/threat-hunter.md).
+- The First Seen rule guide and linter cover how tracked fields combine, what resets the baseline, and command lines in the filter.
 - A skills package and guides for Google Gemini: see [gemini.md](plugins/s1-secops-skills/docs/gemini.md) and [gemini-user-guide.md](plugins/s1-secops-skills/docs/gemini-user-guide.md).
 - Step-by-step sign-in guides with screenshots for Claude, Claude Code, VS Code, GitHub Copilot CLI, Copilot Studio, AWS Quick, Gemini and Gemini CLI, and [prompts that check an install](plugins/s1-secops-skills/docs/validation-prompts.md) in any client.
 - The shared service answers malformed requests with an error and keeps running. Upgrade any server that others can reach.
 - Hyperautomation workflows are laid out the way the console draws them, and the threat response template acts on external destination addresses.
-- Release notes: [1.7.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.9.md).
+- Release notes: [1.7.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.9.md), [1.7.10](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.10.md).
+
+### Fixed - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
+
+- `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: the listed folders, such as `C:\Windows\Temp`, now match as targets themselves, quoted or not, and so do paths with forward slashes. The `desktop.ini` filter only leaves out a target with exactly that name, so `desktop.ini.exe` matches. Relative targets are described under what is not covered. The testing note describes the maintainer's lab run.
+
+### Fixed - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: a lone `-` without `-Command`, a quoted `"-"`, `-File -` with arguments, switches written with Unicode dashes or two dashes, and shortened or numeric values for a hidden window now match. `-Command - foo` no longer matches, because PowerShell refuses other arguments after `-Command -`. `-wd` and `-wo`, which set the working directory, no longer count as the window style. PowerShell with no `-` on its command line is named as not covered. The testing note describes the maintainer's lab run.
+
+### Fixed - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
+
+- `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: quoted options and values (`/sc "onlogon"`) and a colon before the value (`/sc:onlogon`) now match. The en dash, em dash and horizontal bar before `create` are gone, because `schtasks` refuses them. The description names more of what is not covered, and the testing note describes the maintainer's lab run.
+
+### Added - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
+
+- `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: STAR rule for SentinelOne EDR process events (T1564.001, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Windows PowerShell Started Hidden With Its Script Read From Standard Input
+
+- `detections/community/win_powershell_hidden_window_script_from_stdin-latest/`: STAR rule for SentinelOne EDR process events (T1059.001, T1564.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Added - community detection: Windows AsyncRAT-Style Logon Scheduled Task to a User Folder or Temp Batch Relaunch
+
+- `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: STAR rule for SentinelOne EDR process events (T1053.005, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.
+
+### Fixed - community detection: Linux VMware ESXi Version Check Through a Shell (Akira-Style Host Discovery)
+
+- `detections/community/linux_shell_vmware_esxi_version_check-latest/`: the shell branch also finds `vmware -v` inside `$(...)`, backticks or quotes, next to a pipe, `&&` or a redirect, and with more than one space. VMware Workstation is named as a false positive.
 
 ### Fixed - community detection: SELinux Context Change or Relabel Applied to a File in a Temporary Directory
 

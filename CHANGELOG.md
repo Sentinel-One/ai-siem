@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - DIRTYWRAP CVE-2026-145930 discovery pack
+
+- Community query pack under `queries/community/audit/DIRTYWRAP_Lookup/` with a read-only RemoteOps Linux discovery script and `metadata.yaml` for CVE-2026-145930 (DIRTYWRAP / kTLS) exposure indicators.
 ### Fixed - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
 
 - `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: the listed folders, such as `C:\Windows\Temp`, now match as targets themselves, quoted or not, and so do paths with forward slashes. The `desktop.ini` filter only leaves out a target with exactly that name, so `desktop.ini.exe` matches. Relative targets are described under what is not covered. The testing note describes the maintainer's lab run.

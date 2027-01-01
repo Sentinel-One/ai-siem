@@ -1,0 +1,48 @@
+# queries/community/audit/DIRTYWRAP_Lookup/metadata.yaml
+# Schema adapted from workflows/community/TEMPLATE/metadata.yaml for
+# standalone query + RemoteOps discovery packs (no workflow trigger required).
+
+purpose: |
+  Discover Linux endpoints that may be exposed to DIRTYWRAP (CVE-2026-145930)
+  by collecting read-only kernel, kTLS configuration, module, package, and
+  vendor-advisory indicators via SentinelOne RemoteOps. Pair with the pack's
+  S1QL/PowerQuery hunt to surface related activity in Singularity.
+
+trigger_type: manual
+integration_dependency:
+  - SentinelOne Singularity
+  - SentinelOne RemoteOps (Linux)
+
+required_products:
+  - Singularity XDR
+  - RemoteOps
+
+human_in_the_loop: yes
+expected_actions_per_run: 1
+
+# Populate when the CVE advisory ATT&CK mapping is confirmed.
+mitre_attack_mapping:
+  tactics: []
+  techniques: []
+
+kill_chain_phase: null
+data_sources:
+  - SentinelOne EDR / RemoteOps Linux endpoint telemetry
+  - Local kernel config (/boot/config-*, /proc/config.gz)
+  - Kernel module state (/proc/modules, modinfo)
+  - Package manager inventory (rpm, dpkg-query, dnf updateinfo)
+
+tags:
+  - vulnerability-management
+  - cve
+  - dirtywrap
+  - cve-2026-145930
+  - linux
+  - ktls
+  - remoteops
+  - discovery
+  - sentinelone-native
+
+version: "1.0.0"
+last_updated: "2026-12-18"
+contributor: "jacob-kraniak"

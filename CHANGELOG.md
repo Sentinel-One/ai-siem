@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `detections/community/win_asyncrat_style_logon_task_or_temp_batch_relaunch-latest/`: quoted options and values (`/sc "onlogon"`) and a colon before the value (`/sc:onlogon`) now match. The en dash, em dash and horizontal bar before `create` are gone, because `schtasks` refuses them. The description names more of what is not covered, and the testing note describes the maintainer's lab run.
 
+### Added - community dashboard: S1 SecOps MCP audit trail
+
+- `dashboards/community/s1_secops_mcp_audit_trail-latest/`: a six-tab dashboard for the audit trail of self-hosted S1 SecOps MCP servers: where they run, who used them, what they did, what they refused, and whether the log is complete.
+
 ### Added - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
 
 - `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: STAR rule for SentinelOne EDR process events (T1564.001, T1059.003). Converted from a Sigma rule that is tested against recorded attack and benign data.

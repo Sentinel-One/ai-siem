@@ -1,0 +1,9 @@
+metadata_details:
+  data_dependencies: "dataSource.name='SelfHosted SecOps MCP Audit Logs': the audit trail of a self-hosted s1-secops-mcp server, sent to AI SIEM over HEC. No parser is needed."
+  required_fields: "activity_name, actor.application.uid, actor.session.uid, actor.user.type_id, actor.user.uid, cloud.provider, dst_endpoint.hostname, duration, http_response.code, metadata.correlation_uid, metadata.event_code, metadata.product.version, metadata.sequence, metadata.uid, unmapped.chain.instance, unmapped.mcp.args.targets.alertId, unmapped.mcp.args.targets.caseId, unmapped.mcp.args.targets.id, unmapped.mcp.args.targets.path, unmapped.mcp.args.targets.ruleId, unmapped.mcp.args.targets.udoId, unmapped.mcp.args.targets.workflowId, unmapped.mcp.args.targets.workflowIds, unmapped.mcp.auth_mode, unmapped.mcp.config.args_mode, unmapped.mcp.config.auth_mode, unmapped.mcp.config.delivery, unmapped.mcp.config.fail_mode, unmapped.mcp.config.read_only, unmapped.mcp.config.tools_listed, unmapped.mcp.outcome, unmapped.mcp.tool"
+  description: "Audit dashboard for self-hosted S1 SecOps MCP servers, in six tabs: Overview, Where it runs (servers, clouds, versions, read-only or write), Who used it (Entra ID and Okta users, apps, access keys), What it did (tools, changes, targets), What was refused (sign-ins, blocked writes), and Health and trust (missing records, response times)."
+  usecase_type: "Security"
+  usecase_action: "Dashboard"
+  tags: dashboard, mcp, ai, audit, secops-skills, sankey, heatmap, tabbed
+  version: latest
+  author: Prithvi Moses

@@ -19,10 +19,12 @@ export const JWKS_TIMEOUT_MS = 5000;
 const JWKS_MAX_STALE_MS = 24 * 60 * 60 * 1000;
 
 export class AuthError extends Error {
-  constructor(message, { status = 401, error = 'invalid_token' } = {}) {
+  constructor(message, { status = 401, error = 'invalid_token', noAccess = false } = {}) {
     super(message);
     this.status = status;
     this.error = error;
+    // The token is good, but this person is in no group or role that may use the server.
+    this.noAccess = noAccess;
   }
 }
 

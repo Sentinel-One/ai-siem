@@ -55,7 +55,7 @@ ChatGPT, Codex and Grok as clients. The tool list is unchanged.
 - **Supply chain attacks and new frameworks.** Hunts for the AI Hulud worm, the ARTEX SerDia updater
   attack and the BountyForge framework, and new markers for ARTEX, CLPZ, Cochise, Guardian, OpenHack,
   PentestCode and Strix. The library holds 434 hunts. An app that runs the hunt script on the server, such
-  as ChatGPT or Grok on the web, uses the 418 hunts in the 1.7.10 image.
+  as ChatGPT on the web, uses the 418 hunts in the 1.7.10 image. Image 1.7.11 holds all 434.
 - **Spot checks.** Ask whether there is any sign of one threat, and the skill runs the library's hunts for it
   across every source, then says which sources were checked and which cannot answer.
 - **Windows sign-ins.** Sign-in hunts name the account that signed in, not the computer that logged the event.

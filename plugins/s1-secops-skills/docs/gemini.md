@@ -150,7 +150,7 @@ Turn on **Task** mode with the switch under the prompt box. Then try one prompt 
 
 ## Using the skills
 
-- **Use Task mode.** Skills that have scripts run only in Task mode. Chat mode refuses them.
+- **Use Task mode.** Skills that have scripts run only in Task mode. Chat mode refuses them, or answers without the skill. Gemini goes back to Chat mode in each new chat, so turn on Task mode every time.
 - **Pick the skill and the connector in every prompt**, follow-ups included. Type `@` and pick the skill, then type `@` and pick the connector.
 - **Pick the exact skill row.** The list also matches words in descriptions, so check the name before you choose.
 - **Add a companion when a step needs it.** Pick it with `@` in the same chat. The skill's text says which companion holds what.
@@ -167,7 +167,7 @@ What to ask each skill, with worked examples, is in the [Gemini user guide](gemi
 
 You choose which tools Gemini asks about. Open the connector under **Customize** > **Connectors**. Under **Available actions**, set each tool, or a whole group such as **Read only**, to one of these:
 
-- **Allow:** Gemini runs the tool without asking. Use it for tools that only read.
+- **Allow:** Gemini runs the tool without asking. Use it for tools that only read. `powerquery_run` and `s1_api_post` can also change things, so Gemini treats them as tools that write, and asks even when the call only reads.
 - **Always ask:** Gemini asks each time. Use it for every tool that can change your tenant.
 
 Check these settings before you turn on write access.

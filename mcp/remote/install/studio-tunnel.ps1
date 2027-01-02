@@ -92,15 +92,19 @@ switch ($Command) {
       New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
       [System.IO.File]::WriteAllText($TunnelState, (@{ id = $id } | ConvertTo-Json))
     }
-    # Keep the client's Host and Origin headers. Without these options the tunnel rewrites Host to
-    # localhost, and a server that accepts only its public address answers 403.
-    if (-not (Test-Port $id $port)) { Invoke-Native devtunnel port create $id -p $port --protocol http --host-header unchanged --origin-header unchanged | Out-Null }
+    # Without these two options the tunnel sends localhost as the Host and Origin, and the server
+    # answers 403 or sends sign-in to localhost. A port made by an earlier version is updated. This
+    # also stops here, before the server changes, when the tunnel belongs to another account.
+    $otherAccount = 'If you signed in to dev tunnels with a different account, this tunnel belongs to the old one: sign in with that account again, or run install\studio-tunnel.ps1 delete and then up for a new tunnel (the server URL changes).'
+    if (Test-Port $id $port) { Invoke-Native devtunnel port update $id -p $port --host-header unchanged --origin-header unchanged | Out-Null }
+    else { Invoke-Native devtunnel port create $id -p $port --protocol http --host-header unchanged --origin-header unchanged | Out-Null }
+    if ($LASTEXITCODE -ne 0) { throw "Could not set up port $port on tunnel $id. $otherAccount" }
 
     # A new tunnel reports its port URL only once a host is connected, so start hosting first.
     Stop-Hosting
     $proc = Start-Process -FilePath (Get-Command devtunnel).Source -ArgumentList @('host', $id) -WindowStyle Hidden -PassThru -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err"
     Set-Content -Path $PidFile -Value $proc.Id
-    $stopped = 'devtunnel host stopped; its log is above. If you signed in to dev tunnels with a different account, this tunnel belongs to the old one: sign in with that account again, or run install\studio-tunnel.ps1 delete and then up for a new tunnel (the server URL changes).'
+    $stopped = "devtunnel host stopped; its log is above. $otherAccount"
     $url = ''
     for ($i = 0; $i -lt 30 -and -not $url; $i++) { $url = Get-PortUrl $id $port; if (-not $url) { if ($proc.HasExited) { break }; Start-Sleep -Seconds 2 } }
     if ($proc.HasExited) {

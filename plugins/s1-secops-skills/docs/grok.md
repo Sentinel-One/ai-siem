@@ -66,6 +66,10 @@ The installer:
 3. Downloads the server image.
 4. Asks for your console URL, API token and the other values, if no token is stored yet. They go to your operating system's keychain. The Grok settings hold no secrets.
 
+On Windows the end of the installer's output looks like this. Your own paths are shown in place of `<you>`, and the image version is the one you install:
+
+![The installer's output on Windows: the backup, the updated settings file and the server image](images/windows/02-install-grok.png)
+
 It also sets two limits that suit this server:
 
 | Setting | Value | Why |
@@ -128,6 +132,36 @@ Start a new Grok session.
 | On your computer | 77, or up to 81 with VirusTotal and Shodan keys. The write tools are listed in read-only mode too, but the server refuses them |
 | Team server, read access | 42, or up to 46 with the same keys |
 | Team server, write access | 76, or up to 80 with the same keys |
+
+### Grok Build desktop app
+
+The steps above set up Grok Build in the terminal. The desktop app does not read `~/.grok/config.toml`, so the server needs its own entry. These steps are for a Mac, with version 3.37.16 of the app.
+
+1. Do [Step 1](#step-1-install-the-server) first. It installs the launcher and stores your credentials.
+2. Open `~/.cursor/mcp.json`, or create it. The desktop app reads its servers from there. Add this entry, with your own user name in the path. If the file already has servers, add only the `s1-secops-mcp` part:
+
+   ```json
+   {
+     "mcpServers": {
+       "s1-secops-mcp": {
+         "command": "/Users/<you>/.local/bin/s1-secops-mcp-launch.sh",
+         "args": ["s1-secops-mcp"],
+         "env": { "S1_READ_ONLY": "true" }
+       }
+     }
+   }
+   ```
+
+3. Restart the app. Open **Customize** and check that `s1-secops-mcp` is connected and that the ten skills are listed. The app also uses skills from the Claude Code plugin, if you have it.
+4. Choose **New Chat**. Above the text box, set the chat to run on **This Mac**. New chats start on **Cloud**, and a cloud chat cannot reach a server on your computer:
+
+   ![The menu above the text box, with This Mac under Workspaces](images/grok/14-desktop-this-mac.png)
+
+5. Ask a question that only reads. This is the answer to the script check, which asks for the size of the hunt library:
+
+   ![The app's answer: 434 hunts, 83 DFIR queries and 11 CVE playbooks](images/grok/15-desktop-answer.png)
+
+**The desktop app can change your tenant without asking you.** It can import or delete a workflow without an approval prompt. Keep `S1_READ_ONLY` at `true`, and change it only while you have changes to make.
 
 ### If you also use Claude Code
 
@@ -233,9 +267,18 @@ Grok connects to your server from the internet, so it cannot use the local launc
 
 ### Step 2: Add the connector
 
-1. In Grok, open **Settings**, then **Connect Apps**, and choose **Add a custom connector**.
+1. In Grok, open **Settings**, then **Connect Apps**, and choose **Add a custom connector**, at the end of the list.
+
+   ![The end of the Connect Apps list, with Add a custom connector](images/grok/05-add-custom-connector.png)
+
 2. Enter a name and the server URL.
 3. Under **Headers**, add `Authorization` with the value `Bearer <access key>`, and choose **Add MCP**.
+
+   ![The connector form: the name, the server URL and the Authorization header](images/grok/06-connector-form.png)
+
+4. Choose the count of connected apps at the top right of **Connect Apps**. The connector is listed as **Connected**.
+
+   ![Manage apps, with the connector connected](images/grok/07-connected.png)
 
 Grok stores the key, and whoever holds a key has its access. Use a read key, and replace it if it is exposed.
 
@@ -251,8 +294,17 @@ On Grok Business and Enterprise, an admin adds the connector and decides which t
    | [`dist/gemini/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist/gemini) | `mgmt-console-api.zip`, `mgmt-console-api-reference-part-1.zip` and `mgmt-console-api-reference-part-2.zip` |
 
    Grok accepts files of up to 5 MB inside a skill. The API description in `mgmt-console-api` is larger, so this skill comes from the package that splits it into three.
-2. In Grok, open **Settings**, then **Skills**, and choose **New Skill**, then **Upload skill file**. You can select several files at once.
+2. In Grok, open **Settings**, then **Skills**, and choose **New Skill** (**New**, when you have skills already), then **Upload skill file**.
+
+   ![The New menu, with Upload skill file](images/grok/08-new-skill-menu.png)
+
+   ![The Upload Skill window](images/grok/09-upload-dialog.png)
+
+   For skills that you do not have yet, you can select several files at once. To replace skills, upload one file at a time: see [Upgrading](#upgrading).
+
 3. Check that all twelve are listed.
+
+   ![The Skills page with the uploaded skills](images/grok/11-skills-listed.png)
 
 ### Step 4: Check the connector
 
@@ -261,6 +313,16 @@ Start a new chat and ask a question that only reads:
 ```text
 List the data sources in my tenant.
 ```
+
+To check the skills too, ask for a script result. Grok runs the script itself, in its own workspace:
+
+```text
+Use the threat-hunter skill. Validate the hunt library with its script and tell me how many hunts, DFIR queries and CVE playbooks it holds.
+```
+
+Version 1.4.19 of the skills holds 434 hunts, 83 DFIR queries and 11 CVE playbooks.
+
+![Grok answers with the counts and the result of the script](images/grok/12-library-answer.png)
 
 With read access the server lists 42 tools, or up to 46 with VirusTotal and Shodan keys. With write access it lists 76, or up to 80.
 
@@ -274,7 +336,7 @@ The server decides who can make changes. Read [read-only.md](read-only.md) befor
 |---|---|
 | On your computer, with Grok Build | Run the [installer](#step-1-install-the-server) again with `--read-write` (Windows `-ReadWrite`), then start a new session. To go back to read-only, run it again without that option |
 | Team server, with Grok Build | The person who runs it turns write on ([Write access](remote-security.md#write-access)) and adds you to the read-write group. Then sign in again, so that you get a token with the new group. With access keys, that person gives you a write key |
-| Team server, with Grok on the web | On your own host, the person who runs it turns write on and gives you a write key. Put it in the connector in place of the read key. A team admin may also have to allow the write tools for the connector |
+| Team server, with Grok on the web | On your own host, the person who runs it turns write on and gives you a write key. Choose **Disconnect** on the connector in Grok, then [add it again](#step-2-add-the-connector) with the write key. Grok reads the list of tools only when you add a connector, so a connector that was added with a read key does not get the write tools. A team admin may also have to allow the write tools for the connector |
 
 **Before you turn write on in Grok Build, make Grok ask you first.** A session in the terminal starts in auto-review mode, which can run a change without asking. Set this in `~/.grok/config.toml`. If the file already has a `[ui]` section, add the line to that section:
 
@@ -308,6 +370,8 @@ Start with `grok mcp doctor`. It checks each server and says what failed.
 | An answer says that a result was cut short | Ask for fewer rows or a shorter time range. Check that `max_output_bytes = 100000` is under `[mcp]` in `~/.grok/config.toml` |
 | `grok inspect` warns that `[mcp]` is an unrecognized config key | Ignore it. Grok uses `max_output_bytes` all the same |
 | Grok asks for a paid plan after you upgraded | Run `grok login` again |
+| The desktop app does not show the server, or a chat there cannot reach it | See [Grok Build desktop app](#grok-build-desktop-app). Check `~/.cursor/mcp.json`, and that the chat runs on **This Mac** |
+| A chat in the desktop app stops at **Reading resource** | It waits for an approval that it does not show. Choose **Stop** and send the prompt again |
 | The skills are not listed | Run `grok plugin list`, then `grok plugin enable s1-secops-skills`, and start a new session |
 | Skills or servers are listed twice, or the ten skills show as `[disabled]` | See [If you also use Claude Code](#if-you-also-use-claude-code) |
 | `blocked by organization policy`, or the server is missing | Your company manages which MCP servers Grok may use. `grok inspect` shows the lists. Ask your administrator |
@@ -324,7 +388,8 @@ Start with `grok mcp doctor`. It checks each server and says what failed.
 | The connector fails, or asks you to sign in | Check that the server uses access keys (`MCP_AUTH=bearer`), and that the header is `Authorization` with `Bearer`, a space and the key |
 | Grok refuses the `mgmt-console-api` ZIP | Upload the three files from `dist/gemini/`: see [Step 3](#step-3-upload-the-skills) |
 | Grok does not finish a long task, such as building a workflow | Choose **Expert** mode for that chat |
-| Some tools are missing | An admin may have limited the connector's tools, or the connector has a read key |
+| Some tools are missing | An admin may have limited the connector's tools, or the connector has a read key. Grok reads the list of tools only when you add a connector: after a change of access, choose **Disconnect** and add it again |
+| The connector is not listed after you choose **Add MCP**, and the count stays at 0 | The server refused the connection. Check that the **Value** box holds `Bearer `, a space and the key, in the same row as `Authorization` |
 
 ### Both
 
@@ -351,7 +416,9 @@ For problems while you work, see [the user guide](grok-user-guide.md#troubleshoo
 
 3. Copy the new `AGENTS.md` if you use it, then start a new session.
 
-**Grok on the web.** The person who runs the server upgrades it: see [upgrading.md](upgrading.md#remote-edition). The address and the sign-in stay the same. Replace the skills with the new ZIP files ([Step 3](#step-3-upload-the-skills)), then start a new chat.
+**Grok on the web.** The person who runs the server upgrades it: see [upgrading.md](upgrading.md#remote-edition). The address and the sign-in stay the same. Replace the skills with the new ZIP files, **one file at a time**: when you select several, Grok replaces only the first. You do not need to delete the old ones. Choose **Confirm** when Grok says that it will overwrite the skill, and wait for **Skill uploaded**. Then start a new chat.
+
+![Grok asks before it overwrites a skill of the same name](images/grok/10-overwrite.png)
 
 ---
 

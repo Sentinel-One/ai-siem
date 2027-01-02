@@ -56,12 +56,12 @@ export function createEntraValidator(entra, { fetchImpl = globalThis.fetch, now 
       // when they are set: a role then limits which users may call, as an administrator expects.
       // An app-only token (no scp) passes on its roles alone.
       if (scopes.length > 0 && scopeOk && entra.requiredRoles.length > 0 && !roleOk) {
-        throw new AuthError('token lacks the required app role', { status: 403, error: 'insufficient_scope' });
+        throw new AuthError('token lacks the required app role', { status: 403, error: 'insufficient_scope', noAccess: true });
       }
       // With no pinned calling apps, the app role is what limits callers: a scope alone would admit
       // any app in the directory that a user consents to.
       if (entra.allowedClientIds.length === 0 && entra.requiredRoles.length > 0 && !roleOk) {
-        throw new AuthError('token lacks the required app role', { status: 403, error: 'insufficient_scope' });
+        throw new AuthError('token lacks the required app role', { status: 403, error: 'insufficient_scope', noAccess: true });
       }
       if (entra.allowedClientIds.length > 0 && !entra.allowedClientIds.includes(client)) {
         throw new AuthError('calling application is not allowed', { status: 403, error: 'insufficient_scope' });

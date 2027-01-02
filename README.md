@@ -204,7 +204,7 @@ response on your tenant.
 - **Install and upgrade:** [installation guide](plugins/s1-secops-skills/docs/installation.md) and [upgrading](plugins/s1-secops-skills/docs/upgrading.md).
 - **Other clients and self-hosting:** [GitHub Copilot, VS Code and Copilot Studio](plugins/s1-secops-skills/docs/copilot.md), [AWS Quick](plugins/s1-secops-skills/docs/aws-quick.md), [Google Gemini](plugins/s1-secops-skills/docs/gemini.md), [ChatGPT and Codex](plugins/s1-secops-skills/docs/chatgpt.md), [Grok](plugins/s1-secops-skills/docs/grok.md), and the [remote edition](plugins/s1-secops-skills/docs/remote-server.md) with [deploy kits for AWS, Azure and Google Cloud](plugins/s1-secops-skills/docs/self-hosting-cloud.md).
 
-**Current release:** plugin **1.4.19** and Docker image **`sentinelone/secops-mcps:1.7.10`** (one image: stdio by default, the remote edition with `serve`). What changed: [release notes 1.7.10](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.10.md) and [1.7.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.9.md).
+**Current release:** plugin **1.4.19** and Docker image **`sentinelone/secops-mcps:1.7.11`** (one image: stdio by default, the remote edition with `serve`). What changed: [release notes 1.7.11](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.11.md), [1.7.10](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.10.md) and [1.7.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.9.md).
 
 ## Getting help
 Open an issue. Office hours TBD based on requests.

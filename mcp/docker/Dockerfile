@@ -8,12 +8,8 @@
 #                                          clients (Copilot Studio, GitHub Copilot, Amazon Quick)
 #   docker run --rm <image> versions|notices|help
 #
-# Build from the repository root:
-#   docker build -f docker/Dockerfile -t secops-mcps:local .
-# From a Sentinel-One/ai-siem checkout, build from its root with:
-#   docker build -f mcp/docker/Dockerfile \
-#     --build-arg MCP_DIR=mcp/s1-secops-mcp --build-arg DOCKER_DIR=mcp/docker \
-#     --build-arg PLUGIN_DIR=plugins/s1-secops-skills --build-arg SKILLS_DIR=plugins/s1-secops-skills/skills .
+# Build with docker/build.sh (mcp/docker/build.sh in Sentinel-One/ai-siem). It passes the folders of
+# either repository, and IMAGE_VERSION, without which the build stops.
 #
 # Chainguard Python (no shell, no package manager) with the Node 24 runtime copied in from
 # distroless Node, both pinned by digest (docker/build.sh owns the values). Python runs the

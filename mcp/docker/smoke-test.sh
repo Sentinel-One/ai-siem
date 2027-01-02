@@ -7,8 +7,8 @@
 #   docker/smoke-test.sh <image-ref> [--expect-version X.Y.Z] [--platform P]
 #
 # Examples:
-#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.10 --expect-version 1.7.10
-#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.10 --platform linux/amd64
+#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.11 --expect-version 1.7.11
+#   docker/smoke-test.sh sentinelone/secops-mcps:1.7.11 --platform linux/amd64
 #
 # Exit code is the number of failed tests, so `if docker/smoke-test.sh IMG` works
 # as a gate in CI or a release checklist. Needs docker, curl, openssl and python3 on

@@ -30,6 +30,9 @@ Tool results, including tenant data, go to OpenAI. Your organisation's AI policy
 
 1. Open your SecOps project, so that the operating instructions apply, and start a new chat.
 2. Type `@` and pick the server by the name you gave it, such as **SentinelOne SecOps**.
+
+   ![The server picked with @ in a new chat](images/chatgpt/09-pick-server.png)
+
 3. Write your request in plain language. To be sure that a skill is used, name it: *"Use the powerquery skill to..."*.
 
 If an answer does not use your tenant's data, pick the server with `@` again in that message.
@@ -87,6 +90,10 @@ Changes run as the user that owns the server's console API token, so that user's
 ### In ChatGPT
 
 ChatGPT asks you before it runs a tool that can change something. Read the target and the values, then confirm. ChatGPT can remember your choice for the rest of that conversation. Do not let it remember a tool that changes your tenant.
+
+![ChatGPT asks before it deletes a dashboard: Always allow, Deny and Allow once](images/chatgpt/13-approval.png)
+
+The plugin's **Settings** page has a **Permission** setting that decides when ChatGPT asks. With **Allow low-risk**, ChatGPT can make a change that it sees as low risk without asking. Read the setting before you turn on write.
 
 ### In Codex
 
@@ -148,17 +155,27 @@ Prompt: R5 in [Read checks](validation-prompts.md#read-checks).
 
 The app writes the query, runs it and shows the five busiest endpoints with their counts. It also shows the query, so you can run the same one in the console.
 
+![The five busiest endpoints with their event counts, and the query](images/chatgpt/10-query-answer.png)
+
 ### 2. Triage an alert
 
 Prompt: the first one in [Investigation](example-prompts.md#investigation).
 
 Expect a verdict first, then the evidence and the next steps. If an analyst has already recorded a verdict on the alert, the answer should take it into account. VirusTotal and Shodan lookups need their keys on the server.
 
+The skill shows its plan first and waits for you. Answer *"Proceed, read only"*, or say in your first message that it can go ahead.
+
+![The plan is confirmed, then the answer starts with the verdict](images/chatgpt/11-alert-verdict.png)
+
 ### 3. Hunt for persistence
 
 Prompt: the persistence hunt in [Threat hunting](example-prompts.md#threat-hunting).
 
 A long time range can return large results. If the answer is cut short, ask for one host or a shorter range.
+
+For a quick check of one threat, ask for a spot check. The answer names each hunt in the library and its count. A match is a lead to follow up, not proof.
+
+![A spot check for the AI Hulud worm: each hunt id, what it checked and its matches](images/chatgpt/12-hunt-answer.png)
 
 ### 4. Create a detection rule as a draft
 
@@ -223,6 +240,7 @@ The server has the most used checks as tools too: `powerquery_lint`, `sdl_parser
 | A new dashboard shows no data in the console | Set the data selector to **All Data** |
 | A rule is still listed after a delete | Ask the app to read the rule back, and to delete it again if it is still there. The console can disable a rule first and remove it on the next delete |
 | You are asked to sign in again | In ChatGPT, sign in to the server again. In Codex, run `codex mcp login s1-secops` |
+| ChatGPT shows `No response from ChatGPT` during long work | Open the chat again from **Recents** after a few minutes. The answer is often there |
 
 For the server, sign-in and skill uploads, see [Troubleshooting](chatgpt.md#troubleshooting) in the install guide.
 

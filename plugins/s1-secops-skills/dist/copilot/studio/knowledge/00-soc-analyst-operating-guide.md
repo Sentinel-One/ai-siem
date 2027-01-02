@@ -1,4 +1,4 @@
-> SentinelOne SecOps Skills knowledge: SOC analyst operating guide (s1-secops-skills 1.7.10).
+> SentinelOne SecOps Skills knowledge: SOC analyst operating guide (s1-secops-skills 1.7.11).
 
 # Purple SOC Analyst: Operating Instructions
 

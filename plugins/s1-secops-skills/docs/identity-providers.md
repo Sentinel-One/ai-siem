@@ -292,6 +292,8 @@ Each record holds the caller's id from the directory: the Entra object id, or th
 
 A request refused at sign-in, for example because the person is in neither group, is recorded with its outcome and the person's directory id (the Entra object id or the Okta user id). The reply to the client does not carry the id. See [Who was refused](audit-trail.md#who-was-refused).
 
+A person in no allowed group or role gets a `403` that says they are signed in, have no access, and should ask the server administrator. Some clients show their own text instead, for example that the connection has expired. Signing in again does not help: add the person to a group, and the change applies with their next access token.
+
 Fields and privacy options are in [audit-trail.md](audit-trail.md#what-identifies-a-caller).
 
 ## Why not leave sign-in to a reverse proxy

@@ -64,6 +64,12 @@ In Copilot Studio, add a tool > Model Context Protocol, with:
   Key value       the access key, now on your clipboard
 ```
 
+On Windows the whole output looks like this:
+
+![The output of studio-tunnel.ps1 up on Windows: the server is read-only, with the server URL and the values for Copilot Studio](images/windows/07-tunnel-up.png)
+
+If the server answers `403` through the tunnel, run `up` again. It corrects the tunnel and keeps the URL. If `up` says that the tunnel belongs to another account, sign in to dev tunnels with that account, or run `delete` and then `up` for a new one.
+
 The tunnel accepts anonymous connections, so the access key is the only gate. Keep it secret, and stop the tunnel when you are done (see [Stop or remove](#stop-or-remove)).
 
 ### Read-only or write: decide before you connect

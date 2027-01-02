@@ -43,10 +43,10 @@ const SECRET_KEY = /token|secret|password|passwd|api[-_]?key|authorization|crede
 // JSON-RPC ids kept as sent: numbers, digit strings and UUIDs. Any other id is caller-chosen text
 // (it could be a name) and is recorded as a hash.
 const PLAIN_ID = /^(?:\d{1,20}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-// MCP methods (revisions 2024-11-05 to 2025-06-18) and the handler's 'invalid' marker. Any other
+// MCP methods (revisions 2024-11-05 to 2026-07-28) and the handler's 'invalid' marker. Any other
 // method name is caller-chosen text and is recorded as a hash.
 const MCP_METHODS = new Set([
-  'initialize', 'ping', 'tools/list', 'tools/call', 'resources/list', 'resources/templates/list', 'resources/read',
+  'initialize', 'server/discover', 'ping', 'tools/list', 'tools/call', 'resources/list', 'resources/templates/list', 'resources/read',
   'resources/subscribe', 'resources/unsubscribe', 'prompts/list', 'prompts/get', 'completion/complete', 'logging/setLevel',
   'roots/list', 'sampling/createMessage', 'elicitation/create', 'notifications/initialized', 'notifications/cancelled',
   'notifications/progress', 'notifications/roots/list_changed', 'notifications/message', 'invalid',

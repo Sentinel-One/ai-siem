@@ -95,13 +95,18 @@ stop_host() {
   rm -f "$PID_FILE"
 }
 
-# devtunnel host ended on its own, for example because the tunnel belongs to another account.
-host_stopped() {
-  tail -20 "$LOG_FILE" >&2; rm -f "$PID_FILE"
-  echo "devtunnel host stopped; its log is above. If you signed in to dev tunnels with a different account," >&2
+# Says what failed, and what to do when the tunnel belongs to another account.
+account_hint() {
+  echo "$1 If you signed in to dev tunnels with a different account," >&2
   echo "this tunnel belongs to the old one: sign in with that account again, or run $SELF delete" >&2
   echo "and then $SELF up for a new tunnel (the server URL changes)." >&2
   exit 1
+}
+
+# devtunnel host ended on its own, for example because the tunnel belongs to another account.
+host_stopped() {
+  tail -20 "$LOG_FILE" >&2; rm -f "$PID_FILE"
+  account_hint "devtunnel host stopped; its log is above."
 }
 
 case "$CMD" in
@@ -114,9 +119,16 @@ case "$CMD" in
       id="$(devtunnel create -a -e "$EXPIRATION" -d "SentinelOne SecOps MCP" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["tunnel"]["tunnelId"])')"
       umask 077; mkdir -p "$CONFIG_DIR"; printf 'id=%s\n' "$id" > "$TUNNEL_STATE"
     fi
-    # Keep the client's Host and Origin headers. Without these options the tunnel rewrites Host to
-    # localhost, and a server that accepts only its public address answers 403.
-    has_port "$id" "$port" || devtunnel port create "$id" -p "$port" --protocol http --host-header unchanged --origin-header unchanged >/dev/null
+    # Without these two options the tunnel sends localhost as the Host and Origin, and the server
+    # answers 403 or sends sign-in to localhost. A port made by an earlier version is updated. This
+    # also stops here, before the server changes, when the tunnel belongs to another account.
+    if has_port "$id" "$port"; then
+      devtunnel port update "$id" -p "$port" --host-header unchanged --origin-header unchanged >/dev/null \
+        || account_hint "Could not update port $port on tunnel $id."
+    else
+      devtunnel port create "$id" -p "$port" --protocol http --host-header unchanged --origin-header unchanged >/dev/null \
+        || account_hint "Could not add port $port to tunnel $id."
+    fi
 
     # A new tunnel reports its port URL only once a host is connected, so start hosting first.
     stop_host

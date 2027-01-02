@@ -11,7 +11,7 @@ import { generateKeyPairSync, createSign } from 'node:crypto';
 import { once } from 'node:events';
 
 const { loadConfig } = await import('../../http/lib/config.js');
-const { createHandler, createRemoteDispatch, SUPPORTED_PROTOCOL_VERSIONS } = await import('../../http/lib/mcp-http.js');
+const { createHandler, createRemoteDispatch, SUPPORTED_PROTOCOL_VERSIONS, HANDSHAKE_PROTOCOL_VERSIONS } = await import('../../http/lib/mcp-http.js');
 const { createEntraValidator } = await import('../../http/lib/entra-jwt.js');
 const { remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HOW_TO_ENABLE } = await import('../../http/lib/remote-policy.js');
 const { HOW_TO_ENABLE, WRITE_TOOLS } = await import('../../lib/access.js');
@@ -96,7 +96,7 @@ test('a client newer than this server negotiates down instead of being refused',
     const newer = { 'mcp-protocol-version': '2099-01-01' };
     const init = await post(s.base, { ...INIT, params: { ...INIT.params, protocolVersion: '2099-01-01' } }, newer);
     assert.equal(init.status, 200);
-    assert.equal((await init.json()).result.protocolVersion, SUPPORTED_PROTOCOL_VERSIONS[0]);
+    assert.equal((await init.json()).result.protocolVersion, HANDSHAKE_PROTOCOL_VERSIONS[0]);
 
     // After initialize the header binds, and the refusal lists what the client can retry with.
     for (const method of ['tools/list', 'server/discover']) {
@@ -119,12 +119,12 @@ test('a client newer than this server negotiates down instead of being refused',
 test('initialize negotiates the protocol version and replaces the instructions', async () => {
   const s = await serve({ MCP_AUTH: 'none' });
   try {
-    for (const v of SUPPORTED_PROTOCOL_VERSIONS) {
+    for (const v of HANDSHAKE_PROTOCOL_VERSIONS) {
       const r = await (await post(s.base, { ...INIT, params: { ...INIT.params, protocolVersion: v } })).json();
       assert.equal(r.result.protocolVersion, v);
     }
     const r = await (await post(s.base, { ...INIT, params: { ...INIT.params, protocolVersion: '2099-01-01' } })).json();
-    assert.equal(r.result.protocolVersion, SUPPORTED_PROTOCOL_VERSIONS[0]);
+    assert.equal(r.result.protocolVersion, HANDSHAKE_PROTOCOL_VERSIONS[0]);
     assert.match(r.result.instructions, /READ-ONLY/);
     assert.match(r.result.instructions, /It is READ-ONLY/);
     assert.doesNotMatch(r.result.instructions, /Claude Desktop|launch\.sh/);

@@ -127,7 +127,7 @@ A `deny` rule holds in every mode. An `ask` rule does not stop a tool in always-
 
 A rule names the server as it is called in Grok. For a team server called `s1-secops`, write `MCPTool(s1-secops__uam_list_alerts)`. The full list of write tools is in [read-only.md](read-only.md#3-what-read-only-mode-refuses).
 
-**Grok on the web can make a change without asking you first.** The access key in the connector decides what it can do. Keep a read key there, and put in a write key only while you have changes to make. In that time, ask for one change, name its target, and ask Grok to show you the draft and wait. On Business and Enterprise, a team admin also decides which of the connector's tools the team may use: allow read-only tools unless the team needs more.
+**Grok on the web can make a change without asking you first.** The access key in the connector decides what it can do. Keep a read key there, and use a write key only while you have changes to make. To change the key, disconnect the connector and [add it again](grok.md#step-2-add-the-connector): Grok reads the list of tools only when you add it. In that time, ask for one change, name its target, and ask Grok to show you the draft and wait. On Business and Enterprise, a team admin also decides which of the connector's tools the team may use: allow read-only tools unless the team needs more.
 
 A separate write key needs a server on your own host. On a cloud kit, turning write on lets every key make changes: see [Write access](grok.md#write-access).
 
@@ -176,6 +176,8 @@ Prompt: the first one in [Investigation](example-prompts.md#investigation).
 
 Expect a verdict first, then the evidence and the next steps. If an analyst has already recorded a verdict on the alert, the answer should take it into account. VirusTotal and Shodan lookups need their keys on the server.
 
+![The answer starts with the verdict, then a summary of the alert](images/grok/13-alert-verdict.png)
+
 ### 3. Hunt for persistence
 
 Prompt: the persistence hunt in [Threat hunting](example-prompts.md#threat-hunting).
@@ -220,7 +222,7 @@ The server has the most used checks as tools too: `powerquery_lint`, `sdl_parser
 
 ## Run without a chat
 
-In Grok Build, `grok -p` answers one prompt and exits, so you can use it in a script or a scheduled job. Nobody is there to approve a tool, so name the tools it may use with `--allow`. List read tools only:
+In Grok Build, `grok -p` answers one prompt and exits, so you can use it in a script or a scheduled job. Nobody is there to approve a tool, so name the tools it may use with `--allow`. If Grok needs anything else, the run stops there, without an answer. That includes shell commands for a skill's scripts, and deleting its own temporary files. List read tools only:
 
 ```bash
 grok -p "Use the s1-secops-mcp tools. Count the alerts from the last 24 hours by severity. Then list the five newest critical alerts with their status." \

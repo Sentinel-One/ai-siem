@@ -68,6 +68,10 @@ The installer:
 3. Downloads the server image.
 4. Asks for your console URL, API token and the other values, if no token is stored yet. They go to your operating system's keychain. The Codex settings hold no secrets.
 
+On Windows the end of the installer's output looks like this. Your own paths are shown in place of `<you>`, and the image version is the one you install:
+
+![The installer's output on Windows: the backup, the updated settings file and the server image](images/windows/01-install-codex.png)
+
 The entry also sets three limits that suit this server:
 
 | Setting | Value | Why |
@@ -110,7 +114,7 @@ Start a new Codex session. If the desktop app or your editor is open, quit it an
 
 ### Step 4: Check the install
 
-1. Run `codex mcp list`. `s1-secops-mcp` is listed as enabled.
+1. Run `codex mcp list`. `s1-secops-mcp` is listed as enabled. To see only this entry, run `codex mcp get s1-secops-mcp`. Values are hidden in the result.
 2. Run `codex plugin list`. `s1-secops-skills@sentinelone` is installed and enabled.
 3. Start `codex` and type `/mcp`. The server is listed with its tools. Type `/skills` to see the ten skills. Their names start with `s1-secops-skills:`.
 4. Ask a question that only reads:
@@ -222,19 +226,30 @@ Deploy the remote edition where ChatGPT can reach it over HTTPS. It starts read-
 
 If other clients use the same server, keep their client IDs in `MCP_OKTA_ALLOWED_CLIENT_IDS`, separated by commas.
 
-ChatGPT sends about four messages for each tool call, so the default limit of 120 messages a minute for each person allows about 30 tool calls a minute. On your own host, set `MCP_RATE_LIMIT_PER_MIN=600` if people work in several chats at once ([settings](remote-configuration.md)). The cloud kits have no option for this.
+ChatGPT sends one message for each tool call, and the default limit is 120 messages a minute for each person. On your own host, raise `MCP_RATE_LIMIT_PER_MIN` if people work in several chats at once and get `429` ([settings](remote-configuration.md)). The cloud kits have no option for this.
 
 Keep the server URL. It ends in `/mcp`, for example `https://mcp.example.com/mcp`.
 
 ### Step 3: Connect the server
 
-1. Open [chatgpt.com/plugins](https://chatgpt.com/plugins), choose **+**, then **Add custom MCP server**.
+1. Open [chatgpt.com/plugins](https://chatgpt.com/plugins), choose **+**, then **Add custom MCP server**. Some accounts show **Add** in place of **+**.
+
+   ![The Add menu on the Plugins page: Create plugin, Upload plugin archive and Add custom MCP server](images/chatgpt/01-add-menu.png)
+
 2. Enter a name, such as `SentinelOne SecOps`, and a description.
 3. Under **Connection**, choose **Server URL** and enter the URL from Step 2.
-4. For authentication, choose **OAuth**, and enter the client ID and client secret from the Okta app.
-5. Add ChatGPT's redirect address to the Okta app's sign-in redirect URIs. It starts with `https://chatgpt.com/`. Copy it from ChatGPT and keep it exactly as it is. If ChatGPT does not show it, sign in once: the address of the Okta error page holds it as `redirect_uri` (`%3A` is `:` and `%2F` is `/`).
+
+   ![The Add custom MCP server form, with a name, the server URL and OAuth](images/chatgpt/02-server-url.png)
+
+4. For authentication, choose **OAuth**. Open **Advanced OAuth settings**, set **Registration method** to **User-Defined OAuth Client**, and enter the client ID and client secret from the Okta app. Leave **Default scopes** as it is.
+
+   ![Advanced OAuth settings: the registration method, the callback URL, the client ID and the client secret](images/chatgpt/03-oauth-client.png)
+
+5. Add ChatGPT's redirect address to the Okta app's sign-in redirect URIs. It is the **Callback URL** in the same settings, and it starts with `https://chatgpt.com/`. Copy it and keep it exactly as it is. If ChatGPT does not show it, sign in once: the address of the Okta error page holds it as `redirect_uri` (`%3A` is `:` and `%2F` is `/`).
 6. Read the notice, accept it, and create the plugin.
-7. Sign in with an Okta user who is in the read-only or the read-write group.
+7. Choose **Connect** and sign in with an Okta user who is in the read-only or the read-write group. The plugin's page then shows **Settings** and **Try in chat**.
+
+   ![The server's plugin page after sign-in, with Settings and Try in chat](images/chatgpt/04-server-plugin.png)
 
 To let other people in the workspace use it, an admin or owner publishes the plugin. Each person then signs in with their own Okta account, so access follows their group and the audit trail records who made each call.
 
@@ -246,13 +261,20 @@ The ChatGPT package is in [ai-siem `plugins/s1-secops-skills/dist/chatgpt/`](htt
 
 1. Download `s1-secops-skills-chatgpt-plugin.zip`. Do not unpack or change it.
 2. In ChatGPT, open **Plugins** from the sidebar, choose **Add**, then **Upload plugin archive**, and pick the file. Some accounts show **Add ZIP file** or **Upload plugin** instead.
+
+   ![The New Plugin window, where you drop the ZIP file](images/chatgpt/06-upload-plugin.png)
+
 3. Wait for the scan to finish, and check that the **Skills** tab lists all ten. If a skill is marked **Needs Review**, read the details before you use it.
+
+   ![The plugin's page lists ten skills and version 1.4.19](images/chatgpt/07-ten-skills.png)
+
+If ChatGPT says `Expected a single plugin archive`, check the file name. `s1-secops-skills-chatgpt-workspace.zip` is for publishing to a workspace, and ChatGPT does not accept it as an upload.
 
 **Upload single skills.** Use this if you want only some of them, or if **Upload plugin archive** is not there. On the **Skills** tab, choose **Add**, then **Upload from your computer**, and pick one ZIP from `dist/chatgpt/skills/`. Repeat for each skill.
 
 **Publish them for the workspace.** An admin can publish all ten as one plugin. This needs the ChatGPT desktop app and the Codex CLI:
 
-1. Unzip `s1-secops-skills-chatgpt-plugin.zip`. It makes one folder, `s1-secops-skills`.
+1. Download and unzip `s1-secops-skills-chatgpt-workspace.zip`. It makes one folder, `s1-secops-skills`.
 2. From the folder that holds it, run:
 
    ```bash
@@ -316,6 +338,7 @@ The role of the console API token on the server is still the outer limit.
 | `Dynamic client registration not supported` at sign-in | The entry has no client ID. Add `client_id` under `[mcp_servers.s1-secops.oauth]` |
 | Okta refuses the redirect URI | Run `codex mcp login s1-secops --no-browser` and compare `redirect_uri` with the Okta app, character by character. A change of server address or port changes it |
 | The skills are not listed | Run `codex plugin list`. If the plugin is there, start a new session |
+| Codex uses another version of the skills than the one you installed | Codex also loads the plugin that you uploaded to the same ChatGPT account. Upload the same version in ChatGPT, then start a new session |
 
 ### ChatGPT on the web
 
@@ -323,6 +346,7 @@ The role of the console API token on the server is still the outer limit.
 |---|---|
 | **Add custom MCP server** is not there | Your plan or your role does not include it. Ask a workspace admin to check **Create plugins with MCPs** |
 | You cannot upload a skill | A workspace admin turns on **Enable skill uploading** |
+| `Expected a single plugin archive` when you upload the plugin | You picked the workspace ZIP. Upload `s1-secops-skills-chatgpt-plugin.zip` from the current release |
 | A skill is marked **Blocked** | A blocked skill cannot be used. Check that you uploaded the ZIP unchanged, and upload it again |
 | ChatGPT cannot reach the server | The address must be public, use HTTPS and end in `/mcp`. Check it with `https://<your server>/healthz` |
 | Okta refuses the redirect URI | Copy the `redirect_uri` value from the address of the Okta error page (`%3A` is `:` and `%2F` is `/`), add it to the Okta app, and sign in again |
@@ -330,7 +354,7 @@ The role of the console API token on the server is still the outer limit.
 | Okta shows an error about scopes at sign-in | The rule in the Okta access policy must allow `email`, as well as `openid`, `mcp.access` and `offline_access` |
 | Calls fail with 429 or `rate limited` | Wait a minute, or work in fewer chats at once. On your own host, raise the limit: see [Step 2](#step-2-run-the-server) |
 | You have to sign in again often | The Okta access policy must allow `offline_access` |
-| New tools do not appear after a server upgrade | Refresh the tools in the plugin's settings. For a published plugin, an admin does this |
+| New tools do not appear, or calls fail, after the server was upgraded or moved to an earlier version | Open the plugin's **Settings** and choose **Refresh tools**. ChatGPT remembers what the server supported before. For a published plugin, an admin does this |
 
 ### Both
 
@@ -359,8 +383,15 @@ For problems while you work, see [the user guide](chatgpt-user-guide.md#troubles
 
 **ChatGPT on the web.**
 
-1. The person who runs the server upgrades it: see [upgrading.md](upgrading.md#remote-edition). The address and the sign-in stay the same.
-2. Remove the plugin, or the single skills, and upload the ones from the later `dist/chatgpt/`. If an admin published the plugin, the admin publishes the new one.
+1. The person who runs the server upgrades it: see [upgrading.md](upgrading.md#remote-edition). The address and the sign-in stay the same. Then open the server plugin's **Settings** and choose **Refresh tools**.
+
+   ![Manage app in the plugin's settings, with Refresh tools](images/chatgpt/05-refresh-tools.png)
+
+2. Replace the skills. Open the skills plugin, choose its three-dot menu, then **Edit**. On that page choose the three-dot menu, then **Upload new version**, and pick the later `s1-secops-skills-chatgpt-plugin.zip`. If you uploaded single skills, remove them and upload the later ones.
+
+   ![The Edit page's three-dot menu, with Upload new version](images/chatgpt/08-upload-new-version.png)
+
+   If an admin published the plugin, the admin publishes the new one.
 3. Replace the project instructions with the new `instructions.md`, then start a new chat.
 
 ---

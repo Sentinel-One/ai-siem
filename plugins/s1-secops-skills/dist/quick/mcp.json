@@ -4,7 +4,7 @@
       "command": "/bin/sh",
       "args": [
         "-c",
-        "exec \"$HOME/.local/bin/s1-secops-mcp-launch.sh\" --image sentinelone/secops-mcps:1.7.10 s1-secops-mcp"
+        "exec \"$HOME/.local/bin/s1-secops-mcp-launch.sh\" --image sentinelone/secops-mcps:1.7.11 s1-secops-mcp"
       ]
     }
   }

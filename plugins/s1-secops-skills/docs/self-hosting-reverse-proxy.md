@@ -43,9 +43,10 @@ The installer also sets up Copilot and the skills on that host. That does no har
 Pull the published image, or build it from the repository:
 
 ```bash
-docker pull sentinelone/secops-mcps:1.7.10
+docker pull sentinelone/secops-mcps:1.7.11
 # or
-docker build -f mcp/docker/Dockerfile -t s1-secops-mcp-http:local .
+REGISTRY=local IMAGE_NAME=s1-secops-mcp-http TAG=local mcp/docker/build.sh
+docker tag local/s1-secops-mcp-http:local s1-secops-mcp-http:local
 ```
 
 The commands below use the local tag; put the published name in its place if you pulled it, and deploy by digest in production.
@@ -138,7 +139,7 @@ For a team, use Entra ID or Okta, so that access and the audit trail are per per
 
 - **Access key (`MCP_AUTH=bearer`).** Clients send the key as `Authorization: Bearer <key>` or in the `x-api-key` header; Copilot Studio uses `x-api-key`. The rate limit (`MCP_RATE_LIMIT_PER_MIN`, 120 a minute) counts per key, so clients that share a key share the limit. Give each client its own key, or rate limit at the proxy.
 - **Entra ID (`MCP_AUTH=entra`).** Each caller signs in, and the server validates the token on every request. It does not start unless `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES` is set: required scopes alone are not enough. The app registrations are in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20), and the settings in [remote-configuration.md](remote-configuration.md#caller-authentication). Set `MCP_PUBLIC_URL`: clients find the sign-in details from URLs built from it.
-- **Okta (`MCP_AUTH=okta`).** The same, with tokens from an Okta custom authorization server and access by Okta group. Set `MCP_PUBLIC_URL` here too. ChatGPT sends about four messages for each tool call, so set `MCP_RATE_LIMIT_PER_MIN=600` when people use several chats at once.
+- **Okta (`MCP_AUTH=okta`).** The same, with tokens from an Okta custom authorization server and access by Okta group. Set `MCP_PUBLIC_URL` here too. If people use several chats at once and get `429`, raise `MCP_RATE_LIMIT_PER_MIN`, for example to `600`.
 
 When the proxy signs people in and calls the server with one access key, the server sees the key and not the person, so everyone has the same access and the audit trail records the key. The server does not read the caller from a header the proxy adds. For access and audit per person, use Entra ID or Okta: [identity-providers.md](identity-providers.md).
 

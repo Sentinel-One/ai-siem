@@ -1,6 +1,6 @@
 # SentinelOne SecOps skills for the Gemini web app
 
-s1-secops-skills 1.7.10. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.11. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 The complete guide (server and Okta setup, write access, using the skills, troubleshooting and upgrades) is [Gemini web app](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/gemini.md).
 

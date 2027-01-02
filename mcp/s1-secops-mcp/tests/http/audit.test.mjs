@@ -598,6 +598,12 @@ test('fail-closed: closed-write refuses writes when the AI SIEM cannot confirm; 
           const w = await (await post(s.base, call(1, 'uam_add_note', { alertId: '1', note: 'n' }))).json();
           assert.equal(w.result.isError, true);
           assert.equal(w.result.content[0].text, REFUSAL_TEXT);
+          // Under revision 2026-07-28 the refusal is a complete result of that revision.
+          const P = 'io.modelcontextprotocol/', V = '2026-07-28';
+          const m = call(4, 'uam_add_note', { alertId: '1', note: 'n' });
+          m.params._meta = { [`${P}protocolVersion`]: V, [`${P}clientInfo`]: { name: 't', version: '1' }, [`${P}clientCapabilities`]: {} };
+          const modern = (await (await post(s.base, m, { 'mcp-protocol-version': V, 'mcp-method': 'tools/call', 'mcp-name': 'uam_add_note' })).json()).result;
+          assert.deepEqual([modern.isError, modern.resultType, modern.content[0].text], [true, 'complete', REFUSAL_TEXT]);
           const r = await (await post(s.base, call(2, 'powerquery_enumerate_sources', {}))).json();
           const list = await (await post(s.base, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).json();
           assert.ok(list.result.tools, 'tools/list stays open');
@@ -608,7 +614,7 @@ test('fail-closed: closed-write refuses writes when the AI SIEM cannot confirm; 
       const calls = inner.calls.filter(c => c.method === 'tools/call').map(c => c.params.name);
       assert.deepEqual(calls, mode === 'closed-write' ? ['powerquery_enumerate_sources'] : [], `${mode}: inner dispatch ran for ${calls}`);
       const refused = stdout.records().filter(r => r.unmapped.mcp.outcome === 'audit_unavailable_refused');
-      assert.equal(refused.length, mode === 'closed-write' ? 1 : 2);
+      assert.equal(refused.length, mode === 'closed-write' ? 2 : 3);
       for (const r of refused) assert.equal(r.severity_id, 4);
     }
 

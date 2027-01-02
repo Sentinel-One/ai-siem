@@ -24,7 +24,7 @@ This guide assumes that the connector and the skills are installed. If they are 
 
 ## Start a chat
 
-1. Start a new chat and turn on **Task** mode with the switch under the prompt box. Skill scripts run only in Task mode. In Chat mode, Gemini may refuse a skill that has scripts.
+1. Start a new chat and turn on **Task** mode with the switch under the prompt box. Skill scripts run only in Task mode. In Chat mode, Gemini may refuse a skill that has scripts, or answer without it. Gemini goes back to Chat mode in each new chat, so check the switch every time.
 2. Type `@` and pick the skill. The list also matches words in descriptions, so check the name before you choose.
 3. Type `@` again and pick the connector. This guide calls it `SentinelOne SecOps`. Yours can have another name, such as **S1 Secops MCP**.
 4. Write your request in plain language and send it.

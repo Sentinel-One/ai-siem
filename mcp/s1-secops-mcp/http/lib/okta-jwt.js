@@ -71,7 +71,9 @@ export function createOktaValidator(okta, { fetchImpl = globalThis.fetch, now = 
 
       const groups = uid ? strings(claims[okta.groupsClaim]) : [];
       const writer = inAny(groups, okta.writeGroups);
-      if (okta.readGroups.length > 0 && !writer && !inAny(groups, okta.readGroups)) throw forbidden('caller is not in an allowed group');
+      if (okta.readGroups.length > 0 && !writer && !inAny(groups, okta.readGroups)) {
+        throw new AuthError('caller is not in an allowed group', { status: 403, error: 'insufficient_scope', noAccess: true });
+      }
 
       return { ...who, canWrite: okta.writeGroups.length === 0 || writer };
     });

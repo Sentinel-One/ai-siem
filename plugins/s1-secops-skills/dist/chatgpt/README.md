@@ -1,12 +1,13 @@
 # SentinelOne SecOps skills for ChatGPT
 
-s1-secops-skills 1.7.10, plugin 1.4.19. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
+s1-secops-skills 1.7.11, plugin 1.4.19. Built by `s1-secops-skills-plugin/scripts/build.sh`; do not edit these files by hand.
 
 The complete guide (server and sign-in setup, write access, upgrades, troubleshooting) is [ChatGPT and Codex](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/chatgpt.md). For everyday use, see the [ChatGPT user guide](https://github.com/Sentinel-One/ai-siem/blob/main/plugins/s1-secops-skills/docs/chatgpt-user-guide.md).
 
 | File | Use it for |
 |---|---|
-| `s1-secops-skills-chatgpt-plugin.zip` | All ten skills as one plugin, to upload to ChatGPT or publish to a workspace |
+| `s1-secops-skills-chatgpt-plugin.zip` | All ten skills as one plugin, to upload to ChatGPT |
+| `s1-secops-skills-chatgpt-workspace.zip` | The same plugin for an admin to publish to a workspace. ChatGPT does not accept this file as an upload |
 | `skills/<skill>.zip` | The ten skills, one ZIP each, to upload only some of them |
 | `instructions.md` | Short operating instructions to paste into a ChatGPT project |
 | `AGENTS.md` | Short operating guide for Codex and Grok Build |
@@ -30,7 +31,7 @@ To upload only some skills, open the **Skills** tab, choose **Add**, then **Uplo
 
 A workspace admin can publish all ten skills in one step. This needs the ChatGPT desktop app and the Codex CLI.
 
-1. Unzip `s1-secops-skills-chatgpt-plugin.zip`. It makes one folder, `s1-secops-skills`.
+1. Unzip `s1-secops-skills-chatgpt-workspace.zip`. It makes one folder, `s1-secops-skills`.
 2. From the folder that holds it, run:
 
    ```bash

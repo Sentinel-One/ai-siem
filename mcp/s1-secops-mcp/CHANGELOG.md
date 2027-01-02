@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.11 (image `sentinelone/secops-mcps:1.7.11`)
+
+- The remote edition supports MCP revision 2026-07-28, which ChatGPT asks for first. Such a client sends one message per tool call instead of four, so the rate limit allows about four times as many calls. Clients on the older revisions work as before.
+- A signed-in person who is in no allowed group or role is told to ask the administrator for access, in the `403` reply and its `WWW-Authenticate` header, and that signing in again will not help.
+- The `s1_api_post` description states what the tool does instead of giving orders. ChatGPT had flagged the old text as a suspicious instruction.
+- `studio-tunnel.sh` and `studio-tunnel.ps1` keep the public host name and origin on the tunnel port, so requests are no longer refused with `403`. Running `up` again corrects an existing tunnel. When the tunnel belongs to another account, `up` says so and stops before it changes the server.
+- The server answers `resources/templates/list` with an empty list, and a "resource not found" error names the resource in `data.uri`.
+- The image holds the plugin 1.4.19 skills: 434 hunts, and the `spot` command of `hunt_compile.py` for quick checks of one threat.
+- The ChatGPT package has two ZIPs: `s1-secops-skills-chatgpt-plugin.zip` to upload, and `s1-secops-skills-chatgpt-workspace.zip` for an admin to publish to a workspace.
+- `docker/build.sh` builds local images without attestations, which Docker's classic image store cannot load. Pushed images keep them.
+
 ## 1.7.10 (image `sentinelone/secops-mcps:1.7.10`)
 
 - `uam_get_alert` returns the alert's `indicators`: type, severity, title, description, message, event time, observables and `eventSearchParams`, the filter and time window that find the event in Event Search. `triggerMarked` and `triggerIndicatorUid` name the trigger when the alert marks exactly one. If the console does not return indicators, `indicators` is `null`, `indicatorsError` says why, and the rest of the alert is still returned.

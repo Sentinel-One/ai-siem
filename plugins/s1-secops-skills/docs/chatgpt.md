@@ -339,6 +339,7 @@ The role of the console API token on the server is still the outer limit.
 | Okta refuses the redirect URI | Run `codex mcp login s1-secops --no-browser` and compare `redirect_uri` with the Okta app, character by character. A change of server address or port changes it |
 | The skills are not listed | Run `codex plugin list`. If the plugin is there, start a new session |
 | Codex uses another version of the skills than the one you installed | Codex also loads the plugin that you uploaded to the same ChatGPT account. Upload the same version in ChatGPT, then start a new session |
+| The desktop app uses the server you connected in ChatGPT, not the one on your computer | Disconnect that server plugin in ChatGPT, then start a new session. An expired connection can also be picked, so disconnect those too |
 
 ### ChatGPT on the web
 
@@ -347,6 +348,7 @@ The role of the console API token on the server is still the outer limit.
 | **Add custom MCP server** is not there | Your plan or your role does not include it. Ask a workspace admin to check **Create plugins with MCPs** |
 | You cannot upload a skill | A workspace admin turns on **Enable skill uploading** |
 | `Expected a single plugin archive` when you upload the plugin | You picked the workspace ZIP. Upload `s1-secops-skills-chatgpt-plugin.zip` from the current release |
+| `A plugin named 's1-secops-skills' already exists` when you upload the plugin | Delete the copy that is there, then upload again. Disconnecting it is not enough. To keep it, use **Upload new version** instead: see [Upgrading](#upgrading) |
 | A skill is marked **Blocked** | A blocked skill cannot be used. Check that you uploaded the ZIP unchanged, and upload it again |
 | ChatGPT cannot reach the server | The address must be public, use HTTPS and end in `/mcp`. Check it with `https://<your server>/healthz` |
 | Okta refuses the redirect URI | Copy the `redirect_uri` value from the address of the Okta error page (`%3A` is `:` and `%2F` is `/`), add it to the Okta app, and sign in again |
@@ -355,6 +357,8 @@ The role of the console API token on the server is still the outer limit.
 | Calls fail with 429 or `rate limited` | Wait a minute, or work in fewer chats at once. On your own host, raise the limit: see [Step 2](#step-2-run-the-server) |
 | You have to sign in again often | The Okta access policy must allow `offline_access` |
 | New tools do not appear, or calls fail, after the server was upgraded or moved to an earlier version | Open the plugin's **Settings** and choose **Refresh tools**. ChatGPT remembers what the server supported before. For a published plugin, an admin does this |
+| `Couldn't update the app. Try again` or `We couldn't confirm the connection`, after the Okta client secret was replaced | The connection keeps the earlier secret, and signing in again does not change it. Add the server again with the new secret ([Step 3](#step-3-connect-the-server)), then remove the earlier connection |
+| A new workflow does not appear for your team | It is still a private draft, which only the owner of the server's API token can see. Ask ChatGPT to publish it as a shared draft, and approve the step if it asks. If ChatGPT does not run that step, publish the workflow from another client |
 
 ### Both
 

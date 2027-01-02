@@ -209,7 +209,7 @@ Copilot asks before it runs a tool. Read the input, then choose **Yes**.
 
 Each user needs their own redirect URI, so for a larger team one of the other clients is easier to manage.
 
-**Gemini CLI.** Google does not accept personal Google accounts for Gemini CLI. Sign in with a Google account that has a Gemini Code Assist Standard or Enterprise licence, or use a Gemini API key.
+**Gemini CLI.** Google does not accept personal Google accounts for Gemini CLI. Sign in with a Google account that has a Gemini Code Assist Standard or Enterprise licence, or use a Gemini API key. For hunts and investigations, do not use a `flash-lite` model: in tests it reported the number of events checked as the number of matches. When a hunt query has a minimum, such as `filter n >= 20`, a zero means that no group reached it, not that nothing matched.
 
 1. In your project folder, add this to `.gemini/settings.json`:
 

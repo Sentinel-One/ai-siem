@@ -390,6 +390,8 @@ The agent: copy `dist/copilot/agents/sentinelone-soc.agent.md` to `~/.copilot/ag
 
 MCP server: run the Step 1 command with `install --vscode` (Windows `install -VSCode`). It adds the launcher entry to your VS Code user `mcp.json` (the file **MCP: Open User Configuration** opens) and leaves an entry it did not write untouched. Add `--read-write` for write access, then reload the VS Code window.
 
+**If you use the agent window in VS Code** (**New Session**): it reads its servers from the Copilot settings in `~/.copilot/mcp-config.json`, not from your VS Code `mcp.json`. Run the Step 1 command a second time with `install --copilot` (Windows `install -Copilot`) and the same options, including `--read-write` (Windows `-ReadWrite`) if you want write access. Then close VS Code, open it again and start a new session. A session that was already open keeps the settings it started with.
+
 VS Code can also use the remote edition of s1-secops-mcp, locally or on a shared server: see [GitHub Copilot in VS Code: the remote edition](copilot-vscode.md).
 
 ### Microsoft Copilot Studio

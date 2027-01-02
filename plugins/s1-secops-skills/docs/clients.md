@@ -100,6 +100,9 @@ Full guide, with the team server and sign-in: [Claude Code](claude-code.md).
    skills, and still copy the agent file ([details](installation.md#vs-code-github-copilot)).
 3. Reload the window and pick the `sentinelone-soc` agent in Copilot Chat.
 
+The agent window in VS Code uses the Copilot CLI settings. If you work there, also run the installer with
+`install --copilot` (Windows `install -Copilot`) ([details](installation.md#vs-code-github-copilot)).
+
 ## Microsoft Copilot Studio
 
 Copilot Studio reaches MCP servers only over HTTPS, so it uses the

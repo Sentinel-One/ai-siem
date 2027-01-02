@@ -2,10 +2,10 @@
 name: hyperautomation
 author: Marco Rottigni <marco.rottigni@sentinelone.com>, Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
-  Use this skill whenever a user wants to create, design, build, generate, write, or export
+  Use whenever a user wants to create, design, build, generate, write, or export
   a SentinelOne Hyperautomation workflow in JSON format. Triggers: any mention of
   "Hyperautomation", "workflow", "automation", "SOAR", "playbook", "alert response",
-  "scheduled workflow", "webhook workflow", or any request to automate a
+  "trigger", "scheduled workflow", "webhook workflow", or any request to automate a
   SentinelOne-related security task, even phrased casually ("build me a thing that disables
   a user when an alert fires"). Also triggers when the user asks to import, export, test,
   validate, or submit a workflow to a SentinelOne console via API, and for autonomous /

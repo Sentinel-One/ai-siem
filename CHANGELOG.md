@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A skills package and guides for Google Gemini: see [gemini.md](plugins/s1-secops-skills/docs/gemini.md) and [gemini-user-guide.md](plugins/s1-secops-skills/docs/gemini-user-guide.md).
 - ChatGPT, Codex and Grok: the installer sets up Codex and Grok Build with `--codex` and `--grok`, and a skills package covers ChatGPT on the web. Guides: [chatgpt.md](plugins/s1-secops-skills/docs/chatgpt.md), [chatgpt-user-guide.md](plugins/s1-secops-skills/docs/chatgpt-user-guide.md), [grok.md](plugins/s1-secops-skills/docs/grok.md) and [grok-user-guide.md](plugins/s1-secops-skills/docs/grok-user-guide.md).
 - Step-by-step sign-in guides with screenshots for Claude, Claude Code, VS Code, GitHub Copilot CLI, Copilot Studio, AWS Quick, Gemini and Gemini CLI, and [prompts that check an install](plugins/s1-secops-skills/docs/validation-prompts.md) in any client.
-- The shared service supports MCP version 2026-07-28, which ChatGPT uses, and tells people in no allowed group to ask the administrator for access.
+- Server 1.7.11 supports the version of the MCP standard that ChatGPT uses, so each ChatGPT tool call is one message. It also tells people in no allowed group to ask the administrator for access.
 - ChatGPT package: one ZIP to upload as a plugin, one for an admin to publish to a workspace.
 - `studio-tunnel` passes the public address to the server on new and existing Copilot Studio tunnels.
 - The shared service answers malformed requests with an error and keeps running. Upgrade any server that others can reach.

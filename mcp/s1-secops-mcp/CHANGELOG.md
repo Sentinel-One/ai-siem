@@ -2,7 +2,7 @@
 
 ## 1.7.11 (image `sentinelone/secops-mcps:1.7.11`)
 
-- The remote edition supports MCP revision 2026-07-28, which ChatGPT asks for first. Such a client sends one message per tool call instead of four, so the rate limit allows about four times as many calls. Clients on the older revisions work as before.
+- The remote edition supports the 2026-07-28 version of the MCP standard, which ChatGPT asks for first (the standard names its versions by date). Such a client sends one message per tool call instead of four, so the rate limit allows about four times as many calls. Clients on its older versions work as before.
 - A signed-in person who is in no allowed group or role is told to ask the administrator for access, in the `403` reply and its `WWW-Authenticate` header, and that signing in again will not help.
 - The `s1_api_post` description states what the tool does instead of giving orders. ChatGPT had flagged the old text as a suspicious instruction.
 - `studio-tunnel.sh` and `studio-tunnel.ps1` keep the public host name and origin on the tunnel port, so requests are no longer refused with `403`. Running `up` again corrects an existing tunnel. When the tunnel belongs to another account, `up` says so and stops before it changes the server.

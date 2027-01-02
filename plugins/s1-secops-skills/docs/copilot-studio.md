@@ -70,6 +70,8 @@ On Windows the whole output looks like this:
 
 If the server answers `403` through the tunnel, run `up` again. It corrects the tunnel and keeps the URL. If `up` says that the tunnel belongs to another account, sign in to dev tunnels with that account, or run `delete` and then `up` for a new one.
 
+To check the address from another computer, open it in a browser with `/healthz` in place of `/mcp`. Microsoft may show a notice page first. After it, the server answers `{"status":"ok"}`.
+
 The tunnel accepts anonymous connections, so the access key is the only gate. Keep it secret, and stop the tunnel when you are done (see [Stop or remove](#stop-or-remove)).
 
 ### Read-only or write: decide before you connect
@@ -186,6 +188,8 @@ On the Copilot Studio home page, choose **Create an agent to take actions and an
 4. Add the server to the agent. To offer only some tools, open the tool, turn off **Allow all** and pick them.
 
    ![The SentinelOne SecOps server added to the agent](images/copilot-studio/05-mcp-added.png)
+
+   The tool page may show `We couldn't load this tool's contract. Try again.` The server's tools still load and work.
 
 Once a connection exists, other agents in the same environment can add the server from **Add a tool** by searching for its name, with no key to enter again.
 

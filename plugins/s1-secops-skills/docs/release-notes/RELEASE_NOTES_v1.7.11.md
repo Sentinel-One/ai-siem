@@ -7,8 +7,8 @@ server. The tool list is unchanged.
 
 ### ChatGPT on the web
 
-- **More calls before the rate limit.** The remote edition supports MCP version 2026-07-28, which ChatGPT
-  asks for first, so each tool call is one message. Clients on earlier versions work as before.
+- **More calls before the rate limit.** Server 1.7.11 supports the version of the MCP standard that
+  ChatGPT uses, so each tool call is one message. Other clients work as before.
 - **One file to upload.** `s1-secops-skills-chatgpt-plugin.zip` adds all ten skills. An admin who
   publishes the skills to a workspace uses `s1-secops-skills-chatgpt-workspace.zip`.
 - **Plainer tool description.** The `s1_api_post` description states what the tool does and points to the

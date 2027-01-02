@@ -366,6 +366,8 @@ The agent: copy `dist/copilot/agents/sentinelone-soc.agent.md` to `~/.copilot/ag
 
 With `copilot -p`, Copilot refuses any script or tool you have not allowed. Add `--allow-tool='shell(python3:*)'` for the skills' scripts and `--allow-tool='s1-secops-mcp(<tool>)'` for each MCP tool the prompt needs.
 
+If a query over several days ends with `MCP error -32001: Request timed out`, ask for a shorter time range, or ask Copilot to run the query one day at a time.
+
 To connect the Copilot CLI to a shared server over HTTP instead, see [the remote edition](remote-server.md) and [Microsoft Copilot](copilot.md).
 
 ### VS Code (GitHub Copilot)

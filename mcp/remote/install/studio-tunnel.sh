@@ -114,7 +114,9 @@ case "$CMD" in
       id="$(devtunnel create -a -e "$EXPIRATION" -d "SentinelOne SecOps MCP" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["tunnel"]["tunnelId"])')"
       umask 077; mkdir -p "$CONFIG_DIR"; printf 'id=%s\n' "$id" > "$TUNNEL_STATE"
     fi
-    has_port "$id" "$port" || devtunnel port create "$id" -p "$port" --protocol http >/dev/null
+    # Keep the client's Host and Origin headers. Without these options the tunnel rewrites Host to
+    # localhost, and a server that accepts only its public address answers 403.
+    has_port "$id" "$port" || devtunnel port create "$id" -p "$port" --protocol http --host-header unchanged --origin-header unchanged >/dev/null
 
     # A new tunnel reports its port URL only once a host is connected, so start hosting first.
     stop_host

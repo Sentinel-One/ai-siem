@@ -48,11 +48,22 @@ MDR or analyst verdict, or corroboration from a second independent source.
 6. **Remember.** Run state keeps EWMA baselines, first-seen entities, fingerprints already reported
    and suppressions, so the next run reports what is new.
 
+### Spot check: one threat or a few hunts
+
+"Any sign of the AI Hulud worm this week?" does not need a full run. `hunt_compile.py spot` takes a word, a hunt
+id or a prefix and prints a ready query for each matching hunt, across every source at once. It includes
+every field name a source might use for the same value, so a source that names its fields differently is
+still searched. Counting rules, such as "20 or more users from one address", are applied in the query. A second
+query lists the sources that hold those fields, which separates "no match" from "cannot see". A spot check
+cannot judge whether something is new or regularly timed, because that needs the baseline of a full run, and
+it says so. It reads every source, not only the kind a hunt was written for, so a hit from an unexpected source is
+a lead to check first. The answer names the library's hunt ids and is called a spot check, not a hunt.
+
 ## How comprehensive it is
 
 | Library | Size |
 |---|---|
-| Hunts | 418, covering 142 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 288 of them are agentic: 215 framework hunts over 82 attack frameworks (ARTEX among them), 65 agent behaviour hunts and 8 hunts over the AI activity the SentinelOne agent records |
+| Hunts | 434, covering 149 ATT&CK techniques across 14 tactics (ATT&CK 20.1). 304 of them are agentic: 221 framework hunts over 83 attack frameworks (ARTEX among them), 75 behaviour hunts (Kubernetes audit log included) and 8 hunts over the AI activity the SentinelOne agent records |
 | DFIR queries | 83, in 16 packs (evasion, identity, exfiltration, collection, cloud, persistence, impact and more) |
 | CVE playbooks | 10 classes of exposure, plus a generic exploitation set |
 | Hunt shapes | match, first seen, distinct count, burst, filter, volume, beacon, fail then success, impossible travel |
@@ -61,27 +72,27 @@ Hunts per tactic:
 
 | Tactic | Hunts | Tactic | Hunts |
 |---|---|---|---|
-| Execution | 96 | Defense Impairment | 18 |
-| Command and Control | 70 | Impact | 15 |
-| Reconnaissance | 58 | Lateral Movement | 12 |
-| Credential Access | 36 | Stealth | 10 |
-| Persistence | 34 | Privilege Escalation | 9 |
-| Initial Access | 25 | Exfiltration | 7 |
-| Discovery | 22 | Collection | 6 |
+| Execution | 98 | Defense Impairment | 18 |
+| Command and Control | 71 | Impact | 15 |
+| Reconnaissance | 61 | Lateral Movement | 12 |
+| Credential Access | 39 | Stealth | 10 |
+| Persistence | 35 | Privilege Escalation | 11 |
+| Initial Access | 26 | Exfiltration | 8 |
+| Discovery | 24 | Collection | 6 |
 
 Hunts per source family (a hunt can run on several):
 
 | Family | Hunts |
 |---|---|
-| Endpoint | 279 |
-| Network | 136 |
-| Proxy | 127 |
-| Cloud | 70 |
+| Endpoint | 283 |
+| Network | 141 |
+| Proxy | 132 |
+| Cloud | 81 |
 | Identity | 29 |
 | SaaS | 13 |
 | Email | 3 |
 
-Agentic attack frameworks with their own hunts (82): 0security, Agent Zero, Agentic Bug Hunter, AIDA, AIRecon, Ares, ARIA-X, ARTEMIS, ARTEX, AutoPentester, AutoPT, AutoRedTeam, Blitz Strike, BreachWeave, BugTraceAI, CAI, Cain, Cairn, CHYing-agent, Clearwing, CLPZ, Cochise, CTF Agent, Custom AI Agent (burp-ai-agent), Cyber-AutoAgent, cyber-harness, Cybermes, CyberStrike, CyberStrikeAI, DarkMoon, Deadend CLI, Decepticon, Echidna, Guardian, H-Pentest, hackingBuddyGPT, HackSynth, Hermes Agent, HexStrike, Hexstrike-redteam, Incalmo, KaliGPT, LazyOwn, LuaN1aoAgent, MCP Kali Server, Mergen, Mitsu, Nebula, NeuroSploit, numasec, NyxStrike, Offensive prompt packs for coding agents, open-kritt, OpenHack, Pensar Apex, PentAGI, Pentest Agent Suite, Pentest Copilot, Pentest Harness, Pentest Swarm AI, pentest-ai, PentestAgent (GH05TCREW), PentestAgent (nbshenxm, arXiv 2411.05185), PentestCode, PentesterFlow, PentestGPT, RAPTOR, RedAI, RedAmon, REDCELL, Sage (Mythic), sapper-v2, Shannon, Strix, T3MP3ST, Vigilo, Virga, VulnBot, Vulnerator AI, WormXGPT, Xalgorix, Z3r0. The behaviour
+Agentic attack frameworks with their own hunts (83): 0security, Agent Zero, Agentic Bug Hunter, AIDA, AIRecon, Ares, ARIA-X, ARTEMIS, ARTEX, AutoPentester, AutoPT, AutoRedTeam, Blitz Strike, BountyForge, BreachWeave, BugTraceAI, CAI, Cain, Cairn, CHYing-agent, Clearwing, CLPZ, Cochise, CTF Agent, Custom AI Agent (burp-ai-agent), Cyber-AutoAgent, cyber-harness, Cybermes, CyberStrike, CyberStrikeAI, DarkMoon, Deadend CLI, Decepticon, Echidna, Guardian, H-Pentest, hackingBuddyGPT, HackSynth, Hermes Agent, HexStrike, Hexstrike-redteam, Incalmo, KaliGPT, LazyOwn, LuaN1aoAgent, MCP Kali Server, Mergen, Mitsu, Nebula, NeuroSploit, numasec, NyxStrike, Offensive prompt packs for coding agents, open-kritt, OpenHack, Pensar Apex, PentAGI, Pentest Agent Suite, Pentest Copilot, Pentest Harness, Pentest Swarm AI, pentest-ai, PentestAgent (GH05TCREW), PentestAgent (nbshenxm, arXiv 2411.05185), PentestCode, PentesterFlow, PentestGPT, RAPTOR, RedAI, RedAmon, REDCELL, Sage (Mythic), sapper-v2, Shannon, Strix, T3MP3ST, Vigilo, Virga, VulnBot, Vulnerator AI, WormXGPT, Xalgorix, Z3r0. The behaviour
 hunts apply to every framework, including AutoCVE, Chufeng Agent Core and exploit_agent, whose published
 material is network sensor signatures and YARA rules only. Hunt ids, hunt counts and source families per
 framework: `threat-hunter/references/agentic-frameworks.md`.

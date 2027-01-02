@@ -107,7 +107,7 @@ Flags (between `%` and the letter): `-` left-justify, `+` force sign, ` ` (space
 | `net_ipv4(x)`, `net_ipv6(x)` | Specific family |
 | `net_ipsubnet(x, cidr)` | `x` is within CIDR (e.g., `net_ipsubnet("1.2.3.4", "1.0.0.0/8")`) |
 | `net_private(x)` | IPv4 or IPv6 private |
-| `net_rfc1918(x)` | IPv4 private (10/8, 172.16/12, 192.168/16, 127/8) |
+| `net_rfc1918(x)` | IPv4 private (10/8, 172.16/12, 192.168/16). Loopback is not included, here or in `net_private`: add `!net_ipsubnet(x, '127.0.0.0/8')` |
 | `net_rfc4193(x)` | IPv6 unique-local |
 
 URL parsing (all expect a string):

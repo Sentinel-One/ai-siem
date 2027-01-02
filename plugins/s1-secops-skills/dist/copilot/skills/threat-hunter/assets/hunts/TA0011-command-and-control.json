@@ -263,7 +263,7 @@
       "tactic": "TA0011",
       "technique": "T1071.001",
       "techniqueName": "Web Protocols",
-      "description": "A request with a user agent that names ARTEX or a renamed build (artex-*, ScopeWeaver, AntiFox, spa-api-recon, ArtExVerify, ReconProbe, artex-update-check), or proxy traffic from an ARTEX host: the GitHub update check, image pulls of ARTEX and its backdoored copies, the capture extension posting to /api/traffic/ingest, and console sign-in or session tokens on port 8787.",
+      "description": "A request with a user agent that names ARTEX or a renamed build (artex-*, ScopeWeaver, AntiFox, spa-api-recon, ArtExVerify, ReconProbe, artex-recon, artex-update-check), or proxy traffic from an ARTEX host: the GitHub update check, image pulls of ARTEX and its backdoored copies, the capture extension posting to /api/traffic/ingest, and console sign-in or session tokens on port 8787.",
       "severity": "high",
       "noise": "An authorised test with ARTEX, or a researcher pulling the ARTEX image in a lab. ARTEX-Assessment/1.0 is self-declared by the operator: confirm the engagement. A hit is still a lead until the engagement is confirmed.",
       "families": ["proxy", "network"],
@@ -271,7 +271,7 @@
         {
           "name": "user_agent",
           "kinds": ["any"],
-          "where": [{"role": "user_agent", "op": "contains_any", "values": ["artex-readonly/", "artex-pentest/", "artex-audit/", "artex-verify/", "artex-spawn/", "ARTEX-worker/", "artex-enrich/", "artex-i21861-canary", "artex-canary-", "artex-agent", "artex-judge-", "artex-auth-pentest", "ARTeX-authorized-pentest", "Mozilla/5.0 ARTeX", "Mozilla/5.0 (ARTEX)", "ArtExVerify/", "ArtEx/1.0", "scopeweaver", "spa-api-recon", "artex-update-check", "ARTEX-Assessment/", "antifox-enrich/", "antifox-selfupdate", "ReconProbe/"]}],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["artex-readonly/", "artex-pentest/", "artex-audit/", "artex-verify/", "artex-spawn/", "ARTEX-worker/", "artex-enrich/", "artex-i21861-canary", "artex-canary-", "artex-agent", "artex-judge-", "artex-auth-pentest", "ARTeX-authorized-pentest", "Mozilla/5.0 ARTeX", "Mozilla/5.0 (ARTEX)", "ArtExVerify/", "ArtEx/1.0", "scopeweaver", "spa-api-recon", "artex-update-check", "ARTEX-Assessment/", "antifox-enrich/", "antifox-selfupdate", "ReconProbe/", "artex-recon"]}],
           "keys": [["src_ip", "host"], "user_agent"],
           "optionalKeys": ["domain"]
         },
@@ -1654,6 +1654,30 @@
           "where": [{"role": "file_name", "op": "contains_any", "values": [".gguf", "/.ollama/models/blobs/sha256-", "\\.ollama\\models\\blobs\\sha256-"]}],
           "keys": ["host", "file_name"],
           "optionalKeys": ["process", "user"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ai_hulud_infrastructure",
+      "title": "AI Hulud worm endpoint lookup or request",
+      "tactic": "TA0011",
+      "technique": "T1071.001",
+      "techniqueName": "Web Protocols",
+      "description": "A DNS lookup of or request to abra-cadabra.cfd, the endpoint of the AI Hulud worm, or its sibling domain abra-cadabra.sbs. A lookup shows a machine that ran the loader even when the domain no longer resolves.",
+      "severity": "high",
+      "noise": "A security tool that resolves published indicators. The worm can move to new domains, so no hit is not proof of absence; ag_bhv_ai_hulud_loader finds the loader on the host.",
+      "families": ["endpoint", "network", "proxy"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"op": "any", "of": [{"role": "domain", "op": "contains_any", "values": ["abra-cadabra.cfd", "abra-cadabra.sbs"]}, {"role": "url", "op": "contains_any", "values": ["abra-cadabra.cfd", "abra-cadabra.sbs"]}]}
+          ],
+          "keys": [["host", "src_ip"]],
+          "optionalKeys": ["domain", "process"]
         }
       ],
       "shape": {"kind": "match"},

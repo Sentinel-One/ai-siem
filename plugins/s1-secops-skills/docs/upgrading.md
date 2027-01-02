@@ -55,7 +55,7 @@ sections in between for what changed, then follow [1.7.9 to 1.7.10](#179-to-1710
 
 1. **Point the launcher at the 1.7.10 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
    install --image sentinelone/secops-mcps:1.7.10` (Windows `-Image`). Add `--copilot`, `--vscode` or
-   `--quick` as before for those clients.
+   `--quick` as before for those clients, or `--codex` or `--grok` to add Codex or Grok Build.
 2. **Remote edition:** run `sentinelone/secops-mcps:1.7.10 serve`, or run the local installer's
    `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
 3. **Install plugin `1.4.19`** from this release (Cowork → Customize → Browse plugins →
@@ -64,6 +64,8 @@ sections in between for what changed, then follow [1.7.9 to 1.7.10](#179-to-1710
 
 **What you get:**
 
+- **ChatGPT, Codex and Grok.** Install and user guides, an installer option for Codex and Grok Build, and
+  a package for ChatGPT ([chatgpt.md](./chatgpt.md), [grok.md](./grok.md)).
 - **What triggered an alert.** `uam_get_alert` returns the alert's indicators, says whether one is
   marked as the trigger, and gives the filter that finds the event in Event Search
   ([mcp-tools.md](./mcp-tools.md)).
@@ -1489,6 +1491,10 @@ The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the ima
 Keep only the knowledge files that `studio/knowledge/` holds. Save the agent, and publish it again if others use it. When the tool list changes, Copilot Studio shows the new list within a day; to see it at once, create a new connection ([Refresh the tool list](./copilot-studio.md#refresh-the-tool-list)).
 
 **Gemini web app.** The server URL and the connector stay the same. Gemini keeps its own copies of the skills, from `plugins/s1-secops-skills/dist/gemini/`. Compare that folder between the old and new versions, then open each changed skill under **Customize** > **Skills**, choose **Replace** and pick the ZIP. Replace a skill and its companion skills together. Upload any ZIP you do not have yet. Then start a new chat ([Gemini web app: Upgrading](./gemini.md#upgrading)).
+
+**ChatGPT on the web.** The server URL and the sign-in stay the same. Replace the skills with the plugin ZIP from `plugins/s1-secops-skills/dist/chatgpt/`, or have an admin publish it, and replace the project instructions. If the tool list changed, refresh the tools in the server's plugin settings. Then start a new chat ([ChatGPT: Upgrading](./chatgpt.md#upgrading)).
+
+**Codex and Grok Build.** With a team server, only the plugin needs an update: see [Codex](./chatgpt.md#upgrading) and [Grok Build](./grok.md#upgrading). **Grok on the web** keeps its connector: upload the new skill ZIPs ([Grok: Upgrading](./grok.md#upgrading)), then start a new chat.
 
 **Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `mcp/remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
 

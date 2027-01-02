@@ -143,7 +143,7 @@ Threat-intelligence tools: set `VIRUSTOTAL_API_KEY` and/or `SHODAN_API_KEY`, and
 
 ## A shared server
 
-To connect VS Code to a server your team hosts in [a cloud](self-hosting-cloud.md) or behind [a reverse proxy](self-hosting-reverse-proxy.md), add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. The skills and the agent still come from the local installer, or copy them yourself from `plugins/s1-secops-skills/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.
+To connect VS Code to a server your team hosts in [a cloud](self-hosting-cloud.md) or behind [a reverse proxy](self-hosting-reverse-proxy.md), add its URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows. For VS Code, prefer sign-in or `.vscode/mcp.json` with a prompt for the key, because VS Code can save a plain-text copy of a key it reads from `~/.copilot/mcp-config.json`. The skills and the agent still come from the local installer, or copy them yourself from `plugins/s1-secops-skills/dist/copilot/`: the `skills/` folders into `~/.copilot/skills/`, and `agents-remote/sentinelone-soc.agent.md` into `~/.copilot/agents/`.
 
 ## Update
 

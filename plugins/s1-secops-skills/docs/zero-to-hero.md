@@ -1,6 +1,6 @@
 # Zero to Hero: SentinelOne SecOps Skills
 
-A practical onboarding guide for customers and partners new to AI skills. Read this start to finish (~20 minutes) and you'll understand what skills are, why they matter, and how to get a working SentinelOne AI analyst running in Claude, Microsoft Copilot, AWS Quick or Gemini.
+A practical onboarding guide for customers and partners new to AI skills. Read this start to finish (~20 minutes) and you'll understand what skills are, why they matter, and how to get a working SentinelOne AI analyst running in Claude, Microsoft Copilot, AWS Quick, Gemini, ChatGPT or Grok.
 
 This guide assumes no prior exposure to skills or MCP. It covers concepts, installation, and day-to-day use.
 
@@ -20,7 +20,7 @@ This guide assumes no prior exposure to skills or MCP. It covers concepts, insta
 
 ### The 30-second version
 
-A **skill** is a folder containing a `SKILL.md` file that teaches your AI assistant how to do a specific job correctly. Skills follow the open Agent Skills format, so Claude, GitHub Copilot, VS Code, Copilot Studio, AWS Quick and Gemini all use the same skills (Copilot Studio, AWS Quick and the Gemini web app as ZIP files). The SKILL.md encodes confirmed API field names, validated procedures, constraints, and the right tool to call for each operation. When your request matches a skill's trigger description, the assistant loads that skill on demand and follows it.
+A **skill** is a folder containing a `SKILL.md` file that teaches your AI assistant how to do a specific job correctly. Skills follow the open Agent Skills format, so Claude, GitHub Copilot, VS Code, Copilot Studio, AWS Quick, Gemini, ChatGPT, Codex and Grok all use the same skills (Copilot Studio, AWS Quick, and the ChatGPT, Gemini and Grok web apps as ZIP files). The SKILL.md encodes confirmed API field names, validated procedures, constraints, and the right tool to call for each operation. When your request matches a skill's trigger description, the assistant loads that skill on demand and follows it.
 
 You don't pick skills manually. You describe the outcome you want in plain English, and the assistant routes to the right skill (or several) automatically. In the Gemini web app, pick the skill and the connector with `@` in each prompt.
 
@@ -83,13 +83,17 @@ The ways to work with the skills once they're installed:
 
 **6. Gemini web app.** Turn on **Task** mode, then type `@` to pick a skill and `@` again to pick the connector. See the [Gemini user guide](./gemini-user-guide.md).
 
+**7. ChatGPT and Codex.** In ChatGPT, open your SecOps project and pick the server with `@`. In Codex, start in the folder that holds `AGENTS.md`. See the [ChatGPT user guide](./chatgpt-user-guide.md).
+
+**8. Grok.** In Grok Build, start `grok` in the folder that holds `AGENTS.md`. On the web, start a new chat and name the skill you want. See the [Grok user guide](./grok-user-guide.md).
+
 Continue to [Section 3: Install](#3-install-in-30-minutes) to set this up.
 
 ---
 
 ## 3. Install in 30 minutes
 
-The install is a Docker quick start: one image runs the `s1-secops-mcp` server, and a small launcher script reads your OS keychain. Follow the quick start for your client on **[Supported clients](./clients.md)**, or the full **[installation guide](./installation.md)**. Either way you install the MCP server and the skills, and your credentials go to the OS keychain ([credentials.md](./credentials.md)). The Gemini web app and Copilot Studio use the [remote edition](./remote-server.md) instead, which reads credentials from the server's secret store.
+The install is a Docker quick start: one image runs the `s1-secops-mcp` server, and a small launcher script reads your OS keychain. Follow the quick start for your client on **[Supported clients](./clients.md)**, or the full **[installation guide](./installation.md)**. Either way you install the MCP server and the skills, and your credentials go to the OS keychain ([credentials.md](./credentials.md)). Copilot Studio and the Gemini, ChatGPT and Grok web apps use the [remote edition](./remote-server.md) instead, which reads credentials from the server's secret store.
 
 In Claude Desktop, create a Cowork project named `PrincipalSOCAnalyst` and select a folder for it. The image ships a default [`CLAUDE.md`](../CLAUDE.md); to use your own, see [CLAUDE.md customization](./docker.md#claudemd-customization). Never put tokens in the project folder.
 

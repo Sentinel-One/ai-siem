@@ -138,7 +138,7 @@ For a team, use Entra ID or Okta, so that access and the audit trail are per per
 
 - **Access key (`MCP_AUTH=bearer`).** Clients send the key as `Authorization: Bearer <key>` or in the `x-api-key` header; Copilot Studio uses `x-api-key`. The rate limit (`MCP_RATE_LIMIT_PER_MIN`, 120 a minute) counts per key, so clients that share a key share the limit. Give each client its own key, or rate limit at the proxy.
 - **Entra ID (`MCP_AUTH=entra`).** Each caller signs in, and the server validates the token on every request. It does not start unless `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES` is set: required scopes alone are not enough. The app registrations are in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20), and the settings in [remote-configuration.md](remote-configuration.md#caller-authentication). Set `MCP_PUBLIC_URL`: clients find the sign-in details from URLs built from it.
-- **Okta (`MCP_AUTH=okta`).** The same, with tokens from an Okta custom authorization server and access by Okta group. Set `MCP_PUBLIC_URL` here too.
+- **Okta (`MCP_AUTH=okta`).** The same, with tokens from an Okta custom authorization server and access by Okta group. Set `MCP_PUBLIC_URL` here too. ChatGPT sends about four messages for each tool call, so set `MCP_RATE_LIMIT_PER_MIN=600` when people use several chats at once.
 
 When the proxy signs people in and calls the server with one access key, the server sees the key and not the person, so everyone has the same access and the audit trail records the key. The server does not read the caller from a header the proxy adds. For access and audit per person, use Entra ID or Okta: [identity-providers.md](identity-providers.md).
 
@@ -229,7 +229,10 @@ Expect `403`, with a proxy that passes `Host` through as above. If this returns 
 
 - **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with `https://mcp.example.com/mcp` as the server URL.
 - **Gemini web app:** follow [gemini.md](gemini.md) with `https://mcp.example.com/mcp` as the server URL. It needs Option B with `MCP_AUTH=okta`.
-- **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with URL `https://mcp.example.com/mcp` and the header `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, with the key in that user's `S1_SECOPS_MCP_KEY` environment variable. This is the entry the installer writes for a local server (see [What the installer does](copilot-vscode.md#what-the-installer-does)).
+- **ChatGPT on the web:** follow [chatgpt.md](chatgpt.md#chatgpt-on-the-web) with the same URL, on a public address. It needs Option B with `MCP_AUTH=okta`.
+- **Grok on the web:** follow [grok.md](grok.md#grok-on-the-web) with the same URL, on a public address. It needs `MCP_AUTH=bearer` and sends the access key in a header.
+- **Codex and Grok Build:** follow [chatgpt.md](chatgpt.md#use-a-team-server-instead) or [grok.md](grok.md#use-a-team-server-instead), with Okta sign-in or the access key.
+- **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with URL `https://mcp.example.com/mcp` and the header `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, with the key in that user's `S1_SECOPS_MCP_KEY` environment variable. This is the entry the installer writes for a local server (see [What the installer does](copilot-vscode.md#what-the-installer-does)). VS Code can save a plain-text copy of the key in its own profile folder when it reads this entry. For VS Code, use one of these instead: sign-in with [Okta](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick), or the prompt below.
 - **`.vscode/mcp.json`:** VS Code can prompt for the key once and keep it in its secret storage:
 
   ```json
@@ -252,7 +255,7 @@ Expect `403`, with a proxy that passes `Host` through as above. If this returns 
 - **Option A:** `mcp/remote/install/install.sh --upgrade` (`mcp\remote\install\install.ps1 -Upgrade` on Windows) keeps the public URL, the credentials and the mode.
 - **Option B:** pull the new tag or update the copy and build again, then `docker rm -f s1-secops-mcp` and run the same `docker run` command again.
 
-See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio and Gemini files that change with a release.
+See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio, Gemini and ChatGPT files that change with a release.
 
 ## Remove it
 

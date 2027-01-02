@@ -2,7 +2,7 @@
 
 These are real questions you can ask, in any client. Each section names the skill that does the work.
 
-- **Claude, Copilot and AWS Quick** pick the skill for you. **In Gemini** you pick it before you send the prompt: see [What to ask](gemini-user-guide.md#what-to-ask) in the Gemini user guide.
+- **Claude, Copilot, AWS Quick, ChatGPT, Codex and Grok Build** pick the skill for you. **In Gemini** you pick it before you send the prompt: see [What to ask](gemini-user-guide.md#what-to-ask) in the Gemini user guide. **In Grok on the web**, name the skill in your prompt.
 - **Replace the values in angle brackets**, such as `<alert id>`, and the sample names and addresses.
 - **Name the account or site** when your token reaches more than one.
 - **(write)** marks a prompt that changes the tenant as written. Deploying, importing or proving what you build needs write access too: see [Ask for a change](#ask-for-a-change).
@@ -323,4 +323,29 @@ Patterns to start from, with your own subject in place of the dots:
 - *"Build a dashboard for... Check every panel query first, then create it and read it back"* (write)
 - *"Build a workflow that... Validate it and import it inactive"* (write)
 
-Worked examples with screenshots: [Claude Code](claude-code-user-guide.md#worked-examples), [Copilot](copilot-user-guide.md#worked-examples) and [Gemini](gemini-user-guide.md#worked-examples).
+### Import a workflow, inactive
+
+```text
+Use the hyperautomation skill. Build a workflow named "Post a test message" with a
+manual trigger and one packaged action that posts a message to Slack. Validate it,
+import it inactive and read it back. Do not activate it.
+I approve importing this one workflow.
+```
+
+### Isolate an endpoint
+
+Ask for the facts first, and approve the action only when they match:
+
+```text
+Find the endpoint <host name>. Show me its agent id, site, last logged-in user and
+network status. Do not change anything.
+```
+
+```text
+Isolate that one agent from the network. I approve this action for this one agent id.
+Then read the agent again and tell me its network status.
+```
+
+### Worked examples by client
+
+[Claude Code](claude-code-user-guide.md#worked-examples), [Copilot](copilot-user-guide.md#worked-examples), [Gemini](gemini-user-guide.md#worked-examples), [ChatGPT and Codex](chatgpt-user-guide.md#worked-examples) and [Grok](grok-user-guide.md#worked-examples).

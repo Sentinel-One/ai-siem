@@ -410,7 +410,7 @@
           "name": "main",
           "kinds": ["any"],
           "keys": ["host", "user"],
-          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["uv run cochise", "src/cochise.py", "cochise.cli.cochise", "/bin/cochise", "\\scripts\\cochise.exe"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/run-20"]}, {"role": "file_name", "op": "contains_any", "values": [".json"]}, {"role": "process", "op": "contains_any", "values": ["python"]}]}]}]
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["uv run cochise", "src/cochise.py", "cochise.cli.cochise", "/bin/cochise", "\\scripts\\cochise.exe"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/run-20", "\\logs\\run-20"]}, {"role": "file_name", "op": "contains_any", "values": [".json"]}, {"role": "process", "op": "contains_any", "values": ["python"]}]}]}]
         }
       ],
       "shape": {"kind": "match"},
@@ -1823,7 +1823,7 @@
         {
           "name": "file",
           "kinds": ["file_create", "file_modify", "file_rename"],
-          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.guardian/guardian.yaml", "/.guardian/.env", "/.guardian/kb/kb.sqlite3", "/.guardian/ranker.pkl", "/tmp/guardian_ffuf_wordlist.txt"]}],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.guardian/guardian.yaml", "/.guardian/.env", "/.guardian/kb/kb.sqlite3", "/.guardian/ranker.pkl", "/tmp/guardian_ffuf_wordlist.txt", "\\.guardian\\guardian.yaml", "\\.guardian\\.env", "\\.guardian\\kb\\kb.sqlite3", "\\.guardian\\ranker.pkl", "\\tmp\\guardian_ffuf_wordlist.txt"]}],
           "keys": ["host", "process"],
           "optionalKeys": ["file_path"]
         }
@@ -2087,7 +2087,7 @@
         {
           "name": "file",
           "kinds": ["file_create", "file_modify", "file_rename"],
-          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentestcode/engagements/", "/.pentestcode/knowledge/", "/.pentestcode/skills/bundled/", "/.local/share/pentestcode/", "/.config/pentestcode/"]}],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentestcode/engagements/", "/.pentestcode/knowledge/", "/.pentestcode/skills/bundled/", "/.local/share/pentestcode/", "/.config/pentestcode/", "\\.pentestcode\\engagements\\", "\\.pentestcode\\knowledge\\", "\\.pentestcode\\skills\\bundled\\", "\\.local\\share\\pentestcode\\", "\\.config\\pentestcode\\"]}],
           "keys": ["host", "process"],
           "optionalKeys": ["file_path"]
         }
@@ -2577,6 +2577,68 @@
         }
       ],
       "shape": {"kind": "threshold", "minCount": 3},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ai_hulud_loader",
+      "title": "AI Hulud worm loader or its runtime cache",
+      "tactic": "TA0002",
+      "technique": "T1059.007",
+      "techniqueName": "JavaScript",
+      "description": "A command line that runs .github/setup.js, or a file written under .cheopis. The AI Hulud worm commits coding-assistant settings to repositories so that opening the folder runs node .github/setup.js, and the loader caches its Bun runtime in ~/.cheopis.",
+      "severity": "high",
+      "noise": "A repository that keeps its own setup script at .github/setup.js. The .cheopis folder has no other known use. Isolate the machine before you revoke the GitHub token it used: the worm is reported to delete the home folder when it sees the token revoked.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": [".github/setup.js", ".github\\setup.js"]},
+            {"role": "cmdline", "op": "not_contains_any", "values": [".github/setup.json", ".github\\setup.json"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "spawn_child"]
+        },
+        {
+          "name": "runtime_cache",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["/.cheopis/", "\\.cheopis\\"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_k8s_pod_exec",
+      "title": "Service account runs commands in a pod",
+      "tactic": "TA0002",
+      "technique": "T1609",
+      "techniqueName": "Container Administration Command",
+      "description": "A Kubernetes service account outside kube-system opens an exec or attach session into a pod: a stolen workload token used to run commands in other pods.",
+      "severity": "medium",
+      "noise": "CI and deployment accounts run smoke tests over exec. Baseline which accounts exec, and into which namespaces.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "k8s_audit_event", "op": "present"},
+            {"role": "k8s_resource", "op": "equals_any", "values": ["pods"]},
+            {"role": "k8s_subresource", "op": "equals_any", "values": ["exec", "attach"]},
+            {"role": "user", "op": "contains_any", "values": ["system:serviceaccount:"]},
+            {"role": "user", "op": "not_contains_any", "values": ["system:serviceaccount:kube-system:"]}
+          ],
+          "keys": ["user"],
+          "optionalKeys": ["k8s_namespace", "src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]

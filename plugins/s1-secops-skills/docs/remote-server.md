@@ -1,6 +1,6 @@
 # Remote edition of s1-secops-mcp
 
-The remote edition is s1-secops-mcp served over the network, as an MCP Streamable HTTP server, instead of as a local stdio process. It exists for clients that cannot start a local process, such as Microsoft Copilot Studio and the Gemini web app, and for teams that want one shared, audited server rather than one per laptop.
+The remote edition is s1-secops-mcp served over the network, as an MCP Streamable HTTP server, instead of as a local stdio process. It exists for clients that cannot start a local process, such as Microsoft Copilot Studio and the Gemini, ChatGPT and Grok web apps, and for teams that want one shared, audited server rather than one per laptop.
 
 It is the same server code, the same tools and the same image, with an HTTP front end ([`mcp/s1-secops-mcp/http/`](../../../mcp/s1-secops-mcp/http)) that adds caller authentication, transport checks and an audit trail. The image runs it with the `serve` command.
 
@@ -37,9 +37,9 @@ The full model, with its known limits: [remote-security.md](remote-security.md).
 |---|---|---|
 | Local install | One person, with VS Code or the Copilot CLI on the same machine; or a Copilot Studio trial through a dev tunnel | [remote-install.md](remote-install.md) |
 | Behind your own reverse proxy | A VM or host you manage, with your own TLS certificate | [self-hosting-reverse-proxy.md](self-hosting-reverse-proxy.md) |
-| A cloud kit | A team, Copilot Studio in production, or the Gemini web app, on Azure Container Apps, AWS ECS Fargate or Google Cloud Run, with one script | [self-hosting-cloud.md](self-hosting-cloud.md) |
+| A cloud kit | A team, Copilot Studio in production, or the Gemini, ChatGPT or Grok web app, on Azure Container Apps, AWS ECS Fargate or Google Cloud Run, with one script | [self-hosting-cloud.md](self-hosting-cloud.md) |
 
-Which Copilot client fits which route: [copilot.md](copilot.md). For the Gemini web app: [gemini.md](gemini.md).
+Which Copilot client fits which route: [copilot.md](copilot.md). For the other web apps: [Gemini](gemini.md), [ChatGPT](chatgpt.md#chatgpt-on-the-web) and [Grok](grok.md#grok-on-the-web).
 
 ## Run it directly
 

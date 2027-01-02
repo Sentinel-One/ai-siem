@@ -44,7 +44,7 @@ To update a skill, open it, choose **Replace** and pick the ZIP from the later p
 
 The server is read-only by default. The person who runs it turns write access on and chooses who may write.
 
-`threat-hunter` includes 384 of its 418 hunts here. `references/not-included-in-gemini.md` in the skill lists the others, and the skill reports them as not covered.
+`threat-hunter` includes 399 of its 434 hunts here. `references/not-included-in-gemini.md` in the skill lists the others, and the skill reports them as not covered.
 
 ## License and support
 

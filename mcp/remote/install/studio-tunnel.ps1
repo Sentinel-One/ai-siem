@@ -92,7 +92,9 @@ switch ($Command) {
       New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
       [System.IO.File]::WriteAllText($TunnelState, (@{ id = $id } | ConvertTo-Json))
     }
-    if (-not (Test-Port $id $port)) { Invoke-Native devtunnel port create $id -p $port --protocol http | Out-Null }
+    # Keep the client's Host and Origin headers. Without these options the tunnel rewrites Host to
+    # localhost, and a server that accepts only its public address answers 403.
+    if (-not (Test-Port $id $port)) { Invoke-Native devtunnel port create $id -p $port --protocol http --host-header unchanged --origin-header unchanged | Out-Null }
 
     # A new tunnel reports its port URL only once a host is connected, so start hosting first.
     Stop-Hosting

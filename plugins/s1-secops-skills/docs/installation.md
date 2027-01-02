@@ -6,8 +6,9 @@ The full install for every client. Start with your client:
 |---|---|
 | Claude Desktop and Cowork | Steps 1 to 5 |
 | Claude Code | The [Claude Code guide](claude-code.md), or Step 1 with `--claude-code` and then [Claude Code](#claude-code) |
-| GitHub Copilot CLI, VS Code, AWS Quick desktop app | Step 1 with the option for your client, then [Microsoft Copilot, AWS Quick and Gemini](#microsoft-copilot-aws-quick-and-gemini) |
-| Copilot Studio, Gemini web app and CLI, AWS Quick on the web or mobile | A server they can reach over HTTPS. Skip Step 1 and go to [Microsoft Copilot, AWS Quick and Gemini](#microsoft-copilot-aws-quick-and-gemini) |
+| Codex, Grok Build | The [ChatGPT and Codex guide](chatgpt.md#codex) or the [Grok guide](grok.md#grok-build), or Step 1 with `--codex` or `--grok` and then [Codex](#codex) or [Grok Build](#grok-build) |
+| GitHub Copilot CLI, VS Code, AWS Quick desktop app | Step 1 with the option for your client, then [Other clients](#other-clients) |
+| Copilot Studio, Gemini web app and CLI, ChatGPT and Grok on the web, AWS Quick on the web or mobile | A server they can reach over HTTPS. Skip Step 1 and go to [Other clients](#other-clients) |
 
 Steps 1 to 5 install the server on your own computer. To host one server for a team, use [AWS, Azure or Google Cloud](self-hosting-cloud.md) or behind [your own reverse proxy](self-hosting-reverse-proxy.md).
 
@@ -27,7 +28,7 @@ The full Docker reference (tags, troubleshooting flowchart, CLAUDE.md override, 
 - [Step 5: Verify the install](#step-5-verify-the-install)
 - [Upgrading](#upgrading)
 - [Uninstall](#uninstall)
-- [Microsoft Copilot, AWS Quick and Gemini](#microsoft-copilot-aws-quick-and-gemini)
+- [Other clients](#other-clients)
 - [Windsurf](#windsurf)
 - [Configuration reference](#configuration-reference)
 - [Building from source](#building-from-source)
@@ -65,6 +66,8 @@ One command, in a terminal on your machine. With no option it sets up Claude Des
 | GitHub Copilot CLI | `--copilot` | `-Copilot` |
 | VS Code | `--vscode` | `-VSCode` |
 | AWS Quick | `--quick` | `-Quick` |
+| Codex (CLI, desktop app, IDE extension) | `--codex` | `-Codex` |
+| Grok Build | `--grok` | `-Grok` |
 
 macOS or Linux:
 
@@ -294,6 +297,8 @@ The launcher has no uninstall command, so remove what `install` set up by hand. 
 - Claude Code: `claude plugin uninstall s1-secops-skills@sentinelone`, then `claude plugin marketplace remove sentinelone` if nothing else uses that marketplace.
 - GitHub Copilot CLI and VS Code: delete the ten skill folders you copied into `~/.copilot/skills/`, remove the `chat.pluginLocations` entry, or remove the plugin you installed with `copilot plugin install`.
 - AWS Quick: delete the ten skills in **Customize** > **Skills**, and remove the persona file from your agent.
+- Codex and ChatGPT: see [Uninstall](chatgpt.md#uninstall) in that guide.
+- Grok: see [Uninstall](grok.md#uninstall) in that guide.
 
 **3. The launcher.** Run its `status` command first and note which values are stored. Step 5 needs the list.
 
@@ -336,12 +341,13 @@ Finally, revoke the console API token in the SentinelOne console (the service us
 
 <a id="other-clients-github-copilot-and-aws-quick"></a>
 <a id="microsoft-copilot-and-aws-quick"></a>
+<a id="microsoft-copilot-aws-quick-and-gemini"></a>
 
-## Microsoft Copilot, AWS Quick and Gemini
+## Other clients
 
-The skills are plain Agent Skills folders and the MCP server is a standard stdio server, so the same skills and the same launcher work in GitHub Copilot CLI, VS Code and the AWS Quick desktop app. Copilot Studio and the Gemini web app use the remote edition (below). Each launcher client needs two things: the ten skills, and an `s1-secops-mcp` entry that runs the launcher. You store credentials once: a second run of [Step 1](#step-1-install-the-launcher-and-store-credentials) for another client keeps them.
+The skills are plain Agent Skills folders and the MCP server is a standard stdio server, so the same skills and the same launcher work in GitHub Copilot CLI, VS Code, the AWS Quick desktop app, Codex and Grok Build. Copilot Studio and the Gemini, ChatGPT and Grok web apps use the remote edition (below). Each launcher client needs two things: the ten skills, and an `s1-secops-mcp` entry that runs the launcher. You store credentials once: a second run of [Step 1](#step-1-install-the-launcher-and-store-credentials) for another client keeps them.
 
-Client builds of the skills live in the plugin's `dist/` folder ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)): `dist/copilot/` for GitHub Copilot, `dist/quick/` for AWS Quick and `dist/gemini/` for the Gemini web app, each with a short README.
+Client builds of the skills live in the plugin's `dist/` folder ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)): `dist/copilot/` for GitHub Copilot, `dist/quick/` for AWS Quick, `dist/gemini/` for the Gemini web app and `dist/chatgpt/` for ChatGPT, each with a short README.
 
 ### GitHub Copilot CLI
 
@@ -418,6 +424,54 @@ Full guides: [Gemini web app](gemini.md) for the setup, and the [Gemini user gui
 A free Gemini API key allows a limited number of input tokens a minute, and every request carries the definitions of all the server's tools. If you see `Quota exceeded ... input_token_count`, use a paid key, or list only the tools you need in `includeTools` under the server entry in `settings.json`.
 
 Settings, steps and screenshots: [Gemini CLI with Okta sign-in](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick).
+
+### Codex
+
+One setup serves the Codex CLI, desktop app and IDE extension.
+
+1. **MCP server.** Run the Step 1 command with `install --codex` (Windows `install -Codex`). It adds the launcher entry to `~/.codex/config.toml` and leaves an entry it did not write untouched. Add `--read-write` for write access, then start a new Codex session.
+2. **Skills.**
+
+   ```bash
+   codex plugin marketplace add Sentinel-One/ai-siem
+   codex plugin add s1-secops-skills@sentinelone
+   ```
+
+3. **Operating guide.** Copy `dist/chatgpt/AGENTS.md` into the folder where you do SecOps work.
+
+Full guides: [ChatGPT and Codex](chatgpt.md#codex) for the options and the team server, and the [ChatGPT user guide](chatgpt-user-guide.md) for what to ask.
+
+### ChatGPT on the web
+
+ChatGPT connects only to MCP servers at a remote HTTPS URL, and each person signs in.
+
+1. **MCP server.** Run the remote edition of s1-secops-mcp ([hosting options](remote-server.md#where-to-run-it)) with Okta sign-in, then add it in ChatGPT as a custom MCP server.
+2. **Skills.** Under **Plugins**, choose **Add**, **Upload plugin archive**, and pick `dist/chatgpt/s1-secops-skills-chatgpt-plugin.zip`. It holds all ten skills. Or have a workspace admin publish it.
+3. **Instructions.** Paste `dist/chatgpt/instructions.md` into a ChatGPT project.
+
+Full guide: [ChatGPT and Codex](chatgpt.md#chatgpt-on-the-web).
+
+### Grok Build
+
+1. **MCP server.** Run the Step 1 command with `install --grok` (Windows `install -Grok`). It adds the launcher entry to `~/.grok/config.toml` and leaves an entry it did not write untouched. Add `--read-write` for write access, then start a new Grok session.
+2. **Skills.**
+
+   ```bash
+   grok plugin marketplace add Sentinel-One/ai-siem
+   grok plugin install s1-secops-skills@ai-siem --trust
+   grok plugin enable s1-secops-skills
+   ```
+
+3. **Operating guide.** Copy `dist/chatgpt/AGENTS.md` into the folder where you do SecOps work.
+
+Full guides: [Grok](grok.md#grok-build) for the options and the team server, and the [Grok user guide](grok-user-guide.md) for what to ask.
+
+### Grok on the web
+
+1. **MCP server.** Run the remote edition with access keys (`MCP_AUTH=bearer`, the default in the cloud kits). In Grok, open **Settings**, **Connect Apps**, and add it with the header `Authorization` and the value `Bearer <access key>`. Use a read key.
+2. **Skills.** Upload them under **Settings**, **Skills**: nine from `dist/chatgpt/skills/`, and `mgmt-console-api` as three ZIPs from `dist/gemini/` ([why](grok.md#step-3-upload-the-skills)).
+
+Full guide: [Grok](grok.md#grok-on-the-web).
 
 ---
 

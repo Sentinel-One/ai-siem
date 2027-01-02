@@ -1,6 +1,6 @@
 # Remote edition: how Copilot differs from Claude
 
-The skills and the tools are the same content as the Claude release. This page lists where Copilot, through the remote edition of s1-secops-mcp, works differently, and what to do about it. For the Gemini web app, see [Using the skills](gemini.md#using-the-skills).
+The skills and the tools are the same content as the Claude release. This page lists where Copilot, through the remote edition of s1-secops-mcp, works differently, and what to do about it. For the Gemini web app, see [Using the skills](gemini.md#using-the-skills). For ChatGPT and Grok, see the [ChatGPT](chatgpt-user-guide.md) and [Grok](grok-user-guide.md) user guides.
 
 ## Skills
 

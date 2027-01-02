@@ -1,7 +1,7 @@
 # SentinelOne SecOps Skills
 
 Orchestrate the entire SentinelOne platform in natural language from Claude, Microsoft Copilot,
-AWS Quick or Gemini. Ten skills and one MCP server (`s1-secops-mcp`) give your AI assistant the console, the
+AWS Quick, Gemini, ChatGPT or Grok. Ten skills and one MCP server (`s1-secops-mcp`) give your AI assistant the console, the
 Singularity Data Lake, Hyperautomation, Purple AI and threat intelligence. Ask in plain English and
 it investigates alerts, hunts threats, writes detections, builds dashboards and parsers, and
 automates response on your tenant. A Principal SOC Analyst persona (`CLAUDE.md` for Claude,
@@ -91,6 +91,10 @@ The commands for each client are on **[Supported clients](./docs/clients.md)**:
 | Microsoft Copilot Studio | remote edition over HTTPS | [Copilot Studio](./docs/clients.md#microsoft-copilot-studio) |
 | AWS Quick | `--quick` (Windows `-Quick`) | [AWS Quick](./docs/clients.md#aws-quick) |
 | Gemini web app | remote edition over HTTPS | [Gemini web app](./docs/clients.md#gemini-web-app) |
+| Codex (CLI, desktop app, IDE extension) | `--codex` (Windows `-Codex`) | [Codex](./docs/clients.md#codex) |
+| ChatGPT on the web | remote edition over HTTPS | [ChatGPT](./docs/clients.md#chatgpt-on-the-web) |
+| Grok Build | `--grok` (Windows `-Grok`) | [Grok Build](./docs/clients.md#grok-build) |
+| Grok on the web | remote edition over HTTPS | [Grok](./docs/clients.md#grok-on-the-web) |
 
 Clients that connect over the network use the remote edition: run it on your machine, behind your
 own reverse proxy, or in AWS, Azure or Google Cloud with one command
@@ -121,6 +125,8 @@ More prompts by use case: [docs/example-prompts.md](./docs/example-prompts.md).
 | [Microsoft Copilot](./docs/copilot.md) | [Remote edition](./docs/remote-server.md) | [Testing](./docs/testing.md) |
 | [AWS Quick](./docs/aws-quick.md) | [Self-hosting in the cloud](./docs/self-hosting-cloud.md) | [Audit trail](./docs/audit-trail.md) |
 | [Gemini web app](./docs/gemini.md) ([user guide](./docs/gemini-user-guide.md)) | [Sign-in with Entra ID or Okta](./docs/identity-providers.md) | [Remote configuration](./docs/remote-configuration.md) |
+| [ChatGPT and Codex](./docs/chatgpt.md) ([user guide](./docs/chatgpt-user-guide.md)) | | |
+| [Grok](./docs/grok.md) ([user guide](./docs/grok-user-guide.md)) | | |
 
 ## Contributing
 
@@ -128,7 +134,7 @@ See [CONTRIBUTING.md](../../CONTRIBUTING.md) for how to open issues and pull req
 
 ## Trademarks
 
-Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, Gemini, Okta, GitHub and other product names are
+Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, Gemini, OpenAI, ChatGPT, Codex, xAI, Grok, Okta, GitHub and other product names are
 trademarks of their respective owners. They are used here only to identify the platforms these
 tools work with; no affiliation with or endorsement by those owners is implied. See
 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

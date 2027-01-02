@@ -583,16 +583,16 @@
       "tactic": "TA0003",
       "technique": "T1546",
       "techniqueName": "Event Triggered Execution",
-      "description": "A process other than Claude Code, VS Code, Cursor or Windsurf writes .claude/settings.json, .mcp.json, .cursor/mcp.json or .vscode settings, mcp or tasks files: a hook, MCP server or task that runs code the next time the assistant or editor starts.",
+      "description": "A process other than Claude Code, VS Code, Cursor or Windsurf writes .claude/settings.json, .gemini/settings.json, .mcp.json, .cursor/mcp.json, a Cursor rule (.cursor/rules/*.mdc) or .vscode settings, mcp or tasks files: a hook, MCP server, rule or task that runs code the next time the assistant or editor starts.",
       "severity": "medium",
-      "noise": "Dotfile managers, configuration management and setup scripts write these files; read the new content and the writing process.",
+      "noise": "Dotfile managers, configuration management and setup scripts write these files; read the new content and the writing process. Gemini CLI writes its own .gemini/settings.json as node.",
       "families": ["endpoint"],
       "legs": [
         {
           "name": "main",
           "kinds": ["file_create", "file_modify", "file_rename"],
           "where": [
-            {"role": "file_name", "op": "contains_any", "values": ["/.claude/settings", "\\.claude\\settings", "/.mcp.json", "\\.mcp.json", "/.cursor/mcp.json", "\\.cursor\\mcp.json", "/.vscode/mcp.json", "\\.vscode\\mcp.json", "/.vscode/settings.json", "\\.vscode\\settings.json", "/.vscode/tasks.json", "\\.vscode\\tasks.json"]},
+            {"op": "any", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.claude/settings", "\\.claude\\settings", "/.mcp.json", "\\.mcp.json", "/.cursor/mcp.json", "\\.cursor\\mcp.json", "/.vscode/mcp.json", "\\.vscode\\mcp.json", "/.vscode/settings.json", "\\.vscode\\settings.json", "/.vscode/tasks.json", "\\.vscode\\tasks.json", "/.gemini/settings.json", "\\.gemini\\settings.json"]}, {"op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/.cursor/rules/", "\\.cursor\\rules\\"]}, {"role": "file_name", "op": "contains_any", "values": [".mdc"]}]}]},
             {"role": "process", "op": "not_contains_any", "values": ["claude", "code", "cursor", "windsurf"]}
           ],
           "keys": ["host", "user"],
@@ -858,6 +858,42 @@
           "where": [{"role": "indicator_name", "op": "equals_any", "values": ["AiAgentSkillTampering"]}],
           "keys": ["host", "process"],
           "optionalKeys": ["user", "cmdline"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_intent_numbered_files",
+      "title": "ARTEX intent-numbered zz files in Startup or ProgramData",
+      "tactic": "TA0003",
+      "technique": "T1547.001",
+      "techniqueName": "Registry Run Keys / Startup Folder",
+      "description": "A file or folder named zz plus a number and a task word (probe, beacon, cfg, perm) under ProgramData or a Startup folder, or a zz-numbered script or program in a Startup folder. ARTEX labels what it writes with the number of the intent it is working on, for example zz11965_cfg, zz9911probe and zz9911_beacon.vbs. The number changes with every task.",
+      "severity": "high",
+      "noise": "Software that names its own files zz followed by digits; read the writing process and the content.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "task_word",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["\\zz0", "\\zz1", "\\zz2", "\\zz3", "\\zz4", "\\zz5", "\\zz6", "\\zz7", "\\zz8", "\\zz9"]},
+            {"role": "file_path", "op": "contains_any", "values": ["probe", "beacon", "_cfg", "_perm"]},
+            {"role": "file_path", "op": "contains_any", "values": ["\\ProgramData\\", "\\Programs\\Startup\\", "\\Scripts\\Startup\\"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_path"]
+        },
+        {
+          "name": "startup_script",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["\\Programs\\Startup\\zz0", "\\Programs\\Startup\\zz1", "\\Programs\\Startup\\zz2", "\\Programs\\Startup\\zz3", "\\Programs\\Startup\\zz4", "\\Programs\\Startup\\zz5", "\\Programs\\Startup\\zz6", "\\Programs\\Startup\\zz7", "\\Programs\\Startup\\zz8", "\\Programs\\Startup\\zz9", "\\Scripts\\Startup\\zz0", "\\Scripts\\Startup\\zz1", "\\Scripts\\Startup\\zz2", "\\Scripts\\Startup\\zz3", "\\Scripts\\Startup\\zz4", "\\Scripts\\Startup\\zz5", "\\Scripts\\Startup\\zz6", "\\Scripts\\Startup\\zz7", "\\Scripts\\Startup\\zz8", "\\Scripts\\Startup\\zz9"]},
+            {"role": "file_path", "op": "contains_any", "values": [".vbs", ".js", ".ps1", ".bat", ".cmd", ".lnk", ".exe"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_path"]
         }
       ],
       "shape": {"kind": "match"},

@@ -122,6 +122,8 @@ In the PII column, **No** means the value cannot identify a person. **Pseudonymo
 
 `ok`, `tool_error`, `read_only_refused`, `write_refused`, `path_arg_refused`, `tool_not_found`, `method_not_found`, `invalid_request`, `dispatch_exception`, `audit_unavailable_refused`, `auth_missing`, `auth_invalid`, `auth_insufficient_scope`, `auth_idp_unavailable`, `origin_refused`, `host_refused`, `rate_limited`, `body_too_large`, `bad_content_type`, `bad_protocol_version`, `parse_error`, `busy`.
 
+A few `bad_protocol_version` records are normal. Some AI apps first try a newer version of the protocol, and then connect with one the server supports. Each new connection can leave one such record.
+
 Sign-in failures are mapped to these words from the server's own fixed messages, so no token text can reach a record.
 
 ## What identifies a caller
@@ -154,6 +156,27 @@ A refused sign-in names the person or app only when the identity provider vouche
 | An access key that is not accepted | 401 | No |
 
 The reply to the client never carries the id. A client that has not signed in yet is refused once with `auth_missing` and then signs in, so a few of those are normal.
+
+### Tell AI apps apart
+
+The records do not name the AI app, such as Claude Code or Grok, because what an app says about itself cannot be checked. They show what it signed in with. Give each app its own sign-in, and each one becomes a separate caller:
+
+- **With an access key:** make one key per app, and list them all in `MCP_BEARER_TOKENS` or `MCP_WRITE_BEARER_TOKENS`. To find the caller id for a key, run this and add `key:` in front of the result:
+
+  ```bash
+  printf %s "$S1_SECOPS_MCP_KEY" | shasum -a 256 | cut -c1-16
+  ```
+
+- **With Okta or Entra ID:** create one app registration per AI app. Its client id is in `actor.application.uid`, and you still see which person used it.
+
+To show names in a query or a dashboard, map the ids:
+
+```text
+dataSource.name='SelfHosted SecOps MCP Audit Logs' metadata.event_code='rpc'
+| let app = actor.user.uid == 'key:<id 1>' ? 'Claude Code' : actor.user.uid == 'key:<id 2>' ? 'Grok Build' : 'Other'
+| group requests=count(), changes=count(activity_name in ('Create','Update','Delete')) by app
+| sort -requests
+```
 
 ### Argument fingerprint
 

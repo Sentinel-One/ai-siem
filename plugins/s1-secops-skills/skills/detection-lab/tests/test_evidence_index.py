@@ -1,4 +1,5 @@
 """Synthetic regression for recovering an accepted monitor decision by name."""
+from datetime import date, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -31,6 +32,9 @@ class EvidenceRecovery(unittest.TestCase):
         profile = json.loads((Path(__file__).resolve().parents[1] / "assets" / "source-profiles" /
                               "google-workspace.json").read_text(encoding="utf-8"))
         profile.update(id="synthetic-drive", template=False)
+        for claim in profile["claims"]:  # lookup compares with the real date
+            if (claim.get("evidence") or {}).get("expiresAt"):
+                claim["evidence"]["expiresAt"] = (date.today() + timedelta(days=21)).isoformat()
         profile["source"] = {"name": "Synthetic Drive", "aliases": []}
         self.profile.write_text(json.dumps(profile), encoding="utf-8")
         body = ("{executionIntervalMinutes: 10, monitors: [{type: 'powerquery', "

@@ -13,7 +13,7 @@ LAUNCHER="$HERE/s1-secops-mcp-launch.sh"
 command -v python3 >/dev/null 2>&1 || { echo "python3 is needed to check the JSON" >&2; exit 2; }
 # Run from inside Claude Code, CLAUDECODE would switch every install to the
 # Claude Code target. The case that tests that switch sets it explicitly.
-unset CLAUDECODE COPILOT_HOME
+unset CLAUDECODE COPILOT_HOME CODEX_HOME GROK_HOME
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); echo "  ok   $1"; }
@@ -217,7 +217,7 @@ assert v["env"]=={"S1_READ_ONLY":"false"}' "$T/cc.adds" 2>/dev/null; then
   rm -f "$CFG"; rm -rf "$H/.copilot" "$H/s1-secops-mcp" "$(dirname "$VSC")"
   E="j['mcpServers']['s1-secops-mcp']"
   run "$SRC" install --copilot > /dev/null 2> "$T/t1.err"; rc=$?
-  if [ "$rc" = 0 ] && py "$COP" "sorted(j)==['mcpServers'] and ${E}['type']=='local' and ${E}['tools']==['*'] and ${E}['command']=='$DEST' and ${E}['args'][-1]=='s1-secops-mcp' and 'env' not in $E" \
+  if [ "$rc" = 0 ] && py "$COP" "sorted(j)==['mcpServers'] and ${E}['type']=='local' and ${E}['tools']==['*'] and ${E}['timeout']==330000 and ${E}['command']=='$DEST' and ${E}['args'][-1]=='s1-secops-mcp' and 'env' not in $E" \
      && [ ! -e "$CFG" ] && grep -q "GitHub Copilot CLI config updated: $COP" "$T/t1.err" && grep -q "Start a new GitHub Copilot CLI session" "$T/t1.err"; then
     ok "install --copilot: ~/.copilot/mcp-config.json, type local, tools *, Claude Desktop untouched"; else bad "install --copilot (rc=$rc)" "$T/t1.err"; fi
   run "$SRC" install --vscode --read-write > /dev/null 2> "$T/t2.err"; rc=$?
@@ -266,8 +266,147 @@ assert v["env"]=={"S1_READ_ONLY":"false"}' "$T/cc.adds" 2>/dev/null; then
   if py "$T/cophome/mcp-config.json" "j['mcpServers']['s1-secops-mcp']['type']=='local'" && [ ! -e "$COP" ] && py "$T/q alt/mcp.json" "'s1-secops-mcp' in j['mcpServers']"; then
     ok "install --copilot honours COPILOT_HOME; --config-path works with --quick"; else bad "install COPILOT_HOME / --config-path"; fi
 
+  # Codex and Grok Build keep their settings in TOML. The entry is merged as text:
+  # comments, other tables and remembered approvals stay, and a table header
+  # inside a multi-line string is not taken for a table.
+  CDX="$H/.codex/config.toml"; GRK="$H/.grok/config.toml"; rm -rf "$H/.codex" "$H/.grok"
+  run "$SRC" install --codex > /dev/null 2> "$T/x1.err"; rc=$?
+  if [ "$rc" = 0 ] && [ "$(head -n 1 "$CDX")" = '[mcp_servers.s1-secops-mcp]' ] && grep -qxF "command = \"$DEST\"" "$CDX" && grep -qx 'args = \[.*, "s1-secops-mcp"\]' "$CDX" \
+     && grep -qx 'startup_timeout_sec = 60' "$CDX" && grep -qx 'tool_timeout_sec = 300' "$CDX" && grep -qx 'default_tools_approval_mode = "writes"' "$CDX" \
+     && grep -q '^env_vars = \["DOCKER_HOST"' "$CDX" && ! grep -q 'mcp.env\]' "$CDX" && [ ! -e "$CFG" ] && grep -q "Codex config updated: $CDX" "$T/x1.err"; then
+    ok "install --codex: new config.toml, read-only, limits and approvals set, Claude Desktop untouched"; else bad "install --codex (rc=$rc)" "$T/x1.err"; fi
+  if [ "$(uname -s)" = Linux ]; then
+    if grep -q '^env_vars = .*"DBUS_SESSION_BUS_ADDRESS"' "$CDX"; then ok "install --codex: Linux keyring variables reach the launcher"; else bad "install --codex keyring variables"; fi
+  fi
+  run "$SRC" install --grok --read-write > /dev/null 2> "$T/x2.err"; rc=$?
+  if [ "$rc" = 0 ] && grep -A1 -xF '[mcp_servers.s1-secops-mcp.env]' "$GRK" | grep -qxF 'S1_READ_ONLY = "false"' && grep -qx 'startup_timeout_sec = 60' "$GRK" && ! grep -q 'default_tools_approval_mode' "$GRK" \
+     && [ "$(tail -n 2 "$GRK" | tr '\n' '|')" = '[mcp]|max_output_bytes = 100000|' ] && grep -q "NOTICE: s1-secops-mcp is configured with write enabled" "$T/x2.err"; then
+    ok "install --grok --read-write: write opt-out and a larger result limit"; else bad "install --grok (rc=$rc)" "$T/x2.err"; fi
+  run "$SRC" install --grok > /dev/null 2> "$T/x2r.err"; run "$SRC" install --grok --read-write > /dev/null 2>&1
+  if grep -q 'permission_mode = "ask" under \[ui\] in .*/.grok/config.toml' "$T/x2.err" && ! grep -q permission_mode "$T/x2r.err" "$T/x1.err"; then
+    ok "install --grok --read-write: says how to be asked before a change"; else bad "install --grok approval notice" "$T/x2.err"; fi
+
+  cat > "$CDX" <<'TOML'
+# mine
+notes = """
+[mcp_servers.s1-secops-mcp]
+not a table
+"""
+
+[mcp_servers.other]
+command = "node" # keep
+args = [
+  "a",
+]
+
+# ours
+[mcp_servers."s1-secops-mcp"]
+command = "/old/s1-secops-mcp-launch.sh"
+args = ["s1-secops-mcp"]
+
+[mcp_servers.s1-secops-mcp.env]
+S1_READ_ONLY = "false"
+
+[mcp_servers.s1-secops-mcp.tools.powerquery_run]
+approval_mode = "approve"
+
+# next
+[features]
+a = true
+TOML
+  chmod 600 "$CDX"; cp "$CDX" "$T/cdx.orig"; mv "$CDX" "$T/real.toml"; ln -s "$T/real.toml" "$CDX"
+  run "$SRC" install --codex > /dev/null 2> "$T/x3.err"; rc=$?
+  B=$(find "$H/.codex" -name 'config.toml.bak-*' | head -n 1)
+  # Everything outside our entry, in order, blank lines aside.
+  grep -v -e '^$' -e '^command = .*s1-secops-mcp-launch' -e '^args = \[.*s1-secops-mcp"\]' -e '^startup_timeout_sec' -e '^tool_timeout_sec' -e '^default_tools' -e '^env_vars' "$CDX" > "$T/rest"
+  grep -v -e '^$' -e '^command = .*s1-secops-mcp-launch' -e '^args = \[.*s1-secops-mcp"\]' -e '^\[mcp_servers.s1-secops-mcp.env\]' -e '^S1_READ_ONLY' "$T/cdx.orig" | sed 's/^\[mcp_servers."s1-secops-mcp"\]/[mcp_servers.s1-secops-mcp]/' > "$T/rest.want"
+  # shellcheck disable=SC2012
+  if [ "$rc" = 0 ] && cmp -s "$T/rest" "$T/rest.want" && [ "$(grep -c 's1-secops-mcp-launch' "$CDX")" = 1 ] && ! grep -q S1_READ_ONLY "$CDX" && [ -n "$B" ] && cmp -s "$B" "$T/cdx.orig" \
+     && [ -L "$CDX" ] && [ "$(ls -lL "$CDX" | cut -c1-10)" = '-rw-------' ]; then
+    ok "install --codex: merge replaces only its own entry, keeps the rest, the link, the file mode and a backup"; else bad "install --codex merge (rc=$rc)" "$T/rest"; fi
+  cp "$CDX" "$T/cdx.before"; cp "$GRK" "$T/grk.before"
+  run "$DEST" install --codex > /dev/null 2>&1; run "$DEST" install --grok --read-write > /dev/null 2>&1
+  if cmp -s "$T/cdx.before" "$CDX" && cmp -s "$T/grk.before" "$GRK"; then ok "install --codex, --grok: running again changes nothing"; else bad "install TOML idempotent"; fi
+  if python3 -I -c 'import tomllib' 2>/dev/null; then
+    if python3 -I -c 'import sys,tomllib; [tomllib.load(open(f,"rb")) for f in sys.argv[1:]]' "$CDX" "$GRK" 2> "$T/x4.err"; then ok "install --codex, --grok: the files are valid TOML"; else bad "TOML parse" "$T/x4.err"; fi
+  fi
+  # A limit the user set stays; an [mcp] table without one gains it.
+  printf '[mcp]\nmax_output_bytes = 5\n' > "$GRK"; run "$SRC" install --grok > /dev/null 2>&1; n1=$(grep -c max_output_bytes "$GRK"); v1=$(grep -cx 'max_output_bytes = 5' "$GRK")
+  printf '[mcp] # mine\nfoo = 1\n' > "$GRK"; run "$SRC" install --grok > /dev/null 2>&1
+  if [ "$n1$v1" = 11 ] && [ "$(head -n 3 "$GRK" | tr '\n' '|')" = '[mcp] # mine|max_output_bytes = 100000|foo = 1|' ]; then
+    ok "install --grok: keeps a result limit that is set, adds it to an existing [mcp] table"; else bad "install --grok max_output_bytes" "$GRK"; fi
+  # Names and values that look like something else: a folder name with a comma or an
+  # equals sign, triple quotes in a comment or a string, a list line like a header,
+  # a byte-order mark. Our entry is replaced once, and the rest stays as it was.
+  ENTRY='[mcp_servers.s1-secops-mcp]\ncommand = "/old/s1-secops-mcp-launch.sh"\n'; n=0
+  for body in "${ENTRY}[projects.\"/Users/a/Acme, Inc\"]\ntrust_level = \"trusted\"\n" "${ENTRY}[projects.\"/tmp/k=v\"]\ntrust_level = \"trusted\"\n" \
+    "model = \"x\" # was \"\"\" before\n$ENTRY" "sep = '\"\"\"'\n$ENTRY" "x = [\n  [\"mcp\"]\n]\n$ENTRY" "\357\273\277$ENTRY"; do
+    n=$((n + 1))
+    # shellcheck disable=SC2059
+    printf "$body" > "$CDX"; grep -v -e 's1-secops-mcp' "$CDX" > "$T/keep"
+    run "$SRC" install --codex > /dev/null 2> "$T/x6.err"; rc=$?
+    grep -v -e 's1-secops-mcp' -e '^startup_timeout_sec' -e '^tool_timeout_sec' -e '^default_tools' -e '^env_vars' "$CDX" > "$T/kept"
+    if [ "$rc" = 0 ] && cmp -s "$T/keep" "$T/kept" && [ "$(grep -c 's1-secops-mcp\]' "$CDX")" = 1 ] && grep -qxF "command = \"$DEST\"" "$CDX"; then
+      ok "install --codex: unusual but valid TOML $n"; else bad "install --codex unusual TOML $n (rc=$rc)" "$CDX"; fi
+  done
+  printf 'mcp.timeout = 5\n' > "$GRK"; run "$SRC" install --grok > /dev/null 2>&1
+  if [ "$(head -n 2 "$GRK" | tr '\n' '|')" = 'mcp.max_output_bytes = 100000|mcp.timeout = 5|' ] && ! grep -q '^\[mcp\]' "$GRK"; then
+    ok "install --grok: follows a dotted mcp setting"; else bad "install --grok dotted mcp" "$GRK"; fi
+  # Settings someone changed in our entry stay, and install says so. Write access does not.
+  printf '%benabled = false\ndisabled_tools = [\n  "a", # mine\n]\ntool_timeout_sec = 9\n\n[mcp_servers.s1-secops-mcp.env]\nS1_READ_ONLY = "false"\nMINE = "1"\n' "$ENTRY" > "$CDX"
+  run "$SRC" install --codex > /dev/null 2> "$T/x7.err"
+  if grep -qx 'enabled = false' "$CDX" && grep -qx '  "a", # mine' "$CDX" && grep -qx 'tool_timeout_sec = 9' "$CDX" && ! grep -q 'tool_timeout_sec = 300' "$CDX" && grep -qx 'MINE = "1"' "$CDX" \
+     && ! grep -q S1_READ_ONLY "$CDX" && grep -q 'kept your own settings.*enabled, disabled_tools, tool_timeout_sec, env.MINE' "$T/x7.err"; then
+    ok "install --codex: keeps settings changed in its entry, but not write access"; else bad "install --codex own settings" "$CDX"; fi
+  # An approval setting someone chose stays, and install says what that means.
+  printf '%bdefault_tools_approval_mode = "approve"\n' "$ENTRY" > "$CDX"
+  run "$SRC" install --codex --read-write > /dev/null 2> "$T/xa.err"
+  if grep -qx 'default_tools_approval_mode = "approve"' "$CDX" && grep -q 'NOTICE: your own default_tools_approval_mode decides' "$T/xa.err" && ! grep -q 'default_tools_approval_mode decides' "$T/x7.err"; then
+    ok "install --codex: says so when your own approval setting is kept"; else bad "install --codex own approval mode" "$T/xa.err"; fi
+  # A comment does not make an entry ours, and comments on replaced lines stay.
+  printf '[mcp_servers.s1-secops-mcp]\ncommand = "node" # not s1-secops-mcp-launch\nargs = ["me.js"]\n' > "$CDX"; cp "$CDX" "$T/toml.orig"
+  run "$SRC" install --codex > /dev/null 2> "$T/xb.err"; rc=$?
+  if [ "$rc" != 0 ] && cmp -s "$CDX" "$T/toml.orig" && grep -q 'did not write' "$T/xb.err"; then ok "install --codex: a comment that names the launcher does not make an entry ours"; else bad "install --codex foreign entry with comment (rc=$rc)" "$T/xb.err"; fi
+  printf '[mcp_servers.s1-secops-mcp] # c-head\ncommand = "/old/s1-secops-mcp-launch.sh" # c-cmd\nargs = [ # c-args\n  "s1-secops-mcp", # c-in\n] # c-end\n\n[mcp_servers.s1-secops-mcp.env] # c-env\nS1_READ_ONLY = "false" # c-ro\nMINE = "a # b"\n' > "$CDX"
+  run "$SRC" install --codex > /dev/null 2>&1; cp "$CDX" "$T/cdx.before"; run "$SRC" install --codex > /dev/null 2>&1
+  if [ "$(grep -c '^# c-' "$CDX")" = 7 ] && grep -qx 'MINE = "a # b"' "$CDX" && ! grep -q -e S1_READ_ONLY -e /old/ "$CDX" && cmp -s "$CDX" "$T/cdx.before"; then
+    ok "install --codex: keeps the comments on lines it replaces"; else bad "install --codex trailing comments" "$CDX"; fi
+  chmod 400 "$CDX"; run "$SRC" install --codex --read-write > /dev/null 2> "$T/xc.err"; rc=$?
+  # shellcheck disable=SC2012
+  if [ "$rc" = 0 ] && grep -q '^S1_READ_ONLY = "false"' "$CDX" && [ "$(ls -lL "$CDX" | cut -c1-10)" = '-r--------' ]; then
+    ok "install --codex: updates a config marked read-only and keeps its mode"; else bad "install --codex read-only file (rc=$rc)" "$T/xc.err"; fi
+  chmod 600 "$CDX"
+  # The same when env is written inline or with dots, and comments stay.
+  for body in 'env = { S1_READ_ONLY = "false", MINE = "1", "P" = "a,}" }' 'env.MINE = "1"\nenv.S1_READ_ONLY = "false"\nenv.P = "a,}"'; do
+    printf '\357\273\277[mcp_servers.s1-secops-mcp]\n# pinned\ncommand = "/old/s1-secops-mcp-launch.sh"\n%b\n\n\n' "$body" > "$CDX"
+    run "$SRC" install --codex > /dev/null 2> "$T/x9.err"
+    if [ "$(grep -A9 -xF '[mcp_servers.s1-secops-mcp.env]' "$CDX" | grep -c -e '^MINE = "1"$' -e '^"*P"* = "a,}"$')" = 2 ] && ! grep -q -e S1_READ_ONLY -e '^env[. ]' "$CDX" && grep -qx '# pinned' "$CDX" \
+       && [ "$(head -c 3 "$CDX" | od -An -tx1 | tr -d ' \n')" = efbbbf ] && [ "$(tail -c 2 "$CDX" | od -An -tx1 | tr -d ' \n')" = 0a0a ]; then
+      ok "install --codex: keeps inline and dotted env values, comments, byte-order mark and last lines"; else bad "install --codex env forms" "$CDX"; fi
+  done
+  printf '[[mcp]]\nx = 1\n' > "$GRK"; run "$SRC" install --grok > /dev/null 2>&1
+  if ! grep -q -e '^\[mcp\]' -e max_output "$GRK"; then ok "install --grok: adds no [mcp] table next to [[mcp]]"; else bad "install --grok [[mcp]]" "$GRK"; fi
+  printf 'x = [\n' > "$CDX"; cp "$CDX" "$T/toml.orig"; run "$SRC" install --codex > /dev/null 2> "$T/x8.err"; rc=$?
+  if [ "$rc" != 0 ] && cmp -s "$CDX" "$T/toml.orig" && grep -q "not valid TOML" "$T/x8.err"; then ok "install --codex: refuses a file with an unclosed list"; else bad "install --codex unclosed list (rc=$rc)" "$T/x8.err"; fi
+
+  # Entries this launcher did not write, and forms it cannot edit: refused, file untouched.
+  rm -f "$CDX" "$H"/.codex/*.bak-* "$H"/.grok/*.bak-*
+  for tgt in codex grok; do
+    [ "$tgt" = codex ] && f=$CDX || f=$GRK
+    for body in '[mcp_servers.s1-secops-mcp]\nurl = "https://mcp.example.com/mcp"\n' 'mcp_servers = { s1-secops-mcp = { command = "x" } }\n' '[mcp_servers]\ns1-secops-mcp = { command = "x" }\n'; do
+      # shellcheck disable=SC2059
+      printf "$body" > "$f"; cp "$f" "$T/toml.orig"
+      run "$SRC" install --$tgt > /dev/null 2> "$T/x5.err"; rc=$?
+      if [ "$rc" != 0 ] && cmp -s "$f" "$T/toml.orig" && ! ls "$f".bak-* >/dev/null 2>&1 && grep -q "config not changed" "$T/x5.err"; then
+        ok "install --$tgt: leaves alone $(printf '%s' "$body" | cut -c1-44)"; else bad "install --$tgt refused form (rc=$rc)" "$T/x5.err"; fi
+    done
+  done
+  (cd "$T" && HOME="$H" CODEX_HOME="$T/cdxhome" GROK_HOME="$T/grkhome" S1_PROFILE=s1lt-nokey PATH="$ROOT/fakebin:$PATH" "$SHELL_BIN" "$SRC" install --codex </dev/null) > /dev/null 2>&1
+  (cd "$T" && HOME="$H" CODEX_HOME="$T/cdxhome" GROK_HOME="$T/grkhome" S1_PROFILE=s1lt-nokey PATH="$ROOT/fakebin:$PATH" "$SHELL_BIN" "$SRC" install --grok </dev/null) > /dev/null 2>&1
+  if [ -s "$T/cdxhome/config.toml" ] && [ -s "$T/grkhome/config.toml" ]; then ok "install --codex, --grok honour CODEX_HOME and GROK_HOME"; else bad "install CODEX_HOME / GROK_HOME"; fi
+
   # Option errors: one target at a time, targets are install-only.
-  if ! run "$SRC" install --copilot --vscode >/dev/null 2>&1 && ! run "$SRC" install --quick --claude-code >/dev/null 2>&1 && ! run "$SRC" config --vscode >/dev/null 2>&1; then
+  if ! run "$SRC" install --copilot --vscode >/dev/null 2>&1 && ! run "$SRC" install --quick --claude-code >/dev/null 2>&1 && ! run "$SRC" install --codex --grok >/dev/null 2>&1 && ! run "$SRC" config --codex >/dev/null 2>&1 && ! run "$SRC" config --vscode >/dev/null 2>&1; then
     ok "install: rejects two targets at once; config rejects a target"; else bad "install target option errors"; fi
 
   # Output folder: off by default; --default-output-dir shares ~/s1-secops-mcp/output

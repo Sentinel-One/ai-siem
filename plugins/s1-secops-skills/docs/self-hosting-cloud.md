@@ -62,9 +62,9 @@ For a team, use Entra ID or Okta: each person signs in, access follows their gro
 
 | Choice | Kit option | Clients |
 |---|---|---|
-| Access key | `--auth bearer` (the default in every kit). `up` makes the key; `key` prints it; rotate it with the kit's rotation steps | Copilot Studio with API key, header `x-api-key`; VS Code and the Copilot CLI with `Authorization: Bearer` |
+| Access key | `--auth bearer` (the default in every kit). `up` makes the key; `key` prints it; rotate it with the kit's rotation steps | Copilot Studio with API key, header `x-api-key`; VS Code, the Copilot CLI, Codex, Grok Build and [Grok on the web](grok.md#grok-on-the-web) with `Authorization: Bearer` |
 | Entra ID | `--auth entra` with `--entra-tenant-id`, `--entra-audience`, and `--entra-client-ids` or `--entra-roles` (`--entra-scopes` defaults to `mcp.access`) | Copilot Studio with OAuth 2.0 (Manual); each user signs in |
-| Okta | `--auth okta` with `--okta-issuer`, `--okta-audience`, and `--okta-client-ids` or `--okta-read-groups` (`--okta-scopes` defaults to `mcp.access`) | Clients that sign in with OAuth 2.0, such as the [Gemini web app](gemini.md); each user signs in |
+| Okta | `--auth okta` with `--okta-issuer`, `--okta-audience`, and `--okta-client-ids` or `--okta-read-groups` (`--okta-scopes` defaults to `mcp.access`) | Clients that sign in with OAuth 2.0, such as [Gemini](gemini.md) and [ChatGPT](chatgpt.md#chatgpt-on-the-web) on the web, [Codex](chatgpt.md#use-a-team-server-instead) and [Grok Build](grok.md#use-a-team-server-instead); each user signs in |
 
 With Entra ID and Okta you can give one group read-only access and another read-write: add `--entra-write-roles` or `--okta-write-groups`. Steps: [identity-providers.md](identity-providers.md).
 
@@ -134,11 +134,13 @@ The `up` output gives the server URL; `key` gives the access key.
 
 - **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with that URL. On AWS, Copilot Studio calls from Microsoft's cloud, so it needs `--scheme internet-facing` and an `--allowed-cidr` that admits it.
 - **Gemini web app:** follow [gemini.md](gemini.md) with that URL. Use `--auth okta`.
+- **ChatGPT and Grok on the web:** follow [chatgpt.md](chatgpt.md#chatgpt-on-the-web) or [grok.md](grok.md#grok-on-the-web) with that URL. ChatGPT needs `--auth okta`, and Grok needs `--auth bearer`. Both call from the internet, so on AWS they need `--scheme internet-facing` and an `--allowed-cidr` that admits them.
+- **Codex and Grok Build:** follow [chatgpt.md](chatgpt.md#use-a-team-server-instead) or [grok.md](grok.md#use-a-team-server-instead), with Okta sign-in or the access key.
 - **VS Code and Copilot CLI:** add the URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows.
 
 ## Upgrade
 
-From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent or the Gemini skills: see [upgrading.md](upgrading.md#remote-edition).
+From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent, or the skills in Gemini or ChatGPT: see [upgrading.md](upgrading.md#remote-edition).
 
 ## Tear down
 

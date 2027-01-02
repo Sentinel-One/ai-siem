@@ -32,8 +32,11 @@
 #              --vscode      (VS Code agent mode: mcp.json in the VS Code user folder)
 #              --quick       (AWS Quick desktop app: writes ~/s1-secops-mcp/aws-quick/mcp.json
 #                             to import as a local connector)
-#              The Copilot, VS Code and Quick targets never replace an
-#              s1-secops-mcp entry that does not run this launcher.
+#              --codex       (OpenAI Codex CLI, desktop app and IDE extension:
+#                             ${CODEX_HOME:-~/.codex}/config.toml)
+#              --grok        (xAI Grok Build: ${GROK_HOME:-~/.grok}/config.toml)
+#              Only the Claude targets replace an s1-secops-mcp entry that
+#              does not run this launcher; every other target leaves it alone.
 #
 # Credentials live in the macOS keychain, the Linux Secret Service, or, under
 # WSL without a Secret Service, Windows Credential Manager via powershell.exe.
@@ -105,9 +108,9 @@ case "$CMD" in
       if [ "$1" = --read-write ]; then READ_WRITE=1; shift; continue; fi
       if [ "$1" = --default-output-dir ]; then DEFAULT_OUT=1; shift; continue; fi
       case "$1" in
-        --claude-code|--copilot|--vscode|--quick)
+        --claude-code|--copilot|--vscode|--quick|--codex|--grok)
           [ "$CMD" = install ] || die "$1 is for install only"
-          [ -z "$TARGET" ] || [ "$TARGET" = "${1#--}" ] || die "choose one install target: --claude-code, --copilot, --vscode or --quick"
+          [ -z "$TARGET" ] || [ "$TARGET" = "${1#--}" ] || die "choose one install target: --claude-code, --copilot, --vscode, --quick, --codex or --grok"
           TARGET=${1#--}; shift; continue ;;
       esac
       [ $# -ge 2 ] || die "$1 needs a value"
@@ -338,7 +341,7 @@ tcc_blocked() {
 }
 # The client entry for launcher $1. No secrets: paths and names only.
 # $2 is the top-level key (mcpServers, or servers for VS Code), $3 an optional
-# "type" value, and $4 non-empty adds "tools": ["*"] (GitHub Copilot CLI).
+# "type" value, and $4 non-empty adds "tools": ["*"] and a timeout (GitHub Copilot CLI).
 # One server from 1.6.0; the Claude Desktop merge below removes older purple-mcp,
 # virustotal and shodan entries that ran this launcher.
 mcp_json() {
@@ -353,7 +356,8 @@ mcp_json() {
   [ -z "$_ty" ] || printf '      "type": "%s",\n' "$_ty"
   printf '      "command": %s,\n      "args": ["--image", %s%s, "s1-secops-mcp"]' "$_l" "$_i" "$_p"
   [ -z "$_e" ] || printf ',\n      "env": {%s}' "$_e"
-  [ -z "$_to" ] || printf ',\n      "tools": ["*"]'
+  # Copilot CLI ends a tool call after 180 s, before the server's own 300 s limit and its advice.
+  [ -z "$_to" ] || printf ',\n      "tools": ["*"],\n      "timeout": 330000'
   printf '\n    }\n  }\n}\n'
 }
 # Merge: keep every other server and setting and replace our entry. Arguments:
@@ -412,6 +416,192 @@ for k in list(s):
 s.update(add)
 cfg[key] = s
 print(json.dumps(cfg, indent=2))'
+
+# The entry for launcher $1 as TOML (Codex and Grok Build). $2 is codex or grok.
+mcp_toml() {
+  _a="\"--image\", $(json_str "$IMAGE")"; _e=""
+  _nl='
+'
+  [ "$PROFILE" = default ] || _a="$_a, \"--profile\", $(json_str "$PROFILE")"
+  [ -z "$OUTPUT_DIR" ] || _e="S1_OUTPUT_DIR = $(json_str "$OUTPUT_DIR")$_nl"
+  [ -z "$CLAUDE_MD" ] || _e="${_e}S1_CLAUDE_MD_PATH = $(json_str "$CLAUDE_MD")$_nl"
+  [ -z "$READ_WRITE" ] || _e="${_e}S1_READ_ONLY = \"false\"$_nl"
+  printf '[mcp_servers.s1-secops-mcp]\ncommand = %s\nargs = [%s, "s1-secops-mcp"]\n' "$(json_str "$1")" "$_a"
+  # A cold Docker start plus a credential read can take longer than Codex allows (10 s).
+  printf 'startup_timeout_sec = 60\n'
+  if [ "$2" = codex ]; then
+  # Codex ends a tool call after 60 s by default, which cuts off long queries.
+  printf 'tool_timeout_sec = 300\ndefault_tools_approval_mode = "writes"\n'
+  # Codex starts servers with a short list of variables. These reach the Linux
+  # keyring, a Docker host other than the default one, and Windows from WSL.
+  printf 'env_vars = ["DOCKER_HOST", "DOCKER_CONTEXT"'
+  [ "$OS" != Linux ] || printf ', "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "WSL_INTEROP", "WSL_DISTRO_NAME"'
+  printf ']\n'
+  fi
+  [ -z "$_e" ] || printf '[mcp_servers.s1-secops-mcp.env]\n%s' "$_e"
+}
+# Merge the TOML block NEW into a config read from stdin. The text is read one
+# statement at a time (strings, arrays and quoted names are followed), and every
+# line that is not ours is written back unchanged. In our own entry, command,
+# args and the three env values this launcher sets are replaced; anything else
+# set there stays, and so do tables the client adds under it, such as remembered
+# approvals. Exit 3: an entry with our name that does not run this launcher.
+# Exit 4: our name is written in a form this cannot edit. With GROK=1,
+# [mcp] max_output_bytes is added when it is not set.
+# shellcheck disable=SC2016
+MERGE_AWK='
+function ws(s, i) { while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++; return i }
+# Dotted key at position i, as its parts joined by SUBSEP. KE is where it ends, K2
+# where its second part starts.
+function key(s, i,   p, c, q, seg, n) {
+  p = ""; n = 0; K2 = 0
+  while (1) {
+    i = ws(s, i); c = substr(s, i, 1); seg = ""
+    if (c == "\"" || c == "\047") {
+      q = c; i++
+      while (i <= length(s) && (c = substr(s, i, 1)) != q) { if (q == "\"" && c == "\\") { i++; c = substr(s, i, 1) } seg = seg c; i++ }
+      i++
+    } else while (substr(s, i, 1) ~ /[A-Za-z0-9_-]/) { seg = seg substr(s, i, 1); i++ }
+    p = (n++ ? p SUBSEP : "") seg; i = ws(s, i)
+    if (substr(s, i, 1) != ".") break
+    i++; if (!K2) K2 = ws(s, i)
+  }
+  KE = i; return p
+}
+# Follow a value from position i: ml is the open multi-line quote, depth the open
+# brackets, and CMT where a comment starts (0: none).
+function scan(s, i,   c, n, q) {
+  n = length(s); CMT = 0
+  while (i <= n) {
+    c = substr(s, i, 1)
+    if (ml != "") {
+      if (substr(s, i, 3) == ml) { i += 3; q = substr(ml, 1, 1); ml = ""; while (substr(s, i, 1) == q) i++ }
+      else i += (c == "\\" && ml == DQ3) ? 2 : 1
+    } else if (c == "#") { CMT = i; return }
+    else if (c == "\"" || c == "\047") {
+      if (substr(s, i, 3) == c c c) { ml = c c c; i += 3; continue }
+      i++
+      while (i <= n && substr(s, i, 1) != c) i += (c == "\"" && substr(s, i, 1) == "\\") ? 2 : 1
+      i++
+    } else { if (c == "[" || c == "{") depth++; else if (c == "]" || c == "}") depth--; i++ }
+  }
+}
+function first(p,   a) { split(p, a, SUBSEP); return a[1] }
+function under(p, root) { return p == root || index(p, root SUBSEP) == 1 }
+function flush_held(   i) { for (i = 1; i <= nh; i++) out[++no] = held[i]; nh = 0 }
+function put(l) { if (to == 1) km[++nkm] = l; else if (to == 2) ke[++nke] = l; else out[++no] = l }
+function managed(k) { return k == "S1_READ_ONLY" || k == "S1_OUTPUT_DIR" || k == "S1_CLAUDE_MD_PATH" }
+function noted(k) { note = note (note == "" ? "" : ", ") k; if (k == "default_tools_approval_mode") ownmode = 1 }
+# The values of an inline env = { ... } at position i, as lines of the env table.
+function inline_env(s, i,   b, c, d, k) {
+  i = ws(s, i + 1)
+  if (substr(s, i, 1) != "{") { bad = 1; return }
+  i++
+  while (1) {
+    i = ws(s, i); c = substr(s, i, 1)
+    if (c == "") { bad = 1; return }
+    if (c == ",") { i++; continue }
+    if (c == "}") break
+    b = i; k = first(key(s, i)); i = KE; d = 0
+    while ((c = substr(s, i, 1)) != "" && (d || (c != "," && c != "}"))) {
+      if (c == "\"" || c == "\047") { i++; while (i <= length(s) && substr(s, i, 1) != c) i += (c == "\"" && substr(s, i, 1) == "\\") ? 2 : 1 }
+      else if (c == "[" || c == "{") d++; else if (c == "]" || c == "}") d--
+      i++
+    }
+    if (!managed(k)) { c = substr(s, b, i - b); sub(/[ \t]+$/, "", c); ke[++nke] = c cr; nev++; noted("env." k) }
+  }
+  i = ws(s, i + 1); if (substr(s, i, 1) == "#") ke[++nke] = substr(s, i) cr
+}
+function ours_out(   i) {
+  for (i = 1; i <= nbm; i++) if (i == 1 || !(bmk[i] in kept)) print bm[i] cr
+  for (i = 1; i <= nkm; i++) print km[i]
+  if (nbe || nev) { print cr; print "[mcp_servers.s1-secops-mcp.env]" cr }
+  for (i = 1; i <= nbe; i++) print be[i] cr
+  for (i = 1; i <= nke; i++) print ke[i]
+}
+BEGIN {
+  DQ3 = "\"\"\""; MS = "mcp_servers"; OUR = MS SUBSEP "s1-secops-mcp"; top = 1; depth = 0; ml = ""
+  while ((getline l < NEW) > 0) {
+    if (l ~ /^\[.*\.env\]$/) inenv = 1
+    else if (inenv) be[++nbe] = l
+    else { bm[++nbm] = l; bmk[nbm] = (l ~ /^\[/) ? "" : key(l, 1); isnew[l] = 1 }
+  }
+}
+{
+  raw = $0
+  if (NR == 1) { if (substr(raw, 1, 3) == "\357\273\277") { bom = "\357\273\277"; raw = substr(raw, 4) } if (raw ~ /\r$/) cr = "\r" }
+  line = raw; sub(/\r$/, "", line)
+  if (ml == "" && depth <= 0) {
+    depth = 0; i = ws(line, 1); c = substr(line, i, 1)
+    if (c == "" || c == "#") { if (skip) held[++nh] = raw; else out[++no] = raw; next }
+    if (c == "[") {
+      aot = (substr(line, i + 1, 1) == "["); p = key(line, i + 1 + aot)
+      if (skip == 1 && p == OUR SUBSEP "env") { for (i = 1; i <= nh; i++) if (held[i] ~ /#/) km[++nkm] = held[i]; nh = 0 }
+      flush_held(); top = 0; skip = 0; tbl = p
+      if (p == OUR && aot) bad = 1
+      i = ws(line, KE + 1); c = (substr(line, i, 1) == "#") ? substr(line, i) cr : ""
+      if (p == OUR) { skip = 1; main = 1; at = ++no; if (c != "") km[++nkm] = c; next }
+      if (p == OUR SUBSEP "env") { skip = 2; if (c != "") ke[++nke] = c; next }
+      if (p == "mcp" && aot) capped = 1
+      out[++no] = raw; if (p == "mcp" && !aot) ins[no + 1] = "max_output_bytes"
+      next
+    }
+    p = key(line, i); full = top ? p : tbl SUBSEP p; drop = 0; k = first(p); to = skip; end = KE
+    runs = (skip == 1 && (k == "command" || k == "args")); inl = (skip == 1 && p == "env")
+    if (skip == 1) {
+      drop = (k == "command" || k == "args" || p == "env")
+      if (p == "env") inline_env(line, end)
+      else if (k == "env") {
+        # env.NAME = value becomes a line of the env table.
+        raw = substr(raw, K2); k = first(substr(p, 5)); to = 2; drop = managed(k)
+        if (!drop) { nev++; noted("env." k) }
+      } else if (!drop) { kept[k] = 1; if (!(line in isnew)) noted(k) }
+    } else if (skip == 2) {
+      drop = managed(k); if (!drop) { nev++; noted("env." k) }
+    } else {
+      if (full == MS || (under(full, OUR) && !under(tbl, OUR))) bad = 1
+      if (full == "mcp" || full == "mcp" SUBSEP "max_output_bytes") capped = 1
+      if (top && k == "mcp" && !dotted) { dotted = no + 1; ins[dotted] = "mcp.max_output_bytes" }
+    }
+    # Comments stay, also above a line that is replaced.
+    if (skip) { for (i = 1; i <= nh; i++) if (!drop || held[i] ~ /#/) put(held[i]); nh = 0 }
+    scan(line, end)
+  } else scan(line, 1)
+  # Only the command and its arguments say whose entry this is, not a comment.
+  if (runs && index(CMT ? substr(line, 1, CMT - 1) : line, "s1-secops-mcp-launch")) ours = 1
+  if (!skip || !drop) put(raw)
+  else if (CMT && !inl) put(substr(line, CMT) cr)
+}
+END {
+  if (bad) exit 4
+  if (main && !ours) exit 3
+  if (ml != "" || depth > 0) exit 5
+  flush_held()
+  if (!at) { if (no && out[no] !~ /^[ \t\r]*$/) out[++no] = cr; at = ++no }
+  printf "%s", bom; done = 0
+  for (i = 1; i <= no + 1; i++) {
+    if (GROK && !capped && !done && (i in ins)) { print ins[i] " = 100000" cr; done = 1 }
+    if (i == at) ours_out(); else if (i <= no) print out[i]
+  }
+  if (GROK && !capped && !done) { print cr; print "[mcp]" cr; print "max_output_bytes = 100000" cr }
+  if (note != "") print "s1-secops-mcp-launch: kept your own settings in the s1-secops-mcp entry: " note > "/dev/stderr"
+  if (ownmode) print "NOTICE: your own default_tools_approval_mode decides when Codex asks before a tool changes something. Set it to \"writes\" to be asked before every change." > "/dev/stderr"
+}'
+# toml_merge CONFIG NEW CLIENT > merged
+toml_merge() {
+  _g=0; [ "$3" != grok ] || _g=1
+  _rc=0
+  # LC_ALL=C: byte by byte in every awk, whatever the user's locale.
+  if [ -f "$1" ]; then cat "$1"; fi | LC_ALL=C awk -v NEW="$2" -v GROK="$_g" "$MERGE_AWK" || _rc=$?
+  case "$_rc" in
+    0) return 0 ;;
+    3) echo "s1-secops-mcp-launch: $1 already has an entry named s1-secops-mcp that this launcher did not write. Rename or remove it, then run install again." >&2 ;;
+    4) echo "s1-secops-mcp-launch: $1 sets s1-secops-mcp (or mcp_servers) in a form this launcher cannot edit. Write it as a [mcp_servers.s1-secops-mcp] table or remove it, then run install again." >&2 ;;
+    5) echo "s1-secops-mcp-launch: $1 is not valid TOML: a string or a list in it is not closed. Correct it, then run install again." >&2 ;;
+    *) echo "s1-secops-mcp-launch: awk failed on $1 ($_rc)" >&2 ;;
+  esac
+  return 1
+}
 
 case "$CMD" in
   install|config)
@@ -553,28 +743,56 @@ open(tmp,"w",encoding="utf-8").write(json.dumps(cfg,indent=2)+"\n"); os.replace(
         # A file of our own for the AWS Quick desktop app's Import dialog.
         LABEL="AWS Quick import file"; STRICT=1
         [ -n "$CONFIG_PATH" ] || CONFIG_PATH="$HOME/s1-secops-mcp/aws-quick/mcp.json" ;;
+      codex)
+        # The Codex CLI, desktop app and IDE extension share this file.
+        LABEL="Codex config"
+        [ -n "$CONFIG_PATH" ] || CONFIG_PATH="${CODEX_HOME:-$HOME/.codex}/config.toml" ;;
+      grok)
+        LABEL="Grok Build config"
+        [ -n "$CONFIG_PATH" ] || CONFIG_PATH="${GROK_HOME:-$HOME/.grok}/config.toml" ;;
     esac
     TMPD=$(mktemp -d "${TMPDIR:-/tmp}/s1mcp.XXXXXX")
     trap 'rm -rf "$TMPD"' EXIT
-    mcp_json "$DEST" "$KEY" "$ETYPE" "$ETOOLS" > "$TMPD/new.json"
     MERGED=""
-    if [ "$OS" = Darwin ] && [ -x /usr/bin/osascript ]; then
+    case "$TARGET" in
+      codex|grok) mcp_toml "$DEST" "$TARGET" > "$TMPD/new.toml" ;;
+      *) mcp_json "$DEST" "$KEY" "$ETYPE" "$ETOOLS" > "$TMPD/new.json" ;;
+    esac
+    if [ -f "$TMPD/new.toml" ]; then
+      # The dot keeps blank lines at the end of the file, which $( ) removes.
+      MERGED=$(toml_merge "$CONFIG_PATH" "$TMPD/new.toml" "$TARGET" && echo .) || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
+      MERGED=${MERGED%??}
+    elif [ "$OS" = Darwin ] && [ -x /usr/bin/osascript ]; then
       printf '%s\n' "$MERGE_JS" > "$TMPD/merge.js"
       MERGED=$(/usr/bin/osascript -l JavaScript "$TMPD/merge.js" "$CONFIG_PATH" "$TMPD/new.json" "$KEY" "$STRICT") || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
     elif command -v python3 >/dev/null 2>&1; then
       MERGED=$(python3 -I -c "$MERGE_PY" "$CONFIG_PATH" "$TMPD/new.json" "$KEY" "$STRICT") || die "config not changed: $CONFIG_PATH could not be merged (see the error above)"
     fi
+    BAK=""
     if [ -n "$MERGED" ]; then
       mkdir -p "$(dirname "$CONFIG_PATH")"
       if [ -f "$CONFIG_PATH" ]; then
         BAK="$CONFIG_PATH.bak-$(date +%Y%m%d-%H%M%S)"
+        while [ -e "$BAK" ]; do BAK="$BAK.1"; done
         cp -p "$CONFIG_PATH" "$BAK"
         echo "Backup of your previous config: $BAK" >&2
       fi
-      printf '%s\n' "$MERGED" > "$CONFIG_PATH.tmp.$$" && mv -f "$CONFIG_PATH.tmp.$$" "$CONFIG_PATH"
+      # Replace the file in one step, so that a full disk or Ctrl+C cannot leave half
+      # of it. The copy keeps the file mode (these files can hold keys for other
+      # servers), and a symbolic link stays a link: the file it points to changes.
+      _real=$CONFIG_PATH; _n=0
+      while [ -L "$_real" ] && [ "$_n" -lt 20 ]; do
+        _l=$(readlink "$_real"); _n=$((_n + 1))
+        case "$_l" in /*) _real=$_l ;; *) _real=$(dirname "$_real")/$_l ;; esac
+      done
+      _tmp="$_real.tmp.$$"; _ro=""
+      # A file marked read-only is replaced too, and stays read-only.
+      if [ -f "$_real" ]; then [ -w "$_real" ] || _ro=1; cp -p "$_real" "$_tmp" && chmod u+w "$_tmp"; else (umask 077; : > "$_tmp"); fi &&
+        printf '%s\n' "$MERGED" > "$_tmp" && { [ -z "$_ro" ] || chmod u-w "$_tmp"; } && mv -f "$_tmp" "$_real" || { rm -f "$_tmp"; false; } || die "could not write $CONFIG_PATH${BAK:+ (your previous config is in $BAK)}"
       echo "$LABEL updated: $CONFIG_PATH" >&2
       if [ -n "$READ_WRITE" ]; then
         echo "NOTICE: s1-secops-mcp is configured with write enabled (S1_READ_ONLY=false). Its tools can change your SentinelOne tenant; every change runs as the user that owns the API token and is written to the server audit log. Use a least-privilege service user. See docs/read-only.md." >&2
+        [ "$TARGET" != grok ] || echo "NOTICE: a Grok Build session starts in auto-review mode, which can run a change without asking you. To be asked each time, set permission_mode = \"ask\" under [ui] in $CONFIG_PATH. See docs/grok.md, Write access." >&2
       else
         echo "s1-secops-mcp is configured read-only (the default): tools that change the tenant are refused. To allow them, run install again with --read-write." >&2
       fi
@@ -592,6 +810,8 @@ open(tmp,"w",encoding="utf-8").write(json.dumps(cfg,indent=2)+"\n"); os.replace(
       copilot) CLIENT="GitHub Copilot CLI" ;;
       vscode) CLIENT="VS Code" ;;
       quick) CLIENT="the AWS Quick desktop app" ;;
+      codex) CLIENT="Codex" ;;
+      grok) CLIENT="Grok Build" ;;
       *) CLIENT="Claude Desktop" ;;
     esac
 
@@ -641,6 +861,8 @@ open(tmp,"w",encoding="utf-8").write(json.dumps(cfg,indent=2)+"\n"); os.replace(
         echo "Done. In the AWS Quick desktop app: Customize > Connectors > Create > Local connector > Import, and enter this path:" >&2
         echo "  $CONFIG_PATH" >&2
         echo "If the first start times out, edit the connector and raise Timeout (seconds) to 120. Nothing needs starting in Docker Desktop." >&2 ;;
+      codex) echo "Done. Start a new Codex session, or quit and open the Codex app or your editor again; /mcp lists s1-secops-mcp. Codex asks before a tool changes anything, unless your own settings in the entry say otherwise. Nothing needs starting in Docker Desktop." >&2 ;;
+      grok) echo "Done. Start a new Grok Build session; grok mcp list shows s1-secops-mcp. Nothing needs starting in Docker Desktop." >&2 ;;
       *) echo "Done. Quit Claude Desktop completely and open it again: it starts s1-secops-mcp itself. Nothing needs starting in Docker Desktop." >&2 ;;
     esac
     exit 0 ;;

@@ -49,7 +49,7 @@ In the Okta admin console:
 3. **Security > API:** open the authorization server. Note its **Issuer** and **Audience**.
 4. **Scopes:** add `mcp.access`.
 5. **Claims:** add a claim named `groups`, with token type **Access Token** and **Always**, value type **Groups**, with a filter that matches only these groups, for example **Starts with** `SecOps MCP`. Keep the filter narrow: Okta refuses to issue a token when more than 100 groups match.
-6. **Access Policies:** without a policy that covers the app, Okta issues no token. If there is none, choose **Add Policy**, assign it to this app, and add a rule that allows the authorization code grant and the scopes `openid`, `mcp.access` and `offline_access`. The rule also sets how long an access token lasts.
+6. **Access Policies:** without a policy that covers the app, Okta issues no token. If there is none, choose **Add Policy**, assign it to this app, and add a rule that allows the authorization code grant and the scopes `openid`, `email`, `mcp.access` and `offline_access`. ChatGPT asks for `email`, and Okta refuses the sign-in when the rule leaves it out. The rule also sets how long an access token lasts.
 
 Then set:
 
@@ -87,6 +87,16 @@ The Gemini web app signs in with a client secret, so create a **Web Application*
 3. Enter the client ID and client secret from the app integration, save the connector and sign in.
 
 The skills and the rest of the setup are in [gemini.md](gemini.md).
+
+### ChatGPT on the web
+
+ChatGPT signs in from its own cloud, so the server needs an HTTPS address on the internet. Create a **Web Application** integration for it as in step 2. Assign both groups to it, include it in the access policy, and add its client id to `MCP_OKTA_ALLOWED_CLIENT_IDS`.
+
+Add ChatGPT's redirect address to the integration's sign-in redirect URIs. It starts with `https://chatgpt.com/`. If Okta refuses the address, copy the `redirect_uri` value from the address of the Okta error page (`%3A` is `:` and `%2F` is `/`), add it, and sign in again.
+
+The steps in ChatGPT are in [chatgpt.md](chatgpt.md#step-3-connect-the-server).
+
+Grok on the web has no field for a client ID, so it connects with an access key and not with Okta: see [grok.md](grok.md#grok-on-the-web). Grok Build, in a terminal, signs in with Okta.
 
 ### Claude and Claude Desktop
 
@@ -180,7 +190,8 @@ If chat reaches the server before you sign in, VS Code sends its own client id a
   "type": "http",
   "url": "https://<your server>/mcp",
   "oauthClientId": "<client id>",
-  "tools": ["*"]
+  "tools": ["*"],
+  "timeout": 330000
 }
 ```
 
@@ -239,6 +250,38 @@ Good to know:
 - Set `MCP_OKTA_READ_GROUPS` to limit who may call. With only `MCP_OKTA_WRITE_GROUPS` set, anyone who can get a token for an allowed app can read.
 - A member of the write group does not also need the read group.
 - A token with no user behind it (client credentials) carries no groups. It is refused when `MCP_OKTA_READ_GROUPS` is set, and cannot write when `MCP_OKTA_WRITE_GROUPS` is set.
+
+### Codex and Grok Build
+
+Both sign in without a client secret. Use the same **Native Application** integration as the clients above, or create one in the same way, and add each redirect address exactly:
+
+| Client | Redirect URI | Where the client id goes |
+|---|---|---|
+| Codex (CLI, desktop app, IDE extension) | `http://127.0.0.1:8799/callback/<id>` | `client_id` and `callback_port = 8799` in `config.toml` |
+| Grok Build | `http://127.0.0.1:8800/callback` | `clientId` and `callbackPort = 8800` in `config.toml` |
+
+**Codex.** Put this in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.s1-secops]
+url = "https://<your server>/mcp"
+
+[mcp_servers.s1-secops.oauth]
+client_id = "<client id>"
+callback_port = 8799
+```
+
+Codex makes `<id>` from the server's address, so it is the same for everyone who uses that address. To find it, run `codex mcp login s1-secops --no-browser` and copy the `redirect_uri` value from the address it prints. Register it once, then each user runs `codex mcp login s1-secops`.
+
+**Grok Build.** Put this in `~/.grok/config.toml`, then run `grok mcp login s1-secops`:
+
+```toml
+[mcp_servers.s1-secops]
+url = "https://<your server>/mcp"
+oauth = { clientId = "<client id>", callbackPort = 8800, scopes = ["mcp.access", "offline_access"] }
+```
+
+More settings, and sign-in over SSH: [chatgpt.md](chatgpt.md#sign-in-with-okta) and [grok.md](grok.md#sign-in-with-okta).
 
 ## Who the audit trail shows
 

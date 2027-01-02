@@ -7,6 +7,13 @@ the log sits on a machine that already has the agent.
 Every step below works over the API: create, list, update, pause, export and delete. Field lists and
 permissions for each endpoint: `references/tags/Log_Collection.md`.
 
+**Every answer about collecting a log covers three parts,** also when the user asks only for the rule:
+
+1. **The rule:** the scope, the agent type and the path.
+2. **The parser:** the name of one that exists, or the offer to write one (`sdl-log-parser`). Without a
+   parser the lines still arrive, as raw text under `dataSource.name = 'LogCollection'`.
+3. **The check:** a line written to the file, and the query in [Check that it works](#check-that-it-works).
+
 ## Before you start
 
 | Need | Detail |

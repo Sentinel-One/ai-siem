@@ -5,7 +5,7 @@ description: >-
   Use this skill whenever a user wants to create, design, build, generate, write, or export
   a SentinelOne Hyperautomation workflow in JSON format. Triggers: any mention of
   "Hyperautomation", "workflow", "automation", "SOAR", "playbook", "alert response",
-  "trigger", "scheduled workflow", "webhook workflow", or any request to automate a
+  "scheduled workflow", "webhook workflow", or any request to automate a
   SentinelOne-related security task, even phrased casually ("build me a thing that disables
   a user when an alert fires"). Also triggers when the user asks to import, export, test,
   validate, or submit a workflow to a SentinelOne console via API, and for autonomous /
@@ -13,7 +13,7 @@ description: >-
   and respond automatically", "auto-isolate on a critical alert", "auto-close false
   positives and escalate real threats", or letting an LLM decide isolate vs quarantine vs
   close per alert (the canonical investigate-decide-respond shape lives in
-  references/autonomous-soc-template.md). When in doubt, use it.
+  references/autonomous-soc-template.md). Not for automatic alert action rules (mgmt-console-api).
 ---
 # SentinelOne Hyperautomation Skill
 
@@ -31,7 +31,7 @@ description: >-
 This skill lets the agent design and generate valid SentinelOne Hyperautomation workflow
 JSON, explain the logic behind workflows, and optionally submit them to a live console via API.
 
-> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, do not go around the server with a script or your own HTTP calls: say that it is not connected, and point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
 ## First step: token scope
 
@@ -136,7 +136,8 @@ removed. This is the value of the `workflowJson` argument.
 }
 ```
 
-Pass the scope as the tool's `accountIds` or `siteIds` argument, not in the JSON.
+Pass the scope as the tool's `accountIds` or `siteIds` argument, not in the JSON. For a site
+workflow pass `siteIds` alone: with both, the workflow is created at the account.
 Form B returns `201` with the new workflow `id` and
 `version_id`, in state `draft`.
 
@@ -189,6 +190,8 @@ python3 scripts/find_action.py --integration jira create issue
 python3 scripts/find_action.py --id <public_action_id>     # also resolves an older id
 ```
 
+When you cannot run a script (no shell, or the command is denied), use the `ha_find_action` tool. It searches the same library.
+
 Each hit gives the `public_action_id`, `integration_id`, method, `url_path`, and the `url` and
 `payload` templates. `references/action-library-index.md` lists the integrations, and
 `references/integration-catalog.md` shows which actions workflows use most and documents the
@@ -217,7 +220,7 @@ If the workflow chains `Function.JQ` steps, builds a time window, or fails a run
 
 If the user wants to submit to a live console, read `references/api-integration.md`.
 
-**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read it in the server's initialize instructions, or in `mode.readOnly` of the `sentinelone://credentials-status` resource (a local server only; a remote server does not offer it).
 
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).

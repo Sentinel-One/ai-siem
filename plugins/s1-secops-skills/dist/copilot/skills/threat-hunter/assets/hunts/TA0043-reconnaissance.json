@@ -1348,6 +1348,96 @@
       ],
       "shape": {"kind": "distinct", "by": "src_ip", "distinctOf": "url", "min": 100, "perBucket": true},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bountyforge_web",
+      "title": "BountyForge user agent or hunt.py probe",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the BountyForge/ user agent of its helper tools, or the probes of its hunt.py: paths that end in the literal /api/v1/users/id or /api/v1/orders/id, and the query id=1' AND SLEEP(0)--. The probes carry a browser user agent.",
+      "severity": "medium",
+      "noise": "An authorised test or bug bounty work with BountyForge. In proxy logs the user agent shows one of your own hosts running it. An application with a real path ending in /users/id also matches.",
+      "families": ["proxy", "network", "cloud"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [
+            {"role": "user_agent", "op": "contains_any", "values": ["BountyForge/"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user_agent"]
+        },
+        {
+          "name": "probe",
+          "kinds": ["any"],
+          "where": [
+            {"op": "any", "of": [{"role": "url", "op": "equals_any", "values": ["/api/v1/users/id", "/api/v1/orders/id"]}, {"role": "url", "op": "contains_any", "values": ["id=1'%20AND%20SLEEP(0)--", "id=1' AND SLEEP(0)--"]}]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_openhack_web_probe",
+      "title": "OpenHack pentest harness mapping probe",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the exact user agent of the OpenHack pentest harness, Mozilla/5.0 (compatible; security-assessment), or a /ph4- path, the not-found calibration request it sends before it crawls.",
+      "severity": "medium",
+      "noise": "An authorised test with OpenHack, another scanner with the same generic user agent, or an application with real paths that start with ph4-. The harness adds 8 or 10 hexadecimal characters after ph4-.",
+      "families": ["proxy", "network", "cloud"],
+      "legs": [
+        {
+          "name": "user_agent",
+          "kinds": ["any"],
+          "where": [
+            {"role": "user_agent", "op": "equals_any", "values": ["Mozilla/5.0 (compatible; security-assessment)"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain"]
+        },
+        {
+          "name": "calibration_path",
+          "kinds": ["any"],
+          "where": [
+            {"role": "url", "op": "contains_any", "values": ["/ph4-"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_strix_web_user_agent",
+      "title": "Strix repository check in web or proxy logs",
+      "tactic": "TA0043",
+      "technique": "T1595.002",
+      "techniqueName": "Vulnerability Scanning",
+      "description": "Requests with the user agent git/strix, which Strix sends to a target URL to see whether it is a Git repository (/info/refs?service=git-upload-pack).",
+      "severity": "high",
+      "noise": "An authorised test with Strix. In proxy logs it shows one of your own hosts running it.",
+      "families": ["proxy", "network", "cloud"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["any"],
+          "where": [
+            {"role": "user_agent", "op": "contains_any", "values": ["git/strix"]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

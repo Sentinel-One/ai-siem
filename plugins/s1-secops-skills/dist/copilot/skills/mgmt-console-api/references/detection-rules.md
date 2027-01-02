@@ -65,6 +65,8 @@ A problem refuses the request with the field, the rule and the fix. The body is 
 
 See the **PowerQuery Scheduled Detections** subsection below for the full scheduled-rule body, requirements, and the feature-flag fallback path if the tenant has not enabled Scheduled Detections.
 
+<a id="rule-body-required-fields"></a>**The body every rule needs, whatever its type, on create and on update:** `data` with `name`, `queryType`, `severity`, `expirationMode` and `status`, and `filter` with the scope. A body without one of them returns HTTP 400. The query goes in the part for the type: `s1ql`, `scheduledParams`, `correlationParams` or `uebaParams`.
+
 `expirationMode` valid values: `"Permanent"` or `"Temporary"`. `"Never"` is not valid and returns 400.
 
 **Events (STAR) rule, confirmed CREATE body (live API):**
@@ -339,7 +341,7 @@ GET /web/api/v2.1/cloud-detection/rules?ids=<ruleId>&siteIds=<id>&isLegacy=false
 
 Note: a `name__contains` filter returns 0 scheduled rules, with no error, when `isLegacy=false` is omitted. Always pair name searches with `isLegacy=false`.
 
-**PUT requires `filter.siteIds`** in the body even though swagger marks `filter` as optional. Also requires all five data fields (name, queryType, severity, expirationMode, status). Other PUT requirements:
+**PUT needs the same parts as a create:** `filter` with `siteIds` (or `accountIds` for an account rule), and the five required `data` fields listed under [the body every rule needs](#rule-body-required-fields). Other PUT requirements:
 
 - `activeResponse` in the PUT body returns HTTP 400 "Unknown field": omit it (same as POST).
 - `treatAsThreat: null` in the PUT body returns HTTP 400 "Field may not be null": use `"UNDEFINED"` even though the GET response shows `null`. The API stores it as `null` but rejects `null` as input.

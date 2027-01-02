@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added - s1-secops-mcp 1.7.10 and s1-secops-skills plugin 1.4.19: sign-in and access by group, Google Gemini, alert indicators, and log collection with the agent
+### Added - s1-secops-mcp 1.7.10 and s1-secops-skills plugin 1.4.19: sign-in and access by group, ChatGPT, Grok and Google Gemini, alert indicators, and log collection with the agent
 
 - Brings s1-secops-skills from MCP 1.7.8 and plugin 1.4.17 to MCP 1.7.10 and plugin 1.4.19.
 - One image, `sentinelone/secops-mcps:1.7.10` for linux/amd64 and linux/arm64.
@@ -17,9 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `uam_get_alert` returns the indicators behind an alert, and says when the alert marks one of them as its trigger.
 - The skills set up log collection through the SentinelOne agent on Windows, Linux, macOS and containers: they create the rule, attach a parser and check that events arrive.
 - Automatic alert action rules can be created, changed and removed, with a daily limit on how many endpoints or file hashes a rule can act on.
-- Eight hunts for the AI agent activity that the SentinelOne agent records: see [threat-hunter.md](plugins/s1-secops-skills/docs/threat-hunter.md).
+- Hunts for the AI agent activity that the SentinelOne agent records, the Kubernetes API server audit log, the AI Hulud worm, the ARTEX SerDia updater attack and the BountyForge framework, and spot checks that look for one threat across every log source: see [threat-hunter.md](plugins/s1-secops-skills/docs/threat-hunter.md).
 - The First Seen rule guide and linter cover how tracked fields combine, what resets the baseline, and command lines in the filter.
 - A skills package and guides for Google Gemini: see [gemini.md](plugins/s1-secops-skills/docs/gemini.md) and [gemini-user-guide.md](plugins/s1-secops-skills/docs/gemini-user-guide.md).
+- ChatGPT, Codex and Grok: the installer sets up Codex and Grok Build with `--codex` and `--grok`, and a skills package covers ChatGPT on the web. Guides: [chatgpt.md](plugins/s1-secops-skills/docs/chatgpt.md), [chatgpt-user-guide.md](plugins/s1-secops-skills/docs/chatgpt-user-guide.md), [grok.md](plugins/s1-secops-skills/docs/grok.md) and [grok-user-guide.md](plugins/s1-secops-skills/docs/grok-user-guide.md).
 - Step-by-step sign-in guides with screenshots for Claude, Claude Code, VS Code, GitHub Copilot CLI, Copilot Studio, AWS Quick, Gemini and Gemini CLI, and [prompts that check an install](plugins/s1-secops-skills/docs/validation-prompts.md) in any client.
 - The shared service answers malformed requests with an error and keeps running. Upgrade any server that others can reach.
 - Hyperautomation workflows are laid out the way the console draws them, and the threat response template acts on external destination addresses.

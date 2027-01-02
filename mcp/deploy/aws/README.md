@@ -180,7 +180,8 @@ mcp/deploy/aws/deploy.sh key
         "type": "http",
         "url": "https://mcp.example.com/mcp",
         "headers": { "Authorization": "Bearer ${S1_SECOPS_MCP_KEY}" },
-        "tools": ["*"]
+        "tools": ["*"],
+        "timeout": 330000
       }
     }
   }

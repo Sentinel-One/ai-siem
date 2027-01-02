@@ -13,6 +13,10 @@ troubleshooting.
 | Microsoft Copilot Studio | [Copilot Studio](#microsoft-copilot-studio) | [Copilot Studio](copilot-studio.md), [user guide](copilot-user-guide.md) |
 | AWS Quick | [AWS Quick](#aws-quick) | [AWS Quick](aws-quick.md) |
 | Gemini web app | [Gemini web app](#gemini-web-app) | [Gemini web app](gemini.md), [user guide](gemini-user-guide.md) |
+| Codex (CLI, desktop app, IDE extension) | [Codex](#codex) | [ChatGPT and Codex](chatgpt.md#codex), [user guide](chatgpt-user-guide.md) |
+| ChatGPT on the web | [ChatGPT](#chatgpt-on-the-web) | [ChatGPT and Codex](chatgpt.md#chatgpt-on-the-web), [user guide](chatgpt-user-guide.md) |
+| Grok Build | [Grok Build](#grok-build) | [Grok](grok.md#grok-build), [user guide](grok-user-guide.md) |
+| Grok on the web | [Grok](#grok-on-the-web) | [Grok](grok.md#grok-on-the-web), [user guide](grok-user-guide.md) |
 | Gemini CLI, with the remote edition | [Remote edition](#remote-edition-for-network-clients) | [Sign-in with Okta](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick) |
 | Any client over the network | [Remote edition](#remote-edition-for-network-clients) | [Remote edition](remote-server.md) |
 
@@ -144,6 +148,76 @@ Gemini connects only to MCP servers over HTTPS, so it uses the
 
 Full guide: [Gemini web app](gemini.md). What to ask: [Gemini user guide](gemini-user-guide.md).
 
+## Codex
+
+The Codex CLI, desktop app and IDE extension share one settings file.
+
+1. Run the installer with `install --codex` (Windows `install -Codex`). It adds the server to
+   `~/.codex/config.toml`.
+2. Add the skills:
+
+   ```bash
+   codex plugin marketplace add Sentinel-One/ai-siem
+   codex plugin add s1-secops-skills@sentinelone
+   ```
+
+3. Copy the plugin's `dist/chatgpt/AGENTS.md` into the folder where you do SecOps work.
+4. Start a new Codex session. `/mcp` lists `s1-secops-mcp`.
+
+Full guide, with the team server and sign-in: [ChatGPT and Codex](chatgpt.md#codex).
+
+## ChatGPT on the web
+
+ChatGPT connects only to MCP servers over HTTPS, so it uses the
+[remote edition](#remote-edition-for-network-clients) instead of the launcher. A personal
+Plus account works. In a company workspace, your role decides what you can add.
+
+1. Run the remote edition with Okta sign-in, in AWS, Azure or Google Cloud
+   ([cloud self-hosting](self-hosting-cloud.md)) or behind your own reverse proxy
+   ([reverse proxy](self-hosting-reverse-proxy.md)).
+2. In [ChatGPT Plugins](https://chatgpt.com/plugins), choose **+**, then **Add custom MCP server**,
+   and connect the server URL with OAuth.
+3. Under **Plugins**, choose **Add**, **Upload plugin archive**, and pick
+   `dist/chatgpt/s1-secops-skills-chatgpt-plugin.zip`. It holds all ten skills. Or have an admin publish it
+   to the workspace.
+4. Create a project and paste `dist/chatgpt/instructions.md` into its instructions.
+5. In a new chat, type `@` and pick the server.
+
+Full guide: [ChatGPT and Codex](chatgpt.md#chatgpt-on-the-web). What to ask:
+[ChatGPT user guide](chatgpt-user-guide.md).
+
+## Grok Build
+
+1. Run the installer with `install --grok` (Windows `install -Grok`). It adds the server to
+   `~/.grok/config.toml`.
+2. Add the skills:
+
+   ```bash
+   grok plugin marketplace add Sentinel-One/ai-siem
+   grok plugin install s1-secops-skills@ai-siem --trust
+   grok plugin enable s1-secops-skills
+   ```
+
+3. Copy the plugin's `dist/chatgpt/AGENTS.md` into the folder where you do SecOps work. Codex and
+   Grok Build use the same file.
+4. Start a new Grok session. `/mcps` lists `s1-secops-mcp`.
+
+Full guide, with the team server and sign-in: [Grok](grok.md#grok-build).
+
+## Grok on the web
+
+Grok connects only to MCP servers at a public HTTPS address, so it uses the
+[remote edition](#remote-edition-for-network-clients) instead of the launcher.
+
+1. Run the remote edition with access keys, the default in the cloud kits. Grok cannot sign in with Okta.
+2. In Grok, open **Settings**, **Connect Apps**, and choose **Add a custom connector**. Enter the server
+   URL, and a header `Authorization` with `Bearer <access key>`. Use a read key.
+3. Upload the skills under **Settings**, **Skills**: nine from `dist/chatgpt/skills/`, and
+   `mgmt-console-api` as three ZIPs from `dist/gemini/` ([why](grok.md#step-3-upload-the-skills)).
+
+Full guide: [Grok](grok.md#grok-on-the-web). What to ask:
+[Grok user guide](grok-user-guide.md).
+
 ## Remote edition for network clients
 
 Clients that connect over the network get the same tools from the remote edition: access keys,
@@ -161,7 +235,9 @@ Overview, configuration and security: [Remote edition](remote-server.md).
 
 | What you installed | How to remove it |
 |---|---|
-| The local launcher (Claude, Copilot CLI, VS Code, AWS Quick) | [Installation: Uninstall](installation.md#uninstall) |
+| The local launcher (Claude, Copilot CLI, VS Code, AWS Quick, Codex, Grok Build) | [Installation: Uninstall](installation.md#uninstall) |
+| The server and skills in Codex or ChatGPT | [ChatGPT and Codex: Uninstall](chatgpt.md#uninstall) |
+| The server and skills in Grok | [Grok: Uninstall](grok.md#uninstall) |
 | The Gemini web app connector and skills | [Gemini web app: Uninstall](gemini.md#uninstall) |
 | The remote edition on your machine | [Local install: Uninstall](remote-install.md#uninstall) |
 | A cloud kit | `down`, in [Cloud self-hosting](self-hosting-cloud.md) |
@@ -174,12 +250,13 @@ If you installed the earlier separate Copilot or Quick package, see [Moving from
 The plugin's `dist/` folder carries a build for each client
 ([ai-siem `plugins/s1-secops-skills/dist/`](https://github.com/Sentinel-One/ai-siem/tree/main/plugins/s1-secops-skills/dist)):
 the Claude `.plugin` and `.skill` files, `dist/copilot/` for GitHub Copilot and Copilot Studio,
-`dist/quick/` for AWS Quick, and `dist/gemini/` for the Gemini web app. Every skill is self-contained,
+`dist/quick/` for AWS Quick, `dist/gemini/` for the Gemini web app, and `dist/chatgpt/` for ChatGPT and
+Grok on the web. Codex and Grok Build install the plugin itself, as Claude Code does. Every skill is self-contained,
 so each one installs on its own. In the Gemini build, three skills also have companion skills to
 upload with them ([what the Gemini build contains](gemini.md#what-the-gemini-build-contains)).
 
 ## Trademarks
 
-Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, Gemini, Okta, GitHub and the names of the clients on this
+Microsoft, Azure, Copilot, AWS, Amazon, Google Cloud, Gemini, OpenAI, ChatGPT, Codex, xAI, Grok, Okta, GitHub and the names of the clients on this
 page are trademarks of their respective owners. They are used only to identify the clients these
 tools work with; no affiliation with or endorsement by those owners is implied.

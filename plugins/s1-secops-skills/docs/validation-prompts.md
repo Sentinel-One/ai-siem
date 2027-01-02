@@ -1,6 +1,6 @@
 # Check prompts
 
-Use these prompts to check an install or an upgrade from any client: Claude Code, Claude Desktop, Copilot, Copilot Studio, Gemini (web app or CLI), VS Code or AWS Quick. They cover the connection, the skills, a create and delete of each main object type, who may do what, and the audit trail.
+Use these prompts to check an install or an upgrade from any client: Claude Code, Claude Desktop, Copilot, Copilot Studio, Gemini (web app or CLI), ChatGPT, Codex, Grok, VS Code or AWS Quick. They cover the connection, the skills, a create and delete of each main object type, who may do what, and the audit trail.
 
 - [Before you start](#before-you-start)
 - [Read checks](#read-checks)
@@ -15,7 +15,7 @@ Use these prompts to check an install or an upgrade from any client: Claude Code
 - Every object the prompts create has a name that starts with `SECOPS-CHECK`, so you can find it if a run stops halfway.
 - Each write prompt creates one object, reads it back and deletes it. The prompt itself gives the approval for those two changes. Your client may still ask before each tool runs: read what it shows, then allow it once.
 - If your token reaches more than one account, add the account or site to the prompt.
-- In the Gemini web app, turn on **Task** mode, then pick the skill and the connector with `@` in every prompt. In Copilot Studio and Claude Code, naming the skill in the text is enough.
+- In the Gemini web app, turn on **Task** mode, then pick the skill and the connector with `@` in every prompt. In ChatGPT, pick the server with `@` at the start of the chat. In the other clients, naming the skill in the text is enough.
 
 ## Read checks
 
@@ -28,7 +28,7 @@ These work in read-only mode.
 | R3 | Use s1_api_describe_endpoint to describe the operation POST web/api/v2.1/agents/actions/disconnect, typed exactly like that, without a leading slash. Do not call the operation. Tell me its body fields. | `filter` (required) and `data`. Nothing is changed |
 | R4 | Use the hyperautomation skill. Find the packaged action that posts a message to Slack and give me its action id and integration id. | Action `1a5289f8-e910-4228-a079-100bcbea03c2`, integration `43d27b10-ea4f-4829-a6d2-5de254dec613` |
 | R5 | Use the powerquery skill. Count process creation events by endpoint for the last 24 hours, top 5. Show the query. | Up to five endpoints with counts, and a query that filters on `event.type='Process Creation'` |
-| R6 | Use the threat-hunter skill. Validate the hunt library with its script and tell me how many hunts, DFIR queries and CVE playbooks it holds. | 418 hunts, 83 DFIR queries, 11 CVE playbooks. In the Gemini web app, 384 hunts |
+| R6 | Use the threat-hunter skill. Validate the hunt library with its script and tell me how many hunts, DFIR queries and CVE playbooks it holds. | 434 hunts (418 when the app runs the script on a 1.7.10 server), 83 DFIR queries, 11 CVE playbooks. In the Gemini web app, 399 hunts |
 | R7 | Use the mgmt-console-api skill. Which body fields does an update of a custom detection rule require? Use its describe_endpoint script. Do not change anything. | `data` and `filter`, and inside `data`: `name`, `severity`, `expirationMode`, `queryType` and `status`. In the Gemini web app, also pick an API reference companion skill |
 | R8 | Use the hyperautomation skill. Find the packaged action that looks up a file hash in VirusTotal and give me its action id. | Action `bb65ec26-0d88-4f9e-9369-4ceba0e738bd`, **Search File Hash** |
 | R9 | Use the detection-lab skill. Run its classifier script on this idea and tell me the rule type and the reason: more than 5 failed logons for one user in 10 minutes. Do not create anything. | `scheduled`, because the logic counts events over a time window |

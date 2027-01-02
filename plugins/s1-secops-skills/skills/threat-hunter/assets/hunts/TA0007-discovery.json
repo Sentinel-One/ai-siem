@@ -509,6 +509,58 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_k8s_permission_enum",
+      "title": "Service account lists its own Kubernetes permissions",
+      "tactic": "TA0007",
+      "technique": "T1613",
+      "techniqueName": "Container and Resource Discovery",
+      "description": "A service account creates a SelfSubjectRulesReview, the call behind kubectl auth can-i --list. It is often the first request made with a stolen token. Single permission checks (SelfSubjectAccessReview) are not matched.",
+      "severity": "low",
+      "noise": "Access-review tooling lists permissions on purpose. Baseline which accounts do this.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "k8s_audit_event", "op": "present"},
+            {"role": "k8s_verb", "op": "equals_any", "values": ["create", "CREATE", "Create"]},
+            {"role": "k8s_resource", "op": "equals_any", "values": ["selfsubjectrulesreviews"]},
+            {"role": "user", "op": "contains_any", "values": ["system:serviceaccount:"]}
+          ],
+          "keys": ["user"],
+          "optionalKeys": ["k8s_namespace", "src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_k8s_forbidden_sweep",
+      "title": "One identity refused on several Kubernetes resource types",
+      "tactic": "TA0007",
+      "technique": "T1613",
+      "techniqueName": "Container and Resource Discovery",
+      "description": "The API server answers one identity with 403 on three or more resource types within five minutes: a caller testing what a token can reach.",
+      "severity": "medium",
+      "noise": "A controller that lost a permission fails on the same resource type again and again. Several types in minutes is the signal.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "k8s_audit_event", "op": "present"},
+            {"role": "k8s_status_code", "op": "equals_num", "values": ["403"]}
+          ],
+          "keys": ["user", "k8s_resource"],
+          "bucketMinutes": 5
+        }
+      ],
+      "shape": {"kind": "distinct", "by": "user", "distinctOf": "k8s_resource", "min": 3, "perBucket": true},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

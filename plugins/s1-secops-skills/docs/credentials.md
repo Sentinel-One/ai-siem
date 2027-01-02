@@ -262,6 +262,9 @@ An `env` block in an MCP client configuration file is plaintext on disk and is c
 | VS Code | Use `inputs` with `"password": true`, which VS Code keeps in its secret storage. |
 | AWS Quick (desktop app) | Import the entry `install --quick` writes, which runs the launcher. Keep the connector's **Environment variables** to settings such as `S1_READ_ONLY`, `S1_OUTPUT_DIR` and `S1_PROFILE`, never tokens. See [aws-quick.md](./aws-quick.md). |
 | Gemini web app | The connector holds only the Okta app's client ID and client secret. The SentinelOne token stays on the remote server. See [gemini.md](./gemini.md). |
+| Codex, Grok Build | Use the entry `install --codex` or `install --grok` writes, which runs the launcher. For a team server, keep the access key in the `S1_SECOPS_MCP_KEY` environment variable and put only its name in `config.toml`, or sign in with Okta. See [chatgpt.md](./chatgpt.md) and [grok.md](./grok.md). |
+| ChatGPT on the web | The SentinelOne token stays on the remote server. Each person signs in through Okta. See [chatgpt.md](./chatgpt.md#chatgpt-on-the-web). |
+| Grok on the web | The SentinelOne token stays on the remote server. Grok holds an access key for that server. See [grok.md](./grok.md#grok-on-the-web). |
 | Cursor, Windsurf, Zed | No secret store for MCP env values: use the keychain (no `env` block) or the Docker launcher. |
 
 ---

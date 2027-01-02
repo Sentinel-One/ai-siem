@@ -54,7 +54,7 @@ What each skill does is in [skills.md](skills.md).
 
 ### Hunts in the Gemini build
 
-`threat-hunter` includes 384 of its 418 hunts. Gemini's upload scan refuses files that list suspicious domains and addresses, so 34 command-and-control and exfiltration hunts and the published indicator list are left out. `references/not-included-in-gemini.md` in the skill lists them, and the skill reports them as not covered. For an indicator sweep, give Gemini the indicators in your prompt.
+`threat-hunter` includes 399 of its 434 hunts. Gemini's upload scan refuses files that list suspicious domains and addresses, so 35 command-and-control and exfiltration hunts and the published indicator list are left out. `references/not-included-in-gemini.md` in the skill lists them, and the skill reports them as not covered. For an indicator sweep, give Gemini the indicators in your prompt.
 
 ---
 

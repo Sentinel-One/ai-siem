@@ -206,6 +206,62 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_k8s_admin_binding",
+      "title": "Kubernetes admin role bound at run time",
+      "tactic": "TA0004",
+      "technique": "T1098.006",
+      "techniqueName": "Additional Container Cluster Roles",
+      "description": "A ClusterRoleBinding or RoleBinding that grants cluster-admin, admin or edit is created by an account outside kube-system: how a stolen token becomes full control of the cluster.",
+      "severity": "medium",
+      "noise": "GitOps, Helm and operator accounts manage RBAC while they install. Exclude the accounts you expect by name.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "k8s_audit_event", "op": "present"},
+            {"role": "k8s_verb", "op": "equals_any", "values": ["create", "CREATE", "Create"]},
+            {"role": "k8s_resource", "op": "equals_any", "values": ["clusterrolebindings", "rolebindings"]},
+            {"role": "k8s_role_ref", "op": "equals_any", "values": ["cluster-admin", "admin", "edit"]},
+            {"role": "user", "op": "not_contains_any", "values": ["system:serviceaccount:kube-system:", "system:apiserver"]}
+          ],
+          "keys": ["user"],
+          "optionalKeys": ["k8s_role_ref", "k8s_namespace", "src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_k8s_privileged_pod",
+      "title": "Privileged or host-level Kubernetes pod created",
+      "tactic": "TA0004",
+      "technique": "T1611",
+      "techniqueName": "Escape to Host",
+      "description": "A pod is created directly by a client with the host PID or network namespace, a privileged container or init container, or a path mounted from the node. Each is a route from the pod to the node.",
+      "severity": "medium",
+      "noise": "Node agents for logging, networking, storage and monitoring run as privileged pods. Pods made from a workload template by the kube-system controllers and by nodes are left out.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "k8s_audit_event", "op": "present"},
+            {"role": "k8s_verb", "op": "equals_any", "values": ["create", "CREATE", "Create"]},
+            {"role": "k8s_resource", "op": "equals_any", "values": ["pods"]},
+            {"op": "any", "of": [{"role": "k8s_host_namespace", "op": "is_true"}, {"role": "k8s_pod_containers", "op": "contains_any", "values": ["\"privileged\":true", "\"privileged\": true"]}, {"role": "k8s_pod_volumes", "op": "contains_any", "values": ["\"hostPath\":"]}]},
+            {"role": "user", "op": "not_contains_any", "values": ["system:serviceaccount:kube-system:", "system:node:"]}
+          ],
+          "keys": ["user"],
+          "optionalKeys": ["k8s_namespace", "src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

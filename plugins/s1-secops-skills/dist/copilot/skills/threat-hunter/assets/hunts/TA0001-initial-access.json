@@ -140,7 +140,7 @@
         {
           "name": "user_agent",
           "kinds": ["any"],
-          "where": [{"role": "user_agent", "op": "contains_any", "values": ["artex-readonly/", "artex-pentest/", "artex-audit/", "artex-verify/", "artex-spawn/", "ARTEX-worker/", "artex-enrich/", "artex-i21861-canary", "artex-canary-", "artex-agent", "artex-judge-", "artex-auth-pentest", "ARTeX-authorized-pentest", "Mozilla/5.0 ARTeX", "Mozilla/5.0 (ARTEX)", "ArtExVerify/", "ArtEx/1.0", "scopeweaver", "spa-api-recon", "artex-update-check", "ARTEX-Assessment/", "antifox-enrich/", "antifox-selfupdate", "ReconProbe/", "azure-toolkit/"]}],
+          "where": [{"role": "user_agent", "op": "contains_any", "values": ["artex-readonly/", "artex-pentest/", "artex-audit/", "artex-verify/", "artex-spawn/", "ARTEX-worker/", "artex-enrich/", "artex-i21861-canary", "artex-canary-", "artex-agent", "artex-judge-", "artex-auth-pentest", "ARTeX-authorized-pentest", "Mozilla/5.0 ARTeX", "Mozilla/5.0 (ARTEX)", "ArtExVerify/", "ArtEx/1.0", "scopeweaver", "spa-api-recon", "artex-update-check", "ARTEX-Assessment/", "antifox-enrich/", "antifox-selfupdate", "ReconProbe/", "artex-recon", "azure-toolkit/"]}],
           "keys": [["user", "email"], "src_ip"],
           "optionalKeys": ["user_agent", "cloud_operation"]
         },
@@ -396,15 +396,15 @@
       "tactic": "TA0001",
       "technique": "T1190",
       "techniqueName": "Exploit Public-Facing Application",
-      "description": "Requests with the clpzhost= login parameter, a /clpz- path (calibration paths or routes the kit planted), or one of the fixed clpzcode probe markers.",
+      "description": "Requests with the clpzhost= login parameter, a /clpz- path or another route the kit planted on an API gateway (zqwscnh, zqx86, pwn-lua, pwn-scan, pwn-tcp, pwn-log), the h, p and breq query of its socket relay, or one of the fixed clpzcode probe markers.",
       "severity": "high",
-      "noise": "An authorised test with the CLPZ kit. A /clpz- route nobody can explain means a gateway configuration was changed from outside.",
+      "noise": "An authorised test with the CLPZ kit. A /clpz-, /zq or /pwn- route nobody can explain means a gateway configuration was changed from outside.",
       "families": ["proxy", "network"],
       "legs": [
         {
           "name": "web",
           "kinds": ["web_request"],
-          "where": [{"role": "url", "op": "contains_any", "values": ["clpzhost=", "/clpz-", "cachebust=clpztest1", "clpzcloak=", "clpzPP9x", "clpzPlainChallenge123456789", "clpzXX7k"]}],
+          "where": [{"op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["clpzhost=", "/clpz-", "/zqwscnh", "/zqx86", "/pwn-lua", "/pwn-scan", "/pwn-tcp", "/pwn-log", "cachebust=clpztest1", "clpzcloak=", "clpzPP9x", "clpzPlainChallenge123456789", "clpzXX7k"]}, {"op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["h="]}, {"role": "url", "op": "contains_any", "values": ["&p="]}, {"role": "url", "op": "contains_any", "values": ["&breq="]}]}]}],
           "keys": ["src_ip"],
           "optionalKeys": ["domain", "user_agent"]
         }
@@ -573,6 +573,49 @@
         }
       ],
       "shape": {"kind": "first_seen", "baselineDays": 14, "noveltyKeys": 1},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_serdia_supply_chain",
+      "title": "ARTEX SerDia updater supply chain chain on a host",
+      "tactic": "TA0001",
+      "technique": "T1195.002",
+      "techniqueName": "Compromise Software Supply Chain",
+      "description": "The payload of the SerDia diagnostic updater supply chain attack: DeutzUpdateTool.exe writing into a Startup folder, the literal zz_$COMPUTERNAME_$USERNAME folder its beacon leaves behind, a script host running a zz99 script from a Startup folder, rundll32 loading zzd32.dll or zzd64.dll, or the script host starting PowerShell on a zz9911 script. ag_artex_intent_numbered_files finds the numbered files it stages.",
+      "severity": "high",
+      "noise": "None known for the zz names. A future updater release that adds its own Startup entry would match the updater leg; read the file it wrote.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "updater_startup",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "process", "op": "contains_any", "values": ["DeutzUpdateTool"]},
+            {"role": "file_path", "op": "contains_any", "values": ["\\Start Menu\\Programs\\Startup\\"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_path"]
+        },
+        {
+          "name": "beacon_folder",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["\\zz_$COMPUTERNAME_$USERNAME"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_path"]
+        },
+        {
+          "name": "execution",
+          "kinds": ["process_start"],
+          "where": [
+            {"op": "any", "of": [{"op": "all", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["wscript", "cscript"]}, {"role": "cmdline", "op": "contains_any", "values": ["\\Startup\\zz99"]}]}, {"op": "all", "of": [{"role": "spawn_child", "op": "contains_any", "values": ["rundll32"]}, {"role": "cmdline", "op": "contains_any", "values": ["\\zzd32.dll", "\\zzd64.dll"]}]}, {"op": "all", "of": [{"role": "spawn_parent", "op": "contains_any", "values": ["wscript", "cscript"]}, {"role": "spawn_child", "op": "contains_any", "values": ["powershell", "pwsh"]}, {"role": "cmdline", "op": "contains_any", "values": ["zz9911"]}]}]}
+          ],
+          "keys": ["host", "spawn_child"],
+          "optionalKeys": ["user", "spawn_parent"]
+        }
+      ],
+      "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]

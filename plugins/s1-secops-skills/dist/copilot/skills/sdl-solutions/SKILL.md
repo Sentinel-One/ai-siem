@@ -25,6 +25,12 @@ primitive skills, and validates.
 Use this skill when the user wants to deploy or tailor a whole solution. For a single query,
 parser, dashboard, or workflow, use the matching primitive skill directly.
 
+## First: is the server connected?
+
+Look in your tool list for the `s1-secops-mcp` tools, such as `powerquery_run` and `s1_api_get`. They can carry a prefix. If your client loads tools on demand, search for them first.
+
+**If they are not there, stop.** Tell the user that the `s1-secops-mcp` server is not connected, and that they need to connect it. Do not write a script, do not call the console over HTTP, and do not look for credentials, a keychain entry or another copy of the server, even if that would work. The server is what enforces read-only mode, access control and the audit trail. You can still prepare the files of a solution for the user to apply later. Say that nothing was deployed or checked.
+
 ## First step: token scope
 
 Before the first query or console call:
@@ -71,7 +77,7 @@ More solutions are added under `references/<solution>.md` plus templates under `
 
 **Prove a detection by its alert, not by a query match.** Ingest a positive and a negative case per detection with principals unique to the run, add the run tag to the rule's initial filter, and assert the positive appears and the negative does not. Then deploy and wait for the UAM alert: a real-time alert lands seconds after its event, a First Seen alert about a minute after, and a scheduled rule's alert lands in the alert stream about 8 minutes after `detectedAt`, with runs on staggered offsets within the interval. Enable every rule after creating it and read each rule's `status` (and `statusReason`): a rule in `Draft` does not alert, so report any that are not `Active`. Poll alerts from the enable time, because a scheduled rule's first run can detect before Active is observed. Send near misses first and positives after a quiet period, so an alert can be tied to its case, and never resend a scheduled or correlation case while the last copy is inside the rule's window. For a rule built and seeded with detection-lab, `detection_prove` runs this alert proof in one call, with the timings held and the temporary rule always deleted and read back in the server. The full method, including real-telemetry proof and A/B against an existing rule, is in `references/detection-testing.md`.
 
-**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`), and step 5 writes through `sdl_put_file`, `sdl_create_dashboard`, `ha_import_workflow`, `hec_ingest`, `powerquery_run` with `| savelookup`, and `s1_api_post` (rules, publish, run-now). Check the mode at step 3, before you render or deploy anything: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions. A half-built deployment is worse than none.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`), and step 5 writes through `sdl_put_file`, `sdl_create_dashboard`, `ha_import_workflow`, `hec_ingest`, `powerquery_run` with `| savelookup`, and `s1_api_post` (rules, publish, run-now). Check the mode at step 3, before you render or deploy anything: read it in the server's initialize instructions, or in `mode.readOnly` of the `sentinelone://credentials-status` resource (a local server only; a remote server does not offer it). A half-built deployment is worse than none.
 
 - If a write tool returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, another MCP server's query tool with `| savelookup`, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).

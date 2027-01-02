@@ -60,7 +60,7 @@ s1-secops-mcp-launch.sh install [options]       # copy to ~/.local/bin, write th
 s1-secops-mcp-launch.sh config  [options]       # print the mcpServers JSON with this launcher's real path
 s1-secops-mcp-launch.sh --help
 # install/config options: --image IMG  --profile P  --output-dir DIR  --default-output-dir  --claude-md FILE  --read-write
-# install only: --config-path FILE, and one client target: --claude-code, --copilot, --vscode or --quick
+# install only: --config-path FILE, and one client target: --claude-code, --copilot, --vscode, --quick, --codex or --grok
 ```
 
 `--with-shodan` (Windows: `-WithShodan`) does nothing: Shodan is built in, and the launcher says so. The launcher runs one server, `s1-secops-mcp`; any other server name exits 78 with a message to run `install` again.

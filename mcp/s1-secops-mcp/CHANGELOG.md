@@ -5,7 +5,7 @@
 - `uam_get_alert` returns the alert's `indicators`: type, severity, title, description, message, event time, observables and `eventSearchParams`, the filter and time window that find the event in Event Search. `triggerMarked` and `triggerIndicatorUid` name the trigger when the alert marks exactly one. If the console does not return indicators, `indicators` is `null`, `indicatorsError` says why, and the rest of the alert is still returned.
 - `detection_prove` waits two minutes after a First Seen rule becomes Active before it sends the first event, because the rule can miss an event sent sooner. `detection-lab` plans do the same.
 - `detection-lab` follows the First Seen rules for tracked fields: a command line is accepted in the filter, `event.time`, `event.id` and `message` are refused as tracked fields, a group with more than one field gives a warning, and the offline replay builds the baseline from the first field of each group.
-- `threat-hunter` has eight hunts for AI agent activity recorded by the SentinelOne agent.
+- `threat-hunter` has eight hunts for AI agent activity recorded by the SentinelOne agent, eight for the Kubernetes API server audit log, and hunts for the AI Hulud worm, the ARTEX SerDia updater attack, BountyForge and the OpenHack and Strix web probes. The library holds 434 hunts.
 - New references: `mgmt-console-api/references/LOG_COLLECTION.md` for log collection with the agent, and `platform-controls.md` for automatic alert actions, event collection filters, Application Control and identity response actions.
 - The `uam_list_alerts` description names the `CWS` detection product, which server and Linux agent alerts carry.
 

@@ -2,8 +2,25 @@
 
 Image **1.7.10** on `docker.io/sentinelone/secops-mcps` (linux/amd64, linux/arm64) runs
 `s1-secops-mcp` 1.7.10, with plugin `s1-secops-skills` 1.4.19. This release shows what triggered an
-alert, collects logs from machines that already run the agent, and hunts for AI agent activity. The
-tool list is unchanged.
+alert, collects logs from machines that already run the agent, hunts for AI agent activity, and adds
+ChatGPT, Codex and Grok as clients. The tool list is unchanged.
+
+### ChatGPT, Codex and Grok
+
+- **Codex and Grok Build.** The installer sets up the server with `--codex` or `--grok` (Windows `-Codex`
+  or `-Grok`), and both install the same skills plugin as Claude Code.
+- **ChatGPT on the web.** One plugin file with all ten skills, to upload yourself or publish to a
+  workspace, and project instructions. ChatGPT connects to the remote edition and signs in with Okta.
+- **Grok on the web.** Connects to the remote edition as a custom connector with an access key, and takes
+  the skills as ZIPs.
+- **Guides.** Install and user guides for both: [ChatGPT and Codex](../chatgpt.md),
+  [ChatGPT user guide](../chatgpt-user-guide.md), [Grok](../grok.md) and
+  [Grok user guide](../grok-user-guide.md).
+
+### GitHub Copilot CLI
+
+- **Long queries finish.** The installer gives the server enough time for a query over a long window to
+  complete in Copilot CLI.
 
 ### Alerts
 
@@ -31,7 +48,25 @@ tool list is unchanged.
 ### Hunting
 
 - **AI agent activity.** Eight hunts cover what AI tools do on an endpoint, such as tool calls, skipped
-  approvals, new MCP servers and changed skills. The library holds 418 hunts.
+  approvals, new MCP servers and changed skills.
+- **Kubernetes.** Eight hunts read the Kubernetes API server audit log, Amazon EKS included: admin roles
+  bound at run time, commands run in pods, privileged pods, secrets read across namespaces or for the whole
+  cluster, tokens minted by service accounts, and permission probing.
+- **Supply chain attacks and new frameworks.** Hunts for the AI Hulud worm, the ARTEX SerDia updater
+  attack and the BountyForge framework, and new markers for ARTEX, CLPZ, Cochise, Guardian, OpenHack,
+  PentestCode and Strix. The library holds 434 hunts. An app that runs the hunt script on the server, such
+  as ChatGPT or Grok on the web, uses the 418 hunts in the 1.7.10 image.
+- **Spot checks.** Ask whether there is any sign of one threat, and the skill runs the library's hunts for it
+  across every source, then says which sources were checked and which cannot answer.
+- **Windows sign-ins.** Sign-in hunts name the account that signed in, not the computer that logged the event.
+
+### Access and audit
+
+- **The server is the only way in.** When the MCP server is not connected, the skills say so and stop.
+  They do not go around it with a script, so read-only mode, access control and the audit trail always
+  apply.
+- **See which AI app did what.** The audit guide shows how to give each AI app its own key or sign-in, and
+  how to name the apps in a query or dashboard ([audit-trail.md](../audit-trail.md#tell-ai-apps-apart)).
 
 ### Platform guides
 

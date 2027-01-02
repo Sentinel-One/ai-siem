@@ -333,6 +333,7 @@ $entry = [pscustomobject]@{
   url = "http://127.0.0.1:$Port/mcp"
   headers = [pscustomobject]@{ Authorization = 'Bearer ${S1_SECOPS_MCP_KEY}' }
   tools = @('*')
+  timeout = 330000
 }
 if ($cfg.mcpServers.PSObject.Properties[$ServerKey]) { $cfg.mcpServers.PSObject.Properties.Remove($ServerKey) }
 $cfg.mcpServers | Add-Member -NotePropertyName $ServerKey -NotePropertyValue $entry

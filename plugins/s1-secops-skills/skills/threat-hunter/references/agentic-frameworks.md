@@ -36,7 +36,7 @@ as `cloud`, so these hunts reach them (`field-roles.md`).
 
 ## Behaviour hunts
 
-The 65 behaviour hunts by theme:
+The 75 behaviour hunts by theme:
 
 | Theme | Catches |
 |---|---|
@@ -46,8 +46,39 @@ The 65 behaviour hunts by theme:
 | Web probing and exploitation | Exploit and SSRF probes, path and config sweeps, bursts of tool user agents from one address, scripts written into web folders, web and database services starting tools |
 | Credential and secret harvesting | Password sprays at machine speed, Kerberos enumeration, cloud secret and Key Vault reads, Terraform state reads, secret file searches |
 | Cloud reconnaissance and access | Permission mapping, DryRun and access-denied sweeps, scripted Graph bursts, new application credentials or roles, instance access changes, remote run commands, deleted diagnostic settings |
+| Kubernetes | Admin roles bound at run time, commands run in pods, privileged or host-level pods, secrets read across namespaces or for the whole cluster, tokens minted by a service account, permission listing and forbidden-call sweeps |
+| Developer supply chain | The AI Hulud worm: its loader started from a repository's `.github` folder, its runtime cache and its endpoint; coding-assistant settings and rules written by another process |
 | Host persistence and movement | SSH key and boot script persistence, memory-only or kernel-worker lookalike processes, network logon fan-out, remote process listing bursts |
 | Command and control | Request-collection and callback services, transfer tools calling tunnels, AdaptixC2, VShell and FRP or NPS tunnels |
+
+### Kubernetes
+
+The eight `ag_bhv_k8s_*` hunts read the Kubernetes API server audit log, in which every request names its
+caller. Run them with `--hunts 'ag_bhv_k8s_*'`.
+
+| Hunt | Finds | Severity |
+|---|---|---|
+| `ag_bhv_k8s_admin_binding` | A binding to cluster-admin, admin or edit created at run time | medium |
+| `ag_bhv_k8s_privileged_pod` | A pod created with the host PID or network namespace, a privileged container or init container, or a path from the node | medium |
+| `ag_bhv_k8s_pod_exec` | A service account running commands in a pod | medium |
+| `ag_bhv_k8s_secrets_across_namespaces` | One service account reading secrets in two or more namespaces in five minutes | medium |
+| `ag_bhv_k8s_cluster_secrets_list` | One request that lists the secrets of every namespace | medium |
+| `ag_bhv_k8s_forbidden_sweep` | One identity refused on three or more resource types in five minutes | medium |
+| `ag_bhv_k8s_token_minted` | A service account minting a token | low |
+| `ag_bhv_k8s_permission_enum` | A service account listing its own permissions | low |
+
+- **The source.** The endpoint and container agents do not collect this log. On Amazon EKS, turn on the
+  `audit` control plane log and ingest it; the data source is then `EKS Logs`. Without the source the hunts
+  are skipped: report that as a coverage gap.
+- **The fields.** The hunts read the audit log's own names under `unmapped.*`
+  (`unmapped.objectRef.resource`, `unmapped.user.username`) or the names the EKS integration writes
+  (`resources.type`, `actor.user.name`). The `k8s_*` roles in `assets/roles.json` list both.
+- **The audit level.** The role in a binding and the specification of a pod are in the request body, which
+  the log holds only at the `Request` or `RequestResponse` level. With `Metadata` alone,
+  `ag_bhv_k8s_admin_binding` and `ag_bhv_k8s_privileged_pod` have nothing to read.
+- **The usual noise.** GitOps and installer accounts bind roles; certificate, ingress and secrets-sync
+  controllers read secrets in many namespaces or list them all at start. Learn which service accounts do
+  this, and look at the ones that do not.
 
 ## AI agent activity recorded by the SentinelOne agent
 
@@ -157,6 +188,9 @@ The ARTEX hunts follow the framework from reconnaissance to command and control:
 - **The console itself**: the ARTEX server, runner or sandbox on a monitored host.
 - **Cloud and identity**: ARTEX user agents and probe accounts in cloud audit, sign-in and SaaS logs.
 - **Command and control**: reported ARTEX infrastructure.
+- **The SerDia supply chain attack**: what the compromised updater writes and starts
+  (`ag_artex_serdia_supply_chain`), the zz-numbered files ARTEX names after its tasks
+  (`ag_artex_intent_numbered_files`), and the upload requests (`ag_artex_serdia_upload`).
 
 The resolver and toolchain hunts count behaviour rather than names, so they still fire on a renamed
 build. Run ARTEX with the behaviour hunts: `--hunts 'ag_artex_*,ag_bhv_*'`.
@@ -182,6 +216,7 @@ behaviour hunts still cover them. `ag_hexstrike_*` also selects the Hexstrike-re
 | AutoPT | `ag_autopt_*` |
 | AutoRedTeam | `ag_autoredteam_*` |
 | Blitz Strike | `ag_blitzstrike_*` |
+| BountyForge | `ag_bountyforge_*` |
 | BreachWeave | `ag_breachweave_*` |
 | BugTraceAI | `ag_bugtraceai_*` |
 | CAI | `ag_cai_*` |
@@ -296,13 +331,25 @@ Some upstream logic has no equivalent in a single hunt: joins and sequences acro
 sources (a page reader next to attack traffic from the same address, a server calling back to the
 address that probed it), per-event time windows, second aggregations (median request gap, gap
 between failures), regular expressions, HTTP method, response code and header fields, TLS and JA3
-fingerprints, and YARA file content. The hunts carry the markers those rules start from. Three
+fingerprints, and YARA file content. The hunts carry the markers those rules start from. These
 upstream details are not carried:
 
 - **The caller's identity type.** The upstream Bedrock rules keep only IAM user keys and instance role
   sessions; no field role carries the identity type, so the `ag_bhv_bedrock_*` hunts match every
   caller and name the key type in their noise note. The list-then-invoke hunt keeps the order but not
   the 15-minute bound.
+- **Exact patterns.** A contains match stands in for a pattern, so a hit can be wider than the upstream
+  rule: `ag_openhack_web_probe` matches any path part that starts with `ph4-`, not only 8 or 10
+  hexadecimal characters after a GET; `ag_artex_intent_numbered_files` needs one digit after `zz`, not
+  four to six; `ag_artex_serdia_upload` does not check the order of the query parts; and
+  `ag_bhv_ai_hulud_loader` matches `setup.js` in a `.github` folder anywhere in a command line.
+- **The end of a path.** `ag_bountyforge_web` matches the literal `/api/v1/users/id` only where the source
+  has the path in a field of its own, because a longer path such as `/users/identity` would match a
+  contains.
+- **Secrets across namespaces and the cluster-wide list in one hunt.** They are two hunts, because a list
+  of the whole cluster has no namespace to count.
+- **Five minutes from the first call.** The two Kubernetes counting hunts use fixed five-minute buckets, so
+  calls on both sides of a bucket edge count apart.
 - **A web client that reads the answers like an AI agent.** It needs page assets missing from a
   burst, Referer headers on followed links and the pauses between requests.
 - **The web tripwire that names the model and harness.** It needs a decoy area planted on your site,

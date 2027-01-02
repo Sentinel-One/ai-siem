@@ -139,6 +139,30 @@
       ],
       "shape": {"kind": "match"},
       "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_artex_serdia_upload",
+      "title": "ARTEX SerDia collector or upload request",
+      "tactic": "TA0010",
+      "technique": "T1048.002",
+      "techniqueName": "Exfiltration Over Asymmetric Encrypted Non-C2 Protocol",
+      "description": "A request to the /zz9911b/ or /zz9977b/ collector paths of the SerDia supply chain attack, or a URL with the query its collectors add to each upload: h=<host>_..._p<part>&t=v10 to v14 for command output, t=f10 to f14 for files.",
+      "severity": "high",
+      "noise": "None known. The collector sat on the vendor's own update server, so the domain alone is no signal. Over HTTPS only a proxy that decrypts sees the path.",
+      "families": ["proxy", "network"],
+      "legs": [
+        {
+          "name": "web",
+          "kinds": ["any"],
+          "where": [
+            {"op": "any", "of": [{"role": "url", "op": "contains_any", "values": ["/zz9911b/", "/zz9977b/"]}, {"op": "all", "of": [{"role": "url", "op": "contains_any", "values": ["h="]}, {"role": "url", "op": "contains_any", "values": ["_p"]}, {"role": "url", "op": "contains_any", "values": ["&t=v10", "&t=v11", "&t=v12", "&t=v13", "&t=v14", "&t=f10", "&t=f11", "&t=f12", "&t=f13", "&t=f14"]}]}]}
+          ],
+          "keys": [["src_ip", "host"]],
+          "optionalKeys": ["domain", "user_agent"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
     }
   ]
 }

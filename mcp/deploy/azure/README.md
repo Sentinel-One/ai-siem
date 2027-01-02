@@ -223,7 +223,8 @@ The endpoint is `https://<app-fqdn>/mcp`; `up` prints it.
     "type": "http",
     "url": "https://<app-fqdn>/mcp",
     "headers": { "Authorization": "Bearer ${S1_SECOPS_MCP_KEY}" },
-    "tools": ["*"]
+    "tools": ["*"],
+    "timeout": 330000
   }
   ```
 

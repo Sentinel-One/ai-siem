@@ -113,20 +113,18 @@ More prompts by use case: [docs/example-prompts.md](./docs/example-prompts.md).
 
 ## Documentation
 
-| Get started | Use it | Reference |
-|---|---|---|
-| [Zero to Hero](./docs/zero-to-hero.md) | [Example prompts](./docs/example-prompts.md) | [Skills](./docs/skills.md) |
-| [Installation](./docs/installation.md) | [Packaged solutions](./docs/solutions/README.md) | [MCP tools](./docs/mcp-tools.md) |
-| [Upgrading](./docs/upgrading.md) | [Threat hunter](./docs/threat-hunter.md) | [Architecture](./docs/architecture.md) |
-| [Supported clients](./docs/clients.md) | [Detection lab](./docs/detection-lab.md) | [detections.ai to SentinelOne](./docs/detections-ai.md) |
-| [Credentials](./docs/credentials.md) | [Dashboards](./docs/sdl-dashboard.md) | [Detection rule types](./docs/detection-rule-types.md) |
-| [Read-only mode](./docs/read-only.md) | [Optional tools](./docs/connect-optional-tools.md) | [Docker reference](./docs/docker.md) |
-| [Claude Code](./docs/claude-code.md) | [Check prompts](./docs/validation-prompts.md) | [How Copilot differs](./docs/remote-limits.md) |
-| [Microsoft Copilot](./docs/copilot.md) | [Remote edition](./docs/remote-server.md) | [Testing](./docs/testing.md) |
-| [AWS Quick](./docs/aws-quick.md) | [Self-hosting in the cloud](./docs/self-hosting-cloud.md) | [Audit trail](./docs/audit-trail.md) |
-| [Gemini web app](./docs/gemini.md) ([user guide](./docs/gemini-user-guide.md)) | [Sign-in with Entra ID or Okta](./docs/identity-providers.md) | [Remote configuration](./docs/remote-configuration.md) |
-| [ChatGPT and Codex](./docs/chatgpt.md) ([user guide](./docs/chatgpt-user-guide.md)) | | |
-| [Grok](./docs/grok.md) ([user guide](./docs/grok-user-guide.md)) | | |
+| Get started | Your AI client | Use it | Host and secure it |
+|---|---|---|---|
+| [Zero to Hero](./docs/zero-to-hero.md) | [Supported clients](./docs/clients.md) | [Example prompts](./docs/example-prompts.md) | [Remote edition](./docs/remote-server.md) |
+| [Installation](./docs/installation.md) | [Claude Code](./docs/claude-code.md) ([user guide](./docs/claude-code-user-guide.md)) | [Skills](./docs/skills.md) | [On your own machine](./docs/remote-install.md) |
+| [Credentials](./docs/credentials.md) | [Microsoft Copilot](./docs/copilot.md) ([user guide](./docs/copilot-user-guide.md)) | [Packaged solutions](./docs/solutions/README.md) | [Behind a reverse proxy](./docs/self-hosting-reverse-proxy.md) |
+| [Read-only mode](./docs/read-only.md) | [Copilot Studio](./docs/copilot-studio.md) | [Threat hunter](./docs/threat-hunter.md) | [In the cloud](./docs/self-hosting-cloud.md) |
+| [Account and site scope](./docs/scope.md) | [Copilot in VS Code](./docs/copilot-vscode.md) | [Detection lab](./docs/detection-lab.md) | [Sign-in with Entra ID or Okta](./docs/identity-providers.md) |
+| [Check prompts](./docs/validation-prompts.md) | [How Copilot differs](./docs/remote-limits.md) | [Detection rule types](./docs/detection-rule-types.md) | [Security model](./docs/remote-security.md) |
+| [Optional tools](./docs/connect-optional-tools.md) | [ChatGPT and Codex](./docs/chatgpt.md) ([user guide](./docs/chatgpt-user-guide.md)) | [detections.ai to SentinelOne](./docs/detections-ai.md) | [Audit trail](./docs/audit-trail.md) |
+| [Upgrading](./docs/upgrading.md) | [Gemini web app](./docs/gemini.md) ([user guide](./docs/gemini-user-guide.md)) | [Dashboards](./docs/sdl-dashboard.md) | [Remote configuration](./docs/remote-configuration.md) |
+| [Architecture](./docs/architecture.md) | [Grok](./docs/grok.md) ([user guide](./docs/grok-user-guide.md)) | [MCP tools](./docs/mcp-tools.md) | [Docker reference](./docs/docker.md) |
+| | [AWS Quick](./docs/aws-quick.md) | [Testing](./docs/testing.md) | |
 
 ## Contributing
 

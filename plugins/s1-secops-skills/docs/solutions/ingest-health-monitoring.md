@@ -17,6 +17,7 @@ flows, `sdl-dashboard` for the dashboard); it does not reimplement them.
 - **Per-device granularity**: a universal device key resolves each firewall (`device.name`), endpoint (`endpoint.name` / `agent.uuid`), and syslog/host sender (`hostname`), falling back to the source name.
 - **Seasonal anomaly detection, not static thresholds**: per-device z-score against the device's own 7-day hour-of-day baseline (spike `z >= +3`, drop `z <= -3`), so it does not false-alarm on normal daily rhythm; the baseline is rebuilt daily by a Hyperautomation flow.
 - **Every failure scenario covered**: per-device volume spike, volume drop, ingest lag (p95 over SLA), ingest loss (a continuously-active device went silent), and parser drift.
+- **Logs collected by the agent**: a log collection rule or a machine that stops sending is found from the events' own rule id, endpoint and file name.
 - **Email on every failure**: one alert-triggered notifier flow for all detections, plus a per-device ingest-loss watchdog.
 - **Comprehensive dashboard**: 5 tabs (Overview, Devices, Volume & Sources, Latency & Lag, Parser Health) using number, line, bar, donut, table, and honeycomb panels.
 - **Cost-aware**: `sca:bytesToCharge` drives volume and a chargeback view; validated cost, clock-skew, coverage-gap, and quota-trend extensions are included.

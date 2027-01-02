@@ -33,7 +33,7 @@ The scoped SDL keys (`SDL_CONFIG_READ_KEY`, `SDL_CONFIG_WRITE_KEY`, `SDL_LOG_REA
 
 Each value resolves independently, highest wins:
 
-1. **Environment variable** of the same name. Use this for CI, a secret manager that injects variables, and the Docker launcher (which hands values to the container over stdin, see below). The MCP server, the Python clients and `s1-secops-mcp setup` (stdin and `--import-json`) accept the same aliases; the canonical name wins when both are set:
+1. **Environment variable** of the same name. Use this for CI and for a secret manager that injects variables into the Node server or the Python clients. The Docker launcher does not read these from your environment: it reads the keychain and hands the values to the container over stdin (see below). The MCP server, the Python clients and `s1-secops-mcp setup` (stdin and `--import-json`) accept the same aliases; the canonical name wins when both are set:
 
    | Canonical name | Also accepted |
    |---|---|
@@ -218,8 +218,8 @@ Use the host launcher instead. It reads the keychain on the host and hands the v
 
 | Host | Launcher |
 |---|---|
-| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.8] [--profile P] s1-secops-mcp` |
-| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.8] [-Profile P] s1-secops-mcp` |
+| macOS, Linux | `mcp/docker/s1-secops-mcp-launch.sh [--image sentinelone/secops-mcps:1.7.11] [--profile P] s1-secops-mcp` |
+| Windows | `mcp/docker/s1-secops-mcp-launch.ps1 [-Image sentinelone/secops-mcps:1.7.11] [-Profile P] s1-secops-mcp` |
 
 Launcher options go before the server name; anything after it is passed to the server inside the container.
 
@@ -236,7 +236,7 @@ The resulting Claude Desktop config (`~/.local/bin/s1-secops-mcp-launch.sh confi
 ```json
 {
   "mcpServers": {
-    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.8", "s1-secops-mcp"] }
+    "s1-secops-mcp": { "command": "<home>/.local/bin/s1-secops-mcp-launch.sh", "args": ["--image", "sentinelone/secops-mcps:1.7.11", "s1-secops-mcp"] }
   }
 }
 ```
@@ -261,6 +261,10 @@ An `env` block in an MCP client configuration file is plaintext on disk and is c
 | Claude Code | Register the server with no `env` (`claude mcp add s1-secops-mcp -- s1-secops-mcp`) and let it read the keychain. Use `${VAR}` expansion in `.mcp.json` only when the variable itself comes from a secret manager. |
 | VS Code | Use `inputs` with `"password": true`, which VS Code keeps in its secret storage. |
 | AWS Quick (desktop app) | Import the entry `install --quick` writes, which runs the launcher. Keep the connector's **Environment variables** to settings such as `S1_READ_ONLY`, `S1_OUTPUT_DIR` and `S1_PROFILE`, never tokens. See [aws-quick.md](./aws-quick.md). |
+| Gemini web app | The connector holds only the Okta app's client ID and client secret. The SentinelOne token stays on the remote server. See [gemini.md](./gemini.md). |
+| Codex, Grok Build | Use the entry `install --codex` or `install --grok` writes, which runs the launcher. For a team server, keep the access key in the `S1_SECOPS_MCP_KEY` environment variable and put only its name in `config.toml`, or sign in with Okta. See [chatgpt.md](./chatgpt.md) and [grok.md](./grok.md). |
+| ChatGPT on the web | The SentinelOne token stays on the remote server. Each person signs in through Okta. See [chatgpt.md](./chatgpt.md#chatgpt-on-the-web). |
+| Grok on the web | The SentinelOne token stays on the remote server. Grok holds an access key for that server. See [grok.md](./grok.md#grok-on-the-web). |
 | Cursor, Windsurf, Zed | No secret store for MCP env values: use the keychain (no `env` block) or the Docker launcher. |
 
 ---
@@ -287,10 +291,10 @@ The S1 API has two token types and they are not interchangeable for all operatio
 
 | Token type | Created via | Visible in UI | Notes |
 |---|---|---|---|
-| Service User token | Settings → Users → Service Users | No: workflows/rules created with this token are invisible to human users in the UI | Use for programmatic API access |
-| Personal Console User token | Settings → Users → My User → API Token | Yes: objects created are visible and attributed to the user | Required for Hyperautomation workflows to appear in the UI |
+| Service User token | Settings → Users → Service Users | Workflows imported with this token are owned by the service user and hidden from people until they are published | Use for programmatic API access |
+| Personal Console User token | Settings → Users → My User → API Token | Yes: objects created are visible and attributed to the user | Preferred for Hyperautomation imports |
 
-For most skills a service user token is correct. If you need Hyperautomation workflows to be visible and editable in the console UI, store a personal console user token under its own profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal` for that work.
+For most skills a service user token is correct. Hyperautomation workflows imported with it also work, as long as they are published afterwards. To have them visible to you straight after the import, store a personal console user token under its own profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal` for that work.
 
 **Multi-account tokens:** some endpoints reject a token whose user spans several accounts with `HTTP 403 code 4030010` ("This page doesn't support multi-scopes users yet"), including IOC writes on `/threat-intelligence/iocs`. Use a console API token minted at a single account or site; store it in its own keychain profile (`s1-secops-mcp setup --profile <name>`) and run a second MCP entry with `S1_PROFILE=<name>` (or make that token your default). The `s1_api_*` tools add this hint to the error when they see code 4030010.
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,93 @@ class LibraryTests(unittest.TestCase):
         lib = hc.load_library(pack_paths=[])
         self.assertEqual(hc.validate(lib), [])
         self.assertGreaterEqual(len(lib["hunts"]), 100)
+
+    def test_ai_activity_hunts_compile_on_ai_events_only(self):
+        """Every ag_ai_ hunt compiles where the source sends AI events and skips where it does not.
+        Findings are an array: the plain event.ai.findings.name path returns nothing, without an error."""
+        lib = hc.load_library(pack_paths=[])
+        roles = lib["roles"]
+        ai = [p for r, spec in roles["roles"].items() if r.startswith("ai_") or r == "mcp_server" for p in spec["paths"]]
+        self.assertIn("event.ai.findings[*].name", ai)
+        self.assertNotIn("event.ai.findings.name", ai)
+        base = ["endpoint.name", "src.process.name", "src.process.user", "indicator.name"]
+        types = {kind[0]["values"][0]: {"n": 9, "fields": {f: 9 for f in base + ai}}
+                 for name, kind in roles["kinds"].items() if name.startswith("ai_")}
+        types["Behavioral Indicators"] = {"n": 9, "fields": {f: 9 for f in base}}
+        on = hc.SourceView("SentinelOne", {"discriminator": "event.type", "types": types}, roles)
+        off = hc.SourceView("SentinelOne", registry()["sources"]["SentinelOne"], roles)
+        hunts = [h for h in lib["hunts"] if h["id"].startswith("ag_ai_")]
+        self.assertEqual(len(hunts), 8)
+        for hunt in hunts:
+            leg = hunt["legs"][0]
+            self.assertIn("dataSource.name = 'SentinelOne'", hc.build_query(on, leg, hunt["shape"], 1)[0])
+            if leg["kinds"] != ["behavior_indicator"]:
+                with self.assertRaises(hc.Unresolved, msg=hunt["id"]):
+                    hc.build_query(off, leg, hunt["shape"], 1)
+
+    K8S_RAW = ["unmapped.requestReceivedTimestamp", "unmapped.objectRef.resource", "unmapped.objectRef.subresource",
+               "unmapped.objectRef.namespace", "unmapped.verb", "unmapped.user.username", "unmapped.responseStatus.code"]
+    K8S_EKS = ["unmapped.requestReceivedTimestamp", "resources.type", "unmapped.objectRef.subresource",
+               "resources.group", "http_request.http_method", "actor.user.name", "status_code"]
+    K8S_BODY = ["unmapped.requestObject.roleRef.name", "unmapped.requestObject.spec.hostPID",
+                "unmapped.requestObject.spec.containers", "unmapped.requestObject.spec.initContainers",
+                "unmapped.requestObject.spec.volumes"]
+
+    def k8s_view(self, fields, roles):
+        return hc.SourceView("EKS Logs", {"discriminator": None, "types": {"*": {"n": 9, "fields": {f: 9 for f in fields}}}}, roles)
+
+    def test_kubernetes_hunts_compile_on_both_field_sets(self):
+        """The audit log keeps its own names, or the EKS integration moves them. Both compile, and no other
+        cloud source does, whatever its resources.type holds."""
+        lib = hc.load_library(pack_paths=[])
+        hunts = {h["id"]: h for h in lib["hunts"] if h["id"].startswith("ag_bhv_k8s_")}
+        self.assertEqual(len(hunts), 8)
+        other = self.k8s_view(["resources.type", "actor.user.name", "api.operation", "status_code", "resources.group"],
+                              lib["roles"])
+        for fields, user in ((self.K8S_RAW, "unmapped.user.username"), (self.K8S_EKS, "actor.user.name")):
+            view = self.k8s_view(fields + self.K8S_BODY, lib["roles"])
+            for hid, hunt in hunts.items():
+                query = hc.build_query(view, hunt["legs"][0], hunt["shape"], 1)[0]
+                self.assertIn(f"{user} = *", query, hid)
+                self.assertIn("unmapped.requestReceivedTimestamp = *", query, hid)
+                with self.assertRaises(hc.Unresolved, msg=hid):
+                    hc.build_query(other, hunt["legs"][0], hunt["shape"], 1)
+        pod = hc.build_query(view, hunts["ag_bhv_k8s_privileged_pod"]["legs"][0], {"kind": "match"}, 1)[0]
+        self.assertIn('spec.initContainers contains:anycase("\\"privileged\\":true")', pod)
+        self.assertEqual(hc.source_family(lib["roles"], "EKS Logs"), "cloud")
+        self.assertEqual(hc.source_family(lib["roles"], "Kubernetes audit"), "cloud")
+
+    def test_absent_matches_a_missing_field_and_is_unresolved_when_the_source_has_none(self):
+        """One cluster-wide list of secrets has no namespace. A source that never sends a namespace cannot
+        tell that from a list of one namespace, so the hunt is skipped there."""
+        lib = hc.load_library(pack_paths=[])
+        leg = next(h for h in lib["hunts"] if h["id"] == "ag_bhv_k8s_cluster_secrets_list")["legs"][0]
+        query = hc.build_query(self.k8s_view(self.K8S_RAW, lib["roles"]), leg, {"kind": "match"}, 1)[0]
+        self.assertIn("!(unmapped.objectRef.namespace = *)", query)
+        self.assertNotIn("'watch'", query)
+        with self.assertRaises(hc.Unresolved):
+            hc.build_query(self.k8s_view([f for f in self.K8S_RAW if "namespace" not in f], lib["roles"]), leg,
+                           {"kind": "match"}, 1)
+
+    def test_request_body_fields_are_probed_when_the_cache_shows_an_audit_event(self):
+        """Few audit events carry a request body, so a schema sample seldom shows one."""
+        roles = hc.load_library(pack_paths=[])["roles"]
+        found = hc.companion_paths(roles, {"unmapped.requestReceivedTimestamp", "actor.user.name"})
+        self.assertLessEqual(set(self.K8S_BODY), found)
+        self.assertEqual(hc.companion_paths(roles, {"actor.user.name", "api.operation"}), set())
+        self.assertEqual(hc.companion_paths(roles, None), set())
+
+    def test_windows_paths_and_new_markers_are_in_the_library(self):
+        text = {h["id"]: json.dumps(h) for h in hc.load_library(pack_paths=[])["hunts"]}
+        for hid, value in (("ag_cochise_host", "\\logs\\run-20"), ("ag_guardian_host", "\\.guardian\\guardian.yaml"),
+                           ("ag_pentestcode_host", "\\.pentestcode\\engagements\\"),
+                           ("ag_bhv_ai_assistant_settings_written", "\\.gemini\\settings.json"),
+                           ("ag_bhv_ai_assistant_settings_written", "\\.cursor\\rules\\"),
+                           ("ag_clpz_uri_markers", "/zqwscnh"), ("ag_clpz_uri_markers", "&breq="),
+                           ("ag_artex_user_agent_web", "artex-recon"), ("ag_artex_cloud_identity_markers", "artex-recon"),
+                           ("ag_bountyforge_web", "BountyForge/"), ("ag_openhack_web_probe", "/ph4-"),
+                           ("ag_strix_web_user_agent", "git/strix")):
+            self.assertIn(json.dumps(value)[1:-1], text[hid], hid)
 
     def test_literal_escaping_refuses_control_and_bidi_characters(self):
         self.assertIsNotNone(hc.value_problem("a\nb"))
@@ -115,6 +203,165 @@ class LibraryTests(unittest.TestCase):
             self.assertIn("private pack private", proc.stdout)
         proc = run("hunt_compile.py", "validate", env={hc.PACKS_ENV: "/definitely/not/here"})
         self.assertNotEqual(proc.returncode, 0)
+
+
+class SpotCheckTests(unittest.TestCase):
+    """hunt_compile.py spot: ready queries with no case, cache or registry."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lib = hc.load_library(pack_paths=[])
+
+    def leg(self, hunt_id, name=None):
+        hunt = next(h for h in self.lib["hunts"] if h["id"] == hunt_id)
+        return next(leg for leg in hunt["legs"] if name in (None, leg["name"])), hunt["shape"]
+
+    def test_every_hunt_builds_a_hits_and_a_coverage_query(self):
+        for hunt in self.lib["hunts"]:
+            for leg in hunt["legs"]:
+                with self.subTest(hunt=hunt["id"], leg=leg["name"]):
+                    for query in hc.spot_queries(self.lib["roles"], leg, hunt["shape"]):
+                        self.assertTrue(query.startswith("tag != 'logVolume' and !(dataSource.name in ('alert', "))
+                        code = re.sub(r"'(?:\\.|[^'\\])*'", "", query)  # brackets inside a value do not count
+                        self.assertEqual(code.count("("), code.count(")"))
+
+    def test_a_role_answers_with_every_path(self):
+        query, coverage = hc.spot_queries(self.lib["roles"], *self.leg("ag_bhv_k8s_admin_binding"))
+        for role in ("k8s_verb", "k8s_resource", "user"):
+            for path in self.lib["roles"]["roles"][role]["paths"]:
+                self.assertIn(path, query)
+                if role != "user":  # the hunt only excludes users, so a source without them can still answer
+                    self.assertIn(f"{path} = *", coverage)
+        self.assertNotIn("actor.user.name = *", coverage)
+
+    def test_exclusions_cover_every_path(self):
+        query, _ = hc.spot_queries(self.lib["roles"], *self.leg("ag_bhv_k8s_pod_exec"))
+        excluded = query.split("and !(")[-1].split(" | ")[0]
+        for path in self.lib["roles"]["roles"]["user"]["paths"]:
+            self.assertIn(f"{path} contains ('system:serviceaccount:kube-system:')", excluded)
+
+    def test_spawn_roles_keep_both_process_models_apart(self):
+        query, _ = hc.spot_queries(self.lib["roles"], *self.leg("ag_artex_serdia_supply_chain", "execution"))
+        self.assertIn("((tgt.process.name = *", query)
+        self.assertIn("(!(tgt.process.name = *", query)
+        windows = query.split("(!(tgt.process.name = *")[1].split(" | let ")[0]
+        self.assertNotIn("tgt.process.name contains", windows)
+
+    def test_cli_selects_by_word_prefix_and_id_and_refuses_bad_input(self):
+        proc = run("hunt_compile.py", "spot", "hulud", "--hours", "168", "--scope", "1:2")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertEqual({h["id"] for h in out["hunts"]},
+                         {"ag_bhv_ai_hulud_loader", "ag_bhv_ai_hulud_infrastructure"})
+        hits = out["hunts"][0]["legs"][0]["hits"]
+        self.assertEqual((hits["scope"], hits["hours"], hits["slices"]), ("1:2", 168.0, 7))
+        self.assertIn("dataSource.name", hits["merge"]["keys"])
+        none = run("hunt_compile.py", "spot", "no-such-threat")
+        self.assertEqual(none.returncode, 1)
+        self.assertEqual(json.loads(none.stdout)["notInLibrary"], ["no-such-threat"])
+        wide = json.loads(run("hunt_compile.py", "spot", "ag_*").stdout)
+        self.assertGreater(wide["tooMany"], hc.SPOT_MAX)
+        self.assertNotIn("hunts", wide)
+        for bad in (["hulud", "--hours", "0"], ["hulud", "--hours", "999"], ["hulud", "--scope", "1 or true"]):
+            self.assertNotEqual(run("hunt_compile.py", "spot", *bad).returncode, 0)
+
+    def hits(self, hunt_id, name=None):
+        return hc.spot_queries(self.lib["roles"], *self.leg(hunt_id, name))[0]
+
+    def test_predicates_search_fallback_and_ossrc_fields(self):
+        self.assertIn("actor.user.uid contains ('CognitoIdentityCredentials'", self.hits("ag_bhv_cognito_identity_api_spread"))
+        query, coverage = hc.spot_queries(self.lib["roles"], *self.leg("ag_bhv_agent_cli_attack_tool"))
+        self.assertIn("osSrc.process.cmdline contains (", query)
+        self.assertNotIn("osSrc.", coverage)
+
+    def test_the_rule_is_applied_before_the_row_limit(self):
+        for hunt_id, stage in (
+                ("ag_bhv_fixed_rhythm_spray", "| filter distinct >= 20 | sort -distinct"),
+                ("id_mfa_fatigue", "| filter n >= 4 | sort -n"),
+                ("net_high_volume_outbound", "| filter s_bytes_out >= 50000000 | sort -s_bytes_out"),
+                ("net_beaconing", "| filter buckets >= 8 and n >= 12 | sort -n"),
+                ("ia_rdp_from_internet", "| filter k_src_ip matches '^[0-9.]+$|:' | filter !net_private(k_src_ip) |"),
+                ("id_dormant_account_use", "| sort -first")):
+            with self.subTest(hunt=hunt_id):
+                self.assertIn(stage, self.hits(hunt_id))
+
+    def test_distinct_counts_values_not_rows_when_the_leg_has_another_key(self):
+        # src_ip, dst_port and dst_ip: one address on two ports is one address.
+        self.assertIn("by dataSource.name, k_src_ip, tb, k_dst_ip | group distinct=count()",
+                      self.hits("disc_internal_host_sweep"))
+
+    def test_a_renamed_field_names_the_entity(self):
+        query = self.hits("disc_internal_host_sweep")
+        for path in ("unmapped.srcip", "unmapped.dstip"):
+            self.assertIn(f"({path} matches '[^-]') ? {path}", query)
+
+    def test_counting_hunts_need_every_key_and_arrays_are_never_required(self):
+        self.assertIn("| filter k_src_ip != ''", self.hits("disc_internal_host_sweep"))
+        self.assertNotIn("k_email_recipient != ''", self.hits("email_lookalike_sender"))
+        self.assertNotIn("!= '' |", self.hits("ag_bhv_ai_hulud_loader"))
+
+    def test_a_field_that_holds_a_dash_or_nothing_does_not_name_an_entity(self):
+        # Windows writes "-" as the subject of a network sign-in, so the account that failed is the target.
+        signin = self.hits("id_password_spray").split("| let k_user = ")[1].split(" | ")[0]
+        self.assertLess(signin.index("targetUserName"), signin.index("subjectUserName"))
+        self.assertNotIn("!= null", signin)
+        other = self.hits("id_privilege_grant").split("| let k_user = ")[1].split(" | ")[0]
+        self.assertLess(other.index("subjectUserName"), other.index("targetUserName"))
+
+    def test_a_full_run_names_the_account_that_signed_in(self):
+        event = "winEventLog.data.event.eventData."
+        fields = {event + "subjectUserName": 50, event + "targetUserName": 50, event + "ipAddress": 50}
+        data = {"discriminator": "winEventLog.id", "types": {"4625": {"fields": fields}, "4728": {"fields": fields}}}
+        view = hc.SourceView("Windows Event Logs", data, self.lib["roles"])
+        self.assertEqual(view.key_field("user", {"4625"}), event + "targetUserName")
+        self.assertEqual(view.key_field("user", {"4728"}), event + "subjectUserName")
+
+    def test_a_cloud_identity_is_named_by_its_arn_first(self):
+        self.assertIn("| let k_user = (unmapped.userIdentity.arn matches '[^-]')", self.hits("disc_cloud_iam_enum"))
+
+    def test_an_entity_held_only_in_an_array_is_not_counted_as_one_entity(self):
+        query, coverage = hc.spot_queries(self.lib["roles"], *self.leg("id_password_spray"))
+        self.assertIn("| filter k_user != ''", query)
+        self.assertNotIn("email.to[*]", coverage)
+        leg, shape = self.leg("id_password_spray")
+        roles = {**self.lib["roles"], "roles": {**self.lib["roles"]["roles"], "only_array": {"paths": ["a.b[*]"]}}}
+        with self.assertRaises(hc.Unresolved):
+            hc.spot_queries(roles, {**leg, "keys": ["src_ip", "only_array"]}, {**shape, "distinctOf": "only_array"})
+
+    def test_a_ransom_extension_is_matched_without_a_dot_and_needs_its_count(self):
+        query = self.hits("imp_ransom_extension")
+        self.assertIn("| filter n >= 20 | filter lower(k_file_ext) matches '(^|\\\\.)(8base|", query)
+        pattern = re.search(r"lower\(k_file_ext\) matches '([^']+)'", query).group(1).replace("\\\\", "\\")
+        for value, hit in (("lockbit", True), ("report.akira", True), ("block", False), ("docx", False)):
+            self.assertEqual(bool(re.search(pattern, value)), hit, value)
+
+    def test_a_sum_never_reads_an_empty_value(self):
+        for hunt_id in ("net_high_volume_outbound", "exf_file_share_upload_volume"):
+            total = re.search(r"sum\(number\((.*?)\)\) by ", self.hits(hunt_id)).group(1)
+            self.assertNotIn("''", total)
+            self.assertIn(": (0)", total)
+
+    def test_an_absent_field_names_the_sources_a_hit_counts_from(self):
+        leg = hc.spot_check(self.lib, ["ag_bhv_k8s_cluster_secrets_list"], 24)["hunts"][0]["legs"][0]
+        self.assertIn("unmapped.objectRef.namespace = *", leg["countOnlyFrom"]["query"])
+        other = hc.spot_check(self.lib, ["ag_bhv_k8s_pod_exec"], 24)["hunts"][0]["legs"][0]
+        self.assertNotIn("countOnlyFrom", other)
+
+    def test_an_event_type_alone_is_not_coverage(self):
+        _, coverage = hc.spot_queries(self.lib["roles"], *self.leg("ag_bhv_app_credential_or_role_change"))
+        self.assertNotIn("event.type = *", coverage)
+        self.assertIn("api.operation = *", coverage)
+
+    def test_shapes_say_how_to_read_their_rows(self):
+        def reading(hunt_id):
+            return hc.spot_check(self.lib, [hunt_id], 24)["hunts"][0]["readRows"]
+        self.assertEqual(reading("ag_bhv_k8s_forbidden_sweep"), "every row is a hit")
+        for hunt_id in ("id_dormant_account_use", "id_impossible_travel", "net_beaconing"):
+            self.assertIn("notDecided", reading(hunt_id))
+        self.assertIn("candidatesOnly", reading("id_bruteforce_then_success"))
+
+    def test_an_id_in_capitals_is_found(self):
+        self.assertEqual(len(hc.spot_select(self.lib, ["AG_BHV_K8S_POD_*"])[0]), 1)
 
 
 class ScoringTests(unittest.TestCase):

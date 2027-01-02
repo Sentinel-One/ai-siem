@@ -399,6 +399,7 @@ function templateRegexes(paths) {
 
 function findOperation(spec, method, path) {
   const m = method.toLowerCase();
+  path = `/${path.replace(/^\/+/, '')}`;
   const paths = get(spec, 'paths', {});
   if (has(paths, path) && has(paths[path], m)) return [path, paths[path][m]];
   for (const [template, rx] of templateRegexes(paths)) {

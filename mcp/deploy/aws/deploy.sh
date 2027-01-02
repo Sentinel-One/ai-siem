@@ -156,13 +156,24 @@ Options:
   --max-replicas N          Scale out on CPU up to N tasks (default 3; 1 turns scaling off)
   --image URI@sha256:...    Deploy this image instead of building one; later runs keep it
   --build                   Build from this checkout even if the stack runs an image given by --image
-  --auth MODE               bearer (default) or entra
+  --auth MODE               bearer (default), entra or okta
   --entra-tenant-id ID      entra: directory id (a GUID)
   --entra-audience LIST     entra: accepted audiences, comma separated
   --entra-scopes LIST       entra: required delegated scopes (default mcp.access, or none when
                             --entra-roles is given without --entra-client-ids)
   --entra-client-ids LIST   entra: allowed client ids, comma separated
   --entra-roles LIST        entra: required app roles, comma separated
+  --entra-write-roles LIST  entra: app roles that may make changes when --read-only is false.
+                            Without it every accepted caller may
+  --okta-issuer URL         okta: https://<okta domain>/oauth2/<id>, a custom authorization server
+  --okta-audience LIST      okta: accepted audiences, comma separated
+  --okta-scopes LIST        okta: required scopes (default mcp.access)
+  --okta-client-ids LIST    okta: allowed client ids, comma separated
+  --okta-groups-claim NAME  okta: the token claim that lists the groups (default groups)
+  --okta-read-groups LIST   okta: groups that may call, comma separated (this or
+                            --okta-client-ids is required)
+  --okta-write-groups LIST  okta: groups that may also make changes (required when --read-only
+                            is false)
   --read-only true|false    Keep the server read-only (default true)
   --skill-scripts | --no-skill-scripts
                             Offer the skill script tools (default on)
@@ -200,7 +211,7 @@ Credentials come from the environment, or are asked for when missing:
     (asked for on the first up unless --no-audit-siem). S1_HEC_INGEST_URL and S1_HEC_TOKEN are
     used only when the stack has no audit URL or stored audit key yet
   VIRUSTOTAL_API_KEY, SHODAN_API_KEY, S1_SCOPE (optional; S1_SCOPE='' clears the scope)
-AWS_PROFILE, AWS_REGION and AWS_CONFIG_FILE are honoured. For status with --auth entra, put an
+AWS_PROFILE, AWS_REGION and AWS_CONFIG_FILE are honoured. For status with --auth entra or okta, put an
 access token in MCP_TEST_TOKEN.
 EOF
 }
@@ -230,6 +241,14 @@ ENTRA_AUDIENCE=""
 ENTRA_SCOPES=""
 ENTRA_CLIENT_IDS=""
 ENTRA_ROLES=""
+ENTRA_WRITE_ROLES=""
+OKTA_ISSUER=""
+OKTA_AUDIENCE=""
+OKTA_SCOPES=""
+OKTA_CLIENT_IDS=""
+OKTA_GROUPS_CLAIM=""
+OKTA_READ_GROUPS=""
+OKTA_WRITE_GROUPS=""
 READ_ONLY=""
 SKILL_SCRIPTS=""
 TOOL_ALLOWLIST=""
@@ -293,6 +312,14 @@ while [ "$#" -gt 0 ]; do
     --entra-scopes) need_arg "$@"; ENTRA_SCOPES="$2"; mark scopes; shift ;;
     --entra-client-ids) need_arg "$@"; ENTRA_CLIENT_IDS="$2"; mark clients; shift ;;
     --entra-roles) need_arg "$@"; ENTRA_ROLES="$2"; mark roles; shift ;;
+    --entra-write-roles) need_arg "$@"; ENTRA_WRITE_ROLES="$2"; mark writeroles; shift ;;
+    --okta-issuer) need_value "$@"; OKTA_ISSUER="${2%/}"; mark oktaissuer; shift ;;
+    --okta-audience) need_value "$@"; OKTA_AUDIENCE="$2"; mark oktaaudience; shift ;;
+    --okta-scopes) need_value "$@"; OKTA_SCOPES="$2"; mark oktascopes; shift ;;
+    --okta-client-ids) need_arg "$@"; OKTA_CLIENT_IDS="$2"; mark oktaclients; shift ;;
+    --okta-groups-claim) need_value "$@"; OKTA_GROUPS_CLAIM="$2"; mark oktaclaim; shift ;;
+    --okta-read-groups) need_arg "$@"; OKTA_READ_GROUPS="$2"; mark oktaread; shift ;;
+    --okta-write-groups) need_arg "$@"; OKTA_WRITE_GROUPS="$2"; mark oktawrite; shift ;;
     --read-only) need_value "$@"; READ_ONLY="$2"; mark readonly; shift ;;
     --skill-scripts) SKILL_SCRIPTS=true; mark skills ;;
     --no-skill-scripts) SKILL_SCRIPTS=false; mark skills ;;
@@ -735,11 +762,22 @@ resolve_settings() {
   pick ENTRA_AUDIENCE "${e:+${e}Audience}" audience ""
   pick ENTRA_CLIENT_IDS "${e:+${e}AllowedClientIds}" clients ""
   pick ENTRA_ROLES "${e:+${e}RequiredRoles}" roles ""
+  pick ENTRA_WRITE_ROLES "${e:+${e}WriteRoles}" writeroles ""
   # With app roles and no pinned calling apps the role is what admits a caller, so no scope is
   # required by default.
   local default_scopes=mcp.access
   if [ -n "$ENTRA_ROLES" ] && [ -z "$ENTRA_CLIENT_IDS" ]; then default_scopes=""; fi
   pick ENTRA_SCOPES "${e:+${e}RequiredScopes}" scopes "$default_scopes"
+  # The same for Okta.
+  local o=""
+  [ "$(prev AuthMode)" != okta ] || o=Okta
+  pick OKTA_ISSUER "${o:+${o}Issuer}" oktaissuer ""
+  pick OKTA_AUDIENCE "${o:+${o}Audience}" oktaaudience ""
+  pick OKTA_SCOPES "${o:+${o}RequiredScopes}" oktascopes mcp.access
+  pick OKTA_CLIENT_IDS "${o:+${o}AllowedClientIds}" oktaclients ""
+  pick OKTA_GROUPS_CLAIM "${o:+${o}GroupsClaim}" oktaclaim groups
+  pick OKTA_READ_GROUPS "${o:+${o}ReadGroups}" oktaread ""
+  pick OKTA_WRITE_GROUPS "${o:+${o}WriteGroups}" oktawrite ""
   pick READ_ONLY ReadOnly readonly true
   pick SKILL_SCRIPTS SkillScripts skills true
   pick TOOL_ALLOWLIST ToolAllowlist tools ""
@@ -762,7 +800,19 @@ validate_settings() {
   check_domain "$DOMAIN"
   [ -n "$ZONE_ID" ] || [ -n "$CERT_ARN" ] || die "up needs --hosted-zone-id, or --certificate-arn with your own DNS"
   case "$SCHEME" in internet-facing|internal) ;; *) die "--scheme is internet-facing or internal" ;; esac
-  case "$AUTH" in bearer|entra) ;; *) die "--auth is bearer or entra" ;; esac
+  case "$AUTH" in bearer|entra|okta) ;; *) die "--auth is bearer, entra or okta" ;; esac
+  # An option of another sign-in mode would be ignored, and with it the limit it asks for.
+  local key
+  if [ "$AUTH" != entra ]; then
+    for key in tenant audience scopes clients roles writeroles; do
+      ! given "$key" || die "the --entra- options need --auth entra (this run uses --auth $AUTH)"
+    done
+  fi
+  if [ "$AUTH" != okta ]; then
+    for key in oktaissuer oktaaudience oktascopes oktaclients oktaclaim oktaread oktawrite; do
+      ! given "$key" || die "the --okta- options need --auth okta (this run uses --auth $AUTH)"
+    done
+  fi
   case "$READ_ONLY" in true|false) ;; *) die "--read-only is true or false" ;; esac
   case "$SIZE" in small|medium) ;; *) die "--size is small or medium" ;; esac
   case "$LOG_DAYS" in 1|3|5|7|14|30|60|90|120|150|180|365) ;; *) die "--log-retention-days is one of 1 3 5 7 14 30 60 90 120 150 180 365" ;; esac
@@ -776,12 +826,20 @@ validate_settings() {
     [ -n "$ENTRA_CLIENT_IDS" ] || [ -n "$ENTRA_ROLES" ] || die "--auth entra needs --entra-client-ids or --entra-roles"
     [ -n "$ENTRA_SCOPES" ] || [ -n "$ENTRA_ROLES" ] || die "--auth entra needs --entra-scopes or --entra-roles"
   fi
+  if [ "$AUTH" = okta ]; then
+    [ -n "$OKTA_ISSUER" ] && [ -n "$OKTA_AUDIENCE" ] || die "--auth okta needs --okta-issuer and --okta-audience"
+    [[ "$OKTA_ISSUER" =~ ^https://[[:lower:][:digit:].-]+/oauth2/[A-Za-z0-9_-]+$ ]] \
+      || die "--okta-issuer is a custom authorization server: https://<okta domain>/oauth2/<id>, with the domain in lower case"
+    [ -n "$OKTA_SCOPES" ] || die "--auth okta needs --okta-scopes"
+    [ -n "$OKTA_CLIENT_IDS" ] || [ -n "$OKTA_READ_GROUPS" ] || die "--auth okta needs --okta-client-ids or --okta-read-groups"
+    [ "$READ_ONLY" = true ] || [ -n "$OKTA_WRITE_GROUPS" ] || die "--auth okta with --read-only false needs --okta-write-groups"
+  fi
   validate_audit_settings
 }
 
 # Settings that decide who can reach the server, what it may do, or what is recorded about it:
 # changing one on a running deployment asks first.
-SECURITY_KEYS="Scheme AllowedCidr AuthMode ReadOnly SkillScripts ToolAllowlist EntraTenantId EntraAudience EntraRequiredScopes EntraAllowedClientIds EntraRequiredRoles AuditSiem AuditHecUrl AuditFailMode AuditWorm AuditWormDays AuditWormBlockPublicAccess"
+SECURITY_KEYS="Scheme AllowedCidr AuthMode ReadOnly SkillScripts ToolAllowlist EntraTenantId EntraAudience EntraRequiredScopes EntraAllowedClientIds EntraRequiredRoles EntraWriteRoles OktaIssuer OktaAudience OktaRequiredScopes OktaAllowedClientIds OktaGroupsClaim OktaReadGroups OktaWriteGroups AuditSiem AuditHecUrl AuditFailMode AuditWorm AuditWormDays AuditWormBlockPublicAccess"
 
 show_changes() {
   local line key new old header=false risky=""
@@ -865,7 +923,10 @@ cmd_up() {
     "ReadonlyRootFilesystem=$RO_ROOTFS" "LogRetentionDays=$LOG_DAYS" "S1Scope=$SCOPE"
     "AuthMode=$AUTH" "EntraTenantId=$ENTRA_TENANT_ID" "EntraAudience=$ENTRA_AUDIENCE"
     "EntraRequiredScopes=$ENTRA_SCOPES" "EntraAllowedClientIds=$ENTRA_CLIENT_IDS"
-    "EntraRequiredRoles=$ENTRA_ROLES" "ReadOnly=$READ_ONLY" "SkillScripts=$SKILL_SCRIPTS"
+    "EntraRequiredRoles=$ENTRA_ROLES" "EntraWriteRoles=$ENTRA_WRITE_ROLES"
+    "OktaIssuer=$OKTA_ISSUER" "OktaAudience=$OKTA_AUDIENCE" "OktaRequiredScopes=$OKTA_SCOPES"
+    "OktaAllowedClientIds=$OKTA_CLIENT_IDS" "OktaGroupsClaim=$OKTA_GROUPS_CLAIM"
+    "OktaReadGroups=$OKTA_READ_GROUPS" "OktaWriteGroups=$OKTA_WRITE_GROUPS" "ReadOnly=$READ_ONLY" "SkillScripts=$SKILL_SCRIPTS"
     "ToolAllowlist=$TOOL_ALLOWLIST" "AuditSiem=$AUDIT_SIEM" "AuditHecUrl=$AUDIT_URL"
     "AuditFailMode=$AUDIT_FAIL" "AuditWorm=$AUDIT_WORM" "AuditWormDays=$AUDIT_DAYS"
     "AuditWormBufferSeconds=$AUDIT_BUFFER" "AuditWormBlockPublicAccess=$AUDIT_BPA"
@@ -1233,7 +1294,7 @@ cmd_status() {
       else echo "FAIL 3 the credential did not return a tool list: ${body:0:200}"; fails=$((fails + 1)); fi
     fi
   else
-    echo "SKIP 3 entra: set MCP_TEST_TOKEN to an access token for the server to run this check"
+    echo "SKIP 3 callers sign in with an identity provider: set MCP_TEST_TOKEN to an access token for the server to run this check"
   fi
 
   # 4. Another Host: 403

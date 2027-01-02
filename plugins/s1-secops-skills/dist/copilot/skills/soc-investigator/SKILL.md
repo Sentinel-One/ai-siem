@@ -24,6 +24,12 @@ Customer-owned HTML reports: for a multi-host incident post-mortem, or to publis
 
 ---
 
+## First: is the server connected?
+
+Look in your tool list for the `s1-secops-mcp` tools, such as `powerquery_run` and `s1_api_get`. They can carry a prefix. If your client loads tools on demand, search for them first.
+
+**If they are not there, stop.** Tell the user that the `s1-secops-mcp` server is not connected, and that they need to connect it. Do not write a script, do not call the console over HTTP, and do not look for credentials, a keychain entry or another copy of the server, even if that would work. The server is what enforces read-only mode, access control and the audit trail. You can still explain how an investigation runs, or work on data the user pastes in.
+
 ## First step: token scope
 
 Before the first query or console call:
@@ -41,6 +47,7 @@ Inherited from the Purple SOC Analyst operating standard and the SDL threat-hunt
 - No fabrication. Every count, IOC total, affected-asset number, hostname, CVE, or actor name must come from a query or tool call run this session. If you do not have it, run the query or say so. Empty, null, zero, and tool-error results are findings; report them, do not smooth over them.
 - Enrich before you decide, when third-party enrichment is enabled. External IPs, domains, URLs, and hashes are enriched through threat intel (by default the built-in `ti_vt_lookup`, pivoted with `ti_vt_relationship`; any provider the user has connected also qualifies) before any verdict, then pivoted for related infrastructure and actors. Because this sends indicators to a third-party service, it is opt-in: if the user asks for SentinelOne-only / local analysis, or no threat-intel tool is listed (the `ti_vt_*` tools are absent when no VirusTotal key is stored), skip external enrichment, say so, and cap the verdict at SUSPICIOUS - Pending Confirmation (per the verdict gate below). Internal, RFC1918, or no-external-indicator events are enrichment-N/A; state that, never fabricate a lookup.
 - Verdict gate. No finding is CRITICAL or TRUE POSITIVE on a detection-engine severity alone. Require at least one of: a threat-intel malicious verdict; MDR or analyst confirmation (check the alert's notes and history first, both returned by `uam_get_alert`; an MDR False Positive or Benign verdict takes precedence); or the same IOC or behaviour corroborated across 2+ independent sources. Otherwise the ceiling is SUSPICIOUS - Pending Confirmation.
+- Name the trigger only when the alert marks it. `uam_get_alert` returns `triggerMarked: true` and the `triggerIndicatorUid` when it does; otherwise say the alert does not mark one and build the order of events from the storyline.
 - Mark assumptions. Prefix any inference needed to proceed with "Assumption:" and state what would falsify it.
 - Calibrated confidence. Use confirmed, consistent with, suggests, possible, or no evidence of, matched to evidence weight. "No evidence of" is a real, valuable result; record negatives explicitly.
 - Session init first. Enumerate `dataSource.name` live and discover each source's schema before querying it; never assume a field namespace. Reuse the project schema cache if present.
@@ -347,7 +354,7 @@ All phases write their artifacts into a single `investigation_<timestamp>/` dire
 9. **Output**: All files saved to `investigation_<timestamp>/`
 10. **Review**: User reviews outputs for containment/hunting/reporting
 
-**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). The investigation itself is read-only and unaffected: PowerQuery, schema discovery, `uam_list_alerts`, `uam_get_alert`, `s1_api_get` and local output files all run. Only optional write-back steps need write: `uam_add_note`, `uam_set_verdict`, `uam_set_status`, `uam_assign_alert` and the case writes (`case_create`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_files` upload, `case_triage`). Before offering a write-back, check `mode.readOnly` in the `sentinelone://credentials-status` resource or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). The investigation itself is read-only and unaffected: PowerQuery, schema discovery, `uam_list_alerts`, `uam_get_alert`, `s1_api_get` and local output files all run. Only optional write-back steps need write: `uam_add_note`, `uam_set_verdict`, `uam_set_status`, `uam_assign_alert` and the case writes (`case_create`, `case_add_note`, `case_iocs`, `case_task`, `case_post_message`, `case_files` upload, `case_triage`). Before offering a write-back, check the server's initialize instructions, or `mode.readOnly` in the `sentinelone://credentials-status` resource (a local server only; a remote server does not offer it).
 
 - If a write-back returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation, another MCP server).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).

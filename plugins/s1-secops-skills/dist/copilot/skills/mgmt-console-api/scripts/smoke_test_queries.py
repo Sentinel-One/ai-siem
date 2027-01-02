@@ -32,11 +32,11 @@ Guarantees
 
 Usage
 -----
-    python scripts/smoke_test_queries.py                 # full sweep
-    python scripts/smoke_test_queries.py --tag Threats   # one tag
-    python scripts/smoke_test_queries.py --workers 12    # faster fan-out
-    python scripts/smoke_test_queries.py --dry-run       # print plan, no calls
-    python scripts/smoke_test_queries.py --no-post       # GETs only
+    python3 scripts/smoke_test_queries.py                 # full sweep
+    python3 scripts/smoke_test_queries.py --tag Threats   # one tag
+    python3 scripts/smoke_test_queries.py --workers 12    # faster fan-out
+    python3 scripts/smoke_test_queries.py --dry-run       # print plan, no calls
+    python3 scripts/smoke_test_queries.py --no-post       # GETs only
 
 Output
 ------

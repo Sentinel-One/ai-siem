@@ -14,6 +14,8 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 - Generic REST wrapper (`s1_api_get/post/put/patch/delete`, plus `s1_api_download` for binary responses) over 843 Management Console operations across 120 API tags. Endpoints that refuse a multi-account token (IOC writes, error 4030010) need a token minted at a single account or site, run from a second MCP entry with `S1_PROFILE=<name>`
 - Unified Alert Management (UAM): GraphQL-based multi-source alert inbox with filter, triage, note, status, and verdict mutations
+- Log collection: rules that make the SentinelOne agent collect a log file, container log, Windows event channel or the macOS unified log (reference: `references/LOG_COLLECTION.md`)
+- Automatic alert actions: rules that add a note, set a status or act on the endpoint when an alert matches, with a daily limit (reference: `references/platform-controls.md`)
 - Purple AI: natural-language questions with `purple_ai_query` (a written answer, or a suggested PowerQuery that the assistant reviews and runs with `powerquery_run`), and alert summaries with `purple_ai_alert_summary`
 - Hyperautomation: workflow list/get/import/export/delete
 - Case Management: the `case_*` tools list, read, open and triage cases (site or account level, with or without alerts), add notes, tasks, IOCs and collaboration messages, attach files, manage watchers and assets, move alerts in and out, and manage creation rules and their inheritance (reference: `references/CASE_MANAGEMENT.md`). Case state and alert state are independent.
@@ -36,7 +38,7 @@ Every skill reaches the tenant through the `s1-secops-mcp` MCP tools first. They
 
 **API field requirements validated through live testing (examples):**
 
-- `queryType=scheduled` detection rules require `isLegacy=false` on GET (`s1_api_get` and `s1_client.py` add it to `/cloud-detection/rules` and `/cloud-detection/rules/<id>` only)
+- `queryType=scheduled` detection rules require `isLegacy=false` on GET (`s1_api_get` and `s1_client.py` add it to `/cloud-detection/rules`; read one rule with `ids=<id>`)
 - Unified Exclusions POST requires 7 fields including `modeType`, `type`, `engines`, `scopeLevel`, `scopeLevelId`, `value`, and `recommendation`; returns `data` as a list
 - Hyperautomation: list response uses nested `workflow.id`, `nextCursor` returns string `"null"` (truthy in Python)
 - UAM `addAlertNote` returns `mgmt_note_id` required for `deleteAlertNote`
@@ -117,7 +119,7 @@ Full field reference: `mgmt-console-api/SKILL.md`
 - Action types: HTTP request, S1 isolate/remediate, send email, Slack/Teams, condition branch, loop, wait
 - Workflow import via `ha_import_workflow` (requires `Hyper Automate.write` permission)
 
-**Token note:** Workflows imported with a service user token are invisible to human users in the console UI. Use a personal console user token if the workflow needs to be visible and editable in the UI; store it under its own keychain profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal`. `ha_export_workflow` takes `outputFile` to save the ZIP.
+**Token note:** Workflows imported with a service user token are hidden from people in the console UI until they are published. Use a personal console user token to see the workflow straight after the import; store it under its own keychain profile (`s1-secops-mcp setup --profile personal`) and run the server with `S1_PROFILE=personal`. `ha_export_workflow` takes `outputFile` to save the ZIP.
 
 ---
 
@@ -164,7 +166,7 @@ How a principal SOC analyst and incident-response hunter works, passed on as a s
 
 **What it provides:**
 
-- A library of role-based hunts across every ATT&CK tactic, including hunts for agentic attack frameworks and the behaviour of attacking AI agents, with a sweep of those frameworks' published indicators. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
+- A library of role-based hunts across every ATT&CK tactic, including hunts for agentic attack frameworks and the behaviour of attacking AI agents, hunts over the AI activity the SentinelOne agent records, with a sweep of those frameworks' published indicators. Each hunt names field roles (process command line, source IP, user) that are compiled against every connected source's real fields, so one hunt runs on every source that carries those roles. Sources with no matching roles are reported as blind spots.
 - Three tiers: a Tier 0 baseline over every source, Tier 1 targeted hunts where Tier 0 found signal, and Tier 2 DFIR packs for the hosts, users and IPs a hit names.
 - Threat-led hunting from the tenant's own vulnerability findings (KEV-listed, exploited in the wild, EPSS, exploit maturity, risk score), read through the XSPM findings GraphQL and ranked, then matched to CVE playbooks that select the hunts and DFIR queries for that kind of exposure.
 - Continuous operation: run state with EWMA baselines, first-seen tracking and suppressions, per-tenant threshold overrides, and private hunt packs that add or replace hunts without changing the public library.

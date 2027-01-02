@@ -134,9 +134,11 @@ informational-only, or signal-worth-keeping. This table is the evidence for ever
   remainder and route triage there.
 - **EDR event volume (Linux and Container agents 24.3+).** When the noise is low-value EDR telemetry
   rather than alerts, an event collection filter (console: Policies and settings > Event control)
-  stops matching events at the agent before they reach the Data Lake. Use its Simulate step (last 7
-  days) first. Filtered events are not searchable and no STAR rule fires on them, so never filter an
-  event pattern that a detection, investigation or compliance report depends on.
+  stops matching events at the agent before they reach the Data Lake. Filtered events cannot be
+  recovered and no custom detection fires on them, so never filter an event pattern that a detection,
+  investigation or compliance report depends on. Give the user a narrow condition and its measured
+  event count, and have them run Simulate before they create it. Accepted syntax and the steps:
+  `mgmt-console-api/references/platform-controls.md`, Event control.
 - **Unused agent exclusions (Windows and macOS agents 26.2+).** The console Exclusions page shows a
   hit count and recent activity for each exclusion. Use it to find exclusions that never match and
   retire them. The Custom Detection exclusions API (`/cloud-detection/exclusions`) has no hit-count
@@ -173,15 +175,24 @@ Deploy in this order through the primitive skills. Every artifact is prefixed wi
    `dataSource.name='<<NOISY_SOURCE>>' <<ALERT_FILTER>> | group n = count() by <<ACTION_FIELD>> | sort -n | limit 10`.
    Any non-`<<MITIGATED_VALUE>>` rows mean the source has started passing the signature: re-triage it
    and update or retire the auto-resolve flow.
-   **Native alternative: Automatic alert actions (platform S-26.3.4).** The console has rules
-   that run actions on alerts matching your conditions, at site, account or global scope, with a
-   preview of the historical alerts a rule would have matched. Ranked rules (only the
-   highest-ranked match runs, for mitigation-type actions) and Independent rules (run on every
-   match, for assign / add-note / status actions). For a simple "resolve with a note when product =
-   X and signature = Y and action = blocked" condition, offer this as the lower-maintenance option.
-   It is **console-only**: it has no API in the UAM GraphQL schema or the REST spec, so the skill cannot create or verify the rule. Recommend the conditions,
-   let the user create it in the console, and keep the HA flow for anything the console conditions
-   cannot express, for the mandatory mitigation guard, or when the deployment must be automated.
+   **Native alternative: Automatic alert actions (platform S-26.3.4).** Console rules that run
+   actions on new alerts matching your conditions. For a simple "resolve with a note when product = X
+   and signature = Y and action = blocked" rule, offer this as the lower-maintenance option. The rules
+   can be created, read, updated and deleted through the API as well as in the console (Alerts >
+   Automatic actions). Payloads, rule order and limits:
+   `mgmt-console-api/references/platform-controls.md`, Automatic alert actions.
+
+   - Use an Independent rule for note, status, verdict or assignment. Use a Ranked rule only when the
+     rule also acts on the endpoint or file, and set an action limit on it (1 to 1000 a day). The
+     endpoint limit counts distinct endpoints, so several files on one endpoint use one. The hash
+     limit works only with Add to Exclusions or Add to Blocklist.
+   - Before a rule acts on a file, check that the alert and its linked threat point at the same file.
+   - The mandatory mitigation guard applies here too: include the action/disposition condition. If the
+     conditions cannot express it, keep the HA flow.
+   - Deploy as a draft with an expiry date, let the user review the Results preview, then enable it
+     and prove it with one matching and one non-matching test alert.
+   - Do not run a rule and the HA flow on the same signature. On a site with an MDR add-on the rules
+     do not run, so use the HA flow or agree the handling with the MDR team.
 
    **One-off clean-up of an existing backlog.** Bulk actions take up to 10,000 alerts per
    selection (S-26.3.4). A filter-based `alertTriggerActions` call returns

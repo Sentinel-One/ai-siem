@@ -43,9 +43,10 @@ The installer also sets up Copilot and the skills on that host. That does no har
 Pull the published image, or build it from the repository:
 
 ```bash
-docker pull sentinelone/secops-mcps:1.7.8
+docker pull sentinelone/secops-mcps:1.7.11
 # or
-docker build -f mcp/docker/Dockerfile -t s1-secops-mcp-http:local .
+REGISTRY=local IMAGE_NAME=s1-secops-mcp-http TAG=local mcp/docker/build.sh
+docker tag local/s1-secops-mcp-http:local s1-secops-mcp-http:local
 ```
 
 The commands below use the local tag; put the published name in its place if you pulled it, and deploy by digest in production.
@@ -85,8 +86,8 @@ Option B uses the installer's container name and image tag. Do not use both opti
 | `MCP_PUBLIC_URL` | `https://<name>[:port]` | Its host is accepted in the `Host` header, and it builds the OAuth metadata URLs. Anything other than `https://host[:port]` stops the server at start |
 | `MCP_ALLOWED_HOSTS` | `<name>`, plus any other name the proxy sends as `Host` | Never leave this and `MCP_PUBLIC_URL` both empty: the server then accepts any `Host` |
 | `MCP_TRUST_PROXY` | `true` | When `MCP_PUBLIC_URL` is empty, URLs the server builds take the proxy's scheme and host from `X-Forwarded-Proto` and `X-Forwarded-Host`. With `MCP_AUDIT_CLIENT_IP` on, the audit record's client address is the last `X-Forwarded-For` entry, the one the proxy adds. The installer sets it. Keep the server reachable only through the proxy, or a client that bypasses it chooses the address recorded |
-| `MCP_AUTH` | `bearer` or `entra` | Keep the server's own authentication on, even when the proxy authenticates too. `none` is refused on any address other than loopback |
-| `S1_READ_ONLY` | `true` (the image default) | Write access is a separate step: see [Write access](remote-security.md#write-access). With `false`, set `MCP_WRITE_BEARER_TOKENS` (or `MCP_ENTRA_WRITE_ROLES`) for the callers that may write, or `MCP_ALLOW_ALL_CALLERS_WRITE=true`, or the server does not start |
+| `MCP_AUTH` | `bearer`, `entra` or `okta` | Keep the server's own authentication on, even when the proxy authenticates too. `none` is refused on any address other than loopback |
+| `S1_READ_ONLY` | `true` (the image default) | Write access is a separate step: see [Write access](remote-security.md#write-access). With `false`, set `MCP_WRITE_BEARER_TOKENS` (or `MCP_ENTRA_WRITE_ROLES`, or `MCP_OKTA_WRITE_GROUPS`) for the callers that may write, or `MCP_ALLOW_ALL_CALLERS_WRITE=true`, or the server does not start |
 
 Every setting is in [remote-configuration.md](remote-configuration.md).
 
@@ -128,67 +129,30 @@ Whatever proxy you use, it needs to:
 
 Health checks: `GET /healthz` (liveness) and `GET /readyz` (readiness). Neither needs authentication.
 
-## Authentication
+## Security
+
+How the server protects your tenant, and its known limits, are in [remote-security.md](remote-security.md). Keep the server read-only until you need write: see [Write access](remote-security.md#write-access).
+
+### Authentication
+
+For a team, use Entra ID or Okta, so that access and the audit trail are per person. That needs Option B: the Option A installer sets up access keys only.
 
 - **Access key (`MCP_AUTH=bearer`).** Clients send the key as `Authorization: Bearer <key>` or in the `x-api-key` header; Copilot Studio uses `x-api-key`. The rate limit (`MCP_RATE_LIMIT_PER_MIN`, 120 a minute) counts per key, so clients that share a key share the limit. Give each client its own key, or rate limit at the proxy.
 - **Entra ID (`MCP_AUTH=entra`).** Each caller signs in, and the server validates the token on every request. It does not start unless `MCP_ENTRA_ALLOWED_CLIENT_IDS` or `MCP_ENTRA_REQUIRED_ROLES` is set: required scopes alone are not enough. The app registrations are in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20), and the settings in [remote-configuration.md](remote-configuration.md#caller-authentication). Set `MCP_PUBLIC_URL`: clients find the sign-in details from URLs built from it.
+- **Okta (`MCP_AUTH=okta`).** The same, with tokens from an Okta custom authorization server and access by Okta group. Set `MCP_PUBLIC_URL` here too. If people use several chats at once and get `429`, raise `MCP_RATE_LIMIT_PER_MIN`, for example to `600`.
 
-## Check it
+When the proxy signs people in and calls the server with one access key, the server sees the key and not the person, so everyone has the same access and the audit trail records the key. The server does not read the caller from a header the proxy adds. For access and audit per person, use Entra ID or Okta: [identity-providers.md](identity-providers.md).
 
-From a machine that reaches the proxy, with the key in `KEY`:
+**Entra ID or Okta with Option B.** In the `docker run` command, replace `-e MCP_AUTH=bearer` with the settings below, and leave `MCP_BEARER_TOKENS` out of the secrets file. Pass these with `-e`: the secrets file accepts only secrets. For Okta:
 
-```bash
-curl -s https://mcp.example.com/readyz
+```text
+  -e MCP_AUTH=okta -e MCP_OKTA_ISSUER=https://<okta domain>/oauth2/default \
+  -e MCP_OKTA_AUDIENCE=<audience> -e MCP_OKTA_REQUIRED_SCOPES=mcp.access \
+  -e MCP_OKTA_ALLOWED_CLIENT_IDS=<client id> \
+  -e "MCP_OKTA_READ_GROUPS=SecOps MCP Readers" -e "MCP_OKTA_WRITE_GROUPS=SecOps MCP Writers" \
 ```
 
-Expect `{"ready":true}`. This check does not go through the `Host` check, so it passes even when the proxy is set up wrong: the next checks prove the proxy.
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://mcp.example.com/mcp \
-  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
-
-Expect `401`: no key.
-
-```bash
-curl -s -X POST https://mcp.example.com/mcp -H "Authorization: Bearer $KEY" \
-  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | head -c 300
-```
-
-Expect a JSON result listing the tools.
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://mcp.example.com/mcp \
-  -H 'Host: other.example' -H "Authorization: Bearer $KEY" \
-  -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
-
-Expect `403`, with a proxy that passes `Host` through as above. If this returns `200` from the server, it accepts any `Host`: set `MCP_PUBLIC_URL` or `MCP_ALLOWED_HOSTS`.
-
-## Connect the clients
-
-- **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with `https://mcp.example.com/mcp` as the server URL.
-- **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with URL `https://mcp.example.com/mcp` and the header `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, with the key in that user's `S1_SECOPS_MCP_KEY` environment variable. This is the entry the installer writes for a local server (see [What the installer does](copilot-vscode.md#what-the-installer-does)).
-- **`.vscode/mcp.json`:** VS Code can prompt for the key once and keep it in its secret storage:
-
-  ```json
-  {
-    "inputs": [
-      { "type": "promptString", "id": "s1-secops-key", "description": "s1-secops-mcp access key", "password": true }
-    ],
-    "servers": {
-      "s1-secops": {
-        "type": "http",
-        "url": "https://mcp.example.com/mcp",
-        "headers": { "Authorization": "Bearer ${input:s1-secops-key}" }
-      }
-    }
-  }
-  ```
-
-## Audit trail
+### Audit trail
 
 The server writes an audit record of every MCP message and every refused request to its standard output, which you read with `docker logs s1-secops-mcp`. Docker keeps those lines only as long as the container: `docker rm` removes them, and so does an Option B upgrade. To keep the trail, send it to SentinelOne AI SIEM over HEC as well. [audit-trail.md](audit-trail.md) describes the records and how to check them.
 
@@ -228,12 +192,71 @@ docker logs s1-secops-mcp 2>&1 >/dev/null | grep -i audit
 
 If you turn on `MCP_AUDIT_CLIENT_IP`, the server takes the client address from the last `X-Forwarded-For` entry. The nginx configuration in [Proxy settings](#proxy-settings) sets that header to the client's address.
 
+## Check it
+
+From a machine that reaches the proxy, with the key in `KEY`:
+
+```bash
+curl -s https://mcp.example.com/readyz
+```
+
+Expect `{"ready":true}`. This check does not go through the `Host` check, so it passes even when the proxy is set up wrong: the next checks prove the proxy.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://mcp.example.com/mcp \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Expect `401`: no key.
+
+```bash
+curl -s -X POST https://mcp.example.com/mcp -H "Authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | head -c 300
+```
+
+Expect a JSON result listing the tools.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://mcp.example.com/mcp \
+  -H 'Host: other.example' -H "Authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Expect `403`, with a proxy that passes `Host` through as above. If this returns `200` from the server, it accepts any `Host`: set `MCP_PUBLIC_URL` or `MCP_ALLOWED_HOSTS`.
+
+## Connect the clients
+
+- **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with `https://mcp.example.com/mcp` as the server URL.
+- **Gemini web app:** follow [gemini.md](gemini.md) with `https://mcp.example.com/mcp` as the server URL. It needs Option B with `MCP_AUTH=okta`.
+- **ChatGPT on the web:** follow [chatgpt.md](chatgpt.md#chatgpt-on-the-web) with the same URL, on a public address. It needs Option B with `MCP_AUTH=okta`.
+- **Grok on the web:** follow [grok.md](grok.md#grok-on-the-web) with the same URL, on a public address. It needs `MCP_AUTH=bearer` and sends the access key in a header.
+- **Codex and Grok Build:** follow [chatgpt.md](chatgpt.md#use-a-team-server-instead) or [grok.md](grok.md#use-a-team-server-instead), with Okta sign-in or the access key.
+- **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with URL `https://mcp.example.com/mcp` and the header `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, with the key in that user's `S1_SECOPS_MCP_KEY` environment variable. This is the entry the installer writes for a local server (see [What the installer does](copilot-vscode.md#what-the-installer-does)). VS Code can save a plain-text copy of the key in its own profile folder when it reads this entry. For VS Code, use one of these instead: sign-in with [Okta](identity-providers.md#claude-code-vs-code-github-copilot-cli-gemini-cli-and-aws-quick), or the prompt below.
+- **`.vscode/mcp.json`:** VS Code can prompt for the key once and keep it in its secret storage:
+
+  ```json
+  {
+    "inputs": [
+      { "type": "promptString", "id": "s1-secops-key", "description": "s1-secops-mcp access key", "password": true }
+    ],
+    "servers": {
+      "s1-secops": {
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": { "Authorization": "Bearer ${input:s1-secops-key}" }
+      }
+    }
+  }
+  ```
+
 ## Upgrade
 
 - **Option A:** `mcp/remote/install/install.sh --upgrade` (`mcp\remote\install\install.ps1 -Upgrade` on Windows) keeps the public URL, the credentials and the mode.
 - **Option B:** pull the new tag or update the copy and build again, then `docker rm -f s1-secops-mcp` and run the same `docker run` command again.
 
-See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio files that change with a release.
+See [upgrading.md](upgrading.md#remote-edition) for the Copilot Studio, Gemini and ChatGPT files that change with a release.
 
 ## Remove it
 

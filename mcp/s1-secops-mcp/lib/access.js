@@ -175,7 +175,8 @@ export function graphqlOperation(query) {
  * fetches. A null result is treated as a write, so an ambiguous path is refused in read-only mode.
  */
 export function resolvedPostPath(path) {
-  const raw = String(path || '');
+  if (path && typeof path !== 'string') return null;
+  const raw = path || '';
   if (/[#;\\\s]/.test(raw)) return null;
   if (/%(2[3eEfF]|3[bB]|5[cC]|00)/.test(raw)) return null;
   if (/(^|\/)\.{1,2}(\/|\?|$)/.test(raw)) return null;

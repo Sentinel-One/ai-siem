@@ -21,9 +21,15 @@ Covers the Singularity Data Lake API (query and configuration-file methods) thro
 
 The SDL API lives under `<console>/sdl` on the Management Console host. It speaks JSON over `Bearer` tokens (not `ApiToken`) and is the canonical path for querying the data lake and editing parsers/dashboards/alerts/lookups directly. Raw-log ingestion is via HEC (`hec_ingest`, see "Raw log ingestion" below).
 
-> **Primary path: the `s1-secops-mcp` MCP tools.** Config files: `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, plus `sdl_parser_lint` to check parser text with no tenant call; dashboards: `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_save_dashboard_layout`, `sdl_share_dashboard`, `sdl_delete_dashboard`; queries: `powerquery_run`, `powerquery_enumerate_sources`, `powerquery_schema_discover`; ingest: `hec_ingest`. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot. It reads credentials from environment variables or the OS keychain and masks tokens in all output. If the tools are missing, the user has not connected the server: point them to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+## First: is the server connected?
+
+Look in your tool list for the `s1-secops-mcp` tools, such as `powerquery_run` and `s1_api_get`. They can carry a prefix. If your client loads tools on demand, search for them first.
+
+**If they are not there, stop.** Tell the user that the `s1-secops-mcp` server is not connected, and that they need to connect it. Do not run the Python scripts in this skill, do not write a script, and do not call the console over HTTP yourself, even if that would work. The server is what enforces read-only mode, access control and the audit trail. The only exception is a user who asks for the host scripts by name.
+
+> **Primary path: the `s1-secops-mcp` MCP tools.** Config files: `sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`, plus `sdl_parser_lint` to check parser text with no tenant call; dashboards: `sdl_list_dashboards`, `sdl_get_dashboard`, `sdl_create_dashboard`, `sdl_save_dashboard_layout`, `sdl_share_dashboard`, `sdl_delete_dashboard`; queries: `powerquery_run`, `powerquery_enumerate_sources`, `powerquery_schema_discover`; ingest: `hec_ingest`. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot. It reads credentials from environment variables or the OS keychain and masks tokens in all output. If the tools are missing, do not go around the server with a script or your own HTTP calls: say that it is not connected, and point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 >
-> **`SDLClient` (`scripts/sdl_client.py`), `scripts/sdl_cli.py` and `scripts/scope_guard.py` are a frozen, host-only fallback.** The `s1-secops-mcp` tools are the supported route; the scripts get no new features. They run from a local shell on the user's machine, with the same environment variables or keychain entries. They cannot reach the tenant from a client sandbox such as Claude Cowork's; never treat a proxy error there as an empty result, because that is how a fabricated schema gets into every downstream panel.
+> **`SDLClient` (`scripts/sdl_client.py`), `scripts/sdl_cli.py` and `scripts/scope_guard.py` are a frozen, host-only fallback.** The `s1-secops-mcp` tools are the supported route; the scripts get no new features. Run them only when the user asks for them. They run from a local shell on the user's machine, with the same environment variables or keychain entries. They cannot reach the tenant from a client sandbox such as Claude Cowork's; never treat a proxy error there as an empty result, because that is how a fabricated schema gets into every downstream panel.
 
 ## First step: token scope
 
@@ -165,7 +171,7 @@ If a tool reports a missing credential, stop and ask the user to run `s1-secops-
 When the user asks for something involving the SDL API:
 
 1. **Pick the operation.** Check `references/methods.md` for the semantics. For **configuration files**, use the GraphQL-backed MCP tools (`sdl_list_files`, `sdl_get_file`, `sdl_put_file`, `sdl_delete_file`), never the legacy REST ones, see the STOP section above and `references/config-file-graphql.md`. Raw-log ingestion is `hec_ingest`. For **queries**, use `powerquery_run` (LRQ); the V1 query methods are deprecated.
-2. **Call the MCP tool.** On the user's host only (a local shell), `from sdl_client import SDLClient` gives the same operations as Python methods (`config_files`, `config_file`, `put_config_file`, `delete_config_file`, plus the deprecated V1 `query`, `power_query`, `facet_query`, `timeseries_query`, `numeric_query`), and `python scripts/sdl_cli.py <method> [args]` mirrors the client.
+2. **Call the MCP tool.** On the user's host only (a local shell), `from sdl_client import SDLClient` gives the same operations as Python methods (`config_files`, `config_file`, `put_config_file`, `delete_config_file`, plus the deprecated V1 `query`, `power_query`, `facet_query`, `timeseries_query`, `numeric_query`), and `python3 scripts/sdl_cli.py <method> [args]` mirrors the client.
 3. **Summarize for the user.** Don't dump raw JSON unless asked. For query results, prefer a concise table or CSV; for ingestion, confirm `bytesCharged` and the session ID; for config files, show path + version + (truncated) content.
 
 ## Schema discovery: the right way
@@ -251,7 +257,7 @@ When injecting events into the data lake to validate a detection, these behaviou
 ## Files in this skill
 
 - `scripts/sdl_client.py`: host-only importable Python client (`SDLClient`). Reads credentials from environment variables or the OS keychain, retries with exponential backoff, exposes ergonomic method names.
-- `scripts/sdl_cli.py`: host-only CLI runner: `python scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h`.
+- `scripts/sdl_cli.py`: host-only CLI runner: `python3 scripts/sdl_cli.py power-query "dataset='accesslog' | group count() by status" --start 1h`.
 - `references/methods.md`: single per-method reference (parameters, defaults, response shape, common errors) for the SDL query and configuration-file endpoints.
 - `references/auth_and_limits.md`: key matrix, console-token rules, S1-Scope, leaky-bucket CPU rate-limit model, retry guidance, daily caps.
 
@@ -333,7 +339,7 @@ For long-running ingest, use the binary truncated exponential backoff loop in `r
 
 There is no undo. Configuration files are versioned but accidental deletes still take effect immediately.
 
-**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, the dashboard write tools and `powerquery_run` with `| savelookup` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `powerquery_run` and `powerquery_schema_discover` still run. Check the mode before a multi-file change: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `sdl_put_file`, `sdl_delete_file`, `hec_ingest`, the dashboard write tools and `powerquery_run` with `| savelookup` are refused in that mode; `sdl_get_file`, `sdl_list_files`, `powerquery_run` and `powerquery_schema_discover` still run. Check the mode before a multi-file change: read it in the server's initialize instructions, or in `mode.readOnly` of the `sentinelone://credentials-status` resource (a local server only; a remote server does not offer it).
 
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, another MCP server's query tool with `| savelookup`, a hand-built GraphQL mutation, the host Python client).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).

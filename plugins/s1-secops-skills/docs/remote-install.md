@@ -7,6 +7,8 @@ This guide installs the remote (HTTP) edition of s1-secops-mcp and the 10 Sentin
 
 The server installs **read-only**. Turning on write access is a separate, optional step.
 
+**On Linux,** use the [one command](#one-command-instead): the double-click installers are for macOS and Windows.
+
 If you only want Copilot in VS Code or the Copilot CLI on one machine, the stdio launcher is simpler: see [copilot.md](copilot.md) for the choice.
 
 ## What you need from the repository
@@ -68,18 +70,18 @@ With git the copy is a shallow clone that `--upgrade` can update; without it the
 
 ### Installer options
 
-Run `mcp/remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1` (Windows) from the repository root. The Windows options have the same names in PowerShell form (`-Port`, `-Image`, `-EnableWrite` and so on).
+If you used the one-command install, run that same command again with the option at the end. Otherwise, run `mcp/remote/install/install.sh` (macOS, Linux) or `powershell -ExecutionPolicy Bypass -File mcp\remote\install\install.ps1` (Windows) from the repository root. The Windows options have the same names in PowerShell form (`-Port`, `-Image`, `-EnableWrite` and so on).
 
 | Option | Effect |
 |---|---|
 | `--port N` | Serve on this local port (default 8080) |
-| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.8`, is pulled and used as it is, not built. The installer starts it with `serve` |
+| `--image NAME` | Run this image. A name with a registry path, such as `sentinelone/secops-mcps:1.7.11`, is pulled and used as it is, not built. The installer starts it with `serve` |
 | `--skip-build` | Run the local image already built |
 | `--read-write` | Install with write access in one step |
 | `--enable-write`, `--disable-write` | Restart the server with write access, or back to read-only |
 | `--public-url URL`, `--no-public-url` | Serve behind a tunnel or reverse proxy at this `https` URL (for Copilot Studio), or back to local only |
-| `--reconfigure` | Ask for the console URL and token again, and make a new access key |
-| `--upgrade` | Update the copy (`git pull`), rebuild, restart, and refresh the skills and agent. `--no-pull` skips the pull |
+| `--reconfigure` | Ask for the console URL and token again, and make a new access key. Set `VIRUSTOTAL_API_KEY`, `SHODAN_API_KEY`, `S1_SCOPE` and the `MCP_AUDIT_*` values again first if you use them: any you leave out are removed. Then restart VS Code |
+| `--upgrade` | Update the copy (`git pull`), rebuild, restart, and refresh the skills and agent. `--no-pull` skips the pull. If you installed with `--image sentinelone/secops-mcps:<version>`, pass `--image` with the new version too |
 | `--uninstall` | Remove everything the installer added |
 | `--yes` | Answer the confirmations |
 
@@ -127,7 +129,11 @@ Then build the agent: paste the instructions, connect the server, upload the 10 
 
 ## Upgrade
 
-Update your copy of the repository and double-click `mcp/remote/Upgrade-macOS.command` or `mcp/remote/Upgrade-Windows.cmd`, or run the installer with `--upgrade`. It keeps every setting and tells you which Copilot Studio files changed. See [upgrading.md](upgrading.md#remote-edition).
+Update your copy of the repository and double-click `mcp/remote/Upgrade-macOS.command` or `mcp/remote/Upgrade-Windows.cmd`, or run the installer with `--upgrade`. It keeps every setting, including a published image you named with `--image`: pass the new version to move it. It tells you which Copilot Studio files changed. See [upgrading.md](upgrading.md#remote-edition).
+
+## Troubleshooting
+
+See [Troubleshooting in the VS Code guide](copilot-vscode.md#troubleshooting).
 
 ## Uninstall
 

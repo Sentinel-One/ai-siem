@@ -299,16 +299,20 @@ def get_alert(
 
 
 # Every field the `Indicator` type actually has. `type`, `uid`, `title`,
-# `description`, `message` and `severity` are scalars; `observables` is the
-# only sub-selection. There is NO `name` and NO `category`: asking for
+# `description`, `message`, `severity`, `primary` and `eventTime` are scalars;
+# `eventSearchParams` and `observables` are sub-selections. There is NO `name` and NO `category`: asking for
 # either returns
 #   Validation error (FieldUndefined@[alert/indicators/name])
 # and fails the whole query before it executes. (`indicator.name` and
 # `indicator.category` do exist, but they are SDL PowerQuery fields on EDR
 # behavioural-indicator events, an unrelated schema.)
 _INDICATOR_FIELDS = (
-    "type uid title description message severity "
+    "type uid title description message severity primary eventTime "
+    "eventSearchParams { startTime endTime filter type } "
     "observables { name value type }"
+)
+_INDICATOR_FIELDS_OLDER = (
+    "type uid title description message severity observables { name value type }"
 )
 
 
@@ -330,16 +334,28 @@ def get_alert_indicators(
     can drive that endpoint any more, and on an inline-ingested alert it
     stays `[]`. Two teams have chased that empty array as if it were a bug.
 
+    A console that does not know `primary`, `eventTime` or `eventSearchParams`
+    refuses the default selection, so it is asked again for the older fields.
+    An explicit `fields` is sent as it is.
+
     See `_INDICATOR_FIELDS` for the exact selection set, and
     `references/querying-logs.md` for the `related_events[]` -> `Indicator`
     field mapping.
     """
-    query = f"""
-    query alertIndicators($id: ID!) {{
-      alert(id: $id) {{ id indicators {{ {fields} }} }}
-    }}
-    """
-    r = _gql(client, query, {"id": alert_id}, allow_retry=True)
+    def ask(selection: str) -> Dict[str, Any]:
+        query = f"""
+        query alertIndicators($id: ID!) {{
+          alert(id: $id) {{ id indicators {{ {selection} }} }}
+        }}
+        """
+        return _gql(client, query, {"id": alert_id}, allow_retry=True)
+
+    try:
+        r = ask(fields)
+    except Exception as err:
+        if fields != _INDICATOR_FIELDS or "FieldUndefined" not in str(err):
+            raise
+        r = ask(_INDICATOR_FIELDS_OLDER)
     alert = (r.get("data") or {}).get("alert") or {}
     return alert.get("indicators") or []
 

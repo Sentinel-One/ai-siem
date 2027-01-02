@@ -33,6 +33,16 @@ export const REMOTE_INSTRUCTIONS_READONLY = 'SentinelOne SecOps MCP server (Powe
   + 'It is READ-ONLY: tools that change the tenant are not offered or are refused. Never claim a change was made. '
   + 'Results are not written to files on this server; page through large results instead.';
 
+// For a caller without write on a server where write is on: the cause is the caller's group, role
+// or key, not the server's mode, and nothing in the client or the launcher changes it.
+export const REMOTE_INSTRUCTIONS_READ_CALLER = 'SentinelOne SecOps MCP server (PowerQuery, Management Console API, UAM alerts, '
+  + 'Purple AI, Singularity Data Lake, Hyperautomation, cases, asset inventory, threat intelligence). '
+  + 'THIS USER HAS READ-ONLY ACCESS: tools that change the tenant are not offered or are refused. Never claim a change was made. '
+  + 'The group, role or access key the user signed in with decides this, so if they need a change, tell them to ask the administrator '
+  + 'of this server for write access, then sign in again. No launcher command, S1_READ_ONLY setting or client setting changes it. '
+  + 'Do not look for another way to make the change; offer the finished content instead. '
+  + 'Results are not written to files on this server; page through large results instead.';
+
 export const REMOTE_INSTRUCTIONS_WRITE = 'SentinelOne SecOps MCP server (PowerQuery, Management Console API, UAM alerts, '
   + 'Purple AI, Singularity Data Lake, Hyperautomation, cases, asset inventory, threat intelligence). '
   + 'WRITE IS ENABLED: tools can change the SentinelOne tenant. Confirm intent with the user before any action that '

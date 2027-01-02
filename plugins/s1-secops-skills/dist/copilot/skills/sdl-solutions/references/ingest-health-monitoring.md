@@ -124,12 +124,58 @@ Mechanics:
    (`| dataset 'config://datatables/ingestHealthBaseline' | group count()`), the dashboard renders, and a
    detection alert is present. Always prompt the user to run this E2E check after a deploy.
 
+## Logs collected by the agent
+
+Log collection rules (`mgmt-console-api/references/LOG_COLLECTION.md`) stamp every event with
+`dataSource.collector = 'S1:LogCollection'` and the rule's `uuid` in `s1:ruleId`. A rule whose path
+matches no file shows no error, and an online agent does not prove that its logs still flow, so check
+both ends.
+
+**A machine that stopped sending logs while its agent is still reporting.** Run over 24 hours and keep
+rows where `log_silent_min` is well above the normal gap and `edr_silent_min` is small:
+
+```text
+endpoint.name=* (dataSource.collector='S1:LogCollection' or dataSource.name='SentinelOne')
+| let is_log = dataSource.collector = 'S1:LogCollection'
+| group log_events=count(is_log), log_last=max(is_log ? timestamp : 0), edr_last=max(is_log ? 0 : timestamp) by endpoint.name, agent.uuid
+| filter log_events > 0
+| let log_silent_min = (now() - log_last) / 60000000000, edr_silent_min = (now() - edr_last) / 60000000000
+| sort -log_silent_min | limit 100
+```
+
+**The same per rule and file.** A quiet application looks the same as a stopped collector here, so
+compare with other files from the same machine:
+
+```text
+dataSource.collector='S1:LogCollection'
+| group events=count(), last=max(timestamp) by rule=s1\:ruleId, endpoint.name, logfile
+| let silent_min = (now() - last) / 60000000000
+| sort -silent_min | limit 100
+```
+
+**A rule that never sent anything.** It appears in no query. List the enabled rules
+(`GET /web/api/v2.1/log-collection/rules?siteIds=<id>&enabled=true`, once per scope) and look for a
+`uuid` that is missing from the `rule` column above. Check the path first.
+
+**Lines that arrive but are not parsed.** `dataSource.collector='S1:LogCollection'
+dataSource.name='LogCollection'`, grouped by `parser` and `logfile`: the parser name on the rule is
+wrong, or the parser does not match the lines.
+
+When several files on one machine stop together, confirm on the machine that the files are still being
+written. If they are, open a support case with the time of the last event: a stop is on the
+collection side, and lines already written are not sent later.
+
+To keep watching, list `LogCollection` or the parser's `dataSource.name` in
+`ingestHealthDeviceLevel.csv` with `endpoint.name` as the device field, and the Drop rule and the
+Watchdog cover each machine.
+
 ## Known constraints
 
-- A Linux or Container endpoint whose EDR event volume drops without the agent going offline may be
-  matched by an event collection filter (console: Policies and settings > Event control), which drops
-  events at the agent. Check the filter list and its filtered-event counts before treating the drop
-  as an ingest fault.
+- A Linux or Container endpoint whose EDR volume drops while the agent stays online may be matched by
+  an event collection filter (console: Policies and settings > Event control). Filters take effect
+  within about 5 minutes and cannot be read with an API token, so ask the user to check the filter
+  list and each filter's created and updated times. A count of 0 on a new filter does not rule it out.
+  Filtered events cannot be recovered; new ones return after the filter is disabled or deleted.
 - Lookup datatables: 100,000 rows and 1.5 MB per table documented, 144.6 MB measured (see
   `powerquery/references/commands-reference.md`, `lookup`). A scheduled-rule
   `lookup` is additionally validated for load size; keep it small with hour-of-day + a device floor,

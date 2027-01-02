@@ -1329,12 +1329,13 @@ The active corpus uses `retry_on_status_codes: [500]` on most integration HTTP r
 cheap insurance against transient backend hiccups. Mirror this default for any external API
 call.
 
-### E8. Using a Service User token for import
+### E8. Importing with a Service User token and not publishing
 
-The Hyperautomation API has no endpoint to transfer or share workflow ownership. A workflow
-imported with a Service User token is invisible to humans in the UI. Always use a personal
-Console User API token for `S1_CONSOLE_API_TOKEN`. (Repeated here because it's the #1 cause
-of "where did my workflow go?" support tickets.)
+The Hyperautomation API has no endpoint to transfer workflow ownership. A workflow imported
+with a Service User token is hidden from people in the UI until it is published to a Shared
+Draft. Prefer a personal Console User API token for `S1_CONSOLE_API_TOKEN`, or publish the
+workflow after the import. (Repeated here because it's the #1 cause of "where did my workflow
+go?" support tickets.)
 
 ### E9. Emitting `data_formation`
 

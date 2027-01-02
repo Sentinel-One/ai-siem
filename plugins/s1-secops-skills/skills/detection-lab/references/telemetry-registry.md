@@ -22,10 +22,10 @@ Do not commit tenant evidence, registries or advisors to this repository. Eviden
 ## Commands
 
 ```text
-python scripts/dl_registry.py validate-evidence source_evidence/salesforce.json
-python scripts/dl_registry.py advisor source_evidence/salesforce.json --tenant NAME --observed 2026-12-17 \
+python3 scripts/dl_registry.py validate-evidence source_evidence/salesforce.json
+python3 scripts/dl_registry.py advisor source_evidence/salesforce.json --tenant NAME --observed 2026-12-17 \
     --lag lag.tsv --lag-query-id QID --lag-start 2026-12-16T00:00:00Z --lag-end 2026-12-17T00:00:00Z --out source_advisors
-python scripts/dl_profile.py validate source_advisors/<family>.<feed>.json
+python3 scripts/dl_profile.py validate source_advisors/<family>.<feed>.json
 ```
 
 `advisor` writes one validated `dl-source-profile/1` file per feed plus a Markdown advisor for the family. Library callers use `build_rows(...)` to merge a census, lag table, 7-day totals, evidence, monitor coverage and library counts into registry rows, and pass tenant classification in through a `classify` callback.

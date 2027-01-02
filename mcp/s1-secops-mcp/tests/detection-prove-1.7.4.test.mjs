@@ -377,6 +377,10 @@ test('First Seen: the baseline is ingested and indexed before the rule is create
   assert.ok(seq.indexOf('countTag') < seq.indexOf('createRule'));
   assert.equal(r.out.baselineEvents, 1);
   assert.equal(r.out.indexed, 3);
+  // The first event after Active waits out the hold: a First Seen rule can miss one sent sooner.
+  assert.ok(r.t.s.negativesSentAt - ms(r.out.ruleActiveAt) >= 120000, 'negatives wait two minutes after Active');
+  const plain = await run(baseArgs(), { alertWhen: alertAfterPositives });
+  assert.ok(plain.t.s.negativesSentAt - ms(plain.out.ruleActiveAt) < 120000, 'other real-time rules do not wait');
 });
 
 test('queryProofQuery fills queryProof from dl_case rows', async () => {

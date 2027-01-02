@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.7.11 (image `sentinelone/secops-mcps:1.7.11`)
+
+- The remote edition supports the 2026-07-28 version of the MCP standard, which ChatGPT asks for first (the standard names its versions by date). Such a client sends one message per tool call instead of four, so the rate limit allows about four times as many calls. Clients on its older versions work as before.
+- A signed-in person who is in no allowed group or role is told to ask the administrator for access, in the `403` reply and its `WWW-Authenticate` header, and that signing in again will not help.
+- The `s1_api_post` description states what the tool does instead of giving orders. ChatGPT had flagged the old text as a suspicious instruction.
+- `studio-tunnel.sh` and `studio-tunnel.ps1` keep the public host name and origin on the tunnel port, so requests are no longer refused with `403`. Running `up` again corrects an existing tunnel. When the tunnel belongs to another account, `up` says so and stops before it changes the server.
+- The server answers `resources/templates/list` with an empty list, and a "resource not found" error names the resource in `data.uri`.
+- The image holds the plugin 1.4.19 skills: 434 hunts, and the `spot` command of `hunt_compile.py` for quick checks of one threat.
+- The ChatGPT package has two ZIPs: `s1-secops-skills-chatgpt-plugin.zip` to upload, and `s1-secops-skills-chatgpt-workspace.zip` for an admin to publish to a workspace.
+- `docker/build.sh` builds local images without attestations, which Docker's classic image store cannot load. Pushed images keep them.
+
+## 1.7.10 (image `sentinelone/secops-mcps:1.7.10`)
+
+- `uam_get_alert` returns the alert's `indicators`: type, severity, title, description, message, event time, observables and `eventSearchParams`, the filter and time window that find the event in Event Search. `triggerMarked` and `triggerIndicatorUid` name the trigger when the alert marks exactly one. If the console does not return indicators, `indicators` is `null`, `indicatorsError` says why, and the rest of the alert is still returned.
+- `detection_prove` waits two minutes after a First Seen rule becomes Active before it sends the first event, because the rule can miss an event sent sooner. `detection-lab` plans do the same.
+- `detection-lab` follows the First Seen rules for tracked fields: a command line is accepted in the filter, `event.time`, `event.id` and `message` are refused as tracked fields, a group with more than one field gives a warning, and the offline replay builds the baseline from the first field of each group.
+- `threat-hunter` has eight hunts for AI agent activity recorded by the SentinelOne agent, eight for the Kubernetes API server audit log, and hunts for the AI Hulud worm, the ARTEX SerDia updater attack, BountyForge and the OpenHack and Strix web probes. The library holds 434 hunts.
+- New references: `mgmt-console-api/references/LOG_COLLECTION.md` for log collection with the agent, and `platform-controls.md` for automatic alert actions, event collection filters, Application Control and identity response actions.
+- The `uam_list_alerts` description names the `CWS` detection product, which server and Linux agent alerts carry.
+
+## 1.7.9 (image `sentinelone/secops-mcps:1.7.9`)
+
+- Okta sign-in for the remote edition: `MCP_AUTH=okta` validates access tokens from an Okta custom authorization server on every request. `MCP_OKTA_READ_GROUPS` and `MCP_OKTA_WRITE_GROUPS` give one group read-only access and another read-write, and the audit trail records the Okta user id. Guide: `docs/identity-providers.md`.
+- The cloud kits take `--auth okta` with the `--okta-*` options, and `--entra-write-roles` for Entra ID. They set `MCP_ALLOW_ALL_CALLERS_WRITE=true` only when nothing limits who may write. An `--okta-*` or `--entra-*` option without the matching `--auth` stops the run, so a limit you asked for is never dropped.
+- The audit trail names the workflows that `ha_delete_workflow` deletes, in `unmapped.mcp.args.targets.workflowIds`. Lists of ids (`workflowIds`, `accountIds`, `siteIds`) hold up to 1,000 characters of whole ids, then `+N` for the rest.
+- The audit trail labels a write sent through `s1_api_post` by what it does, from the console API path or the GraphQL mutation: a new rule is Create and `deleteAlertNote` is Delete.
+- The audit trail names who was refused at sign-in, once the token's signature, issuer and tenant are verified: a person in no allowed group, a missing scope or role, an app that is not allowed, a token for another server, or an expired token. Each named caller has its own `MCP_AUDIT_AUTH_FAIL_PER_MIN` limit. A request with no token or a forged one still names nobody, and the HTTP reply never carries the id.
+- The `s1_api_get` description says how to read one detection rule: list with `ids=<rule id>`.
+- `s1_api_describe_endpoint` and the `describe_endpoint.py` script accept a path without its leading slash, for terminals that refuse an argument that looks like a file path.
+- The Copilot agent says when a skill script did not run instead of describing its output, and the Copilot guide lists the permissions that `copilot -p` needs.
+- Each skill ZIP for Copilot Studio holds at most 100 files. `mgmt-console-api` groups its smallest API tag files, and `references/TAG_INDEX.md` names the file for every tag.
+- The remote edition negotiates the MCP protocol version with clients that propose a newer one. An `initialize` request is answered with a version the server supports. Any other request with an unsupported `MCP-Protocol-Version` header gets a JSON-RPC error that lists the supported versions.
+- Gemini web app: the plugin build makes a fourth distribution, `dist/gemini`, with one ZIP per skill and companion skills for the API reference, the action library and detection planning. Guide: `docs/gemini.md`, covering the connector, Okta sign-in, uploads, use, write access and troubleshooting.
+- `docs/identity-providers.md` shows the Okta sign-in for VS Code and GitHub Copilot CLI step by step, and the Copilot user guide covers Copilot CLI, both with screenshots.
+- `docs/aws-quick.md` shows how to connect an AWS Quick cloud connector to a server that signs people in with Okta, with screenshots.
+- `docs/identity-providers.md` shows how to add the server as a connector in Claude, and `docs/copilot-studio.md` lists the Okta fields for Copilot Studio, both with screenshots.
+- New guides: `docs/claude-code.md` and `docs/claude-code-user-guide.md` for Claude Code, and `docs/gemini-user-guide.md` for the Gemini web app, with worked examples and screenshots. `docs/validation-prompts.md` has ready-made prompts that check reads, writes, access and the audit trail in any client.
+- A user whose group, role or key allows reading only is told so: the server's instructions and its refusal name the sign-in as the cause and say to ask the server's administrator, instead of describing the whole server as read-only.
+- `docs/identity-providers.md` covers Gemini CLI step by step: folder trust, skills, Okta sign-in and the tools list, with screenshots.
+- A malformed request to the remote edition is answered with an error (`400`, or a JSON-RPC `-32600` or `-32602`) and never stops the server.
+- A request to the remote edition counts against its caller's rate limit before its body is read.
+- Signing keys are fetched from the identity provider's own host only: a redirect is refused.
+- The remote edition lists the Okta groups or Entra ID write roles it uses when it starts, each name as it was read from the settings.
+- `hyperautomation` lays out a condition with its False step on the left and its True step on the right, the order the console draws them in. The threat response and detection exclusion templates follow it.
+- The threat response template recognises an external destination address and reads the VirusTotal result, so its lookup and containment steps run. Every shipped workflow template is tested for references to steps that do not exist and for comparisons with an empty value.
+
 ## 1.7.8 (image `sentinelone/secops-mcps:1.7.8`)
 
 - Cancelling a call works end to end on the remote edition. A client that disconnects cancels its running tool call, and `SIGTERM` cancels every running call and gives it `MCP_SHUTDOWN_GRACE_MS` (default 4000) to clean up before the server exits, so `detection_prove` still disables, deletes and reads back its temporary rule. A tool call that arrives after the stop begins is refused before it starts. The hard exit allows for the larger of the audit drain and the grace period.

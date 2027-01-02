@@ -19,7 +19,9 @@ The list endpoint hides `queryType: "scheduled"` rules by default. **Without `is
 
 **Always pass `isLegacy=false` when listing.** The only time you can omit it is if you are 100% sure you only care about events-type STAR rules and want to filter scheduled rules out.
 
-`s1_api_get` on `/cloud-detection/rules` (the listing, with any filter) or `/cloud-detection/rules/<id>` adds `isLegacy=false` unless you set `isLegacy` yourself, in `params` or in the path's query string; your value is then sent unchanged. The host-only Python client (`scripts/s1_client.py`) does the same. Other sub-paths such as `/rules/export-vcs` are left alone, because they reject the parameter. Any other client must send it explicitly.
+To read one rule, list with `ids=<rule id>`: `GET /cloud-detection/rules/<id>` returns HTTP 405.
+
+`s1_api_get` on `/cloud-detection/rules` (the listing, with any filter) adds `isLegacy=false` unless you set `isLegacy` yourself, in `params` or in the path's query string; your value is then sent unchanged. The host-only Python client (`scripts/s1_client.py`) does the same. Other sub-paths such as `/rules/export-vcs` are left alone, because they reject the parameter. Any other client must send it explicitly.
 
 | Goal | Correct query | Anti-pattern (wrong, no error) |
 |---|---|---|
@@ -62,6 +64,8 @@ A problem refuses the request with the field, the rule and the fix. The body is 
 - **Scheduled-rule activation latency, and PUT resets it.** After enable, a scheduled rule shows `Activating` ("will become Active within an hour") and then runs on `runIntervalMinutes`. Its first run can come before the status reads `Active` (one first run detected about 5 minutes after enable, Active was first seen at 10 minutes), so poll for alerts from the enable time. Every PUT/update re-enters `Activating`, so repeated re-syncs delay firing. Enable once and avoid churn when waiting for a scheduled rule to fire.
 
 See the **PowerQuery Scheduled Detections** subsection below for the full scheduled-rule body, requirements, and the feature-flag fallback path if the tenant has not enabled Scheduled Detections.
+
+<a id="rule-body-required-fields"></a>**The body every rule needs, whatever its type, on create and on update:** `data` with `name`, `queryType`, `severity`, `expirationMode` and `status`, and `filter` with the scope. A body without one of them returns HTTP 400. The query goes in the part for the type: `s1ql`, `scheduledParams`, `correlationParams` or `uebaParams`.
 
 `expirationMode` valid values: `"Permanent"` or `"Temporary"`. `"Never"` is not valid and returns 400.
 
@@ -133,9 +137,12 @@ Their queries are readable and `canDuplicate` is `true`: read one to see a worki
 ```
 
 - `s1ql` is a single-event filter: no pipes, no aggregation.
-- `uebaParams.entitiesAndFields` lists groups of tracked fields. Fields inside a group are
-  alternatives (OR), and groups combine (AND). The value combination across the groups is what
-  must be new.
+- `uebaParams.entitiesAndFields` lists groups of tracked fields. Each group supplies one value, and
+  the combination of values across the groups is what must be new.
+- Use one field per group, as the console does. To track two fields together ("this user on this
+  host"), put them in two groups.
+- Two fields in one group are fallback names for the same value, in order. See "Two fields in one
+  group" below before you use them.
 - `uebaParams.windowMinutes` is the baseline lookback, from 1440 (1 day) to 43200 (30 days). The
   console offers 1, 7, 14 and 30 days.
 - Enable with `PUT /web/api/v2.1/cloud-detection/rules/enable` `{"filter": {"ids": ["<ruleId>"]}}`,
@@ -151,7 +158,10 @@ is the opposite: it takes `categories=UEBAFirstSeen`.
 |---|---|
 | `windowMinutes` outside 1440 to 43200 | 400 `windowMinutes must be between 1440 and 43200` |
 | A pipe in `s1ql` (`... \| group ...`) | 400 `Don't understand [\|]` |
-| A command-line field tracked or filtered (`tgt.process.cmdline`) | 400 `rejected by denylist rule terminal_token='cmdline'` |
+| A command-line field tracked (`tgt.process.cmdline`, `src.process.cmdline`) | 400 `rejected by denylist rule terminal_token='cmdline'` |
+| A command-line field in the filter only (`s1ql`) | 200: the rule goes Active and alerts on a matching command line |
+| `event.time`, `event.id` or `message` tracked | 400, rejected by the same denylist (`exact_aliases`) |
+| A tracked field name that does not exist | 200: the API does not check that the field exists, so read the name off a real event first |
 | `networkQuarantine: true` | 400 `networkQuarantine is not supported for First seen rules` |
 | More than 5 tracked fields in total (for example 6 single-field groups) | 400 `produces 6 component(s); must not exceed 5` |
 | Alias groups whose sizes multiply past 4 (for example 3 + 3) | 400 `can map one event to 9 entities; maximum product of entities is 4` |
@@ -159,6 +169,21 @@ is the opposite: it takes `categories=UEBAFirstSeen`.
 
 So the budget is at most 5 tracked fields in total, and the product of the group sizes is at
 most 4.
+
+**Two fields in one group:** the first listed field that is present on the event supplies the value.
+Measured with `["actor.user.name", "src.process.user"]`:
+
+| Live event | Result |
+|---|---|
+| First field known, second field new | No alert: only the first field is read |
+| First field new, second field known | Alert |
+| Only the second field present, value not learned | Alert |
+| Only the first field present, with a value already learned live through the second | No alert: the group keeps one set of values |
+| Only the second field present, with a value that was in the baseline period only under the second field | Alert: the baseline is built from the first listed field |
+
+So it is not "both must be new" and not "either may be new". The last row matters most: each value
+that history holds only under the second field alerts once after the rule goes Active. One rule per
+field avoids this.
 
 **Lifecycle:**
 
@@ -168,10 +193,20 @@ most 4.
 - Newness is per combination, not per value: with `[["endpoint.name"], ["tgt.process.name"]]`, a
   process name already learned on one endpoint alerted the first time it ran on another. Whether a
   learned combination expires after `windowMinutes` without being seen is not measured.
-- Editing a rule resets its baseline, so expect a burst of alerts after an edit. Change rules
-  deliberately and avoid repeated small edits.
-- An event missing a tracked field is not evaluated.
-- At most 10 custom First Seen rules can be active per scope.
+- Changing the query moves an Active rule back to `Activating` and rebuilds its baseline. So does
+  attaching, changing or detaching a Detection Exclusion. Changing only the description or the
+  severity leaves the rule Active.
+- Wait two minutes after `Active` before you send a test event. One test event sent 52 seconds after
+  a rule went Active again did not alert; the same test later did.
+- An event missing a tracked field is not evaluated. A rule whose tracked field is missing from every
+  matching event still goes Active and never alerts, so check that the field is populated first:
+  `<filter> | group total=count(), with_field=count(<field> != null)`.
+- At most 10 custom First Seen rules can be active per scope, with a state
+  limit of 25,000 entries.
+- The console estimates the baseline before you save, and the wizard stops you when a tracked field
+  is missing or the rule is over the limit. The service allows the estimate up to 90 seconds; the
+  console shows what it has after about 25. The API creates a rule without an estimate, so run the
+  count above, plus `| group count() by <tracked fields>`, yourself.
 
 **The alert** reaches UAM about a minute after the event, as detection source STAR
 ("Custom Rule"), bound to the endpoint in `resources[]`. `finding_info.first_seen_time` holds the
@@ -184,12 +219,14 @@ mapping; use the "Custom detections with MITRE mapping" solution when one is nee
   file in a `parse-vcs` bundle fails with `First seen rules are not supported through
   Detection-as-Code. Create them in the console.`
 - Entity mapping.
-- Detection Exclusions.
 - Shortcut fields such as `#cmdline` and `#dns` in the query; a rule that uses one is disabled
   with `Don't understand [#]`.
 
-When a detection needs any of these, a pipe, a command-line field or more than 5 tracked fields,
-build it as a baseline lookup plus a scheduled rule instead (see the `powerquery` skill's
+**Detection Exclusions** can be attached to a First Seen rule. The request is in the `sdl-solutions`
+skill's `references/custom-detection-exclusions.md`, "First Seen rules".
+
+When a detection needs Detection as Code, entity mapping, a pipe, the command line itself as the new
+value, or more than 5 tracked fields, build it as a baseline lookup plus a scheduled rule instead (see the `powerquery` skill's
 `references/detection-rules.md`, rule-type choice).
 
 ### Detection Library: GET /detection-library/rules
@@ -304,7 +341,7 @@ GET /web/api/v2.1/cloud-detection/rules?ids=<ruleId>&siteIds=<id>&isLegacy=false
 
 Note: a `name__contains` filter returns 0 scheduled rules, with no error, when `isLegacy=false` is omitted. Always pair name searches with `isLegacy=false`.
 
-**PUT requires `filter.siteIds`** in the body even though swagger marks `filter` as optional. Also requires all five data fields (name, queryType, severity, expirationMode, status). Other PUT requirements:
+**PUT needs the same parts as a create:** `filter` with `siteIds` (or `accountIds` for an account rule), and the five required `data` fields listed under [the body every rule needs](#rule-body-required-fields). Other PUT requirements:
 
 - `activeResponse` in the PUT body returns HTTP 400 "Unknown field": omit it (same as POST).
 - `treatAsThreat: null` in the PUT body returns HTTP 400 "Field may not be null": use `"UNDEFINED"` even though the GET response shows `null`. The API stores it as `null` but rejects `null` as input.

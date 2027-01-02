@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - s1-secops-mcp 1.7.11 and s1-secops-skills plugin 1.4.19: sign-in and access by group, ChatGPT, Grok and Google Gemini, alert indicators, and log collection with the agent
+
+- Brings s1-secops-skills from MCP 1.7.8 and plugin 1.4.17 to MCP 1.7.11 and plugin 1.4.19.
+- One image, `sentinelone/secops-mcps:1.7.11` for linux/amd64 and linux/arm64.
+- The shared service signs people in with Okta as well as Microsoft Entra ID or an access key. One group can read and another can also make changes: see [identity-providers.md](plugins/s1-secops-skills/docs/identity-providers.md).
+- The AWS, Azure and Google Cloud kits set up Okta with `--auth okta`, and limit writes to an Entra ID role with `--entra-write-roles`.
+- The audit trail records the caller's Okta or Entra ID user id, including people refused at sign-in, and comes with a ready-made dashboard: see [audit-trail.md](plugins/s1-secops-skills/docs/audit-trail.md).
+- `uam_get_alert` returns the indicators behind an alert, and says when the alert marks one of them as its trigger.
+- The skills set up log collection through the SentinelOne agent on Windows, Linux, macOS and containers: they create the rule, attach a parser and check that events arrive.
+- Automatic alert action rules can be created, changed and removed, with a daily limit on how many endpoints or file hashes a rule can act on.
+- Hunts for the AI agent activity that the SentinelOne agent records, the Kubernetes API server audit log, the AI Hulud worm, the ARTEX SerDia updater attack and the BountyForge framework, and spot checks that look for one threat across every log source: see [threat-hunter.md](plugins/s1-secops-skills/docs/threat-hunter.md).
+- The First Seen rule guide and linter cover how tracked fields combine, what resets the baseline, and command lines in the filter.
+- A skills package and guides for Google Gemini: see [gemini.md](plugins/s1-secops-skills/docs/gemini.md) and [gemini-user-guide.md](plugins/s1-secops-skills/docs/gemini-user-guide.md).
+- ChatGPT, Codex and Grok: the installer sets up Codex and Grok Build with `--codex` and `--grok`, and a skills package covers ChatGPT on the web. Guides: [chatgpt.md](plugins/s1-secops-skills/docs/chatgpt.md), [chatgpt-user-guide.md](plugins/s1-secops-skills/docs/chatgpt-user-guide.md), [grok.md](plugins/s1-secops-skills/docs/grok.md) and [grok-user-guide.md](plugins/s1-secops-skills/docs/grok-user-guide.md).
+- Step-by-step sign-in guides with screenshots for Claude, Claude Code, VS Code, GitHub Copilot CLI, Copilot Studio, AWS Quick, Gemini and Gemini CLI, and [prompts that check an install](plugins/s1-secops-skills/docs/validation-prompts.md) in any client.
+- Server 1.7.11 supports the version of the MCP standard that ChatGPT uses, so each ChatGPT tool call is one message. It also tells people in no allowed group to ask the administrator for access.
+- ChatGPT package: one ZIP to upload as a plugin, one for an admin to publish to a workspace.
+- `studio-tunnel` passes the public address to the server on new and existing Copilot Studio tunnels.
+- The shared service answers malformed requests with an error and keeps running. Upgrade any server that others can reach.
+- Hyperautomation workflows are laid out the way the console draws them, and the threat response template acts on external destination addresses.
+- Release notes: [1.7.9](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.9.md), [1.7.10](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.10.md), [1.7.11](plugins/s1-secops-skills/docs/release-notes/RELEASE_NOTES_v1.7.11.md).
+
 ### Fixed - community detection: Windows Attrib Setting System and Hidden Attributes on a User-Writable Path (DarkComet-Style)
 
 - `detections/community/win_attrib_system_hidden_on_user_writable_path-latest/`: the listed folders, such as `C:\Windows\Temp`, now match as targets themselves, quoted or not, and so do paths with forward slashes. The `desktop.ini` filter only leaves out a target with exactly that name, so `desktop.ini.exe` matches. Relative targets are described under what is not covered. The testing note describes the maintainer's lab run.

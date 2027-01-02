@@ -214,12 +214,15 @@ refresh, and the alert binds to the endpoint.
 }
 ```
 
-Limits: no pipes, no command-line fields, at most 5 tracked fields with the product of the group
-sizes at most 4, no inline Active Response, and at most 10 active custom First Seen rules per
-scope. Editing a rule resets its baseline, so expect a burst of alerts after an edit. First Seen
-rules are managed in the console: Detection as Code, Detection Exclusions and entity mapping do not
-apply to them. When a detection needs any of those, build it as a baseline lookup plus a scheduled
-rule (the UEBA solution's NEW-BEHAVIOR). The validation table is in the `mgmt-console-api` skill's
+Limits: no pipes, one tracked field per group and at most 5 in total, no inline Active Response, and
+at most 10 active custom First Seen rules per scope. A command line can be used in the filter but not
+as a tracked field. Changing the query or an attached exclusion resets the baseline, so expect a burst
+of alerts afterwards. A rule whose tracked field is missing from the events goes Active and never
+alerts, so check that the field is populated first.
+
+Detection Exclusions can be attached to First Seen rules. Detection as Code and entity mapping do not
+apply to them: when a detection needs either, build it as a baseline lookup plus a scheduled rule
+(the UEBA solution's NEW-BEHAVIOR). The validation table is in the `mgmt-console-api` skill's
 `references/detection-rules.md`.
 
 ## S1QL backslash escaping in `events` / `correlation` bodies

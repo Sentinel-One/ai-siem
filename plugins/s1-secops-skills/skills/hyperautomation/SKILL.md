@@ -2,7 +2,7 @@
 name: hyperautomation
 author: Marco Rottigni <marco.rottigni@sentinelone.com>, Prithvi Moses <prithvi.moses@sentinelone.com>
 description: >-
-  Use this skill whenever a user wants to create, design, build, generate, write, or export
+  Use whenever a user wants to create, design, build, generate, write, or export
   a SentinelOne Hyperautomation workflow in JSON format. Triggers: any mention of
   "Hyperautomation", "workflow", "automation", "SOAR", "playbook", "alert response",
   "trigger", "scheduled workflow", "webhook workflow", or any request to automate a
@@ -13,7 +13,7 @@ description: >-
   and respond automatically", "auto-isolate on a critical alert", "auto-close false
   positives and escalate real threats", or letting an LLM decide isolate vs quarantine vs
   close per alert (the canonical investigate-decide-respond shape lives in
-  references/autonomous-soc-template.md). When in doubt, use it.
+  references/autonomous-soc-template.md). Not for automatic alert action rules (mgmt-console-api).
 ---
 # SentinelOne Hyperautomation Skill
 
@@ -31,7 +31,7 @@ description: >-
 This skill lets the agent design and generate valid SentinelOne Hyperautomation workflow
 JSON, explain the logic behind workflows, and optionally submit them to a live console via API.
 
-> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
+> **Talk to the console through the `s1-secops-mcp` MCP tools.** `ha_list_workflows`, `ha_get_workflow`, `ha_import_workflow`, `ha_export_workflow` (pass `outputFile` to save the ZIP to disk) and `ha_delete_workflow` cover the workflow lifecycle; `s1_api_post` / `s1_api_put` / `s1_api_delete` cover publish, activate, deactivate and run-now. The server runs on the user's machine, so it reaches `*.sentinelone.net` where a client sandbox such as Claude Cowork's cannot, and it reads credentials from environment variables or the OS keychain. If the tools are missing, do not go around the server with a script or your own HTTP calls: say that it is not connected, and point the user to the s1-secops-mcp README (`s1-secops-mcp/README.md` in the s1-secops-skills source repo, `mcp/s1-secops-mcp/README.md` in ai-siem; not shipped inside the plugin).
 
 ## First step: token scope
 
@@ -136,7 +136,8 @@ removed. This is the value of the `workflowJson` argument.
 }
 ```
 
-Pass the scope as the tool's `accountIds` or `siteIds` argument, not in the JSON.
+Pass the scope as the tool's `accountIds` or `siteIds` argument, not in the JSON. For a site
+workflow pass `siteIds` alone: with both, the workflow is created at the account.
 Form B returns `201` with the new workflow `id` and
 `version_id`, in state `draft`.
 
@@ -189,6 +190,8 @@ python3 scripts/find_action.py --integration jira create issue
 python3 scripts/find_action.py --id <public_action_id>     # also resolves an older id
 ```
 
+When you cannot run a script (no shell, or the command is denied), use the `ha_find_action` tool. It searches the same library.
+
 Each hit gives the `public_action_id`, `integration_id`, method, `url_path`, and the `url` and
 `payload` templates. `references/action-library-index.md` lists the integrations, and
 `references/integration-catalog.md` shows which actions workflows use most and documents the
@@ -217,7 +220,7 @@ If the workflow chains `Function.JQ` steps, builds a time window, or fails a run
 
 If the user wants to submit to a live console, read `references/api-integration.md`.
 
-**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read `mode.readOnly` from the `sentinelone://credentials-status` resource, or the server's initialize instructions.
+**Read-only mode.** s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). `ha_import_workflow`, `ha_delete_workflow` and the `s1_api_post` calls for publish, activate, deactivate and run-now are refused in that mode; `ha_list_workflows`, `ha_get_workflow` and `ha_export_workflow` still run. Check the mode before an import-publish-activate sequence: read it in the server's initialize instructions, or in `mode.readOnly` of the `sentinelone://credentials-status` resource (a local server only; a remote server does not offer it).
 
 - If a write returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and do not route around it with another tool (`s1_api_post` to a different endpoint, a hand-built GraphQL mutation).
 - Tell the user which action was refused and how to enable write: Docker launcher `s1-secops-mcp-launch.sh install --read-write` (Windows `-ReadWrite`), then restart your MCP client; Claude Desktop extension (`.mcpb`): turn off "Read-only mode (recommended)"; Node install: `"S1_READ_ONLY": "false"` in the server's `env` block. Detail: `docs/read-only.md` in the source repo (not shipped).
@@ -232,15 +235,16 @@ ask the user to run `s1-secops-mcp setup` on their machine (prompts without echo
 `s1-secops-mcp status` to confirm. Host-only Python scripts (a local shell) read
 the same environment variables or keychain entries.
 
-Because imports should use a personal Console User API token (see below), a user who also
+A personal Console User API token is preferred for imports (see below). A user who also
 keeps a service-user token can store the personal one under its own profile
 (`s1-secops-mcp setup --profile personal`) and run the MCP server with `S1_PROFILE=personal`
 for Hyperautomation work.
 
 Once resolved, validate them using the two-step test in `references/api-integration.md`
 (system health check + token permission check). Only proceed with import/trigger/activate
-after both checks pass. Always use a personal Console User API token, not a Service User
-token; see `references/api-integration.md` for the reason.
+after both checks pass. Prefer a personal Console User API token. A Service User token also
+works: tell the user that the workflow stays hidden from people in the console until it is
+published (Step 6), and do not refuse the import because of the token type.
 
 ### Step 6: Publish so the requester can see it (REQUIRED after any API import)
 
@@ -417,14 +421,14 @@ Use this when the workflow contains integration-backed actions:
   ✅ Real fields are `identifier` / `time_value`.
 - ❌ Hard-coding site IDs in TI IOC creates: breaks on tenant transfer.
   ✅ Pull from a Variable, Manual Trigger param, or `singularity-response-trigger.data.scopeId`.
-- ❌ Importing with a Service User token: workflows become invisible to humans in the UI.
-  ✅ Always use a personal Console User API token for `S1_CONSOLE_API_TOKEN`.
+- ❌ Importing with a Service User token and not publishing: people cannot see the workflow in the UI.
+  ✅ Prefer a personal Console User API token for `S1_CONSOLE_API_TOKEN`, or publish the workflow after the import (Step 6).
 - ❌ Running an SDL PowerQuery (LRQ / `datasource` / `savelookup`) from an HTTP action bound to the **"SentinelOne"** mgmt connection. That connection signs as `Authorization: ApiToken`, but the SDL query endpoints (`POST /sdl/v2/api/queries` and `POST {sdl-host}/api/powerQuery`) require `Bearer`, so the action returns `HTTP 500 "Header must start with Bearer"`.
   ✅ Bind the **"SentinelOne SDL"** connection (Bearer by default) on the HTTP action. Notes: the ApiToken-only `/web/api/v2.1/dv/events/pq` cannot run the `datasource` command (returns 400) and is just an async wrapper over LRQ, so it is not usable for asset/inventory refresh; `/api/powerQuery` on the SDL host is synchronous (one call completes a `savelookup`) while `/sdl/v2/api/queries` is async.
 - ❌ Ingesting OCSF / structured events into AI SIEM via HEC (`/services/collector/event?isParsed=true`) without SentinelOne source-attribution fields. OCSF omits them, so events land with a null source (no attribution, degraded console rendering, and `dataSource.name`-based filters/detections miss).
   ✅ Include `dataSource.name`, `dataSource.vendor`, `dataSource.category` (set to `security`, required for AI SIEM to process custom OCSF sources), `event.type`, and `site_id`. Emit `event.type` as a FLAT dotted key (`"event.type": "..."`); a nested `event:{...}` object is dropped on ingest because `event` is a HEC-reserved key.
 - ❌ **Leaving every action's `client_data.position` at `{x:0,y:0}`.** The flow runs fine but the console renders every node stacked on top of itself, unreadable. ALWAYS lay out the graph.
-  ✅ Assign real coordinates: top-level nodes (`parent_action: null`) step DOWN the y-axis (~180px apart, x=0); a loop's child nodes (`parent_action` = the loop's `export_id`) sit INSIDE the loop container at an x offset (~210) stepping down (~180px). Give the `loop` a large `client_data.dimensions` (e.g. `{width:620,height:720}`) so it encloses its children. A one-pass layout after you build the action list is enough; see the reference `_layout(actions)` pattern:
+  ✅ Assign real coordinates: top-level nodes (`parent_action: null`) step DOWN the y-axis (~180px apart, x=0); a loop's child nodes (`parent_action` = the loop's `export_id`) sit INSIDE the loop container at an x offset (~210) stepping down (~180px). Put a condition's `"false"` target on the left and its `"true"` target on the right: the console draws the labels in that order, and the other way round the two lines cross and the flow reads backwards. Give the `loop` a large `client_data.dimensions` (e.g. `{width:620,height:720}`) so it encloses its children. A one-pass layout after you build the action list is enough; see the reference `_layout(actions)` pattern:
 
   ```python
   def _layout(actions):
@@ -439,6 +443,14 @@ Use this when the workflow contains integration-backed actions:
           else:
               y = child_y.get(a["parent_action"], 60)
               cd["position"] = {"x": 210, "y": y}; child_y[a["parent_action"]] = y + 180
+      by_id = {a["export_id"]: a for a in actions}
+      for a in actions:  # the console draws False on the left and True on the right
+          ends = {c["custom_handle"]: by_id[c["target"]]["action"]["client_data"]["position"]
+                  for c in a.get("connected_to") or [] if c.get("custom_handle") in ("true", "false")}
+          if len(ends) == 2:
+              y = min(p["y"] for p in ends.values())
+              ends["false"].update(x=ends["false"]["x"] - 150, y=y)
+              ends["true"].update(x=ends["true"]["x"] + 150, y=y)
   ```
 
 - ❌ **Binding an http_request action to a CONNECTION id.** Setting `action.integration_id` to a specific connection instance's id imports + activates fine (204) but FAILS AT RUNTIME with `"Must provide connection in order..."` (activation does not validate the binding; see below).

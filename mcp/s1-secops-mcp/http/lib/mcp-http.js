@@ -1,31 +1,46 @@
 /**
- * MCP Streamable HTTP transport (protocol revisions 2025-06-18, 2025-03-26 and 2024-11-05)
+ * MCP Streamable HTTP transport (protocol revisions 2026-07-28, 2025-06-18, 2025-03-26 and 2024-11-05)
  * in front of the shared, transport-neutral dispatcher of s1-secops-mcp.
  *
  * Stateless: no Mcp-Session-Id is issued, so any replica can answer any request. Every POST
  * carries one JSON-RPC message (or a batch) and is answered with application/json. The server
  * sends no server-initiated messages, so GET on the endpoint is 405, as the spec allows.
  *
+ * Revision 2026-07-28 has no initialize handshake: each request names its version and method in
+ * headers that must match the body. A client that sends initialize gets one of the older revisions.
+ *
  * Endpoints:
  *   POST   <MCP_PATH>                              JSON-RPC (authenticated)
  *   GET    /healthz                                liveness, no auth, no detail
  *   GET    /readyz                                 readiness: S1 credentials present (booleans only)
- *   GET    /.well-known/oauth-protected-resource   RFC 9728 metadata (MCP_AUTH=entra)
+ *   GET    /.well-known/oauth-protected-resource   RFC 9728 metadata (MCP_AUTH=entra or okta)
  */
 
 import { randomUUID } from 'node:crypto';
-import { dispatch } from '../../lib/server-core.js';
+import { dispatch, SERVER_INFO } from '../../lib/server-core.js';
 import { accessOf, callWrites, readOnlyMode } from '../../lib/access.js';
 import { hasS1Creds } from '../../lib/credentials.js';
 import { redact } from '../../lib/redact.js';
-import { AuthError, createAuthenticator, protectedResourceMetadata, subjectLabel } from './auth.js';
+import { AuthError, createAuthenticator, protectedResourceMetadata, subjectLabel, usesOAuth } from './auth.js';
 import { REFUSAL_TEXT } from './audit.js';
 import {
-  remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HIDDEN, REMOTE_INSTRUCTIONS_READONLY, REMOTE_INSTRUCTIONS_WRITE,
+  remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HIDDEN, REMOTE_INSTRUCTIONS_READONLY, REMOTE_INSTRUCTIONS_READ_CALLER,
+  REMOTE_INSTRUCTIONS_WRITE,
 } from './remote-policy.js';
 
-export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const LATEST = SUPPORTED_PROTOCOL_VERSIONS[0];
+// The revision without a handshake, and the ones that initialize can negotiate.
+export const MODERN_PROTOCOL_VERSION = '2026-07-28';
+export const HANDSHAKE_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+export const SUPPORTED_PROTOCOL_VERSIONS = [MODERN_PROTOCOL_VERSION, ...HANDSHAKE_PROTOCOL_VERSIONS];
+// The MCP error a client reads to pick a version from data.supported and try again.
+const UNSUPPORTED_PROTOCOL_VERSION = -32022;
+const HEADER_MISMATCH = -32020;
+const META = 'io.modelcontextprotocol/';
+// What 2026-07-28 requests may call. It removed initialize and ping.
+const MODERN_METHODS = new Set(['server/discover', 'tools/list', 'tools/call', 'resources/list', 'resources/templates/list', 'resources/read', 'prompts/list', 'prompts/get']);
+// Results the client may keep for a while. Private: the tool list depends on who is asking.
+const CACHEABLE_METHODS = new Set(['server/discover', 'tools/list', 'resources/list', 'resources/templates/list', 'resources/read', 'prompts/list']);
+const CACHE_TTL_MS = 300000;
 const PRM_PATH = '/.well-known/oauth-protected-resource';
 const MAX_BATCH = 10;
 // Resources that describe the server's own configuration: not for remote callers.
@@ -35,7 +50,14 @@ function logLine(fields) {
   process.stderr.write(redact(JSON.stringify({ ts: new Date().toISOString(), ...fields })) + '\n');
 }
 
-const WRITE_REFUSED_TEXT = 'Error: this caller may read but not make changes on this server. Ask the server administrator for a write-enabled key or role.';
+const WRITE_REFUSED_TEXT = 'Error: this caller may read but not make changes on this server. The group, role or access key used to sign in decides this. '
+  + 'Ask the server administrator for write access, then sign in again. Do not look for another way to make the change.';
+
+// A signed-in caller without the group or role this server asks for. The code is this server's own,
+// outside the ranges JSON-RPC and MCP reserve.
+const NO_ACCESS_CODE = 403;
+export const NO_ACCESS_TEXT = 'You are signed in, but your account does not have access to this server. '
+  + 'Ask the server administrator to add you to a group or role that may use it. Signing in again will not help.';
 
 /**
  * The request id the shared dispatcher sees for a caller's tools/call. It is keyed by caller so
@@ -47,6 +69,65 @@ export function scopedRequestId(caller, id) {
 
 function rpcError(id, code, message) {
   return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+const plainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const nameSource = (m) => (m.method === 'tools/call' || m.method === 'prompts/get' ? m.params?.name : m.method === 'resources/read' ? m.params?.uri : undefined);
+
+/** A header value, decoded when it uses the =?base64?...?= form for text a header cannot carry. */
+function headerText(value) {
+  const m = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/.exec(value);
+  return m ? Buffer.from(m[1], 'base64').toString('utf8') : value;
+}
+
+/**
+ * True when a message is a 2026-07-28 one: its _meta or its header says so. An initialize with only
+ * the header comes from a client that opens with its newest version and then negotiates.
+ */
+function isModern(headers, msg) {
+  if (!plainObject(msg)) return false;
+  return msg.params?._meta?.[`${META}protocolVersion`] === MODERN_PROTOCOL_VERSION
+    || (headers['mcp-protocol-version'] === MODERN_PROTOCOL_VERSION && msg.method !== 'initialize');
+}
+
+/**
+ * Checks a 2026-07-28 request: the headers must match the body, so that a proxy that reads only the
+ * headers and this server never disagree about what is being called. Returns the JSON-RPC error to
+ * answer with (status 400), or null. Header and body values are not repeated in the reply.
+ */
+export function modernRequestError(headers, msg) {
+  const bad = (code, message) => rpcError(['string', 'number'].includes(typeof msg.id) ? msg.id : null, code, message);
+  const version = headers['mcp-protocol-version'];
+  const meta = msg.params?._meta;
+  if (version !== MODERN_PROTOCOL_VERSION) return bad(HEADER_MISMATCH, 'Header mismatch: MCP-Protocol-Version is missing or does not match the request body');
+  if (msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return bad(-32600, 'Invalid Request');
+  // The revision sets no header or _meta rules for a notification. Anything else without an id is
+  // refused: it would run a call that a proxy reading only the headers sees as something else.
+  if (msg.id === undefined) return msg.method.startsWith('notifications/') ? null : bad(-32600, 'Invalid Request: the id is missing');
+  if (typeof msg.id !== 'string' && !Number.isInteger(msg.id)) return bad(-32600, 'Invalid Request: the id must be a string or an integer');
+  if (!plainObject(meta) || typeof meta[`${META}protocolVersion`] !== 'string' || !plainObject(meta[`${META}clientCapabilities`])) {
+    return bad(-32602, `Invalid params: _meta must carry ${META}protocolVersion and ${META}clientCapabilities`);
+  }
+  if (meta[`${META}protocolVersion`] !== version) return bad(HEADER_MISMATCH, 'Header mismatch: MCP-Protocol-Version does not match the request body');
+  if (headers['mcp-method'] !== msg.method) return bad(HEADER_MISMATCH, 'Header mismatch: Mcp-Method is missing or does not match the request body');
+  const name = nameSource(msg);
+  if (typeof name === 'string' && headerText(String(headers['mcp-name'] ?? '')) !== name) {
+    return bad(HEADER_MISMATCH, 'Header mismatch: Mcp-Name is missing or does not match the request body');
+  }
+  return null;
+}
+
+/** Adds what 2026-07-28 expects in every result, and the error code it uses for "not found". */
+function modernReply(method, res) {
+  if (res?.error?.code === -32002) res.error.code = -32602;
+  if (!res?.result) return res;
+  res.result = {
+    resultType: 'complete',
+    ...res.result,
+    ...(CACHEABLE_METHODS.has(method) ? { ttlMs: CACHE_TTL_MS, cacheScope: 'private' } : {}),
+    _meta: { ...res.result._meta, [`${META}serverInfo`]: SERVER_INFO },
+  };
+  return res;
 }
 
 /** Tool visibility for remote clients. */
@@ -94,18 +175,33 @@ function hiddenForWrite(cfg, tool) {
  */
 export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env } = {}) {
   const visible = createToolFilter(cfg);
+  const instructionsFor = (canWrite) => (readOnlyMode() ? REMOTE_INSTRUCTIONS_READONLY
+    : canWrite ? REMOTE_INSTRUCTIONS_WRITE : REMOTE_INSTRUCTIONS_READ_CALLER);
+
   return async function remoteDispatch(method, params, id, ctx = {}) {
+    if (!ctx.modern) return answer(method, params, id, ctx);
+    if (id !== undefined && !MODERN_METHODS.has(method)) return rpcError(id, -32601, 'Method not found');
+    if (method === 'server/discover') {
+      return modernReply(method, { jsonrpc: '2.0', id, result: {
+        supportedVersions: SUPPORTED_PROTOCOL_VERSIONS,
+        capabilities: { tools: {}, resources: {}, prompts: {} },
+        instructions: instructionsFor(ctx.canWrite === true),
+      } });
+    }
+    return modernReply(method, await answer(method, params, id, ctx));
+  };
+
+  async function answer(method, params, id, ctx) {
     // A caller the authenticator did not grant write (MCP_WRITE_BEARER_TOKENS, MCP_ENTRA_WRITE_ROLES)
     // is treated as read-only even when the server allows writes.
     // Only an explicit grant counts: a missing canWrite (a custom authenticator) is read-only.
     const canWrite = ctx.canWrite === true;
-    const writesOn = !readOnlyMode() && canWrite;
     if (method === 'initialize') {
       const res = await inner(method, params, id);
       if (res?.result) {
         const asked = params?.protocolVersion;
-        res.result.protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST;
-        res.result.instructions = writesOn ? REMOTE_INSTRUCTIONS_WRITE : REMOTE_INSTRUCTIONS_READONLY;
+        res.result.protocolVersion = HANDSHAKE_PROTOCOL_VERSIONS.includes(asked) ? asked : HANDSHAKE_PROTOCOL_VERSIONS[0];
+        res.result.instructions = instructionsFor(canWrite);
       }
       return res;
     }
@@ -160,7 +256,9 @@ export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env 
       return res;
     }
     if (method === 'resources/read' && REMOTE_HIDDEN_RESOURCES.has(params?.uri)) {
-      return rpcError(id, -32002, `Resource not found: ${String(params.uri).slice(0, 100)}`);
+      const res = rpcError(id, -32002, `Resource not found: ${String(params.uri).slice(0, 100)}`);
+      res.error.data = { uri: params.uri };
+      return res;
     }
     if (method === 'notifications/cancelled') {
       const rid = params?.requestId;
@@ -168,7 +266,7 @@ export function createRemoteDispatch(cfg, { inner = dispatch, env = process.env 
       return inner(method, { ...params, requestId: scopedRequestId(ctx.caller, rid) }, id);
     }
     return inner(method, params, id);
-  };
+  }
 }
 
 function readBody(req, limit) {
@@ -263,11 +361,24 @@ export function createHandler(cfg, deps = {}) {
     return `${proto}://${host}`;
   };
 
+  // One bad request must never stop the server: anything a request makes the code below throw is
+  // answered here with a 500 that says nothing about the cause.
   return async function handler(req, res) {
+    try {
+      return await handle(req, res);
+    } catch (e) {
+      logLine({ event: 'handler_error', method: req.method, error: e?.name || 'Error' });
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', connection: 'close' });
+      if (!res.writableEnded) res.end(JSON.stringify({ error: 'internal error' }));
+      return undefined;
+    }
+  };
+
+  async function handle(req, res) {
     const started = Date.now();
     const reqId = randomUUID();
-    const url = new URL(req.url, 'http://local');
-    const path = url.pathname;
+    let path = null;
+    try { path = new URL(req.url, 'http://local').pathname; } catch { /* answered with 400 below */ }
     const log = { reqId, method: req.method, path };
     const pvHeader = req.headers['mcp-protocol-version'];
     const info = audit ? {
@@ -291,6 +402,8 @@ export function createHandler(cfg, deps = {}) {
       logLine({ ...log, status, ms: Date.now() - started });
     };
 
+    if (path === null) return send(400, { error: 'bad request' }, { connection: 'close' });
+
     // Origin check (DNS-rebinding protection) and CORS for an allowlisted browser client.
     const origin = req.headers.origin;
     const cors = {};
@@ -309,7 +422,7 @@ export function createHandler(cfg, deps = {}) {
       return send(204, null, {
         ...cors,
         'access-control-allow-methods': 'POST, GET, OPTIONS',
-        'access-control-allow-headers': `authorization, content-type, accept, mcp-protocol-version, mcp-session-id, ${cfg.apiKeyHeader}`,
+        'access-control-allow-headers': `authorization, content-type, accept, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, ${cfg.apiKeyHeader}`,
         'access-control-max-age': '600',
       });
     }
@@ -319,7 +432,7 @@ export function createHandler(cfg, deps = {}) {
       const ready = hasS1Creds();
       return send(ready ? 200 : 503, { ready }, cors);
     }
-    if (req.method === 'GET' && cfg.auth === 'entra' && (path === PRM_PATH || path === `${PRM_PATH}${cfg.path}`)) {
+    if (req.method === 'GET' && usesOAuth(cfg) && (path === PRM_PATH || path === `${PRM_PATH}${cfg.path}`)) {
       return send(200, protectedResourceMetadata(cfg, baseUrl(req)), cors);
     }
 
@@ -339,13 +452,20 @@ export function createHandler(cfg, deps = {}) {
       const status = known ? e.status : 401;
       const err = known ? e.error : 'invalid_token';
       const description = known ? e.message : 'invalid token';
-      const challenge = cfg.auth === 'entra'
-        ? `Bearer error="${err}", resource_metadata="${baseUrl(req)}${PRM_PATH}"`
-        : `Bearer error="${err}"`;
+      // Why a signed-in person is refused goes in the challenge and, as a JSON-RPC error, in the
+      // body, so a client can show it. Without it, clients tell people to sign in again, which
+      // cannot help: an administrator has to give them access.
+      const noAccess = known && e.noAccess === true;
+      const shown = noAccess ? NO_ACCESS_TEXT : description;
+      const challenge = `Bearer error="${err}", error_description="${shown}"`
+        + (usesOAuth(cfg) ? `, resource_metadata="${baseUrl(req)}${PRM_PATH}"` : '');
       log.auth = 'refused';
       log.reason = description;
-      audit?.authRefused({ ...info, http: status, reason: known ? e.message : '', authMode: cfg.auth });
-      return send(status, { error: err, error_description: description }, { ...cors, 'www-authenticate': challenge });
+      // Whose token it was, when the identity provider vouched for it: for the logs, never the reply.
+      const refused = known && e.who ? { ...e.who, mode: cfg.auth } : null;
+      if (refused) log.caller = subjectLabel(refused.subject);
+      audit?.authRefused({ ...info, http: status, reason: known ? e.message : '', authMode: cfg.auth, who: refused ? audit.actor(refused) : null });
+      return send(status, noAccess ? rpcError(null, NO_ACCESS_CODE, shown) : { error: err, error_description: description }, { ...cors, 'www-authenticate': challenge });
     }
     log.caller = who.mode === 'none' ? 'loopback' : subjectLabel(who.subject);
     const caller = audit ? audit.actor(who) : null;
@@ -354,8 +474,13 @@ export function createHandler(cfg, deps = {}) {
       return send(status, body, headers);
     };
 
-    const pv = req.headers['mcp-protocol-version'];
-    if (pv && !SUPPORTED_PROTOCOL_VERSIONS.includes(pv)) return refuse('bad_protocol_version', 400, { error: `unsupported MCP-Protocol-Version ${String(pv).slice(0, 20)}` }, cors);
+    // Every message counts against the caller's limit: the first before its body is read, so a
+    // refused body costs the caller too, and the rest of a batch once their number is known.
+    const limited = (count) => {
+      audit?.rateLimited(caller, { ...info, count });
+      return send(429, { error: 'rate limited' }, { ...cors, 'retry-after': '60' });
+    };
+    if (!allowed(who.subject)) return limited(1);
 
     const ctype = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (ctype !== 'application/json') return refuse('bad_content_type', 415, rpcError(null, -32700, 'Content-Type must be application/json'), cors);
@@ -375,12 +500,28 @@ export function createHandler(cfg, deps = {}) {
     const batch = Array.isArray(msg);
     const messages = batch ? msg : [msg];
     if (messages.length === 0 || messages.length > MAX_BATCH) return refuse('invalid_request', 400, rpcError(null, -32600, `Invalid Request (1 to ${MAX_BATCH} messages)`), cors);
-    // Every message counts against the caller's limit, so a batch cannot multiply the quota.
-    for (let i = 0; i < messages.length; i++) {
-      if (!allowed(who.subject)) {
-        audit?.rateLimited(caller, { ...info, count: messages.length });
-        return send(429, { error: 'rate limited' }, { ...cors, 'retry-after': '60' });
+    // The header binds only the requests after initialize. An initialize that proposes a version this
+    // server does not know is answered with one it does (createRemoteDispatch), not refused.
+    if (pvHeader && !SUPPORTED_PROTOCOL_VERSIONS.includes(pvHeader) && (batch || msg?.method !== 'initialize')) {
+      const requested = /^[\w.-]{1,20}$/.test(pvHeader) ? pvHeader : 'invalid';
+      log.reason = `unsupported MCP-Protocol-Version ${requested}`;
+      return refuse('bad_protocol_version', 400, {
+        jsonrpc: '2.0',
+        id: !batch && ['string', 'number'].includes(typeof msg?.id) ? msg.id : null,
+        error: { code: UNSUPPORTED_PROTOCOL_VERSION, message: 'Unsupported protocol version', data: { supported: SUPPORTED_PROTOCOL_VERSIONS, requested } },
+      }, cors);
+    }
+    const modern = messages.some(m => isModern(req.headers, m));
+    if (modern) {
+      const problem = batch ? rpcError(null, -32600, `Invalid Request: ${MODERN_PROTOCOL_VERSION} takes one message per request`)
+        : modernRequestError(req.headers, msg);
+      if (problem) {
+        log.reason = problem.error.message;
+        return refuse('invalid_request', 400, problem, cors);
       }
+    }
+    for (let i = 1; i < messages.length; i++) {
+      if (!allowed(who.subject)) return limited(messages.length);
     }
 
     if (active >= maxActive) return refuse('busy', 503, { error: 'server busy' }, { ...cors, 'retry-after': '5' });
@@ -398,21 +539,31 @@ export function createHandler(cfg, deps = {}) {
     res.on('close', () => { if (!res.writableFinished) gone.abort('the client disconnected'); });
     // The HTTP status these messages will be answered with: 202 when none of them gets a reply.
     const willReply = messages.some(m => !m || typeof m !== 'object' || m.jsonrpc !== '2.0' || (m.method !== undefined && m.id !== undefined));
-    const httpStatus = willReply ? 200 : 202;
+    // 2026-07-28 answers a method this server does not have with 404.
+    const httpStatus = !willReply ? 202 : modern && !MODERN_METHODS.has(msg.method) ? 404 : 200;
     const replies = [];
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
       const at = { ...info, batchIndex: i, batchSize: messages.length, http: httpStatus };
-      if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') {
+      if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0' || (m.method !== undefined && typeof m.method !== 'string')) {
         replies.push(rpcError(m?.id, -32600, 'Invalid Request'));
         audit?.rpc(caller, { ...at, method: 'invalid', id: m?.id, outcome: 'invalid_request', rpcCode: -32600 });
         continue;
       }
       if (m.method === undefined) continue;                 // a response from the client: nothing to do
       const isNotification = m.id === undefined;
-      const entry = { reqId, event: 'rpc', caller: log.caller, rpc: String(m.method).slice(0, 64) };
+      const entry = { reqId, event: 'rpc', caller: log.caller, rpc: m.method.slice(0, 64) };
       if (m.method === 'tools/call') entry.tool = typeof m.params?.name === 'string' ? m.params.name.slice(0, 64) : '';
-      const call = audit ? classifyCall(cfg, m.method, m.params, deps.env, { canWrite: who.canWrite === true }) : null;
+      let call = null;
+      try {
+        if (audit) call = classifyCall(cfg, m.method, m.params, deps.env, { canWrite: who.canWrite === true });
+      } catch {
+        // Arguments of the wrong type (an object where text belongs): the call does not run.
+        if (!isNotification) replies.push(rpcError(m.id, -32602, 'Invalid params'));
+        audit.rpc(caller, { ...at, method: m.method, id: m.id, outcome: 'invalid_request', rpcCode: -32602 });
+        logLine({ ...entry, rpcError: -32602 });
+        continue;
+      }
       const fields = call ? { ...at, method: m.method, id: m.id, tool: call.tool, toolKnown: call.known, access: call.access, writes: call.writes, args: call.args, target: call.target } : null;
 
       // Writes (and in closed-all every tool call and resource read) record their intent first.
@@ -426,7 +577,7 @@ export function createHandler(cfg, deps = {}) {
             const refusal = m.method === 'tools/call'
               ? { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: REFUSAL_TEXT }], isError: true } }
               : rpcError(m.id, -32000, REFUSAL_TEXT.replace(/^Error: /, ''));
-            if (!isNotification) replies.push(refusal);
+            if (!isNotification) replies.push(modern ? modernReply(m.method, refusal) : refusal);
             audit.rpc(caller, { ...fields, outcome: 'audit_unavailable_refused', rpcCode: refusal.error?.code });
             entry.auditRefused = true;
             logLine(entry);
@@ -436,7 +587,7 @@ export function createHandler(cfg, deps = {}) {
       }
 
       const t0 = Date.now();
-      const ctx = { caller: who.subject, canWrite: who.canWrite === true, signal: gone.signal };
+      const ctx = { caller: who.subject, canWrite: who.canWrite === true, signal: gone.signal, modern };
       let r;
       let threw = false;
       try {
@@ -468,7 +619,7 @@ export function createHandler(cfg, deps = {}) {
 
     const headers = { ...cors };
     if (replies.length === 0) return send(202, null, headers);
-    return send(200, batch ? replies : replies[0], headers);
+    return send(httpStatus, batch ? replies : replies[0], headers);
     }
   };
 }

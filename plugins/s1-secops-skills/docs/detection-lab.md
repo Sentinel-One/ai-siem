@@ -287,87 +287,17 @@ first alert. Several proofs can run at once.
 ## Use cases and sample prompts
 
 Say what you want in your own words and name the test account or site, because the skill asks before
-it writes anything.
+it writes anything. For example: "Write a detection for rundll32 dumping LSASS through comsvcs.dll and
+prove it fires on test account `<account id>`."
 
-**A new detection from a behaviour**
+The full list is in [Example prompts: detection rules](example-prompts.md#detection-rules). It covers:
 
-- "Write a detection for rundll32 dumping LSASS through comsvcs.dll and prove it fires on test
-  account `<account id>`."
-- "Alert when someone deletes shadow copies with vssadmin or wmic."
-- "I want to know when a service account logs on interactively."
-- "Alert when Defender is disabled and then the Security log is cleared on the same host."
-- "Create a First Seen rule for a new country per user sign-in."
-- "Make a detection for LSASS memory access with MITRE mapping and entities, so an analyst can triage
-  it fast."
-
-**A hunt that should become an alert**
-
-- "This PowerQuery finds what I want. Turn it into an alert: `<paste the query>`."
-- "Which rule type should this be, and why?"
-- "Is a scheduled PowerQuery rule or a single-event rule better for 10 failed MFA pushes in 5
-  minutes?"
-- "Lint my rule body before I deploy it."
-
-**Community and library content**
-
-- "Find a detections.ai rule for Defender tampering, pick the best one for our data and build it."
-- "Here is a Sigma rule, make it a SentinelOne detection: `<paste the YAML>`."
-- "Convert this KQL query to a custom detection and tell me what you had to change."
-- "Convert this Splunk security-content rule to a SentinelOne detection and prove it fires:
-  `<paste the YAML>`."
-- "Put the indicators from the detections.ai hunt pack for `<CVE>` in our IOC store and alert on any
-  match."
-
-**Migrating SDL monitors**
-
-- "Review our monitors and tell me which can become detection rules, and what each one needs."
-- "Migrate SDL monitor `<monitor label>` to a detection rule and prove it fires on the test account."
-
-**A library or export to rationalize**
-
-- "Here are 40 PowerQueries from our hunt library. Dedupe them and tell me which should be
-  detections."
-- "Which of these queries are discovery queries rather than rules?"
-
-**Sources**
-
-- "Which sources does this tenant ingest, including any found only by serverHost?"
-- "Profile the Okta source: attribution coverage, event variants and ingestion latency."
-- "Our sign-in logs arrive through two feeds. How much do they overlap, and which do our queries
-  select?"
-
-**Enrichment for alerts and investigations**
-
-- "What context does a departing-employee investigation need, and which parts are native, set up or
-  missing on our tenant?"
-- "Show the enrichment matrix: identity, devices, data sensitivity, destinations, baselines and
-  travel."
-- "Enrich this sensitive Google Workspace download alert with who, which device, how sensitive and
-  where it went."
-
-**Proving existing rules**
-
-- "Prove rule `<rule id>` fires on the test account."
-- "Prove all four golden detections on account `<account id>` and give me the scores."
-
-**Tuning with evidence**
-
-- "This rule is too noisy. Tune it and show me what the change removes."
-- "Is it safe to exclude `<app name>` from this rule? Show me the evidence."
-- "Can we shorten this rule's lookback to 5 minutes?"
-- "How noisy is the native alert `<alert name>`, and would excluding `<asset>` hide anything real?"
-- "Too noisy to alert on: where should this logic live to help investigations?"
-- "Cache 30 days of this rule's source and sweep the threshold from 100 to 500 offline."
-
-**Review and deploy**
-
-- "Write up the packet for this detection for the SOC lead."
-- "Deploy it to site `<site name>`."
-
-**Without write access**
-
-- "Build the rule but don't write to the console." You get the payload and the packet as local files
-  to import yourself.
+- a new detection from a behaviour, or from a hunt that should become an alert
+- community content: detections.ai, Sigma, KQL and Splunk rules
+- migrating SDL monitors, and rationalizing a library or export of queries
+- profiling sources, and enrichment for alerts and investigations
+- proving existing rules, tuning with evidence, review and deployment
+- building a rule without write access
 
 ## What you need
 

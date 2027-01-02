@@ -7,7 +7,7 @@ Two values drive all API interactions with the console:
 | Name | Contains |
 |----------|----------|
 | `S1_CONSOLE_URL` | Full console base URL, e.g. `https://usea1-acme.sentinelone.net` |
-| `S1_CONSOLE_API_TOKEN` | Console User (personal) API token (generated in Settings → Users → API Token) |
+| `S1_CONSOLE_API_TOKEN` | Console API token: a Console User (personal) token is preferred (Settings → Users → API Token), a Service User token also works |
 
 They resolve from environment variables first, then the OS keychain (stored with
 `s1-secops-mcp setup`). There is no credentials file. From any MCP client, make
@@ -23,7 +23,7 @@ stop and tell the user what went wrong before proceeding with any workflow opera
 ### Step 1: Validate `S1_CONSOLE_URL` (no auth required)
 
 ```text
-GET {S1_CONSOLE_URL}/web/api/v2.1/system
+GET {S1_CONSOLE_URL}/web/api/v2.1/system/status
 ```
 
 This endpoint requires no authentication and always returns `200` with `{"data": {"health": "ok"}}`
@@ -47,7 +47,7 @@ Failure responses:
 // Validation helper
 async function validateCredentials(apiUrl, apiToken) {
   // Step 1: URL check
-  const sysRes = await fetch(`${apiUrl}/web/api/v2.1/system`);
+  const sysRes = await fetch(`${apiUrl}/web/api/v2.1/system/status`);
   if (!sysRes.ok) throw new Error(`Console unreachable (${sysRes.status}). Check S1_CONSOLE_URL.`);
   const { data: { health } } = await sysRes.json();
   if (health !== 'ok') throw new Error(`Console health: ${health}`);
@@ -71,7 +71,7 @@ The Hyperautomation API allows programmatic management of workflows: import, exp
 deactivate, trigger, list, and monitor executions.
 
 **Base URL**: `https://<your-console-url>/web/api/v2.1/`
-**Authentication**: `Authorization: ApiToken <token>` header (Console User personal API token)
+**Authentication**: `Authorization: ApiToken <token>` header (a personal token is preferred, a Service User token also works)
 **Content-Type**: `application/json` for POST requests
 
 All POST request bodies follow the S1 envelope pattern:
@@ -176,9 +176,9 @@ need at minimum `name` (required, max 255 chars), `description`, and `actions`
 `Authorization: Bearer ...` (JWT, `eyJ...`) schemes authenticate successfully against
 `/import` and `/activation`. The practical difference is **ownership**: the imported
 workflow is owned by the token's user, and there is no public endpoint to transfer
-ownership. Use a personal token if a human SOC analyst needs to see or edit the imported
-workflow in the UI. Use a service-user token only if the workflow is purely
-automation-managed. After import, the workflow must be activated before it runs.
+ownership. Use a personal token if a SOC analyst needs to see the workflow in the UI straight
+after the import. With a service-user token, publish the workflow (section 8a) so that people
+can see it. After import, the workflow must be activated before it runs.
 
 #### After import: retrieving the `version_id` reliably
 
@@ -221,10 +221,10 @@ Sample response:
 
 - Imported workflows are created as **Private Draft**, visible only to the owner of the token
   used for import.
-- **Use a Console User (personal) token, not a Service User token.** The Hyperautomation API
-  has no endpoint to change workflow ownership or share a workflow programmatically. A workflow
-  imported with a Service User token would be owned by that service account and invisible to
-  human users in the console UI.
+- **Prefer a Console User (personal) token.** A Service User token also works for import, but
+  the workflow is then owned by that service account, and people cannot see it in the console
+  until it is published to a Shared Draft (section 8a). Ownership cannot be transferred. Tell the
+  user this, and carry on if they approved the import. Do not refuse because of the token type.
 - After import, the workflow must be activated before it runs.
 
 ---
@@ -900,6 +900,5 @@ render as native on the canvas, the vendor's `integration_id`.
 | US East 2 | `https://usea2-<tenant>.sentinelone.net` |
 
 **Token location**: Settings → Users → [your user] → API Token → Generate.
-Use a **Console User (personal) token**. Do not use a Service User token, the Hyperautomation
-API provides no endpoint to share or transfer workflow ownership, so a workflow imported with
-a Service User token would be owned by that service account and invisible to human users.
+Prefer a **Console User (personal) token**. A Service User token also works, but the workflow is
+owned by that service account, and people cannot see it until it is published (section 8a).

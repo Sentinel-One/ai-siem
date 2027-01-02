@@ -110,9 +110,8 @@ platform. Choose by what the detection needs:
   process on a host, a new parent and child pair, a new destination for a host. Nothing to
   refresh, and the alert binds to the endpoint. Body and limits: the `mgmt-console-api` skill's
   `references/detection-rules.md`, "First Seen rules".
-- **This solution's NEW-BEHAVIOR or GEO-NEW** when the detection needs an aggregation, a
-  command-line field, more than 5 tracked fields, a Detection Exclusion or Detection as Code
-  management, or when it sits alongside the deviation detections (SPIKE, DROP, FAN-OUT and the
+- **This solution's NEW-BEHAVIOR or GEO-NEW** when the detection needs an aggregation, the
+  command line itself as the new value, more than 5 tracked fields or Detection as Code management, or when it sits alongside the deviation detections (SPIKE, DROP, FAN-OUT and the
   rest) on one baseline and one dashboard.
 
 ## Choosing the scoring method

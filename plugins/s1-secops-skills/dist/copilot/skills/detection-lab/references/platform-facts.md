@@ -102,10 +102,15 @@ The alert timings in this file measure different things, so read each one with i
 | `entitiesAndFields` is a list of lists (`[["endpoint.name"], ["tgt.process.name"]]`); a flat list is rejected. | Measured (2026-12-09) |
 | `windowMinutes` must be between 1440 and 43200. | Measured (2026-12-09) |
 | A field whose last token is `cmdline` is rejected by a denylist ("terminal_token='cmdline'"). Other denylisted tokens are server-side and unknown. | Measured (2026-12-09) |
-| `cmdline` is denied in the filter as well as in the tracked fields. | Plugin (powerquery) |
+| `event.time`, `event.id` and `message` are refused as tracked fields too. A field name that does not exist is accepted, so read the name off a real event. | Measured (2027-01-01) |
+| A `cmdline` field is accepted in the filter: the rule went Active, alerted on a matching command line and stayed silent on another. Only tracking it is refused. | Measured (2027-01-01) |
+| Two fields in one group are fallback names, not AND and not "either is new": the first listed field present on the event supplies the value. The baseline is built from the first listed field only, so a value that history holds only under the second field alerts once. Use one field per group. | Measured (2027-01-01, 12 seeded cases on 4 rules) |
+| A rule whose tracked field is missing from every matching event goes Active and never alerts. | Measured (2027-01-01) |
+| A Detection Exclusion can be attached (`ruleIds` on `/cloud-detection/exclusions`): the excluded event stayed silent and a control alerted, both for a Draft rule and for an Active one. Attaching to or detaching from an Active rule moves it back to Activating. | Measured (2027-01-01) |
 | First Seen is not supported in Detection as Code. | Plugin (sdl-solutions) |
-| At most 10 First Seen (UEBA custom) rules per scope; state cap 25,000 entries; baseline estimate timeout 90 s. | Measured (config, 2026-12-09) |
-| Editing a First Seen rule resets its baseline. | Doc |
+| At most 10 First Seen (UEBA custom) rules per scope; state cap 25,000 entries; baseline estimate timeout 90 s. The console shows the estimate it has after about 25 s. | Measured (config, 2027-01-01); console behaviour: Doc |
+| Changing the query moves an Active rule back to Activating and resets its baseline. Changing only the description or the severity leaves it Active. | Measured (status, 2027-01-01); baseline reset: Doc |
+| A test event sent 52 s after a rule went Active again did not alert; the same test later did. Wait two minutes after Active before sending cases. | Measured (2027-01-01) |
 | The query is a single-event filter: a pipe returns 400 "Don't understand [\|]". | Measured (2026-12-09) |
 | Tracked fields: at most 5 components in total ("produces 6 component(s); must not exceed 5"), and the alias counts across groups multiply to at most 4 (2+2+1 accepted, 3+3 rejected). | Measured (2026-12-09) |
 | `networkQuarantine: true` returns 400 "not supported for First seen rules". | Measured (2026-12-09) |

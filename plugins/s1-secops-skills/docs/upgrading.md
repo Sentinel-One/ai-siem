@@ -5,10 +5,13 @@ your **MCP client config**. Do them in that order.
 
 `install` copies the launcher file you run and writes that launcher's default image, so an upgrade
 starts from the new launcher (downloaded) or passes the image explicitly (`--image`, Windows
-`-Image`). The current release is image `1.7.8`. If you are several releases behind, read the
-sections in between for what changed, then follow [1.7.7 to 1.7.8](#177-to-178-plugin-1417).
+`-Image`). The current release is image `1.7.11`. If you are several releases behind, read the
+sections in between for what changed, then follow [1.7.10 to 1.7.11](#1710-to-1711-plugin-1419).
 
-- [1.7.7 to 1.7.8 (plugin 1.4.17)](#177-to-178-plugin-1417) (current release: image `1.7.8`, s1-secops-mcp `1.7.8`, plugin `1.4.17`)
+- [1.7.10 to 1.7.11 (plugin 1.4.19)](#1710-to-1711-plugin-1419) (current release: image `1.7.11`, s1-secops-mcp `1.7.11`, plugin `1.4.19`)
+- [1.7.9 to 1.7.10 (plugin 1.4.19)](#179-to-1710-plugin-1419)
+- [1.7.8 to 1.7.9 (plugin 1.4.18)](#178-to-179-plugin-1418)
+- [1.7.7 to 1.7.8 (plugin 1.4.17)](#177-to-178-plugin-1417)
 - [1.7.6 to 1.7.7 (plugin 1.4.16)](#176-to-177-plugin-1416)
 - [1.7.5 to 1.7.6 (plugin 1.4.15)](#175-to-176-plugin-1415)
 - [1.7.4 to 1.7.5 (plugin 1.4.14)](#174-to-175-plugin-1414)
@@ -44,6 +47,107 @@ sections in between for what changed, then follow [1.7.7 to 1.7.8](#177-to-178-p
 - [Remote edition](#remote-edition)
 - [Moving from the earlier Copilot or AWS Quick packages](#moving-from-the-earlier-copilot-or-aws-quick-packages)
 - [Rolling back](#rolling-back)
+
+---
+
+## 1.7.10 to 1.7.11 (plugin 1.4.19)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.11 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.11` (Windows `-Image`). Add `--copilot`, `--vscode`,
+   `--quick`, `--codex` or `--grok` as before for those clients.
+2. **Remote edition:** run `sentinelone/secops-mcps:1.7.11 serve`, or run the local installer's
+   `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
+3. **ChatGPT on the web:** open the server plugin's **Settings** and choose **Refresh tools**.
+4. **Copilot Studio through a dev tunnel:** run `studio-tunnel.sh up` (Windows `studio-tunnel.ps1 up`) again.
+   The URL stays the same.
+5. **Plugin `1.4.19`:** the version number has not changed. Install it again from this release if you
+   installed it before 2 January 2027 (Cowork → Customize → Browse plugins → upload → **Replace**).
+6. **Quit and reopen** your MCP client.
+
+**What you get:**
+
+- **ChatGPT makes more calls before it reaches the rate limit.** It sends one message for each tool call.
+- **A clear answer for people without access.** Someone who signs in but is in no allowed group is told to ask
+  the administrator ([identity-providers.md](./identity-providers.md)).
+- **All 434 hunts on the server**, for apps that run skill scripts there, and quick checks for one threat
+  ([threat-hunter.md](./threat-hunter.md)).
+- **A ChatGPT plugin file that uploads the first time**, and a separate one to publish to a workspace
+  ([chatgpt.md](./chatgpt.md)).
+- **Guides with screenshots** for ChatGPT and Grok, and steps for the Grok Build desktop app
+  ([grok.md](./grok.md#grok-build-desktop-app)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.11 versions` shows `image_version` `1.7.11`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.11`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.11`.
+
+---
+
+## 1.7.9 to 1.7.10 (plugin 1.4.19)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.10 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.10` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients, or `--codex` or `--grok` to add Codex or Grok Build.
+2. **Remote edition:** run `sentinelone/secops-mcps:1.7.10 serve`, or run the local installer's
+   `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
+3. **Install plugin `1.4.19`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+4. **Quit and reopen** your MCP client.
+
+**What you get:**
+
+- **ChatGPT, Codex and Grok.** Install and user guides, an installer option for Codex and Grok Build, and
+  a package for ChatGPT ([chatgpt.md](./chatgpt.md), [grok.md](./grok.md)).
+- **What triggered an alert.** `uam_get_alert` returns the alert's indicators, says whether one is
+  marked as the trigger, and gives the filter that finds the event in Event Search
+  ([mcp-tools.md](./mcp-tools.md)).
+- **Logs from machines that already run the agent.** Ask for a log file to be collected and the
+  skills create the collection rule, attach a parser and check that events arrive.
+- **AI agent activity hunts.** Eight hunts for what AI agents do on your endpoints
+  ([threat-hunter.md](./threat-hunter.md)).
+- **First Seen rules.** The linter accepts a command line in the filter, refuses fields the rule cannot
+  track, and warns when a group lists more than one field
+  ([detection-rule-types.md](./detection-rule-types.md)).
+- **Limits on automatic alert actions**, event collection filters and Application Control are covered
+  in `mgmt-console-api`.
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.10 versions` shows `image_version` `1.7.10`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.10`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.10`.
+
+---
+
+## 1.7.8 to 1.7.9 (plugin 1.4.18)
+
+**What to do:**
+
+1. **Point the launcher at the 1.7.9 image**, with your usual options: `~/.local/bin/s1-secops-mcp-launch.sh
+   install --image sentinelone/secops-mcps:1.7.9` (Windows `-Image`). Add `--copilot`, `--vscode` or
+   `--quick` as before for those clients.
+2. **Remote edition:** run `sentinelone/secops-mcps:1.7.9 serve`, or run the local installer's
+   `--upgrade` (`-Upgrade`) or the cloud kit's `up` again.
+3. **Install plugin `1.4.18`** from this release (Cowork → Customize → Browse plugins →
+   upload → **Replace**).
+4. **Hyperautomation threat response template:** if you deployed it, import the new copy and fill in
+   your connections again. The new copy looks up external destination addresses and acts on the result.
+5. **Quit and reopen** your MCP client.
+
+**What you get:**
+
+- **Okta sign-in and read or write by group.** The remote edition validates Okta access tokens,
+  and one group can read while another can write. Entra ID app roles do the same
+  ([identity-providers.md](./identity-providers.md)).
+- **Gemini.** Skill packages and guides for the Gemini web app and Gemini CLI
+  ([gemini.md](./gemini.md)).
+- **An audit trail that identifies people.** Records carry the Okta or Entra ID user id, including
+  people refused at sign-in, and a ready-made dashboard shows them ([audit-trail.md](./audit-trail.md)).
+
+**Check:** `docker run --rm sentinelone/secops-mcps:1.7.9 versions` shows `image_version` `1.7.9`,
+and the MCP entry in your client config names `sentinelone/secops-mcps:1.7.9`. For the remote
+edition, `GET /healthz` returns `200` and the server's startup line names version `1.7.9`.
 
 ---
 
@@ -1420,6 +1524,12 @@ The upgrade pulls a clone (`--no-pull` / `-NoPull` skips that), rebuilds the ima
 | `studio/knowledge/00-soc-analyst-operating-guide.md` | Under **Knowledge**, remove the file, then add the new one with **+** |
 
 Keep only the knowledge files that `studio/knowledge/` holds. Save the agent, and publish it again if others use it. When the tool list changes, Copilot Studio shows the new list within a day; to see it at once, create a new connection ([Refresh the tool list](./copilot-studio.md#refresh-the-tool-list)).
+
+**Gemini web app.** The server URL and the connector stay the same. Gemini keeps its own copies of the skills, from `plugins/s1-secops-skills/dist/gemini/`. Compare that folder between the old and new versions, then open each changed skill under **Customize** > **Skills**, choose **Replace** and pick the ZIP. Replace a skill and its companion skills together. Upload any ZIP you do not have yet. Then start a new chat ([Gemini web app: Upgrading](./gemini.md#upgrading)).
+
+**ChatGPT on the web.** The server URL and the sign-in stay the same. Replace the skills with the plugin ZIP from `plugins/s1-secops-skills/dist/chatgpt/`, or have an admin publish it, and replace the project instructions. Choose **Refresh tools** in the server's plugin settings. Then start a new chat ([ChatGPT: Upgrading](./chatgpt.md#upgrading)).
+
+**Codex and Grok Build.** With a team server, only the plugin needs an update: see [Codex](./chatgpt.md#upgrading) and [Grok Build](./grok.md#upgrading). **Grok on the web** keeps its connector: upload the new skill ZIPs ([Grok: Upgrading](./grok.md#upgrading)), then start a new chat.
 
 **Going back.** In a clone, check out the earlier version (after `git fetch --unshallow` if the one-command install made the clone), then run `mcp/remote/install/install.sh --upgrade --no-pull` (`-Upgrade -NoPull` on Windows). The settings carry over the same way. On a cloud kit, run `up` from a checkout of the earlier version.
 

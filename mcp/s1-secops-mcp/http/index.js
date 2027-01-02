@@ -77,7 +77,12 @@ server.listen(cfg.port, cfg.host, () => {
   const mode = modeSummary();
   const log = (s) => process.stderr.write(`[s1-secops-mcp-http] ${s}\n`);
   log(`${SERVER_INFO.name} ${SERVER_INFO.version} on ${tls ? 'https' : 'http'}://${cfg.host}:${cfg.port}${cfg.path} (node ${process.version})`);
-  log(`Auth: ${cfg.auth}${cfg.auth === 'entra' ? ` (tenant ${cfg.entra.tenantId})` : ''}. Read-only: ${mode.readOnly}. Tools listed: ${listed} of ${ALL_TOOLS.length}.`);
+  log(`Auth: ${cfg.auth}${cfg.auth === 'entra' ? ` (tenant ${cfg.entra.tenantId})` : cfg.auth === 'okta' ? ` (${cfg.okta.issuer})` : ''}. Read-only: ${mode.readOnly}. Tools listed: ${listed} of ${ALL_TOOLS.length}.`);
+  // Names are comma separated in the settings, so show each one as it was read.
+  const named = (label, list) => (list.length ? ` ${label}: ${list.map(n => JSON.stringify(n)).join(', ')}.` : '');
+  const limits = cfg.auth === 'okta' ? named('Read groups', cfg.okta.readGroups) + named('Write groups', cfg.okta.writeGroups)
+    : cfg.auth === 'entra' ? named('Write roles', cfg.entra.writeRoles) : '';
+  if (limits) log(`Access limits.${limits}`);
   const py = pythonSupport();
   log(skillScriptsAvailable()
     ? `Skill scripts: on, Python ${py.version}.`

@@ -65,7 +65,7 @@ flowchart TD
 
 ### s1-secops-mcp
 
-A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. Each user runs their own instance with their own credentials. The remote edition (`mcp/s1-secops-mcp/http/`) serves the same tools over authenticated HTTP to clients that connect over the network, such as Copilot Studio ([remote-server.md](remote-server.md)).
+A local Node.js process (or the Docker image, started by the host launcher) that runs on the user's machine, outside the Cowork sandbox, over stdio. Because the Cowork sandbox proxy blocks outbound HTTPS to `*.sentinelone.net` by default, all API calls go through this server. It reads credentials from environment variables, then the OS keychain, and masks token values in every tool response and log line. Each user runs their own instance with their own credentials. The remote edition (`mcp/s1-secops-mcp/http/`) serves the same tools over authenticated HTTP to clients that connect over the network, such as Copilot Studio and the Gemini, ChatGPT and Grok web apps ([remote-server.md](remote-server.md)).
 
 Every request the server sends, to the console, SDL, HEC, VirusTotal and Shodan, carries `User-Agent: s1-secops-mcp/<version>`, and Purple AI requests carry the same string as their `userAgent`. The skills' host-side Python clients send `User-Agent: s1-secops-skills/<plugin version>`. Use these labels to find or filter this traffic in proxy and audit logs.
 
@@ -176,7 +176,7 @@ sequenceDiagram
     User->>AI: "Investigate alert abc-123"
     Note over AI: reads CLAUDE.md instructions for investigation protocol
     AI->>MCP: uam_get_alert(abc-123)
-    MCP-->>AI: alert details, notes, history
+    MCP-->>AI: alert details, indicators, notes, history
     AI->>MCP: s1_api_get(/agents, uuid)
     MCP-->>AI: asset context
     AI->>MCP: s1_api_get(/threats, filter=alert)

@@ -44,7 +44,7 @@ The script only changes or deletes resources it created. Service accounts carry 
 - bash, curl and openssl. For `--local-build`, also Docker with buildx.
 - A SentinelOne console API token for a service user with a read-only role, scoped to the accounts or sites the agent should see (see [remote-security.md](../../../plugins/s1-secops-skills/docs/remote-security.md)).
 - For the audit trail, an AI SIEM Log Write Key and the ingest URL of your region (see [Audit trail](#audit-trail)), or `--no-audit-siem`.
-- For Entra ID authentication, the two app registrations in [copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md#entra-id-app-registrations-oauth-20).
+- For Entra ID authentication, the two app registrations in [copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md#entra-id-app-registrations-oauth-20). For Okta, the setup in [identity-providers.md](../../../plugins/s1-secops-skills/docs/identity-providers.md#okta).
 
 The script never sets a default project or region in your gcloud configuration; it passes `--project` and `--region` on every call.
 
@@ -87,13 +87,19 @@ The defaults apply to a new service. On an existing service, an option you leave
 | `--project` | (required) | Project id |
 | `--region` | `us-central1` (`S1_MCP_REGION`) | Region for every resource |
 | `--name` | `s1-secops-mcp` (`S1_MCP_NAME`) | Name prefix, 2 to 24 characters |
-| `--auth` | `bearer` | `bearer` (an access key) or `entra` |
+| `--auth` | `bearer` | `bearer` (an access key), `entra` or `okta` |
 | `--entra-tenant-id` | (required for `entra`) | Directory id |
 | `--entra-audience` | (required for `entra`) | App id URI and/or client id of the server API app, comma separated |
 | `--entra-scopes` | `mcp.access`, or none when only `--entra-roles` is given | Delegated scopes the token must carry |
 | `--entra-client-ids` | (required for `entra`, unless `--entra-roles` is set) | Client ids of the apps allowed to call, for example the Copilot Studio client app |
 | `--entra-roles` | empty | App roles a caller must hold, instead of or with `--entra-client-ids`. Without client ids, every caller must hold the role |
-| `--read-write`, `--read-only` | read-only | Turn read-only mode off, or back on. Turn it off only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access). With `--read-write`, every caller with a valid key or token may write: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true` |
+| `--entra-write-roles` | empty | App roles that may make changes with `--read-write`. Other callers stay read-only ([read-only and read-write groups](../../../plugins/s1-secops-skills/docs/identity-providers.md)) |
+| `--okta-issuer`, `--okta-audience` | (required for `okta`) | Issuer of a custom authorization server, `https://<okta domain>/oauth2/<id>`, and its audience ([setup](../../../plugins/s1-secops-skills/docs/identity-providers.md#okta)) |
+| `--okta-scopes` | `mcp.access` | Scopes the token must carry |
+| `--okta-client-ids`, `--okta-read-groups` | (one is required for `okta`) | Client ids of the apps allowed to call, and groups that may call |
+| `--okta-write-groups` | empty | Groups that may also make changes. Required with `--read-write` |
+| `--okta-groups-claim` | `groups` | The token claim that lists the caller's groups |
+| `--read-write`, `--read-only` | read-only | Turn read-only mode off, or back on. Turn it off only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access). With `--read-write`, every accepted caller may write when you use an access key, or Entra ID without `--entra-write-roles`: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Okta needs `--okta-write-groups` |
 | `--no-skill-scripts`, `--skill-scripts` | scripts on | Leave out, or offer, the skill script tools |
 | `--tools` | all allowed tools | Offer only these tools, comma separated. `--tools ''` offers all of them again |
 | `--scope` | `S1_SCOPE` | Default scope, `<accountId>` or `<accountId>:<siteId>`. `--scope ''` clears it |
@@ -120,7 +126,7 @@ The AI SIEM Log Write Key is never a command-line option: it comes from `MCP_AUD
 
 ## Server settings
 
-The service runs with `MCP_HOST=0.0.0.0`, `MCP_PORT=8080`, `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` set to the service's address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` (with `--read-write`, `S1_READ_ONLY=false` and `MCP_ALLOW_ALL_CALLERS_WRITE=true`) and `MCP_AUTH=bearer` (or `entra`). It starts the image with `serve`. For the audit trail it sets `MCP_AUDIT_SIEM=on` (or `off`), `MCP_AUDIT_HEC_URL`, `MCP_AUDIT_FAIL_MODE`, `MCP_AUDIT_CLOUD=GCP` and `MCP_AUDIT_DELIVERY=sync`. `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `MCP_BEARER_TOKENS`, `MCP_AUDIT_HEC_TOKEN`, `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` come from Secret Manager through `--set-secrets`, each pinned to a version. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`. Every setting is in [remote-configuration.md](../../../plugins/s1-secops-skills/docs/remote-configuration.md).
+The service runs with `MCP_HOST=0.0.0.0`, `MCP_PORT=8080`, `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` set to the service's address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` (with `--read-write`, `S1_READ_ONLY=false`, and `MCP_ALLOW_ALL_CALLERS_WRITE=true` when nothing limits who may write) and `MCP_AUTH=bearer` (or `entra` or `okta`). It starts the image with `serve`. For the audit trail it sets `MCP_AUDIT_SIEM=on` (or `off`), `MCP_AUDIT_HEC_URL`, `MCP_AUDIT_FAIL_MODE`, `MCP_AUDIT_CLOUD=GCP` and `MCP_AUDIT_DELIVERY=sync`. `S1_CONSOLE_URL`, `S1_CONSOLE_API_TOKEN`, `MCP_BEARER_TOKENS`, `MCP_AUDIT_HEC_TOKEN`, `VIRUSTOTAL_API_KEY` and `SHODAN_API_KEY` come from Secret Manager through `--set-secrets`, each pinned to a version. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`. Every setting is in [remote-configuration.md](../../../plugins/s1-secops-skills/docs/remote-configuration.md).
 
 Health checks: a startup probe and a liveness probe on `/healthz`. The startup probe holds traffic until the server answers.
 
@@ -128,7 +134,7 @@ Health checks: a startup probe and a liveness probe on `/healthz`. The startup p
 
 The server writes one audit record for every MCP message it handles, for refused sign-ins and for rate-limit refusals, plus a record when an instance starts and stops. Refused sign-ins above a per-minute cap (`MCP_AUDIT_AUTH_FAIL_PER_MIN`, 60 by default) are counted in one record a minute rather than recorded one by one. Each record is an OCSF API Activity event on one line of the container's standard output, in the form `{"mcp_audit":"v1","record":{...}}`. Each record carries a sequence number and the SHA-256 of the record before it from the same instance, so a changed, missing or reordered record shows up when the chain is checked. [audit-trail.md](../../../plugins/s1-secops-skills/docs/audit-trail.md) lists the fields and shows how to check the chain.
 
-The records hold no names, user principal names or e-mail addresses. A caller appears as a pseudonymous id: the Entra object id, with the tenant id and calling-app id (or, with an access key, a fingerprint of the key). An object id identifies a person only together with your directory, but privacy laws such as the GDPR still count it as personal data. Tool arguments are recorded as their names, their size and a keyed HMAC-SHA256 fingerprint, not their values; write calls also record the ids of the objects they change, such as the API path, an alert id or site ids. Client IP addresses are not recorded unless you turn that on.
+The records hold no names, user principal names or e-mail addresses. A caller appears as a pseudonymous id: the Entra object id or Okta user id, with the tenant id or Okta domain and the calling-app id (or, with an access key, a fingerprint of the key). An object id identifies a person only together with your directory, but privacy laws such as the GDPR still count it as personal data. Tool arguments are recorded as their names, their size and a keyed HMAC-SHA256 fingerprint, not their values; write calls also record the ids of the objects they change, such as the API path, an alert id or site ids. Client IP addresses are not recorded unless you turn that on.
 
 The records go to up to three places:
 
@@ -189,7 +195,7 @@ Running `up` with another `--audit-worm-days` value changes the retention period
 
 ## Why the service is public, and how callers are checked
 
-Cloud Run can check callers itself with IAM, but then each request must carry a Google-signed identity token for the service, which expires after an hour. Copilot Studio sends an API key or an OAuth token from its own sign-in (Entra ID), and VS Code and the Copilot CLI send a fixed header; none of them can get or refresh a Google identity token. So the kit lets every request through to the container (`--allow-unauthenticated`), and the server checks each caller itself with the access key or an Entra ID token. Calls without valid credentials get 401 from the server.
+Cloud Run can check callers itself with IAM, but then each request must carry a Google-signed identity token for the service, which expires after an hour. Copilot Studio sends an API key or an OAuth token from its own sign-in (Entra ID or Okta), and VS Code and the Copilot CLI send a fixed header; none of them can get or refresh a Google identity token. So the kit lets every request through to the container (`--allow-unauthenticated`), and the server checks each caller itself with the access key, or an Entra ID or Okta token. Calls without valid credentials get 401 from the server.
 
 If your organization's policy does not allow `allUsers` in IAM policies (domain restricted sharing), the grant is refused and the service stays private, so every request gets 403 from Google's front end. `up` reads the service's IAM policy after deploying and warns when `allUsers` is missing, and check 2 in `status` then reports the 403. Run `up` again with `--no-invoker-iam-check`, which turns off the Cloud Run invoker check on the service instead.
 
@@ -209,7 +215,7 @@ mcp/deploy/gcp/deploy.sh status --project <project-id>
 
 1. `/readyz` returns `{"ready":true}`.
 2. A call with no credentials gets 401. A 403 here means Google's front end refused the call before it reached the server (see the section above).
-3. Calls with the access key list the tools, 10 in a row. For a few minutes after a deploy, some of Google's front ends may not have the `allUsers` grant yet and answer with their own 401 page; the check waits for them, up to 5 minutes, and says how many calls they refused. The refusals can also come in a short burst after the check has passed, so a client that gets a 401 page from Google in the first minutes after a new service is created should retry. A refusal from the server itself fails at once. With Entra ID this needs a user token, so `status` skips it; test from the client.
+3. Calls with the access key list the tools, 10 in a row. For a few minutes after a deploy, some of Google's front ends may not have the `allUsers` grant yet and answer with their own 401 page; the check waits for them, up to 5 minutes, and says how many calls they refused. The refusals can also come in a short burst after the check has passed, so a client that gets a 401 page from Google in the first minutes after a new service is created should retry. A refusal from the server itself fails at once. With Entra ID or Okta this needs a user token, so `status` skips it; test from the client.
 4. A call with another `Host` header is refused. On Cloud Run this is normally a 404 or another 4xx from Google's front end, which has no route for an unknown host, so the request never reaches the server and the server's own Host check is not tested here. The check sends HTTP/1.1 so the `Host` header goes out as written. Any 4xx other than 401 passes; 401 or 200 fails.
 5. The audit sender's latest `audit sink:` line from the last 7 days in Cloud Logging says `healthy`. `unhealthy` or `internal error` fails, and so does a failed log read. With no line yet (the server writes one after its first delivery), with `--no-audit-siem`, or on a service deployed without the audit settings, the check is skipped and says why. `status` then prints the PowerQuery that confirms the records landed in AI SIEM (see [Sending to AI SIEM](#sending-to-ai-siem)).
 
@@ -224,6 +230,7 @@ mcp/deploy/gcp/deploy.sh key --project <project-id>
 ```
 
 - **Copilot Studio:** follow [copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md) with the MCP URL as the server URL. For the access key, choose **API key**, **Header**, header name `x-api-key`, and paste the key.
+- **Gemini web app:** follow [gemini.md](../../../plugins/s1-secops-skills/docs/gemini.md) with the MCP URL as the server URL. Use `--auth okta`.
 - **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with the MCP URL and the header `Authorization: Bearer ${S1_SECOPS_MCP_KEY}`, with the key in that user's `S1_SECOPS_MCP_KEY` environment variable. For VS Code, see [A shared server](../../../plugins/s1-secops-skills/docs/copilot-vscode.md#a-shared-server).
 
 Everyone who uses the key shares the server's rate limit (`MCP_RATE_LIMIT_PER_MIN`, 120 a minute per instance).
@@ -267,6 +274,10 @@ So an idle default deployment costs about $0.01 to $0.02 a day, plus about $0.10
 - **AI SIEM Log Write Key:** run `up` with the new key in `MCP_AUDIT_HEC_TOKEN`. To move to another ingest region, also pass `--audit-hec-url`.
 
 You need no other options: settings you leave out keep their current values. After a successful deploy, `up` disables every other version of each secret the service uses, so an old token or key can no longer be read. Disabled versions are kept and Secret Manager can still charge for them; to remove them for good, use `gcloud secrets versions destroy`. `key` always prints the key version the running service uses.
+
+## Update
+
+From a checkout of the new version, run `mcp/deploy/gcp/deploy.sh up --project <project-id>` with the same `--name` and `--region`. Settings you leave out keep their deployed values.
 
 ## Tear down
 

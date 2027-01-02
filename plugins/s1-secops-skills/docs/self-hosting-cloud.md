@@ -9,7 +9,7 @@ To run the server on a host you manage instead, see [self-hosting-reverse-proxy.
 | | Azure | AWS | Google Cloud |
 |---|---|---|---|
 | Service | Container Apps | ECS on Fargate, behind an Application Load Balancer | Cloud Run |
-| Address and TLS | `https://<app>.<region>.azurecontainerapps.io`, managed certificate | Your host name, for example `https://mcp.example.com`, with a certificate from AWS Certificate Manager | `https://<name>-<project-number>.<region>.run.app`, managed certificate |
+| Address and TLS | `https://<app>.<unique-id>.<region>.azurecontainerapps.io`, managed certificate | Your host name, for example `https://mcp.example.com`, with a certificate from AWS Certificate Manager | `https://<name>-<project-number>.<region>.run.app`, managed certificate |
 | Secrets | Key Vault, read by a managed identity | Secrets Manager, read only by the task execution role | Secret Manager, read only by the service's own service account, pinned to exact versions |
 | Image registry and build | Container Registry, built with ACR Tasks (or `--local-build`) | ECR, built locally with Docker Buildx | Artifact Registry, built with Cloud Build (or `--local-build`) |
 | Idle behaviour | One replica always running | One task always running | Scales to zero; `--warm` keeps one instance |
@@ -39,9 +39,50 @@ All three need:
 - `curl` and `openssl`; Docker with Buildx for the AWS kit and for `--local-build`.
 - A SentinelOne console API token for a service user with a read-only role, scoped to the accounts or sites the agent should see.
 - For the audit trail in AI SIEM (on by default): the ingest URL of your region, `https://ingest.<region>.sentinelone.net`, and an SDL Log Write Key minted in a site of its own ([Setting up AI SIEM](audit-trail.md#setting-up-ai-siem)). Or pass `--no-audit-siem`.
+- For Okta authentication: the setup in [identity-providers.md](identity-providers.md#okta).
 - For Entra ID authentication: the two app registrations in [copilot-studio.md](copilot-studio.md#entra-id-app-registrations-oauth-20).
 
 AWS also needs a host name and either a Route 53 public hosted zone for it (`--hosted-zone-id`) or an issued ACM certificate (`--certificate-arn`). Google Cloud needs a project with billing turned on (`--project`).
+
+## Security
+
+Decide these before you deploy. How the server protects your tenant, and its known limits, are in [remote-security.md](remote-security.md).
+
+| Control | Default | More |
+|---|---|---|
+| Who may call | An access key that `up` makes. Entra ID or Okta sign-in for a team | [Authentication](#authentication) |
+| What they may do | Read-only. Write is a separate step, for the groups you name | [Write access](remote-security.md#write-access) |
+| What the server can reach | The role and scope of the console token you give it | [Prerequisites](#prerequisites) |
+| Where secrets are kept | The cloud's secret store, never on a command line or in the image | [What each kit creates](#what-each-kit-creates) |
+| What is recorded | Every tool call, in the cloud's logs and in AI SIEM | [Audit trail](#audit-trail) |
+
+### Authentication
+
+For a team, use Entra ID or Okta: each person signs in, access follows their group, and the audit trail records who made each call. An access key is shared by whoever holds it, so use it for a trial or a single client. Set up the directory before you deploy, because `up` needs its values.
+
+| Choice | Kit option | Clients |
+|---|---|---|
+| Access key | `--auth bearer` (the default in every kit). `up` makes the key; `key` prints it; rotate it with the kit's rotation steps | Copilot Studio with API key, header `x-api-key`; VS Code, the Copilot CLI, Codex, Grok Build and [Grok on the web](grok.md#grok-on-the-web) with `Authorization: Bearer` |
+| Entra ID | `--auth entra` with `--entra-tenant-id`, `--entra-audience`, and `--entra-client-ids` or `--entra-roles` (`--entra-scopes` defaults to `mcp.access`) | Copilot Studio with OAuth 2.0 (Manual); each user signs in |
+| Okta | `--auth okta` with `--okta-issuer`, `--okta-audience`, and `--okta-client-ids` or `--okta-read-groups` (`--okta-scopes` defaults to `mcp.access`) | Clients that sign in with OAuth 2.0, such as [Gemini](gemini.md) and [ChatGPT](chatgpt.md#chatgpt-on-the-web) on the web, [Codex](chatgpt.md#use-a-team-server-instead) and [Grok Build](grok.md#use-a-team-server-instead); each user signs in |
+
+With Entra ID and Okta you can give one group read-only access and another read-write: add `--entra-write-roles` or `--okta-write-groups`. Steps: [identity-providers.md](identity-providers.md).
+
+The server refuses to start in Entra ID mode without an allowed client id or a required app role, so a token from any other app in the directory is never accepted. In Okta mode it needs an allowed client id or a read group. Settings: [remote-configuration.md](remote-configuration.md#caller-authentication).
+
+### Audit trail
+
+The server records every tool call: who made it, which tool, and the result.
+
+Every kit sets `MCP_AUDIT_CLOUD` for its cloud and, by default, `MCP_AUDIT_SIEM=on`, so the server does not start without a valid ingest URL and Log Write Key. The kits never set `S1_HEC_TOKEN`, so a caller cannot use the ingest tools to write rows that look like audit records.
+
+| Copy | Where | Option |
+|---|---|---|
+| Standard output | Log Analytics (Azure), CloudWatch Logs (AWS), Cloud Logging (Google Cloud) | Always |
+| AI SIEM over HEC | The site of the Log Write Key, as `dataSource.name='SelfHosted SecOps MCP Audit Logs'` | On by default; `--no-audit-siem` turns it off |
+| Write-once copy | Blob Storage with a retention policy (Azure), S3 with Object Lock (AWS), Cloud Storage with a retention policy (Google Cloud) | `--audit-worm-days N`; starts unlocked so you can test and remove it; `--audit-worm-lock` locks it, which cannot be undone |
+
+The cloud's own log routing writes the write-once copy, not the server, so the server's identity cannot change or delete it. The Google Cloud kit also sets `MCP_AUDIT_DELIVERY=sync`, because Cloud Run gives an instance CPU only while it handles a request. Records, queries and the verifier are in [audit-trail.md](audit-trail.md); each kit's write-once details are in its README ([Azure](../../../mcp/deploy/azure/README.md#write-once-copy), [AWS](../../../mcp/deploy/aws/README.md#write-once-copy), [Google Cloud](../../../mcp/deploy/gcp/README.md#write-once-copy-in-cloud-storage)).
 
 ## Commands
 
@@ -56,36 +97,24 @@ mcp/deploy/aws/deploy.sh up --domain mcp.example.com --hosted-zone-id <hosted-zo
 mcp/deploy/gcp/deploy.sh up --project <project-id>
 ```
 
+With sign-in through Okta, add the values from [identity-providers.md](identity-providers.md#okta). The options are the same on every cloud:
+
+```bash
+mcp/deploy/gcp/deploy.sh up --project <project-id> --auth okta \
+  --okta-issuer https://<okta domain>/oauth2/default --okta-audience <audience> \
+  --okta-client-ids <client id> \
+  --okta-read-groups "SecOps MCP Readers" --okta-write-groups "SecOps MCP Writers"
+```
+
 | Command | What it does |
 |---|---|
-| `up` | Creates or updates everything, builds and pushes the image, stores the secrets, deploys, waits for `/readyz` and runs the checks. Prints the server URL, ending in `/mcp`. Safe to run again: settings you leave out keep their deployed values, and changes to who can reach the server or what it may do ask for confirmation |
+| `up` | Creates or updates everything, builds and pushes the image, stores the secrets, deploys and prints the server URL, ending in `/mcp`. Azure and Google Cloud also run the checks; on AWS, run `status` next. Safe to run again: settings you leave out keep their deployed values. AWS asks before it changes who can reach the server or what it may do. Azure and Google Cloud ask only before some audit changes, so check `--auth` and the read-only option before you run them |
 | `status` | Runs the checks from [Check it](self-hosting-reverse-proxy.md#check-it) against the deployment, plus the state of the audit trail's delivery to AI SIEM. Exits non-zero if a check fails |
 | `key` | Prints the access key (bearer mode) from the secret store, for pasting into a client |
 | `down` | Deletes what `up` created. Keeps the write-once audit copy unless you pass `--delete-audit-worm`. Asks for confirmation unless you pass `--yes` |
-| `leftovers` | Lists anything that still carries the kit's names or tags, such as soft-deleted vaults, kept audit copies or validation records. Exits non-zero when it finds any |
+| `leftovers` | Lists anything that still carries the kit's names or tags, such as soft-deleted vaults, kept audit copies or validation records. On Azure and Google Cloud it exits non-zero when it finds any; on AWS, read the output |
 
 Add `--dry-run` to any command to print the cloud commands instead of running them. Secret values are never printed. Common options across the kits: `--name`, `--size` (`small` or `medium`), `--auth`, and the read-only setting (`--read-only false` on Azure and AWS, `--read-write` on Google Cloud). Each README has the full option table.
-
-## Authentication
-
-| Choice | Kit option | Clients |
-|---|---|---|
-| Access key | `--auth bearer` (the default in every kit). `up` makes the key; `key` prints it; rotate it with the kit's rotation steps | Copilot Studio with API key, header `x-api-key`; VS Code and the Copilot CLI with `Authorization: Bearer` |
-| Entra ID | `--auth entra` with `--entra-tenant-id`, `--entra-audience`, and `--entra-client-ids` or `--entra-roles` (`--entra-scopes` defaults to `mcp.access`) | Copilot Studio with OAuth 2.0 (Manual); each user signs in |
-
-The server refuses to start in Entra ID mode without an allowed client id or a required app role, so a token from any other app in the directory is never accepted. Settings: [remote-configuration.md](remote-configuration.md#caller-authentication).
-
-## Audit trail
-
-Every kit sets `MCP_AUDIT_CLOUD` for its cloud and, by default, `MCP_AUDIT_SIEM=on`, so the server does not start without a valid ingest URL and Log Write Key. The kits never set `S1_HEC_TOKEN`, so a caller cannot use the ingest tools to write rows that look like audit records.
-
-| Copy | Where | Option |
-|---|---|---|
-| Standard output | Log Analytics (Azure), CloudWatch Logs (AWS), Cloud Logging (Google Cloud) | Always |
-| AI SIEM over HEC | The site of the Log Write Key, as `dataSource.name='SelfHosted SecOps MCP Audit Logs'` | On by default; `--no-audit-siem` turns it off |
-| Write-once copy | Blob Storage with a retention policy (Azure), S3 with Object Lock (AWS), Cloud Storage with a retention policy (Google Cloud) | `--audit-worm-days N`; starts unlocked so you can test and remove it; `--audit-worm-lock` locks it, which cannot be undone |
-
-The cloud's own log routing writes the write-once copy, not the server, so the server's identity cannot change or delete it. The Google Cloud kit also sets `MCP_AUDIT_DELIVERY=sync`, because Cloud Run gives an instance CPU only while it handles a request. Records, queries and the verifier are in [audit-trail.md](audit-trail.md); each kit's write-once details are in its README ([Azure](../../../mcp/deploy/azure/README.md#write-once-copy), [AWS](../../../mcp/deploy/aws/README.md#write-once-copy), [Google Cloud](../../../mcp/deploy/gcp/README.md#write-once-copy-in-cloud-storage)).
 
 ## Cost
 
@@ -104,11 +133,22 @@ The write-once copy adds well under a cent a day at a few thousand calls a day i
 The `up` output gives the server URL; `key` gives the access key.
 
 - **Copilot Studio:** follow [copilot-studio.md](copilot-studio.md) with that URL. On AWS, Copilot Studio calls from Microsoft's cloud, so it needs `--scheme internet-facing` and an `--allowed-cidr` that admits it.
+- **Gemini web app:** follow [gemini.md](gemini.md) with that URL. Use `--auth okta`.
+- **ChatGPT and Grok on the web:** follow [chatgpt.md](chatgpt.md#chatgpt-on-the-web) or [grok.md](grok.md#grok-on-the-web) with that URL. ChatGPT needs `--auth okta`, and Grok needs `--auth bearer`. Both call from the internet, so on AWS they need `--scheme internet-facing` and an `--allowed-cidr` that admits them.
+- **Codex and Grok Build:** follow [chatgpt.md](chatgpt.md#use-a-team-server-instead) or [grok.md](grok.md#use-a-team-server-instead), with Okta sign-in or the access key.
 - **VS Code and Copilot CLI:** add the URL and key to `~/.copilot/mcp-config.json` or `.vscode/mcp.json`, as [Connect the clients](self-hosting-reverse-proxy.md#connect-the-clients) shows.
 
 ## Upgrade
 
-From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent: see [upgrading.md](upgrading.md#remote-edition).
+From a checkout of the new version, run `up` again with the same `--name` (and on Google Cloud the same `--project`). It builds the new image, deploys it and keeps your other settings. Then update the Copilot Studio agent, or the skills in Gemini or ChatGPT: see [upgrading.md](upgrading.md#remote-edition).
+
+## Tear down
+
+The resources cost money until you remove them. Run `down`, then `leftovers`, with the same `--name` and region (and `--project` on Google Cloud). Then remove the connector from each client, and revoke the console API token and the Log Write Key.
+
+## Troubleshooting
+
+Run `status` first: it names the check that fails. Problems and fixes for each cloud are in the kit README: [Azure](../../../mcp/deploy/azure/README.md#troubleshooting), [AWS](../../../mcp/deploy/aws/README.md#troubleshooting) and [Google Cloud](../../../mcp/deploy/gcp/README.md#check-it).
 
 ## License
 

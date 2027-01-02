@@ -15,15 +15,15 @@ The settings are in [remote-configuration.md](remote-configuration.md#audit-trai
 | `metadata.event_code` | When | Severity (`severity_id`) |
 |---|---|---|
 | `start` | The server has started listening. Always sequence 0. It also holds a summary of the audit and access settings (see `unmapped.mcp.config` below) | 1 |
-| `rpc` | Each JSON-RPC message on the MCP path, after it was handled: every method, notifications and each message of a batch included. A message that is not valid JSON-RPC is recorded with the outcome `invalid_request` | 1 for any other message that succeeded; 2 for any other message that failed (a read tool error, an unknown tool or method, an invalid message); 3 for every write call, whether it succeeded or failed, a call refused because the server is read-only, and a refused file argument; 4 for a call refused because the audit record could not be delivered |
+| `rpc` | Each JSON-RPC message on the MCP path, after it was handled: every method, notifications and each message of a batch included. A message that is not valid JSON-RPC is recorded with the outcome `invalid_request` | 1 for any other message that succeeded; 2 for any other message that failed (a read tool error, an unknown tool or method, an invalid message); 3 for every write call, whether it succeeded or failed, a call refused because the server is read-only or because the caller may only read, and a refused file argument; 4 for a call refused because the audit record could not be delivered |
 | `rpc_intent` | Before a write tool call runs. In the `closed-all` fail mode, also before every tool call and resource read. If the server stops while the call runs, this record still shows that it was asked for | 1 |
-| `auth_refused` | A request without valid credentials: missing or invalid token or key (401), missing scope, role or allowed calling app (403), or the identity provider could not be reached (503) | 3 (401, 503), 4 (403) |
+| `auth_refused` | A request without valid credentials: missing or invalid token or key (401), missing scope, role or allowed calling app (403), or the identity provider could not be reached (503). It names the caller only when the identity provider issued the token; see [Who was refused](#who-was-refused) | 3 (401, 503), 4 (403) |
 | `transport_refused` | A request on the MCP path refused for its `Origin` or `Host` header (before sign-in), or, after sign-in, for an unsupported protocol version, content type, body size, unreadable body or batch size | 3 before sign-in, 2 after |
 | `rate_limited` | A request refused by the per-caller rate limit. `unmapped.mcp.count` is the number of messages it held | 3 |
 | `checkpoint` | Every `MCP_AUDIT_CHECKPOINT_SEC` seconds (300 by default), only if anything was recorded since the last one | 1 |
 | `stop` | The server is shutting down. The last record of a clean shutdown. When records follow it (a `sink_gap`, or a request that outlasted the drain), a second `stop` counts them in `unmapped.mcp.late_records` | 1 |
 | `sink_gap` | AI SIEM could not take every record (its queue was full) and some were sent to standard output only. `unmapped.mcp.gap_from` and `gap_to` name the sequence numbers that did not go to AI SIEM. It is written once the queue has drained, so a gap still open at shutdown is named after the first `stop`, or not at all if the queue does not drain in time; see [Shutdown with a gap open](#shutdown-with-a-gap-open) | 4 |
-| `audit_suppressed` | More than `MCP_AUDIT_AUTH_FAIL_PER_MIN` refusals (`auth_refused` and refusals for `Origin` or `Host`) arrived in one minute. The rest are not recorded one by one; this record counts them in `unmapped.mcp.count` | 3 |
+| `audit_suppressed` | More than `MCP_AUDIT_AUTH_FAIL_PER_MIN` refusals (`auth_refused`, `transport_refused` and `rate_limited`) arrived in one minute. The limit is counted for each named caller, and once for all refusals that name nobody. The rest are not recorded one by one; this record counts them in `unmapped.mcp.count` | 3 |
 
 These are not recorded: `/healthz`, `/readyz`, the OAuth metadata URLs, requests to any other path, `OPTIONS` and wrong-method requests, and JSON-RPC responses that a client sends back to the server.
 
@@ -64,7 +64,7 @@ In the PII column, **No** means the value cannot identify a person. **Pseudonymo
 | Field | Value | PII |
 |---|---|---|
 | `class_uid`, `category_uid` | 6003, 6 | No |
-| `activity_id`, `activity_name` | 5 List for `tools/list`, `resources/list`, `resources/templates/list` and `prompts/list`. 2 Read for `resources/read`, `prompts/get` and tool calls that do not write. For a write call: 4 Delete when the tool name contains `_delete` or `delete_`; 1 Create when it contains `_create`, `create_`, `_import`, `_ingest`, `post_alert`, `add_note` or `post_message`; otherwise 3 Update. 99 Other for everything else | No |
+| `activity_id`, `activity_name` | 5 List for `tools/list`, `resources/list`, `resources/templates/list` and `prompts/list`. 2 Read for `resources/read`, `prompts/get` and tool calls that do not write. For a write call: 4 Delete when the tool name contains `_delete` or `delete_`; 1 Create when it contains `_create`, `create_`, `_import`, `_ingest`, `post_alert`, `add_note` or `post_message`; for `s1_api_post`, the console API path or the GraphQL mutation decides (a new rule is Create, `deleteAlertNote` is Delete); otherwise 3 Update. 99 Other for everything else | No |
 | `type_uid` | `600300 + activity_id` | No |
 | `severity_id` | See the events table | No |
 | `status_id` | 1 success, 2 failure, 0 unknown (`rpc_intent`, written before the outcome is known) | No |
@@ -79,10 +79,10 @@ In the PII column, **No** means the value cannot identify a person. **Pseudonymo
 | `metadata.sequence` | Position in this server process's chain, from 0 | No |
 | `metadata.log_name` | `mcp_audit` | No |
 | `metadata.event_code` | See the events table | No |
-| `actor.user.uid` | Entra ID: the object id (`oid`, else `sub`). API key: `key:` and the first 16 hex characters of the key's SHA-256. No authentication (loopback only): `loopback`. Before sign-in: `unauthenticated`. Server events: `server`. With `MCP_AUDIT_CALLER=hash`, Entra ids are replaced by `h:` and a keyed HMAC | Pseudonymous for Entra ID; No otherwise |
-| `actor.user.type_id` | Entra ID: 1 user (the token has a delegated scope), 4 service (app-only token). 0 for API keys and refusals, 3 for server events | No |
-| `actor.user.org.uid` | Entra tenant id (`tid`) | No |
-| `actor.application.uid` | The calling app's client id (`azp` or `appid`) | No |
+| `actor.user.uid` | Entra ID: the object id (`oid`, else `sub`). Okta: the user id (`uid`), or the client id when no user is behind the token. API key: `key:` and the first 16 hex characters of the key's SHA-256. No authentication (loopback only): `loopback`. A refusal that names nobody: `unauthenticated`. Server events: `server`. With `MCP_AUDIT_CALLER=hash`, Entra and Okta ids are replaced by `h:` and a keyed HMAC | Pseudonymous for Entra ID and Okta; No otherwise |
+| `actor.user.type_id` | Entra ID and Okta: 1 user, 4 service (a token with no user behind it). 0 for API keys, for refusals that name nobody and when the token does not say which it is, 3 for server events | No |
+| `actor.user.org.uid` | Entra tenant id (`tid`), or the Okta domain | No |
+| `actor.application.uid` | The calling app's client id (`azp` or `appid`; `cid` for Okta) | No |
 | `actor.session.uid` | The Entra sign-in session id (`sid`), when the token has one | Pseudonymous |
 | `api.operation` | The JSON-RPC method; `audit/<event>` for server events and `mcp/http` for refused requests | No |
 | `api.version` | The MCP protocol version the client sent, when the server supports it | No |
@@ -101,19 +101,19 @@ In the PII column, **No** means the value cannot identify a person. **Pseudonymo
 | `unmapped.mcp.access`, `unmapped.mcp.writes` | How the tool is classified (`read`, `write`, `conditional`, `unclassified`) and whether this call writes | No |
 | `unmapped.mcp.outcome` | The outcome | No |
 | `unmapped.mcp.batch_index`, `batch_size` | The message's place in a JSON-RPC batch | No |
-| `unmapped.mcp.auth_mode` | `entra`, `bearer` or `none` | No |
-| `unmapped.mcp.grants` | The configured scopes or app roles the token carried | No |
-| `unmapped.mcp.token_uti` | The Entra token id (`uti`) | Pseudonymous |
+| `unmapped.mcp.auth_mode` | `entra`, `okta`, `bearer` or `none` | No |
+| `unmapped.mcp.grants` | The configured scopes or app roles the token carried. For Okta, the scopes only: group names are not recorded | No |
+| `unmapped.mcp.token_uti` | The Entra token id (`uti`) or Okta token id (`jti`) | Pseudonymous |
 | `unmapped.mcp.args.names` | The argument names, sorted and comma separated, at most 512 characters. A name the tool's input schema does not declare is stored as `h:` and a short hash | No |
 | `unmapped.mcp.args.bytes` | Size of the arguments, in bytes of canonical JSON | No |
 | `unmapped.mcp.args.hmac`, `args.key_id` | The keyed fingerprint of the arguments and the id of the key; see [Argument fingerprint](#argument-fingerprint) | No |
-| `unmapped.mcp.args.targets.<name>` | Write calls only: which object the call changes. `path` (without its query string), `udoId`, `id`, `alertId`, `caseId`, `ruleId`, `action`, `workflowId`, `scope`, `accountIds`, `siteIds`, each at most 200 characters; `alertIds` and `caseIds` as a count | No (object ids) |
+| `unmapped.mcp.args.targets.<name>` | Write calls only: which object the call changes. `path` (without its query string), `udoId`, `id`, `alertId`, `caseId`, `ruleId`, `action`, `workflowId`, `scope`, each at most 200 characters; `workflowIds`, `accountIds` and `siteIds` as a comma-separated list of at most 1,000 characters, where `+N` at the end counts the ids that did not fit; `alertIds` and `caseIds` as a count | No (object ids) |
 | `unmapped.mcp.args.full`, `args.truncated` | The arguments as canonical JSON with secrets masked, at most 4 KiB, and whether they were cut. Only with `MCP_AUDIT_ARGS=full` | Opt-in |
 | `unmapped.mcp.count` | `rate_limited`: messages refused. `audit_suppressed`: refusals not recorded one by one. `stop`: requests still open | No |
 | `unmapped.mcp.late_records` | The second `stop` record only: how many records were written after the first `stop`; see [How records reach AI SIEM](#how-records-reach-ai-siem) | No |
 | `unmapped.mcp.gap_from`, `gap_to` | `sink_gap`: the sequence numbers that did not go to AI SIEM | No |
 | `unmapped.mcp.stdout_dropped` | `checkpoint` and `stop`: records that could not be written to standard output | No |
-| `unmapped.mcp.config.*` | `start` only: `auth_mode`, `entra_tenant`, `read_only`, `tools_listed`, `args_mode`, `caller_mode`, `client_ip`, `datasource`, `delivery`, `fail_mode`, `siem`, `hec_host` (the ingest host name only), `hec_key_shared`, and `config_sha256` over these values | No |
+| `unmapped.mcp.config.*` | `start` only: `auth_mode`, `entra_tenant` (Entra ID) or `okta_issuer` (Okta), `read_only`, `tools_listed`, `args_mode`, `caller_mode`, `client_ip`, `datasource`, `delivery`, `fail_mode`, `siem`, `hec_host` (the ingest host name only), `hec_key_shared`, and `config_sha256` over these values | No |
 | `unmapped.chain.v`, `.instance`, `.prev`, `.hash` | The hash chain; see [The hash chain](#the-hash-chain) | No |
 
 ### Outcomes
@@ -121,6 +121,8 @@ In the PII column, **No** means the value cannot identify a person. **Pseudonymo
 `outcome`, `status_detail` and `api.response.error` use one fixed list:
 
 `ok`, `tool_error`, `read_only_refused`, `write_refused`, `path_arg_refused`, `tool_not_found`, `method_not_found`, `invalid_request`, `dispatch_exception`, `audit_unavailable_refused`, `auth_missing`, `auth_invalid`, `auth_insufficient_scope`, `auth_idp_unavailable`, `origin_refused`, `host_refused`, `rate_limited`, `body_too_large`, `bad_content_type`, `bad_protocol_version`, `parse_error`, `busy`.
+
+A few `bad_protocol_version` records are normal. Some AI apps first try a newer version of the protocol, and then connect with one the server supports. Each new connection can leave one such record.
 
 Sign-in failures are mapped to these words from the server's own fixed messages, so no token text can reach a record.
 
@@ -133,11 +135,48 @@ These are never recorded, in any mode: user names, user principal names, e-mail 
 What identifies a caller is an opaque id:
 
 - **Entra ID callers** appear as their object id, tenant id and calling-app id, plus the session id and token id when the token has them. An Entra administrator can find the person or app behind them in the Entra sign-in logs (filter on the user or service principal object id, or on the token's unique identifier). These ids are pseudonymous: they name nobody on their own, but they are personal data once joined with the directory. To keep even them out of the records, set `MCP_AUDIT_CALLER=hash`. The object id, session id and token id are then stored as a keyed HMAC, and only someone with the key can link a record to a person.
+- **Okta callers** appear as their Okta user id, the Okta domain, the calling app's client id and the token id. An Okta administrator can open the user from the id or find it in the System Log. The token's `sub` claim is often an e-mail address, so it is not recorded, and neither are group names. `MCP_AUDIT_CALLER=hash` works the same way.
 - **API key callers** appear as `key:` and the first 16 hex characters of the key's SHA-256. Keys are at least 32 characters, so the fingerprint cannot be turned back into the key. It stays the same when you reorder the keys in `MCP_BEARER_TOKENS`.
 
 Write calls also record which object they change (`args.targets`): ids, paths and scopes, never free text such as names or notes. A console API path can contain the id of the object it changes, which for a few endpoints is a user account's id.
 
 Caller-chosen text that the server cannot vouch for is stored as `h:` and a short hash: a JSON-RPC id that is not a number, a string of digits or a UUID, a method that is not an MCP method, a tool name the server does not offer, and an argument name the tool's input schema does not declare. So a client that used a person's name or e-mail address as an id or an argument name would not have it stored as is. The hash is keyed with the argument fingerprint key when the server has one (see below), so only someone with the key can confirm a guess; without a key, someone who guesses the text can confirm the guess.
+
+### Who was refused
+
+A refused sign-in names the person or app only when the identity provider vouched for the token: its signature, issuer and, for Entra ID, tenant are correct. The record then carries the same ids as an accepted call.
+
+| Refused because | HTTP status | Names the caller |
+|---|---|---|
+| The person is in no allowed group, or the scope or app role is missing | 403 | Yes |
+| The calling app is not on the allowed list | 403 | Yes, with the app's client id |
+| The token is for another server, has expired or is not valid yet | 401 | Yes |
+| No token, a malformed token, a bad signature, an unknown key, or another issuer or tenant | 401 | No: the claims could be anyone's |
+| The identity provider cannot be reached | 503 | No |
+| An access key that is not accepted | 401 | No |
+
+The reply to the client never carries the id. A client that has not signed in yet is refused once with `auth_missing` and then signs in, so a few of those are normal.
+
+### Tell AI apps apart
+
+The records do not name the AI app, such as Claude Code or Grok, because what an app says about itself cannot be checked. They show what it signed in with. Give each app its own sign-in, and each one becomes a separate caller:
+
+- **With an access key:** make one key per app, and list them all in `MCP_BEARER_TOKENS` or `MCP_WRITE_BEARER_TOKENS`. To find the caller id for a key, run this and add `key:` in front of the result:
+
+  ```bash
+  printf %s "$S1_SECOPS_MCP_KEY" | shasum -a 256 | cut -c1-16
+  ```
+
+- **With Okta or Entra ID:** create one app registration per AI app. Its client id is in `actor.application.uid`, and you still see which person used it.
+
+To show names in a query or a dashboard, map the ids:
+
+```text
+dataSource.name='SelfHosted SecOps MCP Audit Logs' metadata.event_code='rpc'
+| let app = actor.user.uid == 'key:<id 1>' ? 'Claude Code' : actor.user.uid == 'key:<id 2>' ? 'Grok Build' : 'Other'
+| group requests=count(), changes=count(activity_name in ('Create','Update','Delete')) by app
+| sort -requests
+```
 
 ### Argument fingerprint
 
@@ -163,7 +202,7 @@ Use `--key-env MCP_AUDIT_ARGS_KEY` instead when the server has `MCP_AUDIT_ARGS_K
 | `MCP_AUDIT_ARGS=full` | `args.full`, the arguments with secrets masked (up to 4 KiB), and `api.response.error_message` | Arguments can hold personal data: names and addresses in queries, notes written to cases or alerts. Every copy then holds them, and a locked write-once copy keeps them until its retention ends |
 | `MCP_AUDIT_CLIENT_IP=truncate` or `full` | `src_endpoint.ip`, from the connection, or with `MCP_TRUST_PROXY=true` the last entry of `X-Forwarded-For` (the one your proxy added) | A full IP address is personal data. Which `X-Forwarded-For` entry holds the client depends on the platform in front of the server, and without a proxy that sets the header, `MCP_TRUST_PROXY=true` records whatever address the client puts in it |
 
-`MCP_AUDIT_ARGS=none` keeps only the argument names. `MCP_AUDIT_CALLER=hash` removes the pseudonymous Entra ids, as above.
+`MCP_AUDIT_ARGS=none` keeps only the argument names. `MCP_AUDIT_CALLER=hash` removes the pseudonymous Entra ID and Okta ids, as above.
 
 ## The hash chain
 
@@ -217,7 +256,7 @@ Open a record to see its fields. XDR labels the OCSF fields (Operation `Tools Ca
 - **Retries.** Network errors, timeouts, 408, 5xx and any other `code` are retried with backoff from 1 to 30 seconds. 429 waits for `Retry-After`, at most 30 seconds. Other 3xx and 4xx answers (a wrong key or URL) mark the sink unhealthy, and it tries again every 60 seconds. Redirects are not followed, so the key is never sent to another host. Retries can store a record twice, because HEC does not remove duplicates; both copies have the same `metadata.uid`, and the queries below and the verifier count each record once.
 - **Queue.** Up to `MCP_AUDIT_QUEUE_MAX` records (10,000) and 16 MiB wait while AI SIEM cannot be reached. When it is full, records still go to standard output and the chain carries on. Once the queue has drained, a `sink_gap` record names the sequence numbers that went to standard output only (at shutdown, see [Shutdown with a gap open](#shutdown-with-a-gap-open)).
 - **Health.** The server writes `audit sink: healthy` to standard error when AI SIEM first accepts a batch, and `audit sink: unhealthy (<status>/<code>)` when it stops accepting them. The line holds the HTTP status and body code only, never the key or a body. The deployment kits' `status` command reads it.
-- **Shutdown.** On SIGTERM the server stops taking connections, waits up to `MCP_AUDIT_DRAIN_MS` (3 seconds) for requests in flight, writes `stop`, sends what is queued for up to `MCP_AUDIT_SHUTDOWN_MS` (5 seconds), waits for standard output to finish, and exits. With the default budgets it always exits within 9.5 seconds, inside Cloud Run's 10-second grace period; larger budgets move that limit to their sum plus half a second, and the server warns at start when they do. If records are written after `stop`, such as a `sink_gap` or the record of a request that outlasted the drain, a second `stop` counts them in `unmapped.mcp.late_records`, so a clean shutdown still ends with `stop`. Records still queued when the time runs out are counted in one line on standard error; they are in the standard output copy.
+- **Shutdown.** On SIGTERM the server stops taking connections, waits up to `MCP_AUDIT_DRAIN_MS` (3 seconds), or `MCP_SHUTDOWN_GRACE_MS` (4 seconds) while tool calls are running, for requests in flight, writes `stop`, sends what is queued for up to `MCP_AUDIT_SHUTDOWN_MS` (5 seconds), waits for standard output to finish, and exits. With the default budgets it always exits within 9.5 seconds, inside Cloud Run's 10-second grace period; larger budgets move that limit to `MCP_AUDIT_SHUTDOWN_MS` plus the larger of `MCP_AUDIT_DRAIN_MS` and `MCP_SHUTDOWN_GRACE_MS`, plus half a second, and the server warns at start when they do. If records are written after `stop`, such as a `sink_gap` or the record of a request that outlasted the drain, a second `stop` counts them in `unmapped.mcp.late_records`, so a clean shutdown still ends with `stop`. Records still queued when the time runs out are counted in one line on standard error; they are in the standard output copy.
 
 #### Shutdown with a gap open
 
@@ -233,6 +272,74 @@ If the queue was full and has not yet drained when the server shuts down, the `s
 3. **Give the key and the ingest host to the server**: `MCP_AUDIT_HEC_TOKEN` and `MCP_AUDIT_HEC_URL=https://ingest.<region>.sentinelone.net`, with no path. The deployment kits ask for both. For a server you run yourself, see [Self-host behind a reverse proxy](self-hosting-reverse-proxy.md#audit-trail).
 4. **Do not reuse the key as `S1_HEC_TOKEN`.** That variable belongs to the `hec_ingest` tool, which writes any JSON a caller gives it. With write enabled, a caller could then add rows that look like audit records. When the audit key equals `S1_HEC_TOKEN` and write is enabled, the server warns at start and records `hec_key_shared=true` in the `start` record.
 5. **Check that records land**, with the count query below, in the scope of the key. An upload with a key from another scope can be answered with success while its records are dropped, so the query, not the `healthy` line, shows that records arrive.
+
+## Dashboard
+
+[`sdl-dashboard/examples/mcp-audit-trail.json`](../skills/sdl-dashboard/examples/mcp-audit-trail.json) shows the audit trail as a dashboard in AI SIEM. It answers the three questions people ask about an AI client that works in the console: where the servers run, who used them, and what they did.
+
+![Overview tab: requests, tool calls, callers, servers, changes and refusals, requests over time, and the flow from cloud to sign-in to tool to result](images/audit/02-dashboard-overview.png)
+
+| Tab | What it answers |
+|---|---|
+| **Overview** | How much is my AI doing, through which cloud and sign-in method, and how does it end? |
+| **Where it runs** | Which servers do I have, on which version, and which of them can make changes? |
+| **Who used it** | Which people, apps and access keys called, when, and how far did each one reach? |
+| **What it did** | Which tools ran, what was created, updated or deleted, and what was the target? |
+| **What was refused** | Which requests were turned away, why, and is the number rising? |
+| **Health and trust** | Is the log complete, and how quickly do the tools answer? |
+
+### Add it to your console
+
+Ask your AI client, with write enabled on the server it uses:
+
+```text
+Deploy sdl-dashboard/examples/mcp-audit-trail.json as a dashboard called "MCP Audit Trail" in the scope of my audit Log Write Key.
+```
+
+Without write access, create an empty dashboard in the console and paste the file into its JSON editor.
+
+- The dashboard reads `dataSource.name='SelfHosted SecOps MCP Audit Logs'`. If you set `MCP_AUDIT_DATASOURCE_NAME`, replace the name in the file first.
+- It opens on the last 7 days. The filters at the top of each tab narrow every panel to one cloud, sign-in method, server, caller or tool.
+- People appear by the user ID that Entra ID or Okta gives them, and access keys by their fingerprint. Look up an ID in your identity provider to put a name to it. With `MCP_AUDIT_CALLER=hash`, callers appear as keyed hashes.
+- **Target** in the change list is filled when a call names a path or an ID. A call that creates something new often has none, and shows `Not listed`.
+- **Health and trust** shows missing sequence numbers. It does not check the hashes; use the [verifier](#verifying-the-chain) for that.
+
+### The other tabs
+
+<details>
+<summary>Where it runs</summary>
+
+![Where it runs tab: servers, clouds, versions and starts, requests by cloud and by server, and the flow from cloud to version to tool access](images/audit/03-dashboard-where-it-runs.png)
+
+</details>
+
+<details>
+<summary>Who used it</summary>
+
+![Who used it tab: people, access keys and apps, the flow from caller to tool to result, and when each caller was active](images/audit/04-dashboard-who-used-it.png)
+
+</details>
+
+<details>
+<summary>What it did</summary>
+
+![What it did tab: reads, creates, updates and deletes, tools by number of calls, tool family by action, and changes over time](images/audit/05-dashboard-what-it-did.png)
+
+</details>
+
+<details>
+<summary>What was refused</summary>
+
+![What was refused tab: refused sign-ins, blocked tool calls and rejected requests, with the reason for each](images/audit/06-dashboard-refused.png)
+
+</details>
+
+<details>
+<summary>Health and trust</summary>
+
+![Health and trust tab: delivery gaps, suppressed records and unfinished changes at zero, response times, and records by type](images/audit/07-dashboard-health.png)
+
+</details>
 
 ## Finding records
 
@@ -267,6 +374,15 @@ Refused sign-ins:
 ```text
 dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='auth_refused'
 | group n=count() by unmapped.mcp.outcome, http_response.code
+```
+
+People and apps refused at sign-in:
+
+```text
+dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='auth_refused' !(actor.user.uid in ('unauthenticated'))
+| group n=count(), last=max(timestamp) by actor.user.uid, actor.application.uid, unmapped.mcp.outcome
+| sort -n
+| limit 100
 ```
 
 Records that did not go to AI SIEM:
@@ -311,7 +427,7 @@ dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume'
   unmapped.mcp.args.targets.path, unmapped.mcp.args.targets.udoId, unmapped.mcp.args.targets.id,
   unmapped.mcp.args.targets.alertId, unmapped.mcp.args.targets.caseId,
   unmapped.mcp.args.targets.ruleId, unmapped.mcp.args.targets.action,
-  unmapped.mcp.args.targets.workflowId, unmapped.mcp.args.targets.scope,
+  unmapped.mcp.args.targets.workflowId, unmapped.mcp.args.targets.workflowIds, unmapped.mcp.args.targets.scope,
   unmapped.mcp.args.targets.accountIds, unmapped.mcp.args.targets.siteIds,
   unmapped.mcp.args.targets.alertIds, unmapped.mcp.args.targets.caseIds,
   unmapped.mcp.count, unmapped.mcp.gap_from, unmapped.mcp.gap_to, unmapped.mcp.stdout_dropped,
@@ -319,7 +435,7 @@ dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume'
   unmapped.mcp.config.args_mode, unmapped.mcp.config.auth_mode, unmapped.mcp.config.caller_mode,
   unmapped.mcp.config.client_ip, unmapped.mcp.config.config_sha256, unmapped.mcp.config.datasource,
   unmapped.mcp.config.delivery, unmapped.mcp.config.entra_tenant, unmapped.mcp.config.fail_mode,
-  unmapped.mcp.config.hec_host, unmapped.mcp.config.hec_key_shared, unmapped.mcp.config.read_only,
+  unmapped.mcp.config.hec_host, unmapped.mcp.config.hec_key_shared, unmapped.mcp.config.okta_issuer, unmapped.mcp.config.read_only,
   unmapped.mcp.config.siem, unmapped.mcp.config.tools_listed
 | limit 50000
 ```
@@ -404,6 +520,6 @@ On AWS, Firehose writing into a bucket with a default Object Lock retention is n
 - **No signature.** The chain shows changes but not who wrote a record. Keep the audit key in a site of its own and away from `S1_HEC_TOKEN`, and cross-check instance ids with a copy the platform writes.
 - **Gaps in fail-open mode.** When AI SIEM is unreachable for longer than the queue can hold, its copy has gaps. Each is named by a `sink_gap` record once the queue drains, except a gap still open when the server shuts down and the queue does not drain in time: that one is named nowhere in AI SIEM, and the records are in the standard output copy. If standard output cannot be written, `stdout_dropped` in the next `checkpoint` and in `stop` counts the lost lines.
 - **The end of a crashed instance.** Records written just before a crash can be missing from every copy, and nothing points at them. `checkpoint` and `stop` records bound how much that can be.
-- **Refusal floods.** Beyond `MCP_AUDIT_AUTH_FAIL_PER_MIN` refusals a minute, refusals are counted, not recorded one by one.
+- **Refusal floods.** Beyond `MCP_AUDIT_AUTH_FAIL_PER_MIN` refusals a minute, refusals are counted, not recorded one by one. Each named caller has its own limit, so a flood of anonymous requests does not hide a refused person.
 - **Long lines.** Container log drivers can split very long lines. The server keeps each line under `MCP_AUDIT_RECORD_MAX` (12 KiB by default) by shortening the opt-in text fields, the only fields that can grow large.
-- **Pseudonymous ids are personal data.** Entra object, session and token ids name nobody on their own, but they identify a person when joined with the directory. Use `MCP_AUDIT_CALLER=hash` where that matters.
+- **Pseudonymous ids are personal data.** Entra object, session and token ids and Okta user and token ids name nobody on their own, but they identify a person when joined with the directory. Use `MCP_AUDIT_CALLER=hash` where that matters.

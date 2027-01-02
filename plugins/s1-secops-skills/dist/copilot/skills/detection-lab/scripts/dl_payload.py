@@ -28,7 +28,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from dl_common import (FACTS, FIELD_GATE_OVERRIDE, FIELD_RE, RUN_FIELD, TAG_RE, emit, field_gate, load_json, proof_rule_name,  # noqa: E402
+from dl_common import (FACTS, FIELD_GATE_OVERRIDE, FIELD_RE, RUN_FIELD, TAG_RE, emit, field_gate, firstseen_denied, load_json, proof_rule_name,  # noqa: E402
                        proof_schedule,
                        scheduled_max_lookback, split_initial, strip_strings)
 
@@ -292,13 +292,12 @@ def build(spec: dict, account: str | None, site: str | None, rtype: str | None =
         for g in groups if isinstance(groups, list) else []:
             for fld in g if isinstance(g, list) else []:
                 name = str(fld).strip()
-                last = name.split(".")[-1].lower()
                 if name.startswith("#"):
                     errors.append(f"First Seen field {fld!r} is a shortcut field: use the full field name")
                 elif not FIELD_RE.match(name) or name != fld:
                     errors.append(f"First Seen field {fld!r} is not a plain field name")
-                if last in FACTS["firstseen_denied_terminal_tokens"]:
-                    errors.append(f"First Seen field {fld!r} is denylisted (terminal token {last!r})")
+                if firstseen_denied(fld):
+                    errors.append(f"First Seen field {fld!r} is denylisted: it can be used in the filter but not tracked")
         if isinstance(groups, list) and all(isinstance(g, list) for g in groups):
             comps = sum(len(g) for g in groups)
             prod = 1
@@ -313,14 +312,9 @@ def build(spec: dict, account: str | None, site: str | None, rtype: str | None =
             errors.append("First Seen rules need a query")
         elif "|" in strip_strings(q):
             errors.append("First Seen queries are a single filter: a pipe is rejected (\"Don't understand [|]\")")
-        else:
-            used = {m.lower() for m in re.findall(r"[A-Za-z_][\w.]*", strip_strings(q))}
-            hit = sorted(u for u in used if u.split(".")[-1] in FACTS["firstseen_denied_terminal_tokens"])
-            if hit:
-                errors.append(f"First Seen filter uses denylisted field(s) {hit}: cmdline is denied in the filter as well as in tracked fields")
         data["s1ql"] = scope_filter(q, proof_tag)
         data["uebaParams"] = {"entitiesAndFields": groups, "windowMinutes": win}
-        warnings.append("At most 10 active First Seen rules per scope; editing a First Seen rule resets its baseline.")
+        warnings.append("At most 10 active First Seen rules per scope; changing its query or an attached exclusion resets its baseline.")
 
     if mitre_native and spec.get("mitre"):
         ids = sorted({m["technique"] for m in spec["mitre"] if m.get("technique")})

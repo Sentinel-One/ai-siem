@@ -27,9 +27,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hunt_compile as hc  # noqa: E402
 
-STANDARD_PORTS = {20, 21, 22, 25, 53, 80, 110, 123, 143, 389, 443, 465, 587, 636, 993, 995, 3389, 5985, 5986, 8080, 8443}
-RANSOM_EXT = {"lock", "locked", "crypt", "crypted", "encrypted", "enc", "lockbit", "akira", "blackcat", "ryuk",
-              "conti", "phobos", "basta", "royal", "rhysida", "medusa", "8base", "hive", "play", "clop"}
+STANDARD_PORTS = hc.STANDARD_PORTS
+RANSOM_EXT = hc.RANSOM_EXT
 LOOKALIKE_BRANDS = ("microsoft", "office365", "outlook", "sharepoint", "onedrive", "okta", "google", "paypal",
                     "docusign", "adobe", "dropbox", "apple", "amazon", "sentinelone")
 SIGNAL_CAP = 300

@@ -26,11 +26,11 @@ name; existing workflows are never touched. Cleanup runs in a finally block.
 
 Note on token type
 ------------------
-Per the Hyperautomation skill: workflows imported with a Service User token
-are invisible to human users in the UI. Use a personal Console User API token
-as S1_CONSOLE_API_TOKEN (or in its own keychain profile selected with
-S1_PROFILE) for this test if you need the result to be visible in the UI. The test itself verifies the
-import programmatically regardless of token type.
+A workflow imported with a Service User token is hidden from people in the
+console until it is published. Use a personal Console User API token as
+S1_CONSOLE_API_TOKEN (or in its own keychain profile selected with S1_PROFILE)
+if you want to see the result in the console straight away. The test checks
+the import through the API, so it works with either token type.
 
 Usage
 -----

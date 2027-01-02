@@ -181,6 +181,1846 @@
    ]
   },
   {
+   "id": "sdl-dashboard/examples/mcp-audit-trail.json",
+   "source": "sdl-dashboard/examples/mcp-audit-trail.json",
+   "dashboard": {
+    "configType": "TABBED",
+    "duration": "7 days",
+    "description": "Audit trail of your self hosted S1 SecOps MCP servers: where they run, who used them, what they did, what they refused, and whether the log is complete. Works with the data selector on XDR or All Data.",
+    "tabs": [
+     {
+      "tabName": "Overview",
+      "filters": [
+       {
+        "facet": "cloud.provider",
+        "name": "Cloud"
+       },
+       {
+        "facet": "unmapped.mcp.auth_mode",
+        "name": "Sign in"
+       },
+       {
+        "facet": "dst_endpoint.hostname",
+        "name": "Server"
+       },
+       {
+        "facet": "actor.user.uid",
+        "name": "Caller"
+       }
+      ],
+      "graphs": [
+       {
+        "graphStyle": "markdown",
+        "title": "Every request your AI agents make",
+        "markdown": "Your AI client can run anywhere. It reaches the console through the MCP servers you host, and those servers write this log: **where they run, who used them and what they did**. Each has its own tab. Use the filters above to focus on one cloud, sign in method, server or caller.",
+        "layout": {
+         "x": 0,
+         "y": 0,
+         "w": 60,
+         "h": 6
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Requests",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 0,
+         "y": 6,
+         "w": 10,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Tool calls",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 10,
+         "y": 6,
+         "w": 10,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Callers",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.user.uid=* !(actor.user.uid in ('server','unauthenticated','loopback')) | group n=estimate_distinct(actor.user.uid) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#0998E7"
+        },
+        "layout": {
+         "x": 20,
+         "y": 6,
+         "w": 10,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Servers",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' dst_endpoint.hostname=* | group n=estimate_distinct(dst_endpoint.hostname) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#0998E7"
+        },
+        "layout": {
+         "x": 30,
+         "y": 6,
+         "w": 10,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Changes made",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name in ('Create','Update','Delete') unmapped.mcp.outcome='ok' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E6752D"
+        },
+        "layout": {
+         "x": 40,
+         "y": 6,
+         "w": 10,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Refused",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (metadata.event_code in ('auth_refused','transport_refused','rate_limited') OR unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused')) | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E0483C"
+        },
+        "layout": {
+         "x": 50,
+         "y": 6,
+         "w": 10,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Requests over time",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code in ('rpc','auth_refused','transport_refused','rate_limited')\n| let kind = metadata.event_code != 'rpc' ? 'Refused' : unmapped.mcp.tool == null ? 'Listing and setup' : activity_name in ('Create','Update','Delete') ? 'Changes' : 'Reads'\n| group count=count() by kind, timestamp=timebucket('2h')\n| transpose kind on timestamp",
+        "xAxis": "time",
+        "yScale": "linear",
+        "layout": {
+         "x": 0,
+         "y": 13,
+         "w": 42,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "gauge",
+        "title": "Tool calls that succeeded (%)",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* | group ok=count(unmapped.mcp.outcome == 'ok'), total=count() | let value = floor(ok * 100 / total) | columns value",
+        "colorRangeConfig": {
+         "ranges": [
+          {
+           "color": "#E0483C",
+           "range": {
+            "min": 0,
+            "max": 70
+           }
+          },
+          {
+           "color": "#E6752D",
+           "range": {
+            "min": 70,
+            "max": 90
+           }
+          },
+          {
+           "color": "#1CAA5D",
+           "range": {
+            "min": 90,
+            "max": 100
+           }
+          }
+         ]
+        },
+        "layout": {
+         "x": 42,
+         "y": 13,
+         "w": 18,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "sankey",
+        "title": "From cloud to sign in to tool to result",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (unmapped.mcp.tool=* OR metadata.event_code in ('auth_refused','transport_refused'))\n| filter metadata.event_code != 'rpc_intent'\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| let family = unmapped.mcp.tool contains 'powerquery' ? 'Queries' : unmapped.mcp.tool contains 'purple_ai' ? 'Purple AI' : unmapped.mcp.tool contains 'dashboard' ? 'Dashboards' : unmapped.mcp.tool contains 'datatable' ? 'Lookup tables' : unmapped.mcp.tool contains 'sdl_' ? 'Config files' : unmapped.mcp.tool contains 'uam_' ? 'Alerts' : unmapped.mcp.tool contains 'case_' ? 'Cases' : unmapped.mcp.tool contains 'ha_' ? 'Automation' : unmapped.mcp.tool contains 'dac_' ? 'Detection as Code' : unmapped.mcp.tool contains 'detection_' ? 'Detection proof' : unmapped.mcp.tool contains 'asset_' ? 'Assets' : unmapped.mcp.tool contains 'ti_' ? 'Threat intel' : unmapped.mcp.tool contains 's1_api' ? 'Console API' : unmapped.mcp.tool contains 'hec_' ? 'Event ingest' : unmapped.mcp.tool contains 'skill_' ? 'Skill scripts' : unmapped.mcp.tool contains 'h:' ? 'Unknown tool' : 'Other'\n| let result = unmapped.mcp.outcome == 'ok' ? 'Succeeded' : unmapped.mcp.outcome in ('tool_error','tool_not_found') ? 'Failed' : 'Refused'\n| let what = metadata.event_code == 'auth_refused' ? 'Sign in check' : metadata.event_code == 'transport_refused' ? 'Request check' : family\n| group c=count() by cloud, signin, what, result\n| let link = array(0, 1, 2).expand()\n| let source = link == 0 ? cloud : link == 1 ? signin : what\n| let target = link == 0 ? signin : link == 1 ? what : result\n| group c=sum(c) by source, target\n| sort -c\n| limit 80\n| columns source, target, c",
+        "colorMatching": "automatic",
+        "sankeyColorScheme": "default",
+        "showNodeValues": "true",
+        "layout": {
+         "x": 0,
+         "y": 33,
+         "w": 60,
+         "h": 32
+        }
+       },
+       {
+        "graphStyle": "donut",
+        "title": "Requests by cloud",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc'\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| group count=count() by cloud\n| sort -count",
+        "maxPieSlices": 10,
+        "dataLabelType": "PERCENTAGE",
+        "totalNumberConfig": {
+         "enabled": true
+        },
+        "layout": {
+         "x": 0,
+         "y": 65,
+         "w": 20,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "donut",
+        "title": "Requests by sign in method",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc'\n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| group count=count() by signin\n| sort -count",
+        "maxPieSlices": 10,
+        "dataLabelType": "PERCENTAGE",
+        "totalNumberConfig": {
+         "enabled": true
+        },
+        "layout": {
+         "x": 20,
+         "y": 65,
+         "w": 20,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "donut",
+        "title": "Tool calls by action",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| group count=count() by activity_name\n| sort -count",
+        "maxPieSlices": 10,
+        "dataLabelType": "PERCENTAGE",
+        "totalNumberConfig": {
+         "enabled": true
+        },
+        "layout": {
+         "x": 40,
+         "y": 65,
+         "w": 20,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "funnel",
+        "title": "From request to change",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume'\n| filter metadata.event_code in ('rpc','auth_refused','transport_refused','rate_limited')\n| group a=count(), b=count(metadata.event_code == 'rpc'), c=count(metadata.event_code == 'rpc' AND unmapped.mcp.tool != null), d=count(metadata.event_code == 'rpc' AND activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok')\n| let i = array(0, 1, 2, 3).expand()\n| let Stage = i == 0 ? '1. Received' : i == 1 ? '2. Signed in' : i == 2 ? '3. Tool calls' : '4. Changes', Count = i == 0 ? a : i == 1 ? b : i == 2 ? c : d\n| sort Stage\n| columns Stage, Count\n| limit 4",
+        "orientation": "vertical",
+        "funnelOptions": {
+         "colorScheme": "default",
+         "colorSchemeOrder": "standard",
+         "autoScale": "true"
+        },
+        "layout": {
+         "x": 0,
+         "y": 85,
+         "w": 30,
+         "h": 22
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Busiest tool families",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| let family = unmapped.mcp.tool contains 'powerquery' ? 'Queries' : unmapped.mcp.tool contains 'purple_ai' ? 'Purple AI' : unmapped.mcp.tool contains 'dashboard' ? 'Dashboards' : unmapped.mcp.tool contains 'datatable' ? 'Lookup tables' : unmapped.mcp.tool contains 'sdl_' ? 'Config files' : unmapped.mcp.tool contains 'uam_' ? 'Alerts' : unmapped.mcp.tool contains 'case_' ? 'Cases' : unmapped.mcp.tool contains 'ha_' ? 'Automation' : unmapped.mcp.tool contains 'dac_' ? 'Detection as Code' : unmapped.mcp.tool contains 'detection_' ? 'Detection proof' : unmapped.mcp.tool contains 'asset_' ? 'Assets' : unmapped.mcp.tool contains 'ti_' ? 'Threat intel' : unmapped.mcp.tool contains 's1_api' ? 'Console API' : unmapped.mcp.tool contains 'hec_' ? 'Event ingest' : unmapped.mcp.tool contains 'skill_' ? 'Skill scripts' : unmapped.mcp.tool contains 'h:' ? 'Unknown tool' : 'Other'\n| group count=count() by family\n| sort -count\n| limit 12",
+        "xAxis": "grouped_data",
+        "yScale": "linear",
+        "layout": {
+         "x": 30,
+         "y": 85,
+         "w": 30,
+         "h": 22
+        }
+       }
+      ]
+     },
+     {
+      "tabName": "Where it runs",
+      "filters": [
+       {
+        "facet": "cloud.provider",
+        "name": "Cloud"
+       },
+       {
+        "facet": "unmapped.mcp.auth_mode",
+        "name": "Sign in"
+       },
+       {
+        "facet": "dst_endpoint.hostname",
+        "name": "Server"
+       },
+       {
+        "facet": "actor.user.uid",
+        "name": "Caller"
+       }
+      ],
+      "graphs": [
+       {
+        "graphStyle": "markdown",
+        "title": "Where do your servers run?",
+        "markdown": "Every self hosted server, the cloud it runs in, its version and its settings. Check that each server is one you know, that versions match, and that **read only** is on wherever changes are not needed.",
+        "layout": {
+         "x": 0,
+         "y": 0,
+         "w": 60,
+         "h": 6
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Servers",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' dst_endpoint.hostname=* | group n=estimate_distinct(dst_endpoint.hostname) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#0998E7"
+        },
+        "layout": {
+         "x": 0,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Clouds",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' cloud.provider=* | group n=estimate_distinct(cloud.provider) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#0998E7"
+        },
+        "layout": {
+         "x": 15,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Versions in use",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.product.version=* | group n=estimate_distinct(metadata.product.version) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 30,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Server starts",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='start' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#1CAA5D"
+        },
+        "layout": {
+         "x": 45,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Requests over time by cloud",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc'\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| group count=count() by cloud, timestamp=timebucket('2h')\n| transpose cloud on timestamp",
+        "xAxis": "time",
+        "yScale": "linear",
+        "layout": {
+         "x": 0,
+         "y": 13,
+         "w": 36,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "honeycomb",
+        "title": "Requests by server",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' dst_endpoint.hostname=*\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| let server = cloud + ': ' + dst_endpoint.hostname\n| group value=count() by label=server\n| sort -value\n| limit 40",
+        "honeycombColorScheme": "blue",
+        "honeycombRangeConfig": [
+         0,
+         20,
+         100,
+         500
+        ],
+        "layout": {
+         "x": 36,
+         "y": 13,
+         "w": 24,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "sankey",
+        "title": "Cloud to version to tool access",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='start'\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| let ver = 'Version ' + metadata.product.version\n| let mode = unmapped.mcp.config.read_only == true ? 'Read only' : 'Read and write'\n| group c=count() by cloud, ver, mode\n| let link = array(0, 1).expand()\n| let source = link == 0 ? cloud : ver\n| let target = link == 0 ? ver : mode\n| group c=sum(c) by source, target\n| columns source, target, c\n| limit 60",
+        "colorMatching": "automatic",
+        "sankeyColorScheme": "default",
+        "showNodeValues": "true",
+        "layout": {
+         "x": 0,
+         "y": 33,
+         "w": 30,
+         "h": 24
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Server starts and stops",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code in ('start','stop')\n| let event = metadata.event_code == 'start' ? 'Started' : 'Stopped'\n| group count=count() by event, timestamp=timebucket('4h')\n| transpose event on timestamp",
+        "xAxis": "time",
+        "yScale": "linear",
+        "layout": {
+         "x": 30,
+         "y": 33,
+         "w": 30,
+         "h": 24
+        }
+       },
+       {
+        "graphStyle": "",
+        "title": "Servers",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' dst_endpoint.hostname=*\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| group Requests=count(metadata.event_code == 'rpc'), Refused=count(metadata.event_code in ('auth_refused','transport_refused','rate_limited')), Starts=count(metadata.event_code == 'start'), last=max(timestamp) by Server=dst_endpoint.hostname, Cloud=cloud, Version=metadata.product.version\n| sort -last\n| let Last_seen_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Server, Cloud, Version, Requests, Refused, Starts, \"Last seen (UTC)\"=Last_seen_UTC\n| limit 50",
+        "showBarsColumn": "true",
+        "layout": {
+         "x": 0,
+         "y": 57,
+         "w": 60,
+         "h": 18
+        }
+       },
+       {
+        "graphStyle": "",
+        "title": "Settings each server started with",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='start'\n| let Tool_access = unmapped.mcp.config.read_only == true ? 'Read only' : 'Read and write'\n| group Starts=count(), last=max(timestamp) by Server=dst_endpoint.hostname, Tool_access, Sign_in=unmapped.mcp.config.auth_mode, Tools_listed=unmapped.mcp.config.tools_listed, Log_delivery=unmapped.mcp.config.delivery, If_logging_fails=unmapped.mcp.config.fail_mode, Arguments=unmapped.mcp.config.args_mode\n| sort -last\n| let Last_start_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Server, \"Tool access\"=Tool_access, \"Sign in\"=Sign_in, \"Tools listed\"=Tools_listed, \"Log delivery\"=Log_delivery, \"If logging fails\"=If_logging_fails, Arguments, Starts, \"Last start (UTC)\"=Last_start_UTC\n| limit 50",
+        "showBarsColumn": "true",
+        "layout": {
+         "x": 0,
+         "y": 75,
+         "w": 60,
+         "h": 18
+        }
+       }
+      ]
+     },
+     {
+      "tabName": "Who used it",
+      "filters": [
+       {
+        "facet": "cloud.provider",
+        "name": "Cloud"
+       },
+       {
+        "facet": "unmapped.mcp.auth_mode",
+        "name": "Sign in"
+       },
+       {
+        "facet": "dst_endpoint.hostname",
+        "name": "Server"
+       },
+       {
+        "facet": "actor.user.uid",
+        "name": "Caller"
+       }
+      ],
+      "graphs": [
+       {
+        "graphStyle": "markdown",
+        "title": "Who used it?",
+        "markdown": "People who sign in with **Microsoft Entra ID or Okta** are recorded by their user ID, the app they used and their session. To put a name to an ID, look it up in Entra or Okta. Access keys appear as a fingerprint, never the key itself, and one key can be shared by many people. Charts show the first 8 characters; the tables show the full ID.",
+        "layout": {
+         "x": 0,
+         "y": 0,
+         "w": 60,
+         "h": 6
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "People signed in",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.user.type_id=1 | group n=estimate_distinct(actor.user.uid) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 0,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Access keys used",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.user.uid contains 'key:' | group n=estimate_distinct(actor.user.uid) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E6752D"
+        },
+        "layout": {
+         "x": 15,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Client apps",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.application.uid=* | group n=estimate_distinct(actor.application.uid) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#0998E7"
+        },
+        "layout": {
+         "x": 30,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Requests not signed in",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' actor.user.uid='unauthenticated' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E0483C"
+        },
+        "layout": {
+         "x": 45,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "sankey",
+        "title": "Caller to tool family to result",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| let caller = actor.user.type_id == 1 ? 'User ' + substr(actor.user.uid, 0, 8) : actor.user.uid contains 'key:' ? 'Key ' + substr(actor.user.uid, 4, 8) : actor.user.uid == 'unauthenticated' ? 'Not signed in' : actor.user.uid\n| let family = unmapped.mcp.tool contains 'powerquery' ? 'Queries' : unmapped.mcp.tool contains 'purple_ai' ? 'Purple AI' : unmapped.mcp.tool contains 'dashboard' ? 'Dashboards' : unmapped.mcp.tool contains 'datatable' ? 'Lookup tables' : unmapped.mcp.tool contains 'sdl_' ? 'Config files' : unmapped.mcp.tool contains 'uam_' ? 'Alerts' : unmapped.mcp.tool contains 'case_' ? 'Cases' : unmapped.mcp.tool contains 'ha_' ? 'Automation' : unmapped.mcp.tool contains 'dac_' ? 'Detection as Code' : unmapped.mcp.tool contains 'detection_' ? 'Detection proof' : unmapped.mcp.tool contains 'asset_' ? 'Assets' : unmapped.mcp.tool contains 'ti_' ? 'Threat intel' : unmapped.mcp.tool contains 's1_api' ? 'Console API' : unmapped.mcp.tool contains 'hec_' ? 'Event ingest' : unmapped.mcp.tool contains 'skill_' ? 'Skill scripts' : unmapped.mcp.tool contains 'h:' ? 'Unknown tool' : 'Other'\n| let result = unmapped.mcp.outcome == 'ok' ? 'Succeeded' : unmapped.mcp.outcome in ('tool_error','tool_not_found') ? 'Failed' : 'Refused'\n| group c=count() by caller, family, result\n| let link = array(0, 1).expand()\n| let source = link == 0 ? caller : family\n| let target = link == 0 ? family : result\n| group c=sum(c) by source, target\n| sort -c\n| limit 80\n| columns source, target, c",
+        "colorMatching": "automatic",
+        "sankeyColorScheme": "default",
+        "showNodeValues": "true",
+        "layout": {
+         "x": 0,
+         "y": 13,
+         "w": 60,
+         "h": 32
+        }
+       },
+       {
+        "graphStyle": "heatmap",
+        "title": "When each caller was active",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc'\n| let caller = actor.user.type_id == 1 ? 'User ' + substr(actor.user.uid, 0, 8) : actor.user.uid contains 'key:' ? 'Key ' + substr(actor.user.uid, 4, 8) : actor.user.uid == 'unauthenticated' ? 'Not signed in' : actor.user.uid\n| group count=count() by caller, timestamp=timebucket('4h')\n| transpose caller on timestamp",
+        "colorScheme": "blue",
+        "colorSchemeOrder": "standard",
+        "numberOfRanges": 5,
+        "rangesCreation": "automatic",
+        "heatmapRangeConfig": [
+         "-\u221e",
+         "",
+         "",
+         "",
+         "",
+         "\u221e"
+        ],
+        "layout": {
+         "x": 0,
+         "y": 45,
+         "w": 36,
+         "h": 24
+        }
+       },
+       {
+        "graphStyle": "scattered_bubble",
+        "title": "Caller reach: calls, tools used and changes",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| let caller = actor.user.type_id == 1 ? 'User ' + substr(actor.user.uid, 0, 8) : actor.user.uid contains 'key:' ? 'Key ' + substr(actor.user.uid, 4, 8) : actor.user.uid == 'unauthenticated' ? 'Not signed in' : actor.user.uid\n| group calls=count(), tools=estimate_distinct(unmapped.mcp.tool), changes=count(activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok') by caller\n| let size = changes + 1\n| sort -calls\n| limit 30\n| columns calls, tools, size, label=caller",
+        "scatteredBubbleConfig": {
+         "showLabel": true
+        },
+        "description": "Right: more calls. Up: more different tools. Bigger bubble: more changes.",
+        "layout": {
+         "x": 36,
+         "y": 45,
+         "w": 24,
+         "h": 24
+        }
+       },
+       {
+        "graphStyle": "",
+        "title": "Caller details",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' \n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| let app = actor.application.uid == null ? 'None' : actor.application.uid\n| group Requests=count(), Tool_calls=count(unmapped.mcp.tool != null), Changes=count(activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok'), Not_successful=count(unmapped.mcp.outcome != 'ok'), first=min(timestamp), last=max(timestamp) by Caller=actor.user.uid, Sign_in=signin, App=app\n| sort -Requests\n| let First_seen_UTC = simpledateformat(first, 'yyyy-MM-dd HH:mm:ss', 'UTC'), Last_seen_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Caller, \"Sign in\"=Sign_in, App, Requests, \"Tool calls\"=Tool_calls, Changes, \"Not successful\"=Not_successful, \"First seen (UTC)\"=First_seen_UTC, \"Last seen (UTC)\"=Last_seen_UTC\n| limit 50",
+        "showBarsColumn": "true",
+        "tabbed": "true",
+        "tabVariant": "tile",
+        "tabs": [
+         {
+          "title": "All callers",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' \n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| let app = actor.application.uid == null ? 'None' : actor.application.uid\n| group Requests=count(), Tool_calls=count(unmapped.mcp.tool != null), Changes=count(activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok'), Not_successful=count(unmapped.mcp.outcome != 'ok'), first=min(timestamp), last=max(timestamp) by Caller=actor.user.uid, Sign_in=signin, App=app\n| sort -Requests\n| let First_seen_UTC = simpledateformat(first, 'yyyy-MM-dd HH:mm:ss', 'UTC'), Last_seen_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Caller, \"Sign in\"=Sign_in, App, Requests, \"Tool calls\"=Tool_calls, Changes, \"Not successful\"=Not_successful, \"First seen (UTC)\"=First_seen_UTC, \"Last seen (UTC)\"=Last_seen_UTC\n| limit 50"
+         },
+         {
+          "title": "Entra and Okta people",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.user.type_id=1\n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| let app = actor.application.uid == null ? 'None' : actor.application.uid\n| group Requests=count(), Tool_calls=count(unmapped.mcp.tool != null), Changes=count(activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok'), Not_successful=count(unmapped.mcp.outcome != 'ok'), first=min(timestamp), last=max(timestamp) by Caller=actor.user.uid, Sign_in=signin, App=app\n| sort -Requests\n| let First_seen_UTC = simpledateformat(first, 'yyyy-MM-dd HH:mm:ss', 'UTC'), Last_seen_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Caller, \"Sign in\"=Sign_in, App, Requests, \"Tool calls\"=Tool_calls, Changes, \"Not successful\"=Not_successful, \"First seen (UTC)\"=First_seen_UTC, \"Last seen (UTC)\"=Last_seen_UTC\n| limit 50"
+         },
+         {
+          "title": "Access keys",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.user.uid contains 'key:'\n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| let app = actor.application.uid == null ? 'None' : actor.application.uid\n| group Requests=count(), Tool_calls=count(unmapped.mcp.tool != null), Changes=count(activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok'), Not_successful=count(unmapped.mcp.outcome != 'ok'), first=min(timestamp), last=max(timestamp) by Caller=actor.user.uid, Sign_in=signin, App=app\n| sort -Requests\n| let First_seen_UTC = simpledateformat(first, 'yyyy-MM-dd HH:mm:ss', 'UTC'), Last_seen_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Caller, \"Sign in\"=Sign_in, App, Requests, \"Tool calls\"=Tool_calls, Changes, \"Not successful\"=Not_successful, \"First seen (UTC)\"=First_seen_UTC, \"Last seen (UTC)\"=Last_seen_UTC\n| limit 50"
+         },
+         {
+          "title": "Sessions",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' actor.session.uid=*\n| let app = actor.application.uid == null ? 'None' : actor.application.uid\n| group Requests=count(), Changes=count(activity_name in ('Create','Update','Delete') AND unmapped.mcp.outcome == 'ok'), first=min(timestamp), last=max(timestamp) by Session=actor.session.uid, Caller=actor.user.uid, App=app\n| sort -last\n| let Started_UTC = simpledateformat(first, 'yyyy-MM-dd HH:mm:ss', 'UTC'), Last_seen_UTC = simpledateformat(last, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Session, Caller, App, Requests, Changes, \"Started (UTC)\"=Started_UTC, \"Last seen (UTC)\"=Last_seen_UTC\n| limit 50"
+         }
+        ],
+        "layout": {
+         "x": 0,
+         "y": 69,
+         "w": 60,
+         "h": 24
+        }
+       }
+      ]
+     },
+     {
+      "tabName": "What it did",
+      "filters": [
+       {
+        "facet": "cloud.provider",
+        "name": "Cloud"
+       },
+       {
+        "facet": "unmapped.mcp.auth_mode",
+        "name": "Sign in"
+       },
+       {
+        "facet": "dst_endpoint.hostname",
+        "name": "Server"
+       },
+       {
+        "facet": "actor.user.uid",
+        "name": "Caller"
+       },
+       {
+        "facet": "unmapped.mcp.tool",
+        "name": "Tool"
+       }
+      ],
+      "graphs": [
+       {
+        "graphStyle": "markdown",
+        "title": "What did it do?",
+        "markdown": "Every tool call, with the action, the target and the result. **Changes** are calls that created, updated or deleted something in the console. The bottom table lists the latest 200 changes.",
+        "layout": {
+         "x": 0,
+         "y": 0,
+         "w": 60,
+         "h": 6
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Reads",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name='Read' unmapped.mcp.outcome='ok' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#0998E7"
+        },
+        "layout": {
+         "x": 0,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Created",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name='Create' unmapped.mcp.outcome='ok' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#1CAA5D"
+        },
+        "layout": {
+         "x": 15,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Updated",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name='Update' unmapped.mcp.outcome='ok' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E6752D"
+        },
+        "layout": {
+         "x": 30,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Deleted",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name='Delete' unmapped.mcp.outcome='ok' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E0483C"
+        },
+        "layout": {
+         "x": 45,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "honeycomb",
+        "title": "Tools by number of calls",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| group value=count() by label=unmapped.mcp.tool\n| sort -value\n| limit 60",
+        "honeycombColorScheme": "blue",
+        "honeycombRangeConfig": [
+         0,
+         10,
+         20,
+         40
+        ],
+        "layout": {
+         "x": 0,
+         "y": 13,
+         "w": 30,
+         "h": 24
+        }
+       },
+       {
+        "graphStyle": "heatmap",
+        "title": "Tool family by action",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| let family = unmapped.mcp.tool contains 'powerquery' ? 'Queries' : unmapped.mcp.tool contains 'purple_ai' ? 'Purple AI' : unmapped.mcp.tool contains 'dashboard' ? 'Dashboards' : unmapped.mcp.tool contains 'datatable' ? 'Lookup tables' : unmapped.mcp.tool contains 'sdl_' ? 'Config files' : unmapped.mcp.tool contains 'uam_' ? 'Alerts' : unmapped.mcp.tool contains 'case_' ? 'Cases' : unmapped.mcp.tool contains 'ha_' ? 'Automation' : unmapped.mcp.tool contains 'dac_' ? 'Detection as Code' : unmapped.mcp.tool contains 'detection_' ? 'Detection proof' : unmapped.mcp.tool contains 'asset_' ? 'Assets' : unmapped.mcp.tool contains 'ti_' ? 'Threat intel' : unmapped.mcp.tool contains 's1_api' ? 'Console API' : unmapped.mcp.tool contains 'hec_' ? 'Event ingest' : unmapped.mcp.tool contains 'skill_' ? 'Skill scripts' : unmapped.mcp.tool contains 'h:' ? 'Unknown tool' : 'Other'\n| group count=count() by family, activity_name\n| transpose family on activity_name",
+        "colorScheme": "blue",
+        "colorSchemeOrder": "standard",
+        "numberOfRanges": 5,
+        "rangesCreation": "automatic",
+        "heatmapRangeConfig": [
+         "-\u221e",
+         "",
+         "",
+         "",
+         "",
+         "\u221e"
+        ],
+        "xAxis": "grouped_data",
+        "showDataLabels": "true",
+        "layout": {
+         "x": 30,
+         "y": 13,
+         "w": 30,
+         "h": 24
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Changes over time",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name in ('Create','Update','Delete') unmapped.mcp.outcome='ok'\n| group count=count() by activity_name, timestamp=timebucket('4h')\n| transpose activity_name on timestamp",
+        "xAxis": "time",
+        "yScale": "linear",
+        "layout": {
+         "x": 0,
+         "y": 37,
+         "w": 36,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "scattered_bubble",
+        "title": "Busy and slow tools",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* !(unmapped.mcp.tool contains 'h:')\n| group calls=count(), avg_ms=avg(duration), failed=count(unmapped.mcp.outcome != 'ok') by unmapped.mcp.tool\n| let size = failed + 1\n| sort -calls\n| limit 40\n| columns calls, avg_ms, size, label=unmapped.mcp.tool",
+        "scatteredBubbleConfig": {
+         "showLabel": true
+        },
+        "description": "Right: more calls. Up: slower on average (ms). Bigger bubble: more calls that did not succeed.",
+        "layout": {
+         "x": 36,
+         "y": 37,
+         "w": 24,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "",
+        "title": "Call details",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name in ('Create','Update','Delete')\n| let target = unmapped.mcp.args.targets.path != null ? '' + string(unmapped.mcp.args.targets.path) : unmapped.mcp.args.targets.udoId != null ? 'Dashboard ' + string(unmapped.mcp.args.targets.udoId) : unmapped.mcp.args.targets.workflowId != null ? 'Workflow ' + string(unmapped.mcp.args.targets.workflowId) : unmapped.mcp.args.targets.workflowIds != null ? 'Workflow ' + string(unmapped.mcp.args.targets.workflowIds) : unmapped.mcp.args.targets.alertId != null ? 'Alert ' + string(unmapped.mcp.args.targets.alertId) : unmapped.mcp.args.targets.caseId != null ? 'Case ' + string(unmapped.mcp.args.targets.caseId) : unmapped.mcp.args.targets.ruleId != null ? 'Rule ' + string(unmapped.mcp.args.targets.ruleId) : unmapped.mcp.args.targets.id != null ? 'ID ' + string(unmapped.mcp.args.targets.id) : 'Not listed'\n| sort -timestamp\n| limit 200\n| let Time_UTC = simpledateformat(timestamp, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns \"Time (UTC)\"=Time_UTC, Caller=actor.user.uid, Action=activity_name, Tool=unmapped.mcp.tool, Target=target, Result=unmapped.mcp.outcome, \"Duration (ms)\"=duration, Server=dst_endpoint.hostname",
+        "showBarsColumn": "false",
+        "tabbed": "true",
+        "tabVariant": "tile",
+        "tabs": [
+         {
+          "title": "Changes",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* activity_name in ('Create','Update','Delete')\n| let target = unmapped.mcp.args.targets.path != null ? '' + string(unmapped.mcp.args.targets.path) : unmapped.mcp.args.targets.udoId != null ? 'Dashboard ' + string(unmapped.mcp.args.targets.udoId) : unmapped.mcp.args.targets.workflowId != null ? 'Workflow ' + string(unmapped.mcp.args.targets.workflowId) : unmapped.mcp.args.targets.workflowIds != null ? 'Workflow ' + string(unmapped.mcp.args.targets.workflowIds) : unmapped.mcp.args.targets.alertId != null ? 'Alert ' + string(unmapped.mcp.args.targets.alertId) : unmapped.mcp.args.targets.caseId != null ? 'Case ' + string(unmapped.mcp.args.targets.caseId) : unmapped.mcp.args.targets.ruleId != null ? 'Rule ' + string(unmapped.mcp.args.targets.ruleId) : unmapped.mcp.args.targets.id != null ? 'ID ' + string(unmapped.mcp.args.targets.id) : 'Not listed'\n| sort -timestamp\n| limit 200\n| let Time_UTC = simpledateformat(timestamp, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns \"Time (UTC)\"=Time_UTC, Caller=actor.user.uid, Action=activity_name, Tool=unmapped.mcp.tool, Target=target, Result=unmapped.mcp.outcome, \"Duration (ms)\"=duration, Server=dst_endpoint.hostname"
+         },
+         {
+          "title": "Tools",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| group Calls=count(), Succeeded=count(unmapped.mcp.outcome == 'ok'), Not_successful=count(unmapped.mcp.outcome != 'ok'), Callers=estimate_distinct(actor.user.uid), avg=avg(duration), p=p95(duration) by Tool=unmapped.mcp.tool\n| sort -Calls\n| let Average_ms = floor(avg), P95_ms = floor(p)\n| columns Tool, Calls, Succeeded, \"Not successful\"=Not_successful, Callers, \"Average (ms)\"=Average_ms, \"P95 (ms)\"=P95_ms\n| limit 100"
+         },
+         {
+          "title": "Calls that did not succeed",
+          "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=* unmapped.mcp.outcome != 'ok'\n| let target = unmapped.mcp.args.targets.path != null ? '' + string(unmapped.mcp.args.targets.path) : unmapped.mcp.args.targets.udoId != null ? 'Dashboard ' + string(unmapped.mcp.args.targets.udoId) : unmapped.mcp.args.targets.workflowId != null ? 'Workflow ' + string(unmapped.mcp.args.targets.workflowId) : unmapped.mcp.args.targets.workflowIds != null ? 'Workflow ' + string(unmapped.mcp.args.targets.workflowIds) : unmapped.mcp.args.targets.alertId != null ? 'Alert ' + string(unmapped.mcp.args.targets.alertId) : unmapped.mcp.args.targets.caseId != null ? 'Case ' + string(unmapped.mcp.args.targets.caseId) : unmapped.mcp.args.targets.ruleId != null ? 'Rule ' + string(unmapped.mcp.args.targets.ruleId) : unmapped.mcp.args.targets.id != null ? 'ID ' + string(unmapped.mcp.args.targets.id) : 'Not listed'\n| sort -timestamp\n| limit 200\n| let Time_UTC = simpledateformat(timestamp, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns \"Time (UTC)\"=Time_UTC, Caller=actor.user.uid, Tool=unmapped.mcp.tool, Action=activity_name, Result=unmapped.mcp.outcome, Target=target, Server=dst_endpoint.hostname"
+         }
+        ],
+        "layout": {
+         "x": 0,
+         "y": 57,
+         "w": 60,
+         "h": 28
+        }
+       }
+      ]
+     },
+     {
+      "tabName": "What was refused",
+      "filters": [
+       {
+        "facet": "cloud.provider",
+        "name": "Cloud"
+       },
+       {
+        "facet": "unmapped.mcp.auth_mode",
+        "name": "Sign in"
+       },
+       {
+        "facet": "dst_endpoint.hostname",
+        "name": "Server"
+       }
+      ],
+      "graphs": [
+       {
+        "graphStyle": "markdown",
+        "title": "What was stopped?",
+        "markdown": "Requests the server turned away. A few are normal: a client that has not signed in yet is refused once and then signs in. Look for **a rising trend, many invalid sign ins, or writes blocked for the same caller**. A refused sign in names the caller when Entra or Okta issued the token, for example a person who is in no allowed group. A request with no valid token names nobody.",
+        "layout": {
+         "x": 0,
+         "y": 0,
+         "w": 60,
+         "h": 6
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Refused sign ins",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='auth_refused' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E0483C"
+        },
+        "layout": {
+         "x": 0,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Blocked tool calls",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused') | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E6752D"
+        },
+        "layout": {
+         "x": 15,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Rejected requests",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='transport_refused' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#E6752D"
+        },
+        "layout": {
+         "x": 30,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Rate limited",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' | group n=count(metadata.event_code == 'rate_limited') | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 45,
+         "y": 6,
+         "w": 15,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Refusals over time by reason",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (metadata.event_code in ('auth_refused','transport_refused','rate_limited') OR unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused'))\n| let reason = metadata.event_code == 'rate_limited' ? 'Too many requests' : unmapped.mcp.outcome == 'auth_missing' ? 'No sign in' : unmapped.mcp.outcome == 'auth_invalid' ? 'Invalid sign in' : unmapped.mcp.outcome == 'auth_insufficient_scope' ? 'Not allowed' : unmapped.mcp.outcome == 'read_only_refused' ? 'Read only mode' : unmapped.mcp.outcome == 'write_refused' ? 'Write blocked' : unmapped.mcp.outcome == 'path_arg_refused' ? 'File path' : unmapped.mcp.outcome == 'tool_not_found' ? 'Unknown tool' : unmapped.mcp.outcome == 'origin_refused' ? 'Web origin' : unmapped.mcp.outcome == 'bad_protocol_version' ? 'Protocol version' : unmapped.mcp.outcome\n| group count=count() by reason, timestamp=timebucket('4h')\n| transpose reason on timestamp",
+        "xAxis": "time",
+        "yScale": "linear",
+        "layout": {
+         "x": 0,
+         "y": 13,
+         "w": 36,
+         "h": 22
+        }
+       },
+       {
+        "graphStyle": "donut",
+        "title": "Why requests were refused",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (metadata.event_code in ('auth_refused','transport_refused','rate_limited') OR unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused'))\n| let reason = metadata.event_code == 'rate_limited' ? 'Too many requests' : unmapped.mcp.outcome == 'auth_missing' ? 'No sign in' : unmapped.mcp.outcome == 'auth_invalid' ? 'Invalid sign in' : unmapped.mcp.outcome == 'auth_insufficient_scope' ? 'Not allowed' : unmapped.mcp.outcome == 'read_only_refused' ? 'Read only mode' : unmapped.mcp.outcome == 'write_refused' ? 'Write blocked' : unmapped.mcp.outcome == 'path_arg_refused' ? 'File path' : unmapped.mcp.outcome == 'tool_not_found' ? 'Unknown tool' : unmapped.mcp.outcome == 'origin_refused' ? 'Web origin' : unmapped.mcp.outcome == 'bad_protocol_version' ? 'Protocol version' : unmapped.mcp.outcome\n| group count=count() by reason\n| sort -count",
+        "maxPieSlices": 10,
+        "dataLabelType": "PERCENTAGE",
+        "totalNumberConfig": {
+         "enabled": true
+        },
+        "layout": {
+         "x": 36,
+         "y": 13,
+         "w": 24,
+         "h": 22
+        }
+       },
+       {
+        "graphStyle": "heatmap",
+        "title": "Refusal reason by cloud",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (metadata.event_code in ('auth_refused','transport_refused','rate_limited') OR unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused'))\n| let reason = metadata.event_code == 'rate_limited' ? 'Too many requests' : unmapped.mcp.outcome == 'auth_missing' ? 'No sign in' : unmapped.mcp.outcome == 'auth_invalid' ? 'Invalid sign in' : unmapped.mcp.outcome == 'auth_insufficient_scope' ? 'Not allowed' : unmapped.mcp.outcome == 'read_only_refused' ? 'Read only mode' : unmapped.mcp.outcome == 'write_refused' ? 'Write blocked' : unmapped.mcp.outcome == 'path_arg_refused' ? 'File path' : unmapped.mcp.outcome == 'tool_not_found' ? 'Unknown tool' : unmapped.mcp.outcome == 'origin_refused' ? 'Web origin' : unmapped.mcp.outcome == 'bad_protocol_version' ? 'Protocol version' : unmapped.mcp.outcome\n| let cloud = cloud.provider == 'GCP' ? 'Google Cloud' : cloud.provider == null ? 'Local or other' : cloud.provider\n| group count=count() by cloud, reason\n| transpose reason on cloud",
+        "colorScheme": "red",
+        "colorSchemeOrder": "standard",
+        "numberOfRanges": 5,
+        "rangesCreation": "automatic",
+        "heatmapRangeConfig": [
+         "-\u221e",
+         "",
+         "",
+         "",
+         "",
+         "\u221e"
+        ],
+        "xAxis": "grouped_data",
+        "showDataLabels": "true",
+        "layout": {
+         "x": 0,
+         "y": 35,
+         "w": 30,
+         "h": 22
+        }
+       },
+       {
+        "graphStyle": "sankey",
+        "title": "Sign in to reason to HTTP code",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (metadata.event_code in ('auth_refused','transport_refused','rate_limited') OR unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused'))\n| let reason = metadata.event_code == 'rate_limited' ? 'Too many requests' : unmapped.mcp.outcome == 'auth_missing' ? 'No sign in' : unmapped.mcp.outcome == 'auth_invalid' ? 'Invalid sign in' : unmapped.mcp.outcome == 'auth_insufficient_scope' ? 'Not allowed' : unmapped.mcp.outcome == 'read_only_refused' ? 'Read only mode' : unmapped.mcp.outcome == 'write_refused' ? 'Write blocked' : unmapped.mcp.outcome == 'path_arg_refused' ? 'File path' : unmapped.mcp.outcome == 'tool_not_found' ? 'Unknown tool' : unmapped.mcp.outcome == 'origin_refused' ? 'Web origin' : unmapped.mcp.outcome == 'bad_protocol_version' ? 'Protocol version' : unmapped.mcp.outcome\n| let signin = unmapped.mcp.auth_mode == 'entra' ? 'Microsoft Entra ID' : unmapped.mcp.auth_mode == 'okta' ? 'Okta' : unmapped.mcp.auth_mode == 'bearer' ? 'Access key' : 'Not configured'\n| let code = 'HTTP ' + string(http_response.code)\n| group c=count() by signin, reason, code\n| let link = array(0, 1).expand()\n| let source = link == 0 ? signin : reason\n| let target = link == 0 ? reason : code\n| group c=sum(c) by source, target\n| sort -c\n| limit 60\n| columns source, target, c",
+        "colorMatching": "automatic",
+        "sankeyColorScheme": "default",
+        "showNodeValues": "true",
+        "layout": {
+         "x": 30,
+         "y": 35,
+         "w": 30,
+         "h": 22
+        }
+       },
+       {
+        "graphStyle": "",
+        "title": "Latest refusals",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' (metadata.event_code in ('auth_refused','transport_refused','rate_limited') OR unmapped.mcp.outcome in ('read_only_refused','write_refused','path_arg_refused'))\n| let reason = metadata.event_code == 'rate_limited' ? 'Too many requests' : unmapped.mcp.outcome == 'auth_missing' ? 'No sign in' : unmapped.mcp.outcome == 'auth_invalid' ? 'Invalid sign in' : unmapped.mcp.outcome == 'auth_insufficient_scope' ? 'Not allowed' : unmapped.mcp.outcome == 'read_only_refused' ? 'Read only mode' : unmapped.mcp.outcome == 'write_refused' ? 'Write blocked' : unmapped.mcp.outcome == 'path_arg_refused' ? 'File path' : unmapped.mcp.outcome == 'tool_not_found' ? 'Unknown tool' : unmapped.mcp.outcome == 'origin_refused' ? 'Web origin' : unmapped.mcp.outcome == 'bad_protocol_version' ? 'Protocol version' : unmapped.mcp.outcome\n| let tool = unmapped.mcp.tool == null ? 'None' : unmapped.mcp.tool\n| sort -timestamp\n| limit 200\n| let Time_UTC = simpledateformat(timestamp, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns \"Time (UTC)\"=Time_UTC, Reason=reason, HTTP=http_response.code, Caller=actor.user.uid, Tool=tool, Server=dst_endpoint.hostname",
+        "showBarsColumn": "false",
+        "layout": {
+         "x": 0,
+         "y": 57,
+         "w": 60,
+         "h": 22
+        }
+       }
+      ]
+     },
+     {
+      "tabName": "Health and trust",
+      "filters": [
+       {
+        "facet": "cloud.provider",
+        "name": "Cloud"
+       },
+       {
+        "facet": "unmapped.mcp.auth_mode",
+        "name": "Sign in"
+       },
+       {
+        "facet": "dst_endpoint.hostname",
+        "name": "Server"
+       }
+      ],
+      "graphs": [
+       {
+        "graphStyle": "markdown",
+        "title": "Can you trust the log?",
+        "markdown": "Each server numbers its records and links each one to the record before it, so a missing record shows up below. **0 is the result you want** for the first three numbers. A change is written to the log before it runs and again when it finishes, so an unfinished change stands out. To prove that no record was edited, run the chain verifier from the audit trail guide.",
+        "layout": {
+         "x": 0,
+         "y": 0,
+         "w": 60,
+         "h": 6
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Delivery gaps",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' | group n=count(metadata.event_code == 'sink_gap') | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#1CAA5D"
+        },
+        "layout": {
+         "x": 0,
+         "y": 6,
+         "w": 12,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Suppressed records",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' | group n=count(metadata.event_code == 'audit_suppressed') | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#1CAA5D"
+        },
+        "layout": {
+         "x": 12,
+         "y": 6,
+         "w": 12,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Changes with no result",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code in ('rpc','rpc_intent') metadata.correlation_uid=* | group i=count(metadata.event_code == 'rpc_intent'), r=count(metadata.event_code == 'rpc') by metadata.correlation_uid | group n=count(i > 0 AND r == 0) | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#1CAA5D"
+        },
+        "layout": {
+         "x": 24,
+         "y": 6,
+         "w": 12,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Checkpoints",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='checkpoint' | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 36,
+         "y": 6,
+         "w": 12,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "number",
+        "title": "Records in the log",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.uid=* | group n=count() | limit 1",
+        "options": {
+         "format": "commas",
+         "color": "#9559F7"
+        },
+        "layout": {
+         "x": 48,
+         "y": 6,
+         "w": 12,
+         "h": 7
+        }
+       },
+       {
+        "graphStyle": "line",
+        "title": "Tool response time (ms)",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| group Median=p50(duration), P95=p95(duration) by timestamp=timebucket('4h')\n| columns timestamp, Median, P95",
+        "lineSmoothing": "smoothCurves",
+        "plotNulls": "connected",
+        "layout": {
+         "x": 0,
+         "y": 13,
+         "w": 36,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "How long tool calls take",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| let band = duration < 100 ? '1. Under 0.1 s' : duration < 500 ? '2. 0.1 to 0.5 s' : duration < 1000 ? '3. 0.5 to 1 s' : duration < 3000 ? '4. 1 to 3 s' : '5. Over 3 s'\n| group count=count() by band\n| sort band\n| limit 5",
+        "xAxis": "grouped_data",
+        "yScale": "linear",
+        "layout": {
+         "x": 36,
+         "y": 13,
+         "w": 24,
+         "h": 20
+        }
+       },
+       {
+        "graphStyle": "bullet",
+        "title": "P95 response time against a 1 second goal (ms)",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' metadata.event_code='rpc' unmapped.mcp.tool=*\n| let family = unmapped.mcp.tool contains 'powerquery' ? 'Queries' : unmapped.mcp.tool contains 'purple_ai' ? 'Purple AI' : unmapped.mcp.tool contains 'dashboard' ? 'Dashboards' : unmapped.mcp.tool contains 'datatable' ? 'Lookup tables' : unmapped.mcp.tool contains 'sdl_' ? 'Config files' : unmapped.mcp.tool contains 'uam_' ? 'Alerts' : unmapped.mcp.tool contains 'case_' ? 'Cases' : unmapped.mcp.tool contains 'ha_' ? 'Automation' : unmapped.mcp.tool contains 'dac_' ? 'Detection as Code' : unmapped.mcp.tool contains 'detection_' ? 'Detection proof' : unmapped.mcp.tool contains 'asset_' ? 'Assets' : unmapped.mcp.tool contains 'ti_' ? 'Threat intel' : unmapped.mcp.tool contains 's1_api' ? 'Console API' : unmapped.mcp.tool contains 'hec_' ? 'Event ingest' : unmapped.mcp.tool contains 'skill_' ? 'Skill scripts' : unmapped.mcp.tool contains 'h:' ? 'Unknown tool' : 'Other'\n| group value=p95(duration) by family\n| let target = 1000\n| sort -value\n| limit 12\n| columns value, target, label=family",
+        "bulletColorScheme": "blue",
+        "coloringMode": "kpiReach",
+        "colorSchemeOrder": "standard",
+        "aboveKPIColor": "negative",
+        "belowKPIColor": "positive",
+        "layout": {
+         "x": 0,
+         "y": 33,
+         "w": 30,
+         "h": 26
+        }
+       },
+       {
+        "graphStyle": "stacked_bar",
+        "title": "Records by type",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume'\n| let type = metadata.event_code == 'rpc' ? 'Request' : metadata.event_code == 'rpc_intent' ? 'Intent' : metadata.event_code == 'start' ? 'Start' : metadata.event_code == 'stop' ? 'Stop' : metadata.event_code == 'checkpoint' ? 'Checkpoint' : metadata.event_code == 'auth_refused' ? 'Refused' : metadata.event_code == 'transport_refused' ? 'Rejected' : metadata.event_code\n| group count=count() by type\n| sort -count\n| limit 12",
+        "xAxis": "grouped_data",
+        "yScale": "linear",
+        "layout": {
+         "x": 30,
+         "y": 33,
+         "w": 30,
+         "h": 26
+        }
+       },
+       {
+        "graphStyle": "",
+        "title": "Record chain by server instance",
+        "query": "dataSource.name='SelfHosted SecOps MCP Audit Logs' tag != 'logVolume' unmapped.chain.instance=* metadata.sequence=*\n| group seq=max(metadata.sequence), t=max(timestamp), copies=count() by inst=unmapped.chain.instance, server=dst_endpoint.hostname, ver=metadata.product.version, uid=metadata.uid\n| group first=min(seq), last=max(seq), Records=count(), copies=sum(copies), t=max(t) by inst, server, ver\n| let Missing = last - first + 1 - Records, Delivered_twice = copies - Records\n| sort -t\n| let Last_record_UTC = simpledateformat(t, 'yyyy-MM-dd HH:mm:ss', 'UTC')\n| columns Server=server, Version=ver, Instance=inst, \"First number\"=first, \"Last number\"=last, Records, Missing, \"Delivered twice\"=Delivered_twice, \"Last record (UTC)\"=Last_record_UTC\n| limit 60",
+        "showBarsColumn": "false",
+        "layout": {
+         "x": 0,
+         "y": 59,
+         "w": 60,
+         "h": 24
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "panels": [
+    {
+     "key": "Overview::0::Every request your AI agents make",
+     "tab": "Overview",
+     "runnable": false
+    },
+    {
+     "key": "Overview::1::Requests",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::2::Tool calls",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::3::Callers",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::4::Servers",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::5::Changes made",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::6::Refused",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::7::Requests over time",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::8::Tool calls that succeeded (%)",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::9::From cloud to sign in to tool to result",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::10::Requests by cloud",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::11::Requests by sign in method",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::12::Tool calls by action",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::13::From request to change",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Overview::14::Busiest tool families",
+     "tab": "Overview",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::15::Where do your servers run?",
+     "tab": "Where it runs",
+     "runnable": false
+    },
+    {
+     "key": "Where it runs::16::Servers",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::17::Clouds",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::18::Versions in use",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::19::Server starts",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::20::Requests over time by cloud",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::21::Requests by server",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::22::Cloud to version to tool access",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::23::Server starts and stops",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::24::Servers",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Where it runs::25::Settings each server started with",
+     "tab": "Where it runs",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::26::Who used it?",
+     "tab": "Who used it",
+     "runnable": false
+    },
+    {
+     "key": "Who used it::27::People signed in",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::28::Access keys used",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::29::Client apps",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::30::Requests not signed in",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::31::Caller to tool family to result",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::32::When each caller was active",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::33::Caller reach: calls, tools used and changes",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "Who used it::34::Caller details",
+     "tab": "Who used it",
+     "runnable": true
+    },
+    {
+     "key": "What it did::35::What did it do?",
+     "tab": "What it did",
+     "runnable": false
+    },
+    {
+     "key": "What it did::36::Reads",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::37::Created",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::38::Updated",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::39::Deleted",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::40::Tools by number of calls",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::41::Tool family by action",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::42::Changes over time",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::43::Busy and slow tools",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What it did::44::Call details",
+     "tab": "What it did",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::45::What was stopped?",
+     "tab": "What was refused",
+     "runnable": false
+    },
+    {
+     "key": "What was refused::46::Refused sign ins",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::47::Blocked tool calls",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::48::Rejected requests",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::49::Rate limited",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::50::Refusals over time by reason",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::51::Why requests were refused",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::52::Refusal reason by cloud",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::53::Sign in to reason to HTTP code",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "What was refused::54::Latest refusals",
+     "tab": "What was refused",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::55::Can you trust the log?",
+     "tab": "Health and trust",
+     "runnable": false
+    },
+    {
+     "key": "Health and trust::56::Delivery gaps",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::57::Suppressed records",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::58::Changes with no result",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::59::Checkpoints",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::60::Records in the log",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::61::Tool response time (ms)",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::62::How long tool calls take",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::63::P95 response time against a 1 second goal (ms)",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::64::Records by type",
+     "tab": "Health and trust",
+     "runnable": true
+    },
+    {
+     "key": "Health and trust::65::Record chain by server instance",
+     "tab": "Health and trust",
+     "runnable": true
+    }
+   ],
+   "runs": [
+    {
+     "opts": {
+      "site_id": null,
+      "allow": false,
+      "ignore": []
+     },
+     "issues": []
+    },
+    {
+     "opts": {
+      "site_id": "9876543210987654321",
+      "allow": false,
+      "ignore": []
+     },
+     "issues": [
+      [
+       "S01",
+       "Overview :: panel#1 'Requests'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#2 'Tool calls'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#3 'Callers'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#4 'Servers'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#5 'Changes made'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#6 'Refused'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#7 'Requests over time'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#8 'Tool calls that succeeded (%)'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#9 'From cloud to sign in to tool to result'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#10 'Requests by cloud'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#11 'Requests by sign in method'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#12 'Tool calls by action'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#13 'From request to change'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Overview :: panel#14 'Busiest tool families'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#1 'Servers'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#2 'Clouds'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#3 'Versions in use'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#4 'Server starts'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#5 'Requests over time by cloud'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#6 'Requests by server'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#7 'Cloud to version to tool access'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#8 'Server starts and stops'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#9 'Servers'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Where it runs :: panel#10 'Settings each server started with'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#1 'People signed in'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#2 'Access keys used'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#3 'Client apps'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#4 'Requests not signed in'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#5 'Caller to tool family to result'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#6 'When each caller was active'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#7 'Caller reach: calls, tools used and changes'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Who used it :: panel#8 'Caller details'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#1 'Reads'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#2 'Created'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#3 'Updated'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#4 'Deleted'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#5 'Tools by number of calls'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#6 'Tool family by action'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#7 'Changes over time'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#8 'Busy and slow tools'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What it did :: panel#9 'Call details'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#1 'Refused sign ins'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#2 'Blocked tool calls'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#3 'Rejected requests'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#4 'Rate limited'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#5 'Refusals over time by reason'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#6 'Why requests were refused'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#7 'Refusal reason by cloud'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#8 'Sign in to reason to HTTP code'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "What was refused :: panel#9 'Latest refusals'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#1 'Delivery gaps'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#2 'Suppressed records'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#3 'Changes with no result'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#4 'Checkpoints'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#5 'Records in the log'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#6 'Tool response time (ms)'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#7 'How long tool calls take'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#8 'P95 response time against a 1 second goal (ms)'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#9 'Records by type'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ],
+      [
+       "S01",
+       "Health and trust :: panel#10 'Record chain by server instance'",
+       "Dashboard targets site 9876543210987654321 but this panel has no `site.id` predicate. Add `site.id='9876543210987654321'` to the query, or pass --allow-account-scope-queries if account-wide panels are intended."
+      ]
+     ]
+    },
+    {
+     "opts": {
+      "site_id": "9876543210987654321",
+      "allow": true,
+      "ignore": []
+     },
+     "issues": []
+    },
+    {
+     "opts": {
+      "site_id": null,
+      "allow": false,
+      "ignore": [
+       "N02",
+       "L01",
+       "P02"
+      ]
+     },
+     "issues": []
+    }
+   ]
+  },
+  {
    "id": "sdl-dashboard/examples/panel-showcase.json",
    "source": "sdl-dashboard/examples/panel-showcase.json",
    "dashboard": {

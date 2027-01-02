@@ -7,10 +7,10 @@ description: >-
   per-entity DFIR queries, runs threat-led hunts from vulnerability data (CISA KEV,
   exploited in the wild, EPSS, exploit maturity) on the exposed assets, and hunts agentic attack
   frameworks (e.g. ARTEX). Keeps state for continuous hunting and
-  writes a customer-owned hunt report with coverage, findings, CVE exposure and every
-  query cited. Triggers: hunt my environment, proactive threat hunt, hunt all TTPs, what is the
+  writes a hunt report with coverage, findings and every query cited. Use it for every "hunt" request: hunt for X, any sign of
+  a named worm, malware or tool, a hunt id, hunt my environment, hunt all TTPs, what is the
   adversary doing that no alert caught, ATT&CK coverage of my logs, hunt the latest critical CVEs,
-  exposed to or exploited by a KEV, CVE or campaign, AI agent or agentic attack
+  exposed to a KEV, CVE or campaign, agentic attack
   frameworks, red or purple team exercise, sweep published indicators or hunt packages
   (detections.ai), scheduled hunt, hunter home, continuous hunting, hunt report. Not for
   one alert (soc-investigator) or IOC store pushes (detection-lab).
@@ -29,6 +29,14 @@ Python 3.10+ for the local scripts (standard library only, no network). Threat i
 `ti_vt_*` tools when `VIRUSTOTAL_API_KEY` is stored, or another provider the user has connected.
 On the SentinelOne hosted MCP server, CVE ranking and the affected-asset reads in Loop B run with
 `--target hosted` (`vuln_search`); the hunts need a PowerQuery tool, which that server does not provide.
+
+## First: is the server connected?
+
+Look in your tool list for the `s1-secops-mcp` tools, such as `powerquery_run` and `s1_api_get`. They can carry a prefix. If your client loads tools on demand, search for them first.
+
+**If they are not there, stop.** Tell the user that the `s1-secops-mcp` server is not connected, and that they need to connect it. Do not write a script, do not call the console over HTTP, and do not look for credentials, a keychain entry or another copy of the server, even if that would work. The server is what enforces read-only mode, access control and the audit trail. You can still answer questions about the hunt library, because its files and `hunt_compile.py validate` need no connection.
+
+One exception: with the SentinelOne hosted MCP server connected, the CVE ranking and affected-asset steps marked `--target hosted` in Loop B still run. Say that no hunt can run without `s1-secops-mcp`.
 
 ## First step: token scope
 
@@ -81,7 +89,9 @@ The CLAUDE.md evidence rules apply to every sentence. In particular:
 | standard | The default, and every continuous run | Tier 0 baseline, Tier 1 targeted, Tier 2 DFIR for entities that earn it, report |
 | deep | After an incident, or a quarterly review | `--tier full` over a longer window (sliced), Tier 2 for every qualifying entity, long lookback |
 | threat-led | New KEV entries, a vendor advisory, "are we exposed to X" | Loop A steps 1 and 2 (run case, registry), Loop B: rank the tenant's exploitable CVEs, hunt the exposed assets with the mapped playbooks and sweep published indicators, then Loop D |
-| agentic | AI agent attack frameworks, ARTEX, a red or purple team exercise | Loop A steps 1 and 2, Tier 0 with `--hunts 'ag_*'` (framework and agent behaviour hunts), the indicator sweep from `assets/iocs/agentic-attack-frameworks.txt`, Tier 2 for any hit, then Loop D. A pentest marker labels a hit and never makes it benign: `references/agentic-frameworks.md` |
+| agentic | AI agent attack frameworks, ARTEX, a red or purple team exercise | Loop A steps 1 and 2, Tier 0 with `--hunts 'ag_*'` (framework, agent behaviour and AI activity hunts), the indicator sweep from `assets/iocs/agentic-attack-frameworks.txt`, Tier 2 for any hit, then Loop D. A pentest marker labels a hit and never makes it benign: `references/agentic-frameworks.md` |
+| Kubernetes | A Kubernetes cluster, EKS included: stolen service account tokens, privileged pods, secrets | `--hunts 'ag_bhv_k8s_*'`. Needs the API server audit log in the Data Lake, which no agent collects: `references/agentic-frameworks.md` |
+| AI agent activity | AI tools on your own endpoints: prompts, tool calls, MCP servers, skills | `--hunts 'ag_ai_*,ag_bhv_*'`. Check that AI telemetry is on before you report no AI activity: `references/agentic-frameworks.md` |
 
 A standard run normally includes a threat-led pass (Loop B) when vulnerability data is licensed.
 
@@ -98,6 +108,30 @@ run the plans and ingest them, so every query reaches Annex Q. The run is finish
 `hunt_report.py check --case-dir <run>` prints OK and `hunt_state.py update` has folded it in. The
 check names every step still owed (a plan compiled but not run, targets not hunted, ranked CVEs not
 hunted, the report): run it before you end your turn, and do what it names instead of asking.
+
+**Spot check: one named threat, or a few hunts.** When the user asks "any sign of X?" or names a few
+hunts, answer that question without a full run, and say it was a spot check, not a hunt with a report.
+
+1. **Get the queries from the library.** `S/scripts/hunt_compile.py spot hulud --hours 168 --scope <accountId>`
+   takes hunt ids, prefixes (`'ag_bhv_k8s_*'`) or a word, and prints one ready query per hunt leg. It needs
+   no case, cache or registry. Do not write the query by hand from the JSON files: a role has many
+   field names, each source fills a different one, and a query that misses one reports a false zero.
+2. **Run each `hits` object with `powerquery_run`, unchanged**, in parallel, and read the rows as `readRows`
+   says. When every row is a hit, the hunt's count is the sum of `n` over all its legs. Otherwise apply the
+   rule it gives first: `notDecided` names what a spot check cannot judge, such as whether something is new.
+   When a leg has `countOnlyFrom`, run it too and count hits only from the sources it lists. A hit from a source
+   outside the hunt's `sourceFamilies` is a lead to check. 1,000 rows means the list was cut short: run it again
+   with fewer hours.
+3. **Prove a zero.** Run the `coverage` query. A source it lists holds the fields the hunt reads, so its zero
+   means no match. A source it does not list held nothing this hunt could read in that window (cannot see).
+4. **Report the library's hunt ids.** When `spot` finds no hunt for the threat, say so. Never give a query
+   of your own an id that looks like a library hunt.
+
+**With a shell, run the script from this skill's folder.** `skill_script_run` is for apps without one: it runs
+the copy in the server image, which can be older than this skill and may not know `spot` or the newest hunts.
+If that older copy is all you have, search `assets/hunts/*.json` for the name, OR every path that
+`assets/roles.json` lists for each role, exclusions included, and say that the counts come from your own
+queries, not from the library's.
 
 ## Run layout
 
@@ -256,7 +290,8 @@ s1-secops-mcp is read-only by default (`S1_READ_ONLY` unset or `true`). This ski
 read-only end to end: PowerQuery, schema discovery, the vulnerability GraphQL (`query` operations
 only), `uam_list_alerts` and local files all run in read-only mode. Only the optional follow-ups need
 write: deploying a promoted detection, an alert note or verdict, or a case. Before offering one,
-check `mode.readOnly` in the `sentinelone://credentials-status` resource.
+check the mode in the server's initialize instructions, or in `mode.readOnly` of the
+`sentinelone://credentials-status` resource (a local server only; a remote server does not offer it).
 
 - If a call returns "s1-secops-mcp is in read-only mode (S1_READ_ONLY).", stop. Do not retry, and
   do not route around it with another tool (a different endpoint, a hand-built mutation, another MCP server).
@@ -276,7 +311,7 @@ check `mode.readOnly` in the `sentinelone://credentials-status` resource.
 | `references/tiers-and-budgets.md` | Choosing a mode, query budgets, what each tier costs |
 | `references/dfir-packs.md` | Tier 2: entry rules, stages, the pivot map |
 | `references/threat-led-hunting.md` | Loop B: the GraphQL, prioritisation, playbooks, optional government sources |
-| `references/agentic-frameworks.md` | Hunting AI agent attack frameworks (ARTEX and others): the `ag_` hunts, the indicator sweep, reading a hit during a red team exercise |
+| `references/agentic-frameworks.md` | Hunting AI agent attack frameworks (ARTEX and others): the `ag_` hunts, the indicator sweep, reading a hit during a red team exercise; AI agent activity recorded by the SentinelOne agent |
 | `references/threat-intel.md` | VirusTotal, Shodan, detections.ai hunt packages and indicator sweeps, deciding a match, other intel sources |
 | `references/continuous-operation.md` | Scheduling, state, backoff, suppressions, tenant tuning, private packs, promotion to detections |
 | `references/reporting.md` | Writing the hunt report and the SOC leader report for a confirmed incident |

@@ -15,6 +15,8 @@ Copyright (c) 2026 ThreatDefence Pty Ltd and contributors; license text in
   probe strings, domains), and in cloud and identity logs.
 - **Behaviour hunts** (`ag_bhv_*`): what an attacking agent does, so a renamed, modified or unknown
   framework is still found.
+- **AI agent activity hunts** (`ag_ai_*`): prompts, tool calls, MCP servers and skills of the AI tools on
+  your own endpoints, as recorded by the SentinelOne agent.
 - **Published indicators** (`assets/iocs/agentic-attack-frameworks.txt`): the frameworks' addresses,
   domains, URLs and hashes, for the IOC sweep.
 - **The standard pipeline**: every `ag_` hunt compiles per source, runs in Tier 0 and escalates like
@@ -34,7 +36,7 @@ as `cloud`, so these hunts reach them (`field-roles.md`).
 
 ## Behaviour hunts
 
-The 65 behaviour hunts by theme:
+The 75 behaviour hunts by theme:
 
 | Theme | Catches |
 |---|---|
@@ -44,8 +46,135 @@ The 65 behaviour hunts by theme:
 | Web probing and exploitation | Exploit and SSRF probes, path and config sweeps, bursts of tool user agents from one address, scripts written into web folders, web and database services starting tools |
 | Credential and secret harvesting | Password sprays at machine speed, Kerberos enumeration, cloud secret and Key Vault reads, Terraform state reads, secret file searches |
 | Cloud reconnaissance and access | Permission mapping, DryRun and access-denied sweeps, scripted Graph bursts, new application credentials or roles, instance access changes, remote run commands, deleted diagnostic settings |
+| Kubernetes | Admin roles bound at run time, commands run in pods, privileged or host-level pods, secrets read across namespaces or for the whole cluster, tokens minted by a service account, permission listing and forbidden-call sweeps |
+| Developer supply chain | The AI Hulud worm: its loader started from a repository's `.github` folder, its runtime cache and its endpoint; coding-assistant settings and rules written by another process |
 | Host persistence and movement | SSH key and boot script persistence, memory-only or kernel-worker lookalike processes, network logon fan-out, remote process listing bursts |
 | Command and control | Request-collection and callback services, transfer tools calling tunnels, AdaptixC2, VShell and FRP or NPS tunnels |
+
+### Kubernetes
+
+The eight `ag_bhv_k8s_*` hunts read the Kubernetes API server audit log, in which every request names its
+caller. Run them with `--hunts 'ag_bhv_k8s_*'`.
+
+| Hunt | Finds | Severity |
+|---|---|---|
+| `ag_bhv_k8s_admin_binding` | A binding to cluster-admin, admin or edit created at run time | medium |
+| `ag_bhv_k8s_privileged_pod` | A pod created with the host PID or network namespace, a privileged container or init container, or a path from the node | medium |
+| `ag_bhv_k8s_pod_exec` | A service account running commands in a pod | medium |
+| `ag_bhv_k8s_secrets_across_namespaces` | One service account reading secrets in two or more namespaces in five minutes | medium |
+| `ag_bhv_k8s_cluster_secrets_list` | One request that lists the secrets of every namespace | medium |
+| `ag_bhv_k8s_forbidden_sweep` | One identity refused on three or more resource types in five minutes | medium |
+| `ag_bhv_k8s_token_minted` | A service account minting a token | low |
+| `ag_bhv_k8s_permission_enum` | A service account listing its own permissions | low |
+
+- **The source.** The endpoint and container agents do not collect this log. On Amazon EKS, turn on the
+  `audit` control plane log and ingest it; the data source is then `EKS Logs`. Without the source the hunts
+  are skipped: report that as a coverage gap.
+- **The fields.** The hunts read the audit log's own names under `unmapped.*`
+  (`unmapped.objectRef.resource`, `unmapped.user.username`) or the names the EKS integration writes
+  (`resources.type`, `actor.user.name`). The `k8s_*` roles in `assets/roles.json` list both.
+- **The audit level.** The role in a binding and the specification of a pod are in the request body, which
+  the log holds only at the `Request` or `RequestResponse` level. With `Metadata` alone,
+  `ag_bhv_k8s_admin_binding` and `ag_bhv_k8s_privileged_pod` have nothing to read.
+- **The usual noise.** GitOps and installer accounts bind roles; certificate, ingress and secrets-sync
+  controllers read secrets in many namespaces or list them all at start. Learn which service accounts do
+  this, and look at the ones that do not.
+
+## AI agent activity recorded by the SentinelOne agent
+
+The SentinelOne agent can record what AI tools on an endpoint do: sessions, prompts, tool calls, MCP
+servers and loaded skills. Six of the `ag_ai_*` hunts read those events, and the two indicator hunts
+read the agent's `Behavioral Indicators` events. Together they show what the AI agent was asked and what
+it tried, where the `ag_bhv_*` hunts show what its processes did. Run both:
+`--hunts 'ag_ai_*,ag_bhv_*'`.
+
+| Hunt | Finds | Severity |
+|---|---|---|
+| `ag_ai_policy_violation` | A prompt, response, tool call or skill evaluated as Violation, or blocked | medium |
+| `ag_ai_approval_bypass` | An agent session that skips the approval of each action | medium |
+| `ag_ai_tool_denied` | Three or more denied tool calls by one agent on one host | low |
+| `ag_ai_tool_credential_access` | Tool call arguments that name SSH keys, cloud, Git, registry or Kubernetes credentials, browser logins, NTDS.dit or LSASS | high |
+| `ag_ai_skill_tampering_indicator` | The `AiAgentSkillTampering` indicator: a process that is not an AI agent changed a skill | high |
+| `ag_ai_infostealer_indicator` | The `AiAgentInfostealer` indicator: an AI agent accessed stored credentials | high |
+| `ag_ai_mcp_server_first_seen` | An MCP server not seen in the 14-day baseline (baseline hunt) | low |
+| `ag_ai_skill_first_seen` | A skill not seen in the 14-day baseline (baseline hunt) | low |
+
+`AiAgentSkillTampering` and `AiAgentInfostealer` do not raise alerts by default. Nobody sees them
+unless a hunt or a custom detection looks for them, so always run these two hunts.
+
+### The events
+
+All the AI events carry `event.category = 'ai'` under `dataSource.name = 'SentinelOne'`, and
+`src.process.*` is the AI agent's process.
+
+| `event.type` | Main fields |
+|---|---|
+| `AI Session Start`, `AI Session End` | `event.ai.session.startReason`, `endReason`, `workingDirectory`, `permissionMode` |
+| `AI Prompt Submit` | `event.ai.prompt.content`, `origin`, `truncated` |
+| `AI Prompt Completed` | `event.ai.response.content`, `status`, `truncated` |
+| `AI Tool Call Start` | `event.ai.toolCall.name`, `type` (`builtin`, `mcp_tool`), `arguments` |
+| `AI Tool Call End` | `event.ai.toolCall.name`, `status` (`Success`, `Denied`), `result` |
+| `AI Skill Load` | `event.ai.skill.name`, `path`, `hash`, `scriptPaths` |
+
+- Every event carries `event.ai.agent.name`, `event.ai.agent.version` and `event.ai.session.id`. Read
+  one session in time order to see which prompt led to which tool call.
+- The arguments are only on `AI Tool Call Start` and the status only on `AI Tool Call End`. Join them on
+  `event.ai.toolCall.id`.
+- MCP tool calls also carry `event.ai.mcpServer.name`.
+- Prompts, responses, tool calls and skills carry `event.ai.evaluation.verdict` (`Clean`, `Violation`)
+  and `event.ai.evaluation.action` (`None`, `Blocked`). The reasons are an array: query
+  `event.ai.findings[*].name` and `event.ai.findings[*].category`. `event.ai.findings.name` returns
+  nothing and gives no error.
+- Prompt and response text can hold personal data and secrets. Keep it out of the report and cite the
+  session id.
+
+### No AI activity, or no AI telemetry
+
+An empty result for `event.category = 'ai'` has two meanings, so check before you write "no AI use".
+This query counts AI sessions and starts of common AI tools per endpoint:
+
+```text
+dataSource.name='SentinelOne' event.type in ('Process Creation', 'AI Session Start')
+| let ai = event.type == 'AI Session Start' ? 1 : 0,
+      tool = (event.type == 'Process Creation' and tgt.process.name matches '(?i)^(claude|codex|gemini|cursor|windsurf|ollama|opencode)(\\.exe)?$') ? 1 : 0
+| group ai_sessions = sum(ai), ai_tool_starts = sum(tool) by endpoint.name
+| filter ai_sessions > 0 or ai_tool_starts > 0
+| sort -ai_tool_starts
+| limit 100
+```
+
+| Result | Meaning | Report as |
+|---|---|---|
+| `ai_sessions` above 0 | The endpoint sends AI telemetry | Covered |
+| `ai_tool_starts` above 0, `ai_sessions` 0 | An AI tool runs and its activity is not recorded | A coverage gap, with the endpoints |
+| No rows | None of these tools started in the window. A tool with another process name, a tool that runs inside `node` or `python`, or AI used in a browser does not show here | No AI tool from the list seen, which is not proof of no AI use |
+
+To close the gap, check these with the console owner:
+
+- **Licences:** Endpoint Complete, Prompt for Employees, Prompt for AI code assistants and the Prompt
+  Agentic AI add-on.
+- **Endpoint:** Windows 11 or later with Windows agent 26.3 or later, and the AI security module and
+  browser extension installed. Check the product documentation for other platforms.
+- **Policy:** the AI Security engine on. Some event types can also need a policy override that turns on
+  `promptSubmit`, `promptCompleted`, `sessionStart`, `sessionEnd`, `skillLoad`, `toolCallStart` and
+  `toolCallEnd` under `deepVisibility.ai`. An agent applies only one policy override, so add these keys
+  to the override it already has.
+
+When telemetry is turned on after the schema cache was built, the `ag_ai_*` hunts are skipped with a
+reason such as "role ai_permission_mode is not present", because the registry measures only fields the
+cache shows. Limit two `LOG` searches to `dataSource.name='SentinelOne'` and the last 24 hours: one
+for `event.category='ai'`, one for `event.type='Behavioral Indicators'`. Add the `event.ai.*` fields
+from the first and the `indicator.*` fields from the second to the cached `SentinelOne` schema, then
+build the registry again from `registry-plan`. The two indicator hunts need `indicator.name`, which a
+normal schema sample can miss. The registry reads the last 24 hours unless you set `--hours`, so the
+window must hold AI activity.
+
+### Do not exclude AI tools
+
+Do not add an exclusion for an AI tool, or for its hash, to quiet these hunts or the
+alerts of a developer's machine. The agent then raises no alert and mitigates nothing for whatever that
+tool starts, which is the access an attacker who steers the tool wants. Read the noise note of the hunt
+and tune the one hunt or detection instead.
 
 ## ARTEX
 
@@ -59,6 +188,9 @@ The ARTEX hunts follow the framework from reconnaissance to command and control:
 - **The console itself**: the ARTEX server, runner or sandbox on a monitored host.
 - **Cloud and identity**: ARTEX user agents and probe accounts in cloud audit, sign-in and SaaS logs.
 - **Command and control**: reported ARTEX infrastructure.
+- **The SerDia supply chain attack**: what the compromised updater writes and starts
+  (`ag_artex_serdia_supply_chain`), the zz-numbered files ARTEX names after its tasks
+  (`ag_artex_intent_numbered_files`), and the upload requests (`ag_artex_serdia_upload`).
 
 The resolver and toolchain hunts count behaviour rather than names, so they still fire on a renamed
 build. Run ARTEX with the behaviour hunts: `--hunts 'ag_artex_*,ag_bhv_*'`.
@@ -84,6 +216,7 @@ behaviour hunts still cover them. `ag_hexstrike_*` also selects the Hexstrike-re
 | AutoPT | `ag_autopt_*` |
 | AutoRedTeam | `ag_autoredteam_*` |
 | Blitz Strike | `ag_blitzstrike_*` |
+| BountyForge | `ag_bountyforge_*` |
 | BreachWeave | `ag_breachweave_*` |
 | BugTraceAI | `ag_bugtraceai_*` |
 | CAI | `ag_cai_*` |
@@ -198,13 +331,25 @@ Some upstream logic has no equivalent in a single hunt: joins and sequences acro
 sources (a page reader next to attack traffic from the same address, a server calling back to the
 address that probed it), per-event time windows, second aggregations (median request gap, gap
 between failures), regular expressions, HTTP method, response code and header fields, TLS and JA3
-fingerprints, and YARA file content. The hunts carry the markers those rules start from. Three
+fingerprints, and YARA file content. The hunts carry the markers those rules start from. These
 upstream details are not carried:
 
 - **The caller's identity type.** The upstream Bedrock rules keep only IAM user keys and instance role
   sessions; no field role carries the identity type, so the `ag_bhv_bedrock_*` hunts match every
   caller and name the key type in their noise note. The list-then-invoke hunt keeps the order but not
   the 15-minute bound.
+- **Exact patterns.** A contains match stands in for a pattern, so a hit can be wider than the upstream
+  rule: `ag_openhack_web_probe` matches any path part that starts with `ph4-`, not only 8 or 10
+  hexadecimal characters after a GET; `ag_artex_intent_numbered_files` needs one digit after `zz`, not
+  four to six; `ag_artex_serdia_upload` does not check the order of the query parts; and
+  `ag_bhv_ai_hulud_loader` matches `setup.js` in a `.github` folder anywhere in a command line.
+- **The end of a path.** `ag_bountyforge_web` matches the literal `/api/v1/users/id` only where the source
+  has the path in a field of its own, because a longer path such as `/users/identity` would match a
+  contains.
+- **Secrets across namespaces and the cluster-wide list in one hunt.** They are two hunts, because a list
+  of the whole cluster has no namespace to count.
+- **Five minutes from the first call.** The two Kubernetes counting hunts use fixed five-minute buckets, so
+  calls on both sides of a bucket edge count apart.
 - **A web client that reads the answers like an AI agent.** It needs page assets missing from a
   burst, Referer headers on followed links and the pauses between requests.
 - **The web tripwire that names the model and harness.** It needs a decoy area planted on your site,

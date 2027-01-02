@@ -34,7 +34,7 @@
           "name": "Extract IOCs", "action_type": "variable",
           "variables": [
             { "name": "dst_ip", "value": "{{Function.DEFAULT(singularity-response-trigger.data.dst_ip, \"no-ip\")}}", "should_use_as_output": false, "is_secret": false },
-            {"name": "dst_ip_priv", "value": "{{Function.REGEX_EXTRACT(local_var.dst_ip, \"^(10\\.|127\\.|169\\.254\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.|0\\.|no-ip)\")}}", "should_use_as_output": false, "is_secret": false},
+            {"name": "dst_ip_priv", "value": "{{Function.DEFAULT(Function.REGEX_EXTRACT(local_var.dst_ip, \"^(10\\.|127\\.|169\\.254\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.|0\\.|no-ip)\"), \"external\")}}", "should_use_as_output": false, "is_secret": false},
             { "name": "src_ip", "value": "{{Function.DEFAULT(singularity-response-trigger.data.src_ip, \"no-ip\")}}", "should_use_as_output": false, "is_secret": false },
             { "name": "agent_uuid", "value": "{{Function.DEFAULT(singularity-response-trigger.data.device_agentuuid, \"no-agent\")}}", "should_use_as_output": false, "is_secret": false }
           ],
@@ -51,8 +51,8 @@
         "client_data": { "position": { "x": 0, "y": 300 }, "dimensions": { "width": 256, "height": 100 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
-          "name": "Has External dst_ip", "action_type": "condition", "condition_type": "multi", "condition": null,
-          "conditions": [ { "input_value": "{{local_var.dst_ip}}", "compared_value": "no-ip", "comparison_operator": "not_equals" }, {"input_value": "{{local_var.dst_ip_priv}}", "compared_value": "", "comparison_operator": "equals"} ],
+          "name": "Has External Destination", "action_type": "condition", "condition_type": "multi", "condition": null,
+          "conditions": [ { "input_value": "{{local_var.dst_ip}}", "compared_value": "no-ip", "comparison_operator": "not_equals" }, {"input_value": "{{local_var.dst_ip_priv}}", "compared_value": "external", "comparison_operator": "equals"} ],
           "conditions_relationship": "and"
         }
       },
@@ -63,10 +63,10 @@
         "type": "http_request", "tag": "integration",
         "connection_id": null, "connection_name": "", "use_connection_name": false, "integration_id": null,
         "state": "active", "description": "VirusTotal reputation for the external destination IP.",
-        "client_data": { "position": { "x": -150, "y": 450 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
+        "client_data": { "position": { "x": 150, "y": 450 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
-          "name": "VirusTotal Enrich dst_ip", "action_type": "http_request", "public_action_id": "25394f56-6862-4ba7-9843-5d6c5fa3ac04",
+          "name": "VirusTotal Enrich Destination", "action_type": "http_request", "public_action_id": "25394f56-6862-4ba7-9843-5d6c5fa3ac04",
           "method": "get", "url": "{{Connection.protocol}}{{Connection.url}}/api/v3/ip_addresses/{{local_var.dst_ip}}",
           "url_path": "/api/v3/ip_addresses/{{local_var.dst_ip}}", "url_prefix": null, "payload": null,
           "parameters": [], "retry_on_status_code": null, "retry_on_status_codes": [500],
@@ -82,13 +82,13 @@
         "type": "condition", "tag": "core_action",
         "connection_id": null, "connection_name": null, "use_connection_name": false, "integration_id": null,
         "state": "active", "description": "VT succeeded AND at least one engine flagged the IP malicious.",
-        "client_data": { "position": { "x": -150, "y": 600 }, "dimensions": { "width": 256, "height": 100 }, "collapsed": false },
+        "client_data": { "position": { "x": 150, "y": 600 }, "dimensions": { "width": 256, "height": 100 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
           "name": "VT Malicious", "action_type": "condition", "condition_type": "multi", "condition": null,
           "conditions": [
-            { "input_value": "{{virustotal-enrich-dst-ip.status_code}}", "compared_value": "200", "comparison_operator": "equals" },
-            { "input_value": "{{virustotal-enrich-dst-ip.body.data.attributes.last_analysis_stats.malicious}}", "compared_value": "0", "comparison_operator": "greater_than" }
+            { "input_value": "{{virustotal-enrich-destination.status_code}}", "compared_value": "200", "comparison_operator": "equals" },
+            { "input_value": "{{virustotal-enrich-destination.body.data.attributes.last_analysis_stats.malicious}}", "compared_value": "0", "comparison_operator": "greater_than" }
           ],
           "conditions_relationship": "and"
         }
@@ -100,10 +100,10 @@
         "type": "http_request", "tag": "integration",
         "connection_id": null, "connection_name": "", "use_connection_name": false, "integration_id": null,
         "state": "active", "description": "Block the malicious destination IP as a Threat Intelligence IOC.",
-        "client_data": { "position": { "x": -300, "y": 750 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
+        "client_data": { "position": { "x": 300, "y": 750 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
-          "name": "Block dst_ip IOC", "action_type": "http_request", "public_action_id": null,
+          "name": "Block Destination IOC", "action_type": "http_request", "public_action_id": null,
           "method": "post", "url": "{{Connection.protocol}}{{Connection.url}}/web/api/v2.1/threat-intelligence/iocs",
           "url_path": null, "url_prefix": null,
           "payload": "{\n  \"data\": [{\n    \"externalId\": \"{{SOURCE_LABEL}}ThreatResponse\",\n    \"source\": \"{{SOURCE_LABEL}} Threat Response workflow\",\n    \"type\": \"IPV4\",\n    \"value\": \"{{local_var.dst_ip}}\",\n    \"originalRiskScore\": \"90\",\n    \"method\": \"EQUALS\",\n    \"name\": \"{{SOURCE_LABEL}} VT-confirmed malicious destination\",\n    \"description\": \"Auto-blocked: VirusTotal flagged this destination malicious for alert {{singularity-response-trigger.data.id}}.\",\n    \"category\": \"threats\",\n    \"validUntil\": \"{{Function.DELTA_NOW({{IOC_TTL_HOURS_NEG}})}}\",\n    \"creationTime\": \"{{Function.DATETIME_NOW()}}\"\n  }],\n  \"filter\": { \"accountIds\": [\"{{ACCOUNT_ID}}\"] }\n}",
@@ -120,7 +120,7 @@
         "type": "http_request", "tag": "integration",
         "connection_id": null, "connection_name": "", "use_connection_name": false, "integration_id": null,
         "state": "active", "description": "Network-quarantine the source endpoint by agent UUID.",
-        "client_data": { "position": { "x": -300, "y": 900 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
+        "client_data": { "position": { "x": 300, "y": 900 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
           "name": "Isolate Source Endpoint", "action_type": "http_request", "public_action_id": null,
@@ -140,7 +140,7 @@
         "type": "http_request", "tag": "integration",
         "connection_id": null, "connection_name": "", "use_connection_name": false, "integration_id": null,
         "state": "active", "description": "Document containment on the alert (UAM GraphQL add note).",
-        "client_data": { "position": { "x": -300, "y": 1050 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
+        "client_data": { "position": { "x": 300, "y": 1050 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
           "name": "Add Note - Contained", "action_type": "http_request", "public_action_id": null,
@@ -180,7 +180,7 @@
         "type": "http_request", "tag": "integration",
         "connection_id": null, "connection_name": "", "use_connection_name": false, "integration_id": null,
         "state": "active", "description": "Internal-only alert (no external IOC): route to analyst triage.",
-        "client_data": { "position": { "x": 250, "y": 450 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
+        "client_data": { "position": { "x": -250, "y": 450 }, "dimensions": { "width": 256, "height": 76 }, "collapsed": false },
         "snippet_workflow_id": null, "snippet_version_id": null,
         "data": {
           "name": "Add Note - Internal Triage", "action_type": "http_request", "public_action_id": null,

@@ -7,6 +7,7 @@ delete process.env.S1_CONSOLE_API_TOKEN;
 delete process.env.S1_HEC_TOKEN;
 delete process.env.S1_HEC_INGEST_URL;
 
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -15,6 +16,7 @@ import { once } from 'node:events';
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SKILLS_DIR } from '../skills-dir.mjs';
 import {
   startStub, deadUrl, fakeStdout, scaledTimers, waitUntil, assertScalarOnly, sign, goodClaims, fetchJwks, innerSpy,
   ENTRA_ENV, TEST_KEY,
@@ -137,6 +139,43 @@ test('schema: OCSF 6003 records for read, write, conditional, list, initialize a
     assert.equal(activityFor('tools/call', { writes: true, tool: 'hec_ingest' }), 1);
     assert.ok(verify(recs).ok);
   });
+});
+
+test('s1_api_post writes are labelled by what they do: path for REST, mutation name for GraphQL', () => {
+  const act = (path, body) => activityFor('tools/call', { writes: true, tool: 's1_api_post', args: { path, body } });
+  const gql = (query) => act('/web/api/v2.1/unifiedalerts/graphql', { query });
+  assert.equal(act('/web/api/v2.1/cloud-detection/rules', { data: {} }), 1);
+  assert.equal(act('/web/api/v2.1/cloud-detection/rules/?siteIds=1', { data: {} }), 1);
+  assert.equal(act('/web/api/v2.1/agents/actions/disconnect', { filter: {} }), 3);
+  assert.equal(act('/web/api/v2.1/users/delete-users', {}), 4);
+  assert.equal(act('/web/api/v2.1/upgrade-policy/policy/123', {}), 3);
+  assert.equal(gql('mutation D($id: ID!) { deleteAlertNote(alertNoteId: $id) { data { id } } }'), 4);
+  assert.equal(gql('mutation { x: addAlertNote(text: "delete { this }") { data { deleteMe } } }'), 1);
+  assert.equal(gql('mutation A($f: F = {a: 1}) { alertTriggerActions(filter: $f) { createdAt } }'), 3);
+  assert.equal(gql('mutation { addAlertNote(a: 1) { id } deleteAlertNote(b: 2) { id } }'), 3, 'mixed');
+  assert.equal(gql('mutation X { deleteAlertNote(id: 1) @include(if: true) { id } }'), 4, 'a directive is not a field');
+  assert.equal(gql('mutation { ...F } fragment F on Mutation { deleteAlertNote(id: 1) { id } }'), 4, 'a fragment spread');
+  assert.equal(gql('fragment F on Mutation { x: deleteAlertNote(id: 1) { addedBy } ...F } mutation { ... on Mutation { ...F } }'), 4, 'inline and recursive fragments');
+  assert.equal(gql('mutation { ... @skip(if: false) { addAlertNote(a: 1) { deleted } } }'), 1, 'an inline fragment with no type');
+  for (const odd of [undefined, null, '', 'not graphql', 'mutation {', 'mutation { "', 5]) assert.equal(gql(odd), 3);
+  assert.equal(act(undefined), 3);
+  const cpu0 = process.cpuUsage(); // processor time, so a busy machine cannot fail it
+  for (const c of ['(', '{', 'mutation{', 'mutation ', '()']) gql(c.repeat(200_000 / c.length));
+  assert.equal(gql(`mutation { ...f0 } ${Array.from({ length: 3000 }, (_, i) => `fragment f${i} on M { ...f${i + 1} }`).join(' ')}`), 3, 'a long chain of fragments');
+  const cpu = process.cpuUsage(cpu0);
+  assert.ok((cpu.user + cpu.system) / 1000 < 2000, 'a hostile document is labelled in linear time');
+  assert.equal(activityFor('tools/call', { writes: true, tool: 's1_api_post' }), 3);
+  assert.equal(activityFor('tools/call', { writes: false, tool: 's1_api_post', args: { path: '/web/api/v2.1/cloud-detection/rules' } }), 2);
+  // The rule agrees with the summary of every POST in the bundled API reference.
+  const index = JSON.parse(readFileSync(join(SKILLS_DIR, 'mgmt-console-api/references/endpoint_index.json'), 'utf8'));
+  const posts = index.filter(e => e.method === 'POST');
+  assert.ok(posts.length > 250);
+  const wrong = posts.filter(({ path, summary }) => {
+    const s = String(summary).toLowerCase();
+    const want = /^(create|add|upload|import|generate|clone|duplicate|copy)\b/.test(s) ? 1 : /^(bulk )?(delete|remove)\b/.test(s) ? 4 : 3;
+    return act(path.replace(/\{[^}]*\}/g, '1234567890123456789'), {}) !== want;
+  });
+  assert.deepEqual(wrong.map(e => `${e.path}: ${e.summary}`), []);
 });
 
 test('no PII: names, UPN, e-mail and IP claims never recorded; argument text only in full mode, with secrets masked', async () => {
@@ -275,8 +314,8 @@ test('auth refusals: one record each with a fixed outcome; the cap counts the re
   assert.deepEqual(outcomes, [
     ['auth_refused', 'auth_missing', 401, 3, 'unauthenticated'],
     ['auth_refused', 'auth_invalid', 401, 3, 'unauthenticated'],
-    ['auth_refused', 'auth_insufficient_scope', 403, 4, 'unauthenticated'],
-    ['auth_refused', 'auth_insufficient_scope', 403, 4, 'unauthenticated'],
+    ['auth_refused', 'auth_insufficient_scope', 403, 4, 'oid-0001'],
+    ['auth_refused', 'auth_insufficient_scope', 403, 4, 'oid-0001'],
     ['auth_refused', 'auth_idp_unavailable', 503, 3, 'unauthenticated'],
   ]);
 
@@ -292,6 +331,141 @@ test('auth refusals: one record each with a fixed outcome; the cap counts the re
   assert.equal(recs[60].metadata.event_code, 'audit_suppressed');
   assert.equal(recs[60].unmapped.mcp.count, 140);
   assert.equal(recs[60].severity_id, 3);
+});
+
+// A refused caller is named only when the identity provider vouched for the token: signature,
+// issuer and tenant verified. Everything before that point could be anyone's claim.
+const refusedEntra = async (tokens, env = {}) => {
+  const { cfg, audit, stdout } = setup({ ...ENTRA_ENV, ...env });
+  const s = await serve(cfg, audit, { inner: innerSpy(), fetchImpl: fetchJwks });
+  const replies = [];
+  const stderr = await captureStderr(async () => {
+    for (const t of tokens) {
+      const r = await post(s.base, { jsonrpc: '2.0', id: 1, method: 'ping' }, { authorization: `Bearer ${t}` });
+      const body = await r.text();
+      replies.push({ status: r.status, body, text: `${body} ${JSON.stringify([...r.headers])}` });
+    }
+  });
+  await s.close();
+  return { recs: stdout.records(), lines: stdout.lines.join('\n'), replies, stderr: String(stderr) };
+};
+
+test('Entra: a refusal after signature, issuer and tenant names the caller', async () => {
+  const past = Math.floor(Date.now() / 1000) - 7200;
+  const { recs, replies, stderr } = await refusedEntra([
+    sign(goodClaims({ aud: 'api://another-api' })),
+    sign(goodClaims({ exp: past, nbf: past - 600 })),
+    sign(goodClaims({ scp: 'other' })),
+    sign(goodClaims({ azp: 'client-9' })),
+    sign(goodClaims({ nbf: past + 10800, exp: past + 14400 })),
+    // Two faults each: the first check that fails decides the answer.
+    sign(goodClaims({ aud: 'x', exp: past, scp: 'mcp.access private.scope' })),
+    sign(goodClaims({ exp: past, scp: 'other' })),
+  ]);
+  assert.deepEqual(recs.map(r => [r.http_response.code, r.severity_id, r.unmapped.mcp.outcome, r.actor.user.uid, r.actor.user.type_id, r.unmapped.mcp.auth_mode]), [
+    [401, 3, 'auth_invalid', 'oid-0001', 1, 'entra'],
+    [401, 3, 'auth_invalid', 'oid-0001', 1, 'entra'],
+    [403, 4, 'auth_insufficient_scope', 'oid-0001', 1, 'entra'],
+    [403, 4, 'auth_insufficient_scope', 'oid-0001', 1, 'entra'],
+    [401, 3, 'auth_invalid', 'oid-0001', 1, 'entra'],
+    [401, 3, 'auth_invalid', 'oid-0001', 1, 'entra'],
+    [401, 3, 'auth_invalid', 'oid-0001', 1, 'entra'],
+  ]);
+  assert.match(replies[4].text, /not yet valid/);
+  assert.match(replies[5].text, /audience/);
+  assert.match(replies[6].text, /expired/);
+  assert.equal(recs[2].unmapped.mcp.grants, undefined, 'no grant the token does not hold');
+  assert.equal(recs[5].unmapped.mcp.grants, 'mcp.access', 'configured grants only');
+  assert.equal(recs[5].unmapped.mcp.token_uti, 'uti-0001');
+  assert.equal(recs[5].actor.session.uid, 'sid-0001');
+  assert.equal(recs[0].actor.user.org.uid, goodClaims().tid);
+  assert.equal(recs[3].actor.application.uid, 'client-9', 'the application that was refused');
+  for (const r of recs) assertScalarOnly(r);
+  const label = createHash('sha256').update('oid-0001').digest('hex').slice(0, 12);
+  for (const r of replies) {
+    assert.ok(!/oid-0001|client-9/.test(r.text) && !r.text.includes(label), 'the reply never carries the identity');
+    assert.deepEqual(Object.keys(JSON.parse(r.body)).sort(), ['error', 'error_description']);
+  }
+  assert.ok(stderr.includes(label), 'the operational log carries the short label');
+});
+
+test('Entra: a user without the required app role is named', async () => {
+  const { recs } = await refusedEntra([sign(goodClaims())], { MCP_ENTRA_REQUIRED_ROLES: 'MCP.Use' });
+  assert.deepEqual(recs.map(r => [r.http_response.code, r.unmapped.mcp.outcome, r.actor.user.uid]), [[403, 'auth_insufficient_scope', 'oid-0001']]);
+});
+
+test('Entra: a refused token without scopes is an application only when the token says so', async () => {
+  const none = { aud: 'client-1', scp: undefined };
+  const { recs } = await refusedEntra([
+    sign(goodClaims({ ...none, oid: 'oid-0001', sub: 'pairwise-1' })), // a person's ID token
+    sign(goodClaims({ ...none, oid: 'sp-1', sub: 'sp-1' })),
+    sign(goodClaims({ ...none, oid: 'sp-1', sub: 'x', idtyp: 'app' })),
+  ]);
+  assert.deepEqual(recs.map(r => [r.actor.user.uid, r.actor.user.type_id]), [['oid-0001', 0], ['sp-1', 4], ['sp-1', 4]]);
+});
+
+test('Entra: a refusal never falls back to a sign-in name, and an app id that is an address is dropped', async () => {
+  const { recs, lines, stderr } = await refusedEntra([
+    sign(goodClaims({ aud: 'x', azp: 'someone@example.com' })),
+    sign(goodClaims({ aud: 'x', oid: undefined, sub: undefined, upn: 'someone@example.com' })),
+  ]);
+  assert.equal(recs[0].actor.application, undefined);
+  assert.equal(recs[1].actor.user.uid, 'unauthenticated');
+  assert.ok(!(lines + stderr).includes('someone@'));
+});
+
+test('Entra: a refusal before the provider is known names nobody, whatever the token claims', async () => {
+  const good = sign(goodClaims());
+  const [h, , sig] = good.split('.');
+  const forged = `${h}.${Buffer.from(JSON.stringify(goodClaims({ oid: 'victim-oid' }))).toString('base64url')}.${sig}`;
+  const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const { recs, lines } = await refusedEntra([
+    `${part({ alg: 'none', kid: 'k1' })}.${part(goodClaims({ oid: 'victim-oid' }))}.${sig}`,
+    `${part({ alg: 'RS256' })}.${part(goodClaims({ oid: 'victim-oid' }))}.${sig}`,
+    forged,
+    'not-a-token',
+    sign(goodClaims({ oid: 'victim-oid', iss: 'https://login.microsoftonline.com/00000000-0000-0000-0000-00000000dead/v2.0' })),
+    sign(goodClaims({ oid: 'victim-oid', tid: '00000000-0000-0000-0000-00000000dead' })),
+  ]);
+  assert.equal(recs.length, 6);
+  for (const r of recs) assert.deepEqual([r.http_response.code, r.actor.user.uid, r.actor.user.type_id], [401, 'unauthenticated', 0]);
+  assert.ok(!lines.includes('victim-oid'));
+});
+
+test('a named refusal follows MCP_AUDIT_CALLER=hash and carries no name, e-mail or address', async () => {
+  const pii = { upn: 'someone@example.com', preferred_username: 'someone@example.com', email: 'someone@example.com', name: 'Some One', ipaddr: '203.0.113.9', scp: 'other' };
+  const { recs, lines, stderr } = await refusedEntra([sign(goodClaims(pii))], { MCP_AUDIT_CALLER: 'hash', MCP_AUDIT_ARGS_KEY: 'k'.repeat(40) });
+  assert.equal(recs.length, 1);
+  assert.match(recs[0].actor.user.uid, /^h:/);
+  assert.ok(!/oid-0001|someone@|Some One|203\.0\.113\.9/.test(lines + stderr));
+});
+
+test('refusal cap: a flood of anonymous refusals does not hide a named one, and each caller has its own cap', () => {
+  const t = 1767000000000;
+  const { audit, stdout } = setup({ ...ENTRA_ENV, MCP_AUDIT_AUTH_FAIL_PER_MIN: '5' }, { now: () => t });
+  const who = (subject) => audit.actor({ mode: 'entra', subject, tenant: 't-1', client: 'client-1', grants: '' });
+  for (let i = 0; i < 50; i++) audit.authRefused({ http: 401, reason: 'invalid key', authMode: 'entra' });
+  for (let i = 0; i < 9; i++) audit.authRefused({ http: 403, reason: 'x', authMode: 'entra', who: who('oid-a') });
+  audit.authRefused({ http: 403, reason: 'x', authMode: 'entra', who: who('oid-b') });
+  const by = {};
+  for (const r of stdout.records()) by[r.actor.user.uid] = (by[r.actor.user.uid] || 0) + 1;
+  assert.deepEqual(by, { unauthenticated: 5, 'oid-a': 5, 'oid-b': 1 });
+  audit.flushSuppressed();
+  assert.equal(stdout.records().filter(r => r.metadata.event_code === 'audit_suppressed').reduce((n, r) => n + r.unmapped.mcp.count, 0), 49);
+});
+
+test('refusal cap: refused sign-ins and a signed-in caller\'s records do not hide each other', () => {
+  const t = 1767000000000;
+  for (const flood of ['auth', 'transport']) {
+    const { audit, stdout } = setup({ ...ENTRA_ENV, MCP_AUDIT_AUTH_FAIL_PER_MIN: '3' }, { now: () => t });
+    const who = audit.actor({ mode: 'entra', subject: 'oid-a', tenant: 't-1', client: 'client-1', grants: '' });
+    const auth = () => audit.authRefused({ http: 401, reason: 'token expired', authMode: 'entra', who });
+    const transport = () => audit.transportRefused(who, { outcome: 'bad_content_type', http: 415 });
+    const [first, second] = flood === 'auth' ? [auth, transport] : [transport, auth];
+    for (let i = 0; i < 6; i++) first();
+    second();
+    assert.equal(stdout.records().length, 4, flood);
+  }
 });
 
 test('Origin and Host refusals on the MCP path are recorded; other paths are not', async () => {
@@ -424,6 +598,12 @@ test('fail-closed: closed-write refuses writes when the AI SIEM cannot confirm; 
           const w = await (await post(s.base, call(1, 'uam_add_note', { alertId: '1', note: 'n' }))).json();
           assert.equal(w.result.isError, true);
           assert.equal(w.result.content[0].text, REFUSAL_TEXT);
+          // Under revision 2026-07-28 the refusal is a complete result of that revision.
+          const P = 'io.modelcontextprotocol/', V = '2026-07-28';
+          const m = call(4, 'uam_add_note', { alertId: '1', note: 'n' });
+          m.params._meta = { [`${P}protocolVersion`]: V, [`${P}clientInfo`]: { name: 't', version: '1' }, [`${P}clientCapabilities`]: {} };
+          const modern = (await (await post(s.base, m, { 'mcp-protocol-version': V, 'mcp-method': 'tools/call', 'mcp-name': 'uam_add_note' })).json()).result;
+          assert.deepEqual([modern.isError, modern.resultType, modern.content[0].text], [true, 'complete', REFUSAL_TEXT]);
           const r = await (await post(s.base, call(2, 'powerquery_enumerate_sources', {}))).json();
           const list = await (await post(s.base, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).json();
           assert.ok(list.result.tools, 'tools/list stays open');
@@ -434,7 +614,7 @@ test('fail-closed: closed-write refuses writes when the AI SIEM cannot confirm; 
       const calls = inner.calls.filter(c => c.method === 'tools/call').map(c => c.params.name);
       assert.deepEqual(calls, mode === 'closed-write' ? ['powerquery_enumerate_sources'] : [], `${mode}: inner dispatch ran for ${calls}`);
       const refused = stdout.records().filter(r => r.unmapped.mcp.outcome === 'audit_unavailable_refused');
-      assert.equal(refused.length, mode === 'closed-write' ? 1 : 2);
+      assert.equal(refused.length, mode === 'closed-write' ? 2 : 3);
       for (const r of refused) assert.equal(r.severity_id, 4);
     }
 
@@ -677,6 +857,35 @@ test('checkpoint only after activity; client IP is off by default and truncated 
   assert.equal(setup({ MCP_AUDIT_CLIENT_IP: 'truncate' }).audit.clientIp(req), '198.51.100.0');
   assert.equal(setup({ MCP_AUDIT_CLIENT_IP: 'truncate' }).audit.clientIp({ headers: {}, socket: { remoteAddress: '2001:db8:1:2::5' } }), '2001:db8:1::');
   assert.equal(setup({ MCP_AUDIT_CLIENT_IP: 'full', MCP_TRUST_PROXY: 'true' }).audit.clientIp({ headers: { 'x-forwarded-for': '192.0.2.1, 198.51.100.9' }, socket: {} }), '198.51.100.9');
+});
+
+test('a delete names every workflow it was asked to delete, on the intent and the result', async () => {
+  await withWrite(async () => {
+    const { cfg, audit, stdout } = setup();
+    const inner = async (m, p, id) => ({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'ran' }], isError: false } });
+    const s = await serve(cfg, audit, { inner });
+    const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const many = Array.from({ length: 40 }, (_, i) => uuid(i));
+    try {
+      await post(s.base, call(1, 'ha_delete_workflow', { workflowIds: [uuid(1), uuid(2)], siteIds: ['5', 6] }));
+      await post(s.base, call(2, 'ha_delete_workflow', { workflowIds: many }));
+      await post(s.base, call(3, 'ha_delete_workflow', { workflowIds: [] }));
+      await post(s.base, call(4, 'ha_delete_workflow', { workflowIds: [{ id: 'x' }] }));
+    } finally { await s.close(); }
+    await new Promise(r => setTimeout(r, 20));
+    const recs = stdout.records();
+    for (const code of ['rpc_intent', 'rpc']) {
+      const t = (id) => recs.find(r => r.metadata.event_code === code && r.api.request.uid === String(id)).unmapped.mcp.args.targets;
+      assert.deepEqual(t(1), { workflowIds: `${uuid(1)},${uuid(2)}`, siteIds: '5,6' });
+      const parts = t(2).workflowIds.split(',');
+      const rest = Number(parts.pop().slice(1));
+      assert.deepEqual(parts, many.slice(0, parts.length), 'only whole ids are kept');
+      assert.equal(parts.length + rest, many.length, 'the rest are counted');
+      assert.ok(t(2).workflowIds.length <= 1010);
+      assert.equal(t(3), undefined);
+      assert.equal(t(4), undefined);
+    }
+  });
 });
 
 test('a read caller\'s refused write records no intent and an outcome of write_refused', async () => {

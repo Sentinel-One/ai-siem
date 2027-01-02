@@ -11,7 +11,7 @@ records which of those candidates each source in this tenant actually populates,
 | Key | Holds |
 |---|---|
 | `discriminators` | the fields that name an event type: `event.type`, `winEventLog.id`, `activity_name`, `class_uid` |
-| `roles` | `{role: {entity, paths, fallbackPaths?}}`. `entity` (`host`, `user`, `ip`, `domain`, `url`, `process`, `cmdline`, `file`, `hash`, `package` or null) makes the role a hit's primary entity when it is a group key. `fallbackPaths` join only when no path in `paths` is populated, or every populated one is collapsed (see the distinct-value probe below; the user role falls back to `actor.user.uid` and `unmapped.userIdentity.arn`). A source override that maps a fallback path to the role makes it a primary path for that source |
+| `roles` | `{role: {entity, paths, fallbackPaths?, probeWith?}}`. `entity` (`host`, `user`, `ip`, `domain`, `url`, `process`, `cmdline`, `file`, `hash`, `package` or null) makes the role a hit's primary entity when it is a group key. `fallbackPaths` join only when no path in `paths` is populated, or every populated one is collapsed (see the distinct-value probe below; the user role falls back to `actor.user.uid` and `unmapped.userIdentity.arn`). A source override that maps a fallback path to the role makes it a primary path for that source. `probeWith` lists fields that mark a record type: when the cache shows one of them, all the role's paths are probed (the `k8s_*` roles use it, because few audit events carry a request body) |
 | `derived` | roles computed from others, described in words; the compiler implements them (below) |
 | `sourceOverrides` | `{dataSource.name: {field: role}}` for sources whose fields no generic path covers. Field names only |
 | `kinds` | `{kind: [{field, values, where?}]}`: an event kind as discriminator values, optionally narrowed by a predicate |
@@ -55,7 +55,7 @@ A wildcard array path (`email.to[*]`) is counted by length (`| let a0 = len(emai
 `p0=count(a0 > 0)`): an absent array reads as an empty array, which `!= null` counts on every row.
 Candidates come from the shared schema cache (`--schema-cache`, required): a candidate is probed when
 the cache shows it or a sibling of it (another field of the same parent object, since a few sample
-events miss sparse fields), and a source with no schema there (absent, or under
+events miss sparse fields) or a `probeWith` field of its role, and a source with no schema there (absent, or under
 `pending_rediscovery`) is not probed and is listed in the plan's `skipped` with the discovery step to
 run. A cache older than its `ttl_days` is refused. The cache is the one every s1-secops skill builds
 with `powerquery_enumerate_sources` and `powerquery_schema_discover` (CLAUDE.md Steps 0 to 2). `registry-build`
@@ -94,7 +94,7 @@ Families: `endpoint`, `identity`, `network`, `proxy`, `cloud`, `saas`, `email`. 
 events describe, not by vendor. A firewall that also logs VPN logons is `network`; its logons are
 still hunted when the logon kind resolves for it. Web application firewalls, CDNs and web servers
 (HTTP requests with a URL and a user agent) are `proxy`, DNS servers are `network`, and Azure resource
-logs (Key Vault, Storage, Graph activity) are `cloud`.
+logs (Key Vault, Storage, Graph activity) and Kubernetes audit logs (`EKS Logs`) are `cloud`.
 
 ## Skip reasons
 

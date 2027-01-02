@@ -2,9 +2,9 @@
 One-shot CLI for hitting any SentinelOne API endpoint.
 
 Examples:
-    python scripts/call_endpoint.py GET /web/api/v2.1/accounts --param limit=5
-    python scripts/call_endpoint.py GET /web/api/v2.1/threats --param limit=100 --paginate
-    python scripts/call_endpoint.py POST /web/api/v2.1/agents/actions/disconnect --body '{"filter":{"ids":["123"]}}'
+    python3 scripts/call_endpoint.py GET /web/api/v2.1/accounts --param limit=5
+    python3 scripts/call_endpoint.py GET /web/api/v2.1/threats --param limit=100 --paginate
+    python3 scripts/call_endpoint.py POST /web/api/v2.1/agents/actions/disconnect --body '{"filter":{"ids":["123"]}}'
 
 Credentials come from environment variables, then the OS keychain, via
 s1_client (see s1_keystore.py). Store them with `s1-secops-mcp setup` or

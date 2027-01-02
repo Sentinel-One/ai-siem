@@ -1048,13 +1048,49 @@ async function uamAlertHistory(alertId) {
 }
 
 /**
- * Get a single UAM alert with its notes and history.
- * Fetches alert detail, notes and history in parallel.
+ * Read an alert's indicators (the field exists on alert(id) only, not on the alerts list).
+ *
+ * triggerIndicatorUid is set only when exactly one indicator carries primary: true. Single-event
+ * and First Seen rule alerts mark one; scheduled rule alerts list several and mark none, so no
+ * mark is normal and never means the first indicator is the trigger.
+ *
+ * A console that refuses these fields must not cost the caller the alert, its notes and its MDR
+ * verdict: the error is returned in indicatorsError and indicators is null (not an empty list,
+ * which would read as "this alert has no indicators").
+ */
+async function uamAlertIndicators(alertId) {
+  try {
+    const data = await uamGraphql(`
+      query GetAlertIndicators($id: ID!) {
+        alert(id: $id) {
+          indicators {
+            type uid title description message severity primary eventTime
+            eventSearchParams { startTime endTime filter type }
+            observables { name value type }
+          }
+        }
+      }
+    `, { id: alertId }, undefined, { readOnly: true });
+    const indicators = data?.alert?.indicators || [];
+    const marked = indicators.filter((i) => i?.primary === true);
+    return {
+      indicators,
+      triggerMarked: marked.length === 1,
+      triggerIndicatorUid: marked.length === 1 ? marked[0].uid ?? null : null,
+    };
+  } catch (err) {
+    return { indicators: null, triggerMarked: false, triggerIndicatorUid: null, indicatorsError: err.message };
+  }
+}
+
+/**
+ * Get a single UAM alert with its indicators, notes and history.
+ * Fetches alert detail, notes, history and indicators in parallel.
  * Confirmed field list via __type introspection on UnifiedAlertDetail and AlertNote; the
  * realTime.scope, detectionTime.scope and alertHistory selections were run against a live console.
  */
 export async function uamGetAlert(alertId) {
-  const [alertData, notesData, historyData] = await Promise.all([
+  const [alertData, notesData, historyData, indicatorData] = await Promise.all([
     uamGraphql(`
       query GetAlert($id: ID!) {
         alert(id: $id) {
@@ -1076,11 +1112,12 @@ export async function uamGetAlert(alertId) {
       }
     `, { id: alertId }, undefined, { readOnly: true }),
     uamAlertHistory(alertId),
+    uamAlertIndicators(alertId),
   ]);
   const raw = alertData?.alert || null;
   if (!raw) return null;
   const { realTime, detectionTime, ...rest } = raw;
-  return { ...rest, ...flattenAlertScope(realTime, detectionTime), notes: notesData?.alertNotes?.data || [], ...historyData };
+  return { ...rest, ...flattenAlertScope(realTime, detectionTime), ...indicatorData, notes: notesData?.alertNotes?.data || [], ...historyData };
 }
 
 /**

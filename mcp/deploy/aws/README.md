@@ -6,7 +6,7 @@
 Copilot client --HTTPS--> Application Load Balancer (ACM certificate) --HTTP--> Fargate task :8080
 ```
 
-The load balancer ends TLS. The task listens on plain HTTP inside the VPC, accepts connections only from the load balancer, and still checks every caller with its own API key or Entra ID token.
+The load balancer ends TLS. The task listens on plain HTTP inside the VPC, accepts connections only from the load balancer, and still checks every caller with its own API key, Entra ID token or Okta token.
 
 The server keeps an audit trail of every MCP call. The kit sends it to SentinelOne AI SIEM by default and can also keep a write-once copy in S3; see [Audit trail](#audit-trail).
 
@@ -32,7 +32,7 @@ Everything carries the name prefix (default `s1-secops-mcp`) and the tag `s1-sec
 | S3 bucket for the write-once audit copy | stack | Only with `--audit-worm-days`. Object Lock with a default retention, versioning, SSE-S3 encryption, public access blocked (S3 blocks it on every new bucket; `--audit-worm-block-public-access` also makes the explicit call), TLS only, a lifecycle rule that empties it after the retention. Tagged also `s1-secops-mcp-kit-role=audit-archive`. Kept when the stack is deleted or the copy is turned off |
 | Amazon Data Firehose stream `<name>-audit`, a subscription filter on `/ecs/<name>`, two IAM roles and the log stream `firehose-audit-errors` | stack | Only with `--audit-worm-days`. The filter passes only the audit lines to Firehose, which writes them to the bucket. The task cannot use either role |
 
-The task starts the image with the `serve` command, which runs the HTTP server (without it the image runs the stdio server). The server gets its settings from the task definition: `MCP_HOST=0.0.0.0`, `MCP_PORT=8080`, `MCP_PUBLIC_URL=https://<your-host>`, `MCP_ALLOWED_HOSTS=<your-host>`, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` and `MCP_AUTH=bearer` unless you choose otherwise. With `--read-only false` it also gets `MCP_ALLOW_ALL_CALLERS_WRITE=true`, because the kit's write switch lets every accepted caller write. For the audit trail it gets `MCP_AUDIT_SIEM` (`on` or `off`), `MCP_AUDIT_HEC_URL`, `MCP_AUDIT_HEC_TOKEN` (from the secret), `MCP_AUDIT_FAIL_MODE` and `MCP_AUDIT_CLOUD=AWS`. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`: those turn on the ingest tools, which could then write rows that look like audit records. The secrets reach the server as environment variables through the task definition's `secrets` (`valueFrom` the secret ARN); their values never appear in the template, its parameters or the stack.
+The task starts the image with the `serve` command, which runs the HTTP server (without it the image runs the stdio server). The server gets its settings from the task definition: `MCP_HOST=0.0.0.0`, `MCP_PORT=8080`, `MCP_PUBLIC_URL=https://<your-host>`, `MCP_ALLOWED_HOSTS=<your-host>`, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` and `MCP_AUTH=bearer` unless you choose otherwise. With `--read-only false` and an access key, or Entra ID without `--entra-write-roles`, it also gets `MCP_ALLOW_ALL_CALLERS_WRITE=true`, so every accepted caller may write. For the audit trail it gets `MCP_AUDIT_SIEM` (`on` or `off`), `MCP_AUDIT_HEC_URL`, `MCP_AUDIT_HEC_TOKEN` (from the secret), `MCP_AUDIT_FAIL_MODE` and `MCP_AUDIT_CLOUD=AWS`. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`: those turn on the ingest tools, which could then write rows that look like audit records. The secrets reach the server as environment variables through the task definition's `secrets` (`valueFrom` the secret ARN); their values never appear in the template, its parameters or the stack.
 
 The container runs as the image's non-root user 65532 with every Linux capability dropped. The load balancer checks `/healthz`; the container's own health check calls `/readyz`, so a task that cannot load the console credentials is replaced and the deployment rolls back.
 
@@ -48,7 +48,7 @@ The container runs as the image's non-root user 65532 with every Linux capabilit
   - a Route 53 public hosted zone for it in the same account (the stack then requests and validates the certificate and creates the DNS record), or
   - an issued ACM certificate for the host name in the deployment region, and DNS you manage yourself.
 - A SentinelOne console API token for a service user with a read-only role, scoped to the accounts or sites the agent should see (see [docs/remote-security.md](../../../plugins/s1-secops-skills/docs/remote-security.md)).
-- For Entra ID authentication, the two app registrations in [docs/copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md#entra-id-app-registrations-oauth-20).
+- For Entra ID authentication, the two app registrations in [docs/copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md#entra-id-app-registrations-oauth-20). For Okta, the setup in [docs/identity-providers.md](../../../plugins/s1-secops-skills/docs/identity-providers.md#okta).
 
 An account can hold a public and a private hosted zone with the same name. The certificate validates only through the public one, so look its id up with the private zone filtered out:
 
@@ -108,8 +108,9 @@ Optional settings:
 | `--size` | `small` | `small` is 0.5 vCPU and 1 GiB; `medium` is 1 vCPU and 2 GiB |
 | `--max-replicas N` | `3` | Scale out on CPU up to N tasks; `1` turns scaling off. The rate limit is per task |
 | `--image URI@sha256:...` | build one | Deploy an existing `linux/amd64` image instead of building. It must be pinned by digest, and it must be public or in the kit's own repository `<name>`, because the task can pull privately only from there. Later runs keep this image; `--build` builds from the checkout again. See [Deploy the published image](#deploy-the-published-image) |
-| `--auth` | `bearer` | `entra` with `--entra-tenant-id` (the directory id, a GUID), `--entra-audience`, and `--entra-client-ids` or `--entra-roles`. `--entra-scopes` defaults to `mcp.access`, or to none when `--entra-roles` is given without `--entra-client-ids`, so the app role is what admits a caller |
-| `--read-only` | `true` | `false` only with a console token whose role allows exactly the intended writes (see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access)). With `false`, every caller with a valid key or token may write: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true` |
+| `--auth` | `bearer` | `entra` with `--entra-tenant-id` (the directory id, a GUID), `--entra-audience`, and `--entra-client-ids` or `--entra-roles`. `--entra-scopes` defaults to `mcp.access`, or to none when `--entra-roles` is given without `--entra-client-ids`, so the app role is what admits a caller. `okta` with `--okta-issuer`, `--okta-audience`, and `--okta-client-ids` or `--okta-read-groups`; `--okta-scopes` defaults to `mcp.access` and `--okta-groups-claim` to `groups` |
+| `--entra-write-roles`, `--okta-write-groups` | none | The app roles or Okta groups that may make changes with `--read-only false`. Other callers stay read-only ([read-only and read-write groups](../../../plugins/s1-secops-skills/docs/identity-providers.md)) |
+| `--read-only` | `true` | `false` only with a console token whose role allows exactly the intended writes (see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access)). With `false`, every accepted caller may write when you use an access key, or Entra ID without `--entra-write-roles`: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Okta needs `--okta-write-groups` |
 | `--skill-scripts`, `--no-skill-scripts` | scripts on | Offer or remove the skill script tools |
 | `--tool-allowlist LIST` | all tools | Offer only these tools, comma separated |
 | `S1_SCOPE` | none | Default scope, `<accountId>` or `<accountId>:<siteId>` |
@@ -153,7 +154,7 @@ mcp/deploy/aws/deploy.sh status
 
 1. `GET /readyz` returns `{"ready":true}`.
 2. `POST /mcp` with no credential returns 401.
-3. `POST /mcp` with the API key returns the tool list. With Entra ID, put an access token in `MCP_TEST_TOKEN` to run this check; otherwise it is skipped.
+3. `POST /mcp` with the API key returns the tool list. With Entra ID or Okta, put an access token in `MCP_TEST_TOKEN` to run this check; otherwise it is skipped.
 4. `POST /mcp` with `Host: other.example` returns 403. Here the load balancer answers it, since it forwards only your host name; the server's own Host check is the second line behind it.
 
 It reads the key from Secrets Manager into a mode-600 header file that `curl` reads, so the key is never on a command line. Pass `--domain` to check a host name other than the stack's.
@@ -169,6 +170,7 @@ mcp/deploy/aws/deploy.sh key
 ```
 
 - **Copilot Studio:** follow [docs/copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md) with `https://mcp.example.com/mcp` as the server URL. For the API key, choose **API key**, **Header**, header name `x-api-key`, and paste the key. Copilot Studio calls from Microsoft's cloud, so it needs `--scheme internet-facing` and an `--allowed-cidr` that admits it.
+- **Gemini web app:** follow [docs/gemini.md](../../../plugins/s1-secops-skills/docs/gemini.md) with the same server URL. Use `--auth okta`.
 - **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add a server of type `http` with the URL and the key in a header, taken from an environment variable:
 
   ```json
@@ -178,7 +180,8 @@ mcp/deploy/aws/deploy.sh key
         "type": "http",
         "url": "https://mcp.example.com/mcp",
         "headers": { "Authorization": "Bearer ${S1_SECOPS_MCP_KEY}" },
-        "tools": ["*"]
+        "tools": ["*"],
+        "timeout": 330000
       }
     }
   }
@@ -204,7 +207,7 @@ The server closes idle keep-alive connections after 65 seconds, while the load b
 
 The server writes one audit record for every MCP message it handles, for every refused request on the MCP path (missing or wrong credential, rate limit, wrong Host or Origin), and when it starts and stops. Each record is an OCSF API Activity event and carries a sequence number and the SHA-256 hash of the record before it, so a changed record, or one missing from the middle of the chain, shows up when you verify it. Records lost from the very end of a chain leave no gap to see, although a missing `stop` record on a stopped instance is a sign of it. [docs/audit-trail.md](../../../plugins/s1-secops-skills/docs/audit-trail.md) describes the record, its fields, the verifier and [what the chain does not prove](../../../plugins/s1-secops-skills/docs/audit-trail.md#the-hash-chain).
 
-The records hold no personal details by default: no names, e-mail addresses, UPNs, IP addresses, request bodies or tool output. A caller signed in with Entra ID appears as the Entra object id, tenant id and calling app id, which an administrator can look up in the Entra sign-in logs. A caller with an API key appears as a short fingerprint of the key. Tool arguments appear as their names, their size and an HMAC fingerprint keyed from the Log Write Key, so nobody without the key can guess them, while someone with the key can check whether a given call was made.
+The records hold no personal details by default: no names, e-mail addresses, UPNs, IP addresses, request bodies or tool output. A caller signed in with Entra ID appears as the Entra object id, tenant id and calling app id, which an administrator can look up in the Entra sign-in logs. A caller signed in with Okta appears as the Okta user id, domain and calling app id. A caller with an API key appears as a short fingerprint of the key. Tool arguments appear as their names, their size and an HMAC fingerprint keyed from the Log Write Key, so nobody without the key can guess them, while someone with the key can check whether a given call was made.
 
 The records go to up to three places:
 
@@ -294,6 +297,10 @@ The write-once audit copy adds the rows below, from the same price lists. The vo
 
 `up` replaces the tasks whenever a secret's current version changes, so they read the new value.
 
+## Update
+
+From a checkout of the new version, run `mcp/deploy/aws/deploy.sh up` with the same `--name` and `--region`. Settings you leave out keep their deployed values.
+
 ## Tear down
 
 ```bash
@@ -335,6 +342,7 @@ mcp/deploy/aws/deploy.sh leftovers --domain mcp.example.com --hosted-zone-id <ho
 - **`up` or `down` says a resource exists without the kit's tag.** Something named like the kit's resource already exists and the kit did not create it. Choose another `--name`, or tag the resource with `s1-secops-mcp-kit=<name>` if it really belongs to this deployment.
 - **The service never becomes stable.** Read the log group `/ecs/<name>`. A `/readyz` failure means the console URL or token did not load.
 - **`up` stops and asks for `MCP_AUDIT_HEC_URL` or the Log Write Key.** The AI SIEM copy of the audit trail is on by default. Export `MCP_AUDIT_HEC_URL` and `MCP_AUDIT_HEC_TOKEN`, or pass `--no-audit-siem`.
+- **`Error response from daemon: Get "https://<account-id>.dkr.ecr.<region>.amazonaws.com/v2/": EOF`, on a network that inspects TLS.** The network drops the connection to the registry while other AWS calls work. Run `up` again from a network without TLS inspection, or ask your network team to exempt `*.dkr.ecr.<region>.amazonaws.com` from inspection. `up` carries on with what the first run created.
 - **`status` shows `audit sink: unhealthy`.** AI SIEM refused the records. A 401 or 403 means the Log Write Key is wrong or revoked; replace it as in [Rotate secrets](#rotate-secrets). Meanwhile the records stay in the task log, and in fail mode `open` the server keeps serving.
 - **The query finds no records while the sink is healthy.** The key was probably minted in another site, or you are querying another site: AI SIEM can accept records for a scope you are not looking at.
 - **The write-once bucket stays empty.** See [Check the copy before you rely on it](#check-the-copy-before-you-rely-on-it).

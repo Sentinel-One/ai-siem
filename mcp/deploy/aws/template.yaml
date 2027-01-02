@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   SentinelOne SecOps MCP on Amazon ECS Fargate behind an Application Load Balancer, with TLS
   from AWS Certificate Manager, credentials from AWS Secrets Manager and caller authentication
-  by an API key (default) or Microsoft Entra ID. Deploy with the deploy.sh next to this template.
+  by an API key (default), Microsoft Entra ID or Okta. Deploy with the deploy.sh next to this template.
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -14,7 +14,7 @@ Metadata:
       - Label: { default: Secrets (ARNs of existing Secrets Manager secrets) }
         Parameters: [ConsoleUrlSecretArn, ConsoleTokenSecretArn, BearerSecretArn, VirusTotalSecretArn, ShodanSecretArn, SecretVersions]
       - Label: { default: Server }
-        Parameters: [AuthMode, EntraTenantId, EntraAudience, EntraRequiredScopes, EntraAllowedClientIds, EntraRequiredRoles, ReadOnly, SkillScripts, ToolAllowlist, S1Scope]
+        Parameters: [AuthMode, EntraTenantId, EntraAudience, EntraRequiredScopes, EntraAllowedClientIds, EntraRequiredRoles, EntraWriteRoles, OktaIssuer, OktaAudience, OktaRequiredScopes, OktaAllowedClientIds, OktaGroupsClaim, OktaReadGroups, OktaWriteGroups, ReadOnly, SkillScripts, ToolAllowlist, S1Scope]
       - Label: { default: Audit trail }
         Parameters: [AuditSiem, AuditHecUrl, AuditHecTokenSecretArn, AuditFailMode, AuditWorm, AuditWormDays, AuditWormBufferSeconds, AuditWormBlockPublicAccess]
 
@@ -138,7 +138,7 @@ Parameters:
   AuthMode:
     Type: String
     Default: bearer
-    AllowedValues: [bearer, entra]
+    AllowedValues: [bearer, entra, okta]
   EntraTenantId:
     Type: String
     Default: ''
@@ -160,6 +160,39 @@ Parameters:
     Type: String
     Default: ''
     Description: 'entra: app roles a caller must hold, comma separated.'
+  EntraWriteRoles:
+    Type: String
+    Default: ''
+    Description: 'entra: app roles that may make changes when ReadOnly is false, comma separated. Empty: every accepted caller may.'
+  OktaIssuer:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(https://[a-z0-9.-]+/oauth2/[A-Za-z0-9_-]+)?$'
+    Description: 'okta, required: issuer of a custom authorization server, https://<okta domain>/oauth2/<id>.'
+  OktaAudience:
+    Type: String
+    Default: ''
+    Description: 'okta, required: accepted audiences, comma separated.'
+  OktaRequiredScopes:
+    Type: String
+    Default: mcp.access
+    Description: 'okta, required: scopes the token must carry, comma separated.'
+  OktaAllowedClientIds:
+    Type: String
+    Default: ''
+    Description: 'okta, required unless OktaReadGroups is set: client ids of the apps allowed to call.'
+  OktaGroupsClaim:
+    Type: String
+    Default: groups
+    Description: 'okta: the token claim that lists the groups of the caller.'
+  OktaReadGroups:
+    Type: String
+    Default: ''
+    Description: 'okta: groups that may call, comma separated.'
+  OktaWriteGroups:
+    Type: String
+    Default: ''
+    Description: 'okta: groups that may also make changes, comma separated. Required when ReadOnly is false.'
   ReadOnly:
     Type: String
     Default: 'true'
@@ -247,6 +280,15 @@ Rules:
         AssertDescription: AuthMode entra needs EntraTenantId and EntraAudience.
       - Assert: !Or [!Not [!Equals [!Ref EntraAllowedClientIds, '']], !Not [!Equals [!Ref EntraRequiredRoles, '']]]
         AssertDescription: AuthMode entra needs EntraAllowedClientIds or EntraRequiredRoles.
+  OktaSettings:
+    RuleCondition: !Equals [!Ref AuthMode, okta]
+    Assertions:
+      - Assert: !And [!Not [!Equals [!Ref OktaIssuer, '']], !Not [!Equals [!Ref OktaAudience, '']], !Not [!Equals [!Ref OktaRequiredScopes, '']]]
+        AssertDescription: AuthMode okta needs OktaIssuer, OktaAudience and OktaRequiredScopes.
+      - Assert: !Or [!Not [!Equals [!Ref OktaAllowedClientIds, '']], !Not [!Equals [!Ref OktaReadGroups, '']]]
+        AssertDescription: AuthMode okta needs OktaAllowedClientIds or OktaReadGroups.
+      - Assert: !Or [!Equals [!Ref ReadOnly, 'true'], !Not [!Equals [!Ref OktaWriteGroups, '']]]
+        AssertDescription: AuthMode okta with ReadOnly false needs OktaWriteGroups.
   AuditSiemSettings:
     RuleCondition: !Equals [!Ref AuditSiem, 'true']
     Assertions:
@@ -270,6 +312,7 @@ Conditions:
   IsBearer: !Equals [!Ref AuthMode, bearer]
   UseBearerSecret: !And [!Condition IsBearer, !Not [!Equals [!Ref BearerSecretArn, '']]]
   IsEntra: !Equals [!Ref AuthMode, entra]
+  IsOkta: !Equals [!Ref AuthMode, okta]
   HasVirusTotal: !Not [!Equals [!Ref VirusTotalSecretArn, '']]
   HasShodan: !Not [!Equals [!Ref ShodanSecretArn, '']]
   HasScope: !Not [!Equals [!Ref S1Scope, '']]
@@ -281,7 +324,10 @@ Conditions:
   HasAuditWorm: !Not [!Equals [!Ref AuditWorm, none]]
   ExplicitBlockPublicAccess: !Equals [!Ref AuditWormBlockPublicAccess, 'true']
   AuditFailOpen: !Equals [!Ref AuditFailMode, open]
-  WriteOn: !Equals [!Ref ReadOnly, 'false']
+  # Write mode with nothing that limits who may write: every accepted caller may.
+  WriteOpenToAll: !And
+    - !Equals [!Ref ReadOnly, 'false']
+    - !Or [!Condition IsBearer, !And [!Condition IsEntra, !Equals [!Ref EntraWriteRoles, '']]]
 
 Resources:
   # Network: two public subnets in two zones. Tasks get a public IP to reach ECR, Secrets Manager
@@ -621,8 +667,8 @@ Resources:
             - { Name: MCP_TRUST_PROXY, Value: 'true' }
             - { Name: MCP_AUTH, Value: !Ref AuthMode }
             - { Name: S1_READ_ONLY, Value: !Ref ReadOnly }
-            # The kit's write mode lets every accepted caller write (it sets no write keys or roles).
-            - !If [WriteOn, { Name: MCP_ALLOW_ALL_CALLERS_WRITE, Value: 'true' }, !Ref AWS::NoValue]
+            # The server refuses to start with write open to every caller unless this says so.
+            - !If [WriteOpenToAll, { Name: MCP_ALLOW_ALL_CALLERS_WRITE, Value: 'true' }, !Ref AWS::NoValue]
             - { Name: MCP_SKILL_SCRIPTS, Value: !Ref SkillScripts }
             - !If [HasScope, { Name: S1_SCOPE, Value: !Ref S1Scope }, !Ref AWS::NoValue]
             - !If [HasToolAllowlist, { Name: MCP_TOOLS, Value: !Ref ToolAllowlist }, !Ref AWS::NoValue]
@@ -631,6 +677,14 @@ Resources:
             - !If [IsEntra, { Name: MCP_ENTRA_REQUIRED_SCOPES, Value: !Ref EntraRequiredScopes }, !Ref AWS::NoValue]
             - !If [IsEntra, { Name: MCP_ENTRA_ALLOWED_CLIENT_IDS, Value: !Ref EntraAllowedClientIds }, !Ref AWS::NoValue]
             - !If [IsEntra, { Name: MCP_ENTRA_REQUIRED_ROLES, Value: !Ref EntraRequiredRoles }, !Ref AWS::NoValue]
+            - !If [IsEntra, { Name: MCP_ENTRA_WRITE_ROLES, Value: !Ref EntraWriteRoles }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_ISSUER, Value: !Ref OktaIssuer }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_AUDIENCE, Value: !Ref OktaAudience }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_REQUIRED_SCOPES, Value: !Ref OktaRequiredScopes }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_ALLOWED_CLIENT_IDS, Value: !Ref OktaAllowedClientIds }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_GROUPS_CLAIM, Value: !Ref OktaGroupsClaim }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_READ_GROUPS, Value: !Ref OktaReadGroups }, !Ref AWS::NoValue]
+            - !If [IsOkta, { Name: MCP_OKTA_WRITE_GROUPS, Value: !Ref OktaWriteGroups }, !Ref AWS::NoValue]
             # Audit trail. Only the MCP_AUDIT_* names: S1_HEC_INGEST_URL and S1_HEC_TOKEN would also
             # turn on the ingest tools, which could then write rows that look like audit records.
             - { Name: MCP_AUDIT_SIEM, Value: !If [AuditToSiem, 'on', 'off'] }

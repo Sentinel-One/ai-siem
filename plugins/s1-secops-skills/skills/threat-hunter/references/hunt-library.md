@@ -77,6 +77,7 @@ Files:
 | `equals_num` | `(f = 445 or f = 3389)`; `values` are digit strings |
 | `gt_num` | `number(f) > N` in a `\| filter` stage; `values` holds one digit string |
 | `present` | `f = *` |
+| `absent` | `!(f = *)` for every populated field of the role. A role the source never fills is unresolved, not absent |
 | `is_true` | `f = true` |
 | `any` / `all` | OR / AND of the predicates in `of` (`role` is not used). In `any` a child whose role the source lacks is dropped; in `all` it makes the predicate unresolvable |
 

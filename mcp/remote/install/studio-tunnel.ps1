@@ -92,24 +92,37 @@ switch ($Command) {
       New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
       [System.IO.File]::WriteAllText($TunnelState, (@{ id = $id } | ConvertTo-Json))
     }
-    if (-not (Test-Port $id $port)) { Invoke-Native devtunnel port create $id -p $port --protocol http | Out-Null }
+    # Without these two options the tunnel sends localhost as the Host and Origin, and the server
+    # answers 403 or sends sign-in to localhost. A port made by an earlier version is updated. This
+    # also stops here, before the server changes, when the tunnel belongs to another account.
+    $otherAccount = 'If you signed in to dev tunnels with a different account, this tunnel belongs to the old one: sign in with that account again, or run install\studio-tunnel.ps1 delete and then up for a new tunnel (the server URL changes).'
+    if (Test-Port $id $port) { Invoke-Native devtunnel port update $id -p $port --host-header unchanged --origin-header unchanged | Out-Null }
+    else { Invoke-Native devtunnel port create $id -p $port --protocol http --host-header unchanged --origin-header unchanged | Out-Null }
+    if ($LASTEXITCODE -ne 0) { throw "Could not set up port $port on tunnel $id. $otherAccount" }
 
     # A new tunnel reports its port URL only once a host is connected, so start hosting first.
     Stop-Hosting
     $proc = Start-Process -FilePath (Get-Command devtunnel).Source -ArgumentList @('host', $id) -WindowStyle Hidden -PassThru -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err"
     Set-Content -Path $PidFile -Value $proc.Id
+    $stopped = "devtunnel host stopped; its log is above. $otherAccount"
     $url = ''
-    for ($i = 0; $i -lt 30 -and -not $url; $i++) { $url = Get-PortUrl $id $port; if (-not $url) { Start-Sleep -Seconds 2 } }
+    for ($i = 0; $i -lt 30 -and -not $url; $i++) { $url = Get-PortUrl $id $port; if (-not $url) { if ($proc.HasExited) { break }; Start-Sleep -Seconds 2 } }
+    if ($proc.HasExited) {
+      Get-Content -Tail 20 $LogFile, "$LogFile.err" -ErrorAction SilentlyContinue
+      Remove-Item -Force $PidFile -ErrorAction SilentlyContinue
+      throw $stopped
+    }
     if (-not $url) { Get-Content -Tail 20 $LogFile; throw "Could not read the tunnel URL (devtunnel show $id)." }
 
     # Restart the server so it accepts requests addressed to the tunnel host.
     if ([string]$install.publicUrl -ne $url) { Invoke-Installer -PublicUrl $url }
     $ok = $false
     for ($i = 0; $i -lt 30; $i++) {
+      if ($proc.HasExited) { break }
       try { if ((Invoke-WebRequest -UseBasicParsing -Uri "$url/healthz" -TimeoutSec 5).StatusCode -eq 200) { $ok = $true; break } } catch { }
       Start-Sleep -Seconds 2
     }
-    if (-not $ok) { Get-Content -Tail 20 $LogFile; throw 'The tunnel did not come up. The log is above.' }
+    if (-not $ok) { Get-Content -Tail 20 $LogFile, "$LogFile.err" -ErrorAction SilentlyContinue; if ($proc.HasExited) { Remove-Item -Force $PidFile -ErrorAction SilentlyContinue; throw $stopped }; throw 'The tunnel did not come up. The log is above.' }
 
     $key = ((Get-Content $Secrets) | Where-Object { $_ -like 'MCP_BEARER_TOKENS=*' } | Select-Object -First 1) -replace '^MCP_BEARER_TOKENS=', ''
     $copied = $false
@@ -143,9 +156,14 @@ switch ($Command) {
   'delete' {
     Stop-Hosting
     $tunnel = Read-Json $TunnelState
-    if ($tunnel -and $tunnel.id) { Invoke-Native devtunnel delete ([string]$tunnel.id) -f *> $null; Remove-Item -Force $TunnelState }
+    $doneMsg = 'Deleted the tunnel.'
+    if ($tunnel -and $tunnel.id) {
+      Invoke-Native devtunnel delete ([string]$tunnel.id) -f *> $null
+      if ($LASTEXITCODE -ne 0) { $doneMsg = "devtunnel could not delete tunnel $($tunnel.id), so it stays until it expires. This computer no longer uses it." }
+      Remove-Item -Force $TunnelState
+    }
     if ($install -and $install.publicUrl) { Invoke-Installer -NoPublicUrl }
-    Say 'Deleted the tunnel. The server is local only again.'
+    Say "$doneMsg The server is local only again."
   }
   'status' {
     $tunnel = Read-Json $TunnelState

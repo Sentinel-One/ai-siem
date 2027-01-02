@@ -410,7 +410,7 @@
           "name": "main",
           "kinds": ["any"],
           "keys": ["host", "user"],
-          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["uv run cochise", "src/cochise.py", "cochise.cli.cochise", "/bin/cochise", "\\scripts\\cochise.exe"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/run-20"]}, {"role": "file_name", "op": "contains_any", "values": [".json"]}, {"role": "process", "op": "contains_any", "values": ["python"]}]}]}]
+          "where": [{"role": "cmdline", "op": "any", "of": [{"role": "cmdline", "op": "contains_any", "values": ["uv run cochise", "src/cochise.py", "cochise.cli.cochise", "/bin/cochise", "\\scripts\\cochise.exe"]}, {"role": "cmdline", "op": "all", "of": [{"role": "file_name", "op": "contains_any", "values": ["/logs/run-20", "\\logs\\run-20"]}, {"role": "file_name", "op": "contains_any", "values": [".json"]}, {"role": "process", "op": "contains_any", "values": ["python"]}]}]}]
         }
       ],
       "shape": {"kind": "match"},
@@ -1823,7 +1823,7 @@
         {
           "name": "file",
           "kinds": ["file_create", "file_modify", "file_rename"],
-          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.guardian/guardian.yaml", "/.guardian/.env", "/.guardian/kb/kb.sqlite3", "/.guardian/ranker.pkl", "/tmp/guardian_ffuf_wordlist.txt"]}],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.guardian/guardian.yaml", "/.guardian/.env", "/.guardian/kb/kb.sqlite3", "/.guardian/ranker.pkl", "/tmp/guardian_ffuf_wordlist.txt", "\\.guardian\\guardian.yaml", "\\.guardian\\.env", "\\.guardian\\kb\\kb.sqlite3", "\\.guardian\\ranker.pkl", "\\tmp\\guardian_ffuf_wordlist.txt"]}],
           "keys": ["host", "process"],
           "optionalKeys": ["file_path"]
         }
@@ -2087,7 +2087,7 @@
         {
           "name": "file",
           "kinds": ["file_create", "file_modify", "file_rename"],
-          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentestcode/engagements/", "/.pentestcode/knowledge/", "/.pentestcode/skills/bundled/", "/.local/share/pentestcode/", "/.config/pentestcode/"]}],
+          "where": [{"role": "file_path", "op": "contains_any", "values": ["/.pentestcode/engagements/", "/.pentestcode/knowledge/", "/.pentestcode/skills/bundled/", "/.local/share/pentestcode/", "/.config/pentestcode/", "\\.pentestcode\\engagements\\", "\\.pentestcode\\knowledge\\", "\\.pentestcode\\skills\\bundled\\", "\\.local\\share\\pentestcode\\", "\\.config\\pentestcode\\"]}],
           "keys": ["host", "process"],
           "optionalKeys": ["file_path"]
         }
@@ -2509,6 +2509,133 @@
           "where": [{"role": "cloud_operation", "op": "contains_any", "values": ["MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMAND/ACTION", "MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMANDS/WRITE", "MICROSOFT.HYBRIDCOMPUTE/MACHINES/RUNCOMMANDS/WRITE"]}],
           "keys": [["user", "email"]],
           "optionalKeys": ["src_ip"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_policy_violation",
+      "title": "AI prompt, response or tool call that broke policy",
+      "tactic": "TA0002",
+      "technique": "T1698",
+      "techniqueName": "Indirect Prompt Injection",
+      "description": "The AI security evaluation of a prompt, a response, a tool call or a loaded skill is Violation, or the content was blocked. The finding name says which check fired, such as prompt injection or secrets.",
+      "severity": "medium",
+      "noise": "People who paste secrets or source code by mistake. A violation on a tool call or on a prompt the agent wrote itself (origin Agent), and one that was not blocked, come first.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_prompt", "ai_response", "ai_tool_call", "ai_tool_result", "ai_skill_load"],
+          "where": [{"op": "any", "of": [{"role": "ai_verdict", "op": "equals_any", "values": ["Violation"]}, {"role": "ai_action", "op": "equals_any", "values": ["Blocked"]}]}],
+          "keys": ["host", "ai_agent"],
+          "optionalKeys": ["user", "ai_finding", "ai_action", "ai_tool", "ai_session"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_approval_bypass",
+      "title": "AI agent running without approval prompts",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "An AI agent session or tool call whose permission mode skips the approval of each action, such as bypassPermissions in Claude Code or yolo in Gemini CLI. Whatever reaches the agent, including text in a web page or a file, can then run commands with nobody asked.",
+      "severity": "medium",
+      "noise": "Developers who turn approvals off in a container or a throwaway VM. Servers, administrator accounts and sessions that also have a policy violation or a credential read are the signal.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_session_start", "ai_prompt", "ai_tool_call"],
+          "where": [{"role": "ai_permission_mode", "op": "contains_any", "values": ["bypass", "yolo"]}],
+          "keys": ["host", "user"],
+          "optionalKeys": ["ai_agent", "ai_permission_mode", "ai_session"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_ai_tool_denied",
+      "title": "Repeated denied tool calls by an AI agent",
+      "tactic": "TA0002",
+      "technique": "T1059",
+      "techniqueName": "Command and Scripting Interpreter",
+      "description": "At least 3 tool calls of one AI agent on one host end as Denied. An agent steered by injected text keeps trying other ways to do what was refused.",
+      "severity": "low",
+      "noise": "A strict permission setup denies harmless calls all day; read which tools were refused and what ran straight after.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["ai_tool_result"],
+          "where": [{"role": "ai_tool_status", "op": "equals_any", "values": ["Denied"]}],
+          "keys": ["host", "ai_agent"]
+        }
+      ],
+      "shape": {"kind": "threshold", "minCount": 3},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_ai_hulud_loader",
+      "title": "AI Hulud worm loader or its runtime cache",
+      "tactic": "TA0002",
+      "technique": "T1059.007",
+      "techniqueName": "JavaScript",
+      "description": "A command line that runs .github/setup.js, or a file written under .cheopis. The AI Hulud worm commits coding-assistant settings to repositories so that opening the folder runs node .github/setup.js, and the loader caches its Bun runtime in ~/.cheopis.",
+      "severity": "high",
+      "noise": "A repository that keeps its own setup script at .github/setup.js. The .cheopis folder has no other known use. Isolate the machine before you revoke the GitHub token it used: the worm is reported to delete the home folder when it sees the token revoked.",
+      "families": ["endpoint"],
+      "legs": [
+        {
+          "name": "cmdline",
+          "kinds": ["process_start"],
+          "where": [
+            {"role": "cmdline", "op": "contains_any", "values": [".github/setup.js", ".github\\setup.js"]},
+            {"role": "cmdline", "op": "not_contains_any", "values": [".github/setup.json", ".github\\setup.json"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["spawn_parent", "spawn_child"]
+        },
+        {
+          "name": "runtime_cache",
+          "kinds": ["file_create", "file_modify", "file_rename"],
+          "where": [
+            {"role": "file_path", "op": "contains_any", "values": ["/.cheopis/", "\\.cheopis\\"]}
+          ],
+          "keys": ["host", "user"],
+          "optionalKeys": ["process", "file_path"]
+        }
+      ],
+      "shape": {"kind": "match"},
+      "sourceRef": "threat-hunter/references/agentic-frameworks.md"
+    },
+    {
+      "id": "ag_bhv_k8s_pod_exec",
+      "title": "Service account runs commands in a pod",
+      "tactic": "TA0002",
+      "technique": "T1609",
+      "techniqueName": "Container Administration Command",
+      "description": "A Kubernetes service account outside kube-system opens an exec or attach session into a pod: a stolen workload token used to run commands in other pods.",
+      "severity": "medium",
+      "noise": "CI and deployment accounts run smoke tests over exec. Baseline which accounts exec, and into which namespaces.",
+      "families": ["cloud"],
+      "legs": [
+        {
+          "name": "main",
+          "kinds": ["any"],
+          "where": [
+            {"role": "k8s_audit_event", "op": "present"},
+            {"role": "k8s_resource", "op": "equals_any", "values": ["pods"]},
+            {"role": "k8s_subresource", "op": "equals_any", "values": ["exec", "attach"]},
+            {"role": "user", "op": "contains_any", "values": ["system:serviceaccount:"]},
+            {"role": "user", "op": "not_contains_any", "values": ["system:serviceaccount:kube-system:"]}
+          ],
+          "keys": ["user"],
+          "optionalKeys": ["k8s_namespace", "src_ip"]
         }
       ],
       "shape": {"kind": "match"},

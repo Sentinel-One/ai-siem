@@ -40,7 +40,7 @@ The Python scripts under `scripts/` are a host-only fallback (a local shell) tha
 ```bash
 pip install requests          # add keyring on Windows for Credential Manager reads
 cd ~/.claude/skills/mgmt-console-api
-python scripts/s1_client.py
+python3 scripts/s1_client.py
 ```
 
 Should print the first 5 accounts, then fan out 4 parallel GETs.
@@ -48,13 +48,13 @@ Should print the first 5 accounts, then fan out 4 parallel GETs.
 ## Probe a new tenant (non-destructive, host only)
 
 ```bash
-python scripts/smoke_test_queries.py --workers 12
+python3 scripts/smoke_test_queries.py --workers 12
 ```
 
 Enumerates every GET plus a curated allow-list of read-only query POSTs, writes `references/tenant_capabilities.{json,md}`. Read-only: no writes, no agent actions. After the sweep you can filter searches to only confirmed-working endpoints:
 
 ```bash
-python scripts/search_endpoints.py "threats" --only-works
+python3 scripts/search_endpoints.py "threats" --only-works
 ```
 
 ## Orientation
@@ -66,14 +66,14 @@ python scripts/search_endpoints.py "threats" --only-works
 Unified Alert Management (MCP tools `uam_list_alerts`, `uam_get_alert`, `uam_add_note`, `uam_set_status`, `uam_set_verdict`, `uam_assign_alert`, `uam_available_actions`; host-only CLI below):
 
 ```bash
-python scripts/call_unified_alerts.py list --filter detectionProduct=EDR --first 10
-python scripts/call_unified_alerts.py facets status severity detectionProduct
+python3 scripts/call_unified_alerts.py list --filter detectionProduct=EDR --first 10
+python3 scripts/call_unified_alerts.py facets status severity detectionProduct
 ```
 
 Purple AI natural-language query (requires tenant entitlement for Purple AI):
 
 ```bash
-python scripts/call_purple.py "show powershell.exe outbound connections in the last 24h, top 10"
+python3 scripts/call_purple.py "show powershell.exe outbound connections in the last 24h, top 10"
 ```
 
 Purple AI answers questions about SDL telemetry (process/network/file events, indicators, ingested logs). It does *not* answer questions about console entities (alerts, threats, agents): those go through the REST endpoints or Unified Alert Management.

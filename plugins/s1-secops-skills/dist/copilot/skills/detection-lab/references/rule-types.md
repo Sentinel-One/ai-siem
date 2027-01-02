@@ -10,15 +10,15 @@ structure and the spec's own type signals (the query, correlation sub-queries,
 `firstSeen.query` and tracked fields), not narrative prose: a "then" in the
 behaviour text does not make a single-event rule a sequence. A join that orders
 two steps on one entity across two sources is a correlation (row 4). A
-`firstSeen` block counts only with `entitiesAndFields`, and a tracked or filter
-field on the First Seen denylist sends the rule to the scheduled fallback. Payload shapes and limits are in `platform-facts.md`;
+`firstSeen` block counts only with `entitiesAndFields`, and a tracked field on
+the First Seen denylist sends the rule to the scheduled fallback. Payload shapes and limits are in `platform-facts.md`;
 `scripts/dl_payload.py` builds and validates them.
 
 | Order | Signal in the use case | Type | Why this and not a cheaper type |
 |---|---|---|---|
 | 0 | A platform library rule already covers it | Enable or duplicate that rule | Platform rules carry MITRE, entities and investigation support that custom rules do not. Always check first (L1). |
 | 1 | Absence ("source stopped sending"), match against an external list, self-join, impossible travel | HA watchdog | No rule type holds this state. A Hyperautomation workflow runs the query on a schedule and posts the alert itself. For a source or device going silent, deploy sdl-solutions ingest health instead of a new watchdog. |
-| 2 | First time, never seen, rare, new parent-child, new destination | First Seen (`uebafirstseen`) | The platform keeps the per-entity baseline. Fallback when it is off, capped (10 per scope) or a field is denylisted: a `savelookup` baseline plus a scheduled rule that alerts on values missing from it. |
+| 2 | First time, never seen, rare, new parent-child, new destination | First Seen (`uebafirstseen`) | The platform keeps the per-entity baseline. Fallback when it is off, capped (10 per scope) or a tracked field is denylisted: a `savelookup` baseline plus a scheduled rule that alerts on values missing from it. |
 | 3 | The scheduled evaluator refuses the body (leading `dataset` or `datasource`, `savelookup`, `now()` before the group) | HA watchdog | Same as row 1. |
 | 4 | Two or more distinct signals on the same entity inside a window, optionally in order | Correlation | Matches the sequence natively. A join in a scheduled rule does the same work more expensively and with a lookback gap. |
 | 5 | Counting, distinct, threshold, join, union, multi-source, or anything unresolved | Scheduled PowerQuery | The only type that aggregates. A body with pipes must contain `\| group`; a bare filter is valid and its threshold counts events. |
@@ -54,10 +54,11 @@ field on the First Seen denylist sends the rule to the scheduled fallback. Paylo
 **First Seen**
 
 - Track low-cardinality fields: host, process name, country, parent-child pair.
-- Command lines are denylisted, in the filter as well as the tracked fields. When the newness key exists only in a command line (a relay host, an account name in arguments), take it from another event that carries it as its own field (for example the process's own DNS or network event), or use the scheduled fallback in row 2. That fallback has no proof steps in this skill yet: `savelookup` is refused in a scheduled body, so the baseline table is built and refreshed outside the rule, and the proof covers only the scheduled rule against a table you seeded.
+- One field per group. Two fields in one group are fallback names for one value, and values seen only under the second name alert once after the rule goes Active (`platform-facts.md`).
+- A command line can narrow the filter but cannot be tracked. When the newness key exists only in a command line (a relay host, an account name in arguments), take it from another event that carries it as its own field (for example the process's own DNS or network event), or use the scheduled fallback in row 2. That fallback has no proof steps in this skill yet: `savelookup` is refused in a scheduled body, so the baseline table is built and refreshed outside the rule, and the proof covers only the scheduled rule against a table you seeded.
 - First Seen judges one event. A library rule that joins two events and then checks newness must be folded into one event condition (the filter keeps the second event's own fields and drops the join: what the first event contributed, such as the parent's command line or a prior logon, is lost, and the rule says so in `limitations`), or become a scheduled rule.
-- Allowlist placeholders in a library rule (approved relays, admin accounts, jump hosts) are not literals in the body: move them to tuning or a detection exclusion (sdl-solutions "detection exclusions"). In seeds, use reserved example domains (`example.com`, `example.net`) for them.
-- Editing the rule resets the baseline.
+- Allowlist placeholders in a library rule (approved relays, admin accounts, jump hosts) are not literals in the body: move them to tuning or a detection exclusion, which a First Seen rule accepts (sdl-solutions "detection exclusions"). In seeds, use reserved example domains (`example.com`, `example.net`) for them.
+- Changing the query, or an attached exclusion, resets the baseline.
 - A new host makes everything new for a day: suppress or accept that.
 
 **HA watchdog**

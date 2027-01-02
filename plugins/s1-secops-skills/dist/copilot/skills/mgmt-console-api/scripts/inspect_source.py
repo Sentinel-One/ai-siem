@@ -28,10 +28,10 @@ Why the ``LOG`` queryType rather than ``| columns`` or bare PQ?
 
 CLI:
 
-    python scripts/inspect_source.py --source "Example Source" --window 24h
-    python scripts/inspect_source.py --source "Zscaler Internet Access" --window 7d --sample 200
-    python scripts/inspect_source.py --list
-    python scripts/inspect_source.py --source X --json
+    python3 scripts/inspect_source.py --source "Example Source" --window 24h
+    python3 scripts/inspect_source.py --source "Zscaler Internet Access" --window 7d --sample 200
+    python3 scripts/inspect_source.py --list
+    python3 scripts/inspect_source.py --source X --json
 
 Library:
 

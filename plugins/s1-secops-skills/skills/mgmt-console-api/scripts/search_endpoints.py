@@ -5,15 +5,15 @@ Ranks results by a simple relevance score: exact path segment hits and
 verb detection weighted higher than substring matches on the summary.
 
 Usage:
-    python scripts/search_endpoints.py "threats"
-    python scripts/search_endpoints.py --tag "Agents" --method GET
-    python scripts/search_endpoints.py --path "/web/api/v2.1/threats"
-    python scripts/search_endpoints.py "isolate endpoint"
-    python scripts/search_endpoints.py "count threats"
-    python scripts/search_endpoints.py --only-works       # only on this tenant
-    python scripts/search_endpoints.py --param siteIds "threats"
-    python scripts/search_endpoints.py --field scheduledParams --method PUT
-    python scripts/search_endpoints.py --json "isolate"   # structured output
+    python3 scripts/search_endpoints.py "threats"
+    python3 scripts/search_endpoints.py --tag "Agents" --method GET
+    python3 scripts/search_endpoints.py --path "/web/api/v2.1/threats"
+    python3 scripts/search_endpoints.py "isolate endpoint"
+    python3 scripts/search_endpoints.py "count threats"
+    python3 scripts/search_endpoints.py --only-works       # only on this tenant
+    python3 scripts/search_endpoints.py --param siteIds "threats"
+    python3 scripts/search_endpoints.py --field scheduledParams --method PUT
+    python3 scripts/search_endpoints.py --json "isolate"   # structured output
 
 Prints a compact table so Claude can pick the right endpoint without
 loading the full spec.

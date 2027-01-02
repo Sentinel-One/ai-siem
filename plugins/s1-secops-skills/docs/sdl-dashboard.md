@@ -4,6 +4,10 @@ Complete reference for SDL dashboard JSON authoring. All entries are confirmed a
 
 **Full working example:** [`sdl-dashboard/examples/panel-showcase.json`](../skills/sdl-dashboard/examples/panel-showcase.json), a 3-tab, 23-panel dashboard covering every supported panel type and feature. Deploy it directly with `sdl_put_file` to `/dashboards/panel-showcase`.
 
+**A complete dashboard to start from:** [`sdl-dashboard/examples/mcp-audit-trail.json`](../skills/sdl-dashboard/examples/mcp-audit-trail.json), the 6-tab dashboard for the [MCP audit trail](audit-trail.md#dashboard).
+
+**Sharing a dashboard:** when a dashboard you build with the skill would help other customers, the skill offers to prepare it for the community dashboards in [Sentinel-One/ai-siem](https://github.com/Sentinel-One/ai-siem). It removes tenant-specific content first, and opens a pull request only when you say so. The steps are in [`contributing-dashboards.md`](../skills/sdl-dashboard/references/contributing-dashboards.md).
+
 ---
 
 ## Panel types

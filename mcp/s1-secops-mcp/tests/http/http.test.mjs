@@ -11,7 +11,7 @@ import { generateKeyPairSync, createSign } from 'node:crypto';
 import { once } from 'node:events';
 
 const { loadConfig } = await import('../../http/lib/config.js');
-const { createHandler, createRemoteDispatch, SUPPORTED_PROTOCOL_VERSIONS } = await import('../../http/lib/mcp-http.js');
+const { createHandler, createRemoteDispatch, SUPPORTED_PROTOCOL_VERSIONS, HANDSHAKE_PROTOCOL_VERSIONS } = await import('../../http/lib/mcp-http.js');
 const { createEntraValidator } = await import('../../http/lib/entra-jwt.js');
 const { remoteSchema, refusePathArgs, rewriteAdvice, REMOTE_HOW_TO_ENABLE } = await import('../../http/lib/remote-policy.js');
 const { HOW_TO_ENABLE, WRITE_TOOLS } = await import('../../lib/access.js');
@@ -45,7 +45,7 @@ test('config fails closed', () => {
   assert.throws(() => loadConfig({ MCP_AUTH: 'bearer', MCP_BEARER_TOKENS: 'short' }), /32 characters/);
   assert.throws(() => loadConfig({ MCP_AUTH: 'entra', MCP_ENTRA_TENANT_ID: 'contoso.com' }), /directory id/);
   assert.throws(() => loadConfig({ MCP_AUTH: 'entra', MCP_ENTRA_TENANT_ID: TENANT, MCP_ENTRA_AUDIENCE: 'api://x' }), /SCOPES or MCP_ENTRA_REQUIRED_ROLES/);
-  assert.throws(() => loadConfig({ MCP_AUTH: 'magic' }), /entra, bearer or none/);
+  assert.throws(() => loadConfig({ MCP_AUTH: 'magic' }), /entra, okta, bearer or none/);
   // Entra must name which client apps (or app roles) may call: a scope alone admits any app in the tenant.
   assert.throws(() => loadConfig({ MCP_AUTH: 'entra', MCP_ENTRA_TENANT_ID: TENANT, MCP_ENTRA_AUDIENCE: 'api://x', MCP_ENTRA_REQUIRED_SCOPES: 'mcp.access' }), /ALLOWED_CLIENT_IDS.*REQUIRED_ROLES/);
   assert.ok(loadConfig({ MCP_AUTH: 'entra', MCP_ENTRA_TENANT_ID: TENANT, MCP_ENTRA_AUDIENCE: 'api://x', MCP_ENTRA_REQUIRED_ROLES: 'MCP.Use' }));
@@ -90,16 +90,43 @@ test('bearer: refuses without key, accepts header and x-api-key, never echoes th
   } finally { await s.close(); }
 });
 
+test('a client newer than this server negotiates down instead of being refused', async () => {
+  const s = await serve({ MCP_AUTH: 'none' });
+  try {
+    const newer = { 'mcp-protocol-version': '2099-01-01' };
+    const init = await post(s.base, { ...INIT, params: { ...INIT.params, protocolVersion: '2099-01-01' } }, newer);
+    assert.equal(init.status, 200);
+    assert.equal((await init.json()).result.protocolVersion, HANDSHAKE_PROTOCOL_VERSIONS[0]);
+
+    // After initialize the header binds, and the refusal lists what the client can retry with.
+    for (const method of ['tools/list', 'server/discover']) {
+      const r = await post(s.base, { jsonrpc: '2.0', id: 7, method }, newer);
+      assert.equal(r.status, 400);
+      assert.deepEqual(await r.json(), {
+        jsonrpc: '2.0', id: 7,
+        error: { code: -32022, message: 'Unsupported protocol version', data: { supported: SUPPORTED_PROTOCOL_VERSIONS, requested: '2099-01-01' } },
+      });
+    }
+    // An initialize inside a batch does not lift the check, and a junk value is not echoed.
+    const batch = await post(s.base, [INIT], { 'mcp-protocol-version': '<b>x</b>' });
+    assert.equal(batch.status, 400);
+    const body = await batch.json();
+    assert.equal(body.id, null);
+    assert.equal(body.error.data.requested, 'invalid');
+  } finally { await s.close(); }
+});
+
 test('initialize negotiates the protocol version and replaces the instructions', async () => {
   const s = await serve({ MCP_AUTH: 'none' });
   try {
-    for (const v of SUPPORTED_PROTOCOL_VERSIONS) {
+    for (const v of HANDSHAKE_PROTOCOL_VERSIONS) {
       const r = await (await post(s.base, { ...INIT, params: { ...INIT.params, protocolVersion: v } })).json();
       assert.equal(r.result.protocolVersion, v);
     }
     const r = await (await post(s.base, { ...INIT, params: { ...INIT.params, protocolVersion: '2099-01-01' } })).json();
-    assert.equal(r.result.protocolVersion, SUPPORTED_PROTOCOL_VERSIONS[0]);
+    assert.equal(r.result.protocolVersion, HANDSHAKE_PROTOCOL_VERSIONS[0]);
     assert.match(r.result.instructions, /READ-ONLY/);
+    assert.match(r.result.instructions, /It is READ-ONLY/);
     assert.doesNotMatch(r.result.instructions, /Claude Desktop|launch\.sh/);
   } finally { await s.close(); }
 });
@@ -115,7 +142,7 @@ test('transport rules: 202 for notifications, batch, 405, 404, 415, 413, bad ver
     assert.equal((await post(s.base, INIT, { 'content-type': 'text/plain' })).status, 415);
     assert.equal((await post(s.base, 'x'.repeat(5000))).status, 413);
     assert.equal((await post(s.base, '{bad')).status, 400);
-    assert.equal((await post(s.base, INIT, { 'mcp-protocol-version': '1999-01-01' })).status, 400);
+    assert.equal((await post(s.base, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'mcp-protocol-version': '1999-01-01' })).status, 400);
     assert.equal((await post(s.base, INIT, { origin: 'https://evil.example' })).status, 403);
     const ok = await post(s.base, INIT, { origin: 'http://localhost:6274' });
     assert.equal(ok.status, 200);
@@ -229,8 +256,12 @@ test('batch messages each count against the rate limit', async () => {
   try {
     const ping = (id) => ({ jsonrpc: '2.0', id, method: 'ping' });
     assert.equal((await post(s.base, [ping(1), ping(2), ping(3), ping(4)])).status, 429);
-    assert.equal((await post(s.base, Array.from({ length: 11 }, (_, i) => ping(i)))).status, 400);
+    assert.equal((await post(s.base, [ping(5)])).status, 429, 'the refused batch used up the quota');
   } finally { await s.close(); }
+  const t = await serve({ MCP_AUTH: 'none' });
+  try {
+    assert.equal((await post(t.base, Array.from({ length: 11 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'ping' })))).status, 400, 'a batch over the size cap');
+  } finally { await t.close(); }
 });
 
 test('Host header must be allowlisted', async () => {
@@ -358,6 +389,11 @@ test('bearer write tier: a read key cannot write or see write tools, a write key
       // Read key
       let r = await (await post(s.base, INIT, { authorization: `Bearer ${KEY}` })).json();
       assert.match(r.result.instructions, /read-only/i);
+      assert.match(r.result.instructions, /group, role or access key/);
+      assert.match(r.result.instructions, /ask the administrator/);
+      assert.doesNotMatch(r.result.instructions, /It is READ-ONLY|WRITE IS ENABLED/);
+      const w = await (await post(s.base, INIT, { authorization: `Bearer ${WKEY}` })).json();
+      assert.match(w.result.instructions, /WRITE IS ENABLED/);
       r = await (await post(s.base, list, { authorization: `Bearer ${KEY}` })).json();
       const readNames = r.result.tools.map(t => t.name);
       for (const w of WRITE_TOOLS) assert.ok(!readNames.includes(w), `${w} listed for a read key`);

@@ -34,10 +34,10 @@ $dest = Join-Path (Join-Path $homeDir 'bin') 's1-secops-mcp-launch.ps1'
 # Run the launcher in a child PowerShell with a temp HOME. Returns stdout; stderr lands in $root\err.txt.
 function Invoke-Launcher([string]$Script, [string[]]$LauncherArgs, [hashtable]$ExtraEnv = @{}) {
   $saved = @{ HOME = $env:HOME; USERPROFILE = $env:USERPROFILE; APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA
-    PATH = $env:PATH; COPILOT_HOME = $env:COPILOT_HOME; XDG_CONFIG_HOME = $env:XDG_CONFIG_HOME }
+    PATH = $env:PATH; COPILOT_HOME = $env:COPILOT_HOME; CODEX_HOME = $env:CODEX_HOME; GROK_HOME = $env:GROK_HOME; XDG_CONFIG_HOME = $env:XDG_CONFIG_HOME }
   $env:HOME = $homeDir; $env:USERPROFILE = $homeDir; $env:APPDATA = $appData; $env:LOCALAPPDATA = $localAppData
   $env:PATH = $fakeBin + [IO.Path]::PathSeparator + $env:PATH
-  Remove-Item env:COPILOT_HOME, env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue
+  Remove-Item env:COPILOT_HOME, env:CODEX_HOME, env:GROK_HOME, env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue
   foreach ($k in $ExtraEnv.Keys) { Set-Item "env:$k" $ExtraEnv[$k] }
   # Windows PowerShell 5.1 turns redirected native stderr into error records,
   # which 'Stop' would make fatal: the launcher writes its progress to stderr.
@@ -196,7 +196,7 @@ try {
   Remove-Item -Force $cfg -ErrorAction SilentlyContinue
   [void](Invoke-Launcher $launcher @('install', '-Copilot'))
   $e = (Get-Content -Raw $cop | ConvertFrom-Json).mcpServers.'s1-secops-mcp'
-  if ($rc -eq 0 -and $e.type -eq 'local' -and (@($e.tools) -join ',') -eq '*' -and $e.args[4] -eq $dest -and -not $e.env -and
+  if ($rc -eq 0 -and $e.type -eq 'local' -and (@($e.tools) -join ',') -eq '*' -and $e.timeout -eq 330000 -and $e.args[4] -eq $dest -and -not $e.env -and
       -not (Test-Path -LiteralPath $cfg) -and (ErrText) -match 'GitHubCopilotCLIconfigupdated' -and (ErrText) -match 'StartanewGitHubCopilotCLIsession') {
     Ok 'install -Copilot: .copilot\mcp-config.json, type local, tools *, Claude Desktop untouched' } else { Bad "install -Copilot (rc=$rc)" (ErrText) }
   [void](Invoke-Launcher $launcher @('install', '-VSCode', '-ReadWrite'))
@@ -253,10 +253,97 @@ try {
       (Get-Content -Raw $qalt | ConvertFrom-Json).mcpServers.'s1-secops-mcp') {
     Ok 'install -Copilot honours COPILOT_HOME; -ConfigPath works with -Quick' } else { Bad 'install COPILOT_HOME / -ConfigPath' (ErrText) }
 
+  # Codex and Grok Build: the same entry as TOML, merged as text.
+  $cdx = Join-Path (Join-Path $homeDir '.codex') 'config.toml'
+  $grk = Join-Path (Join-Path $homeDir '.grok') 'config.toml'
+  $destToml = '"' + $dest.Replace('\', '\\') + '"'
+  [void](Invoke-Launcher $launcher @('install', '-Codex'))
+  $x = if (Test-Path -LiteralPath $cdx) { [IO.File]::ReadAllText($cdx) } else { '' }
+  if ($rc -eq 0 -and $x.StartsWith("[mcp_servers.s1-secops-mcp]`ncommand = `"powershell.exe`"`n") -and $x.Contains($destToml) -and $x.Contains("`ntool_timeout_sec = 300`n") -and
+      $x.Contains("`ndefault_tools_approval_mode = `"writes`"`n") -and -not $x.Contains('mcp.env]') -and (ErrText) -match 'Codexconfigupdated') {
+    Ok 'install -Codex: new config.toml, read-only, limits and approvals set' } else { Bad "install -Codex (rc=$rc)" ((ErrText) + $x) }
+  [void](Invoke-Launcher $launcher @('install', '-Grok', '-ReadWrite'))
+  $x = if (Test-Path -LiteralPath $grk) { [IO.File]::ReadAllText($grk) } else { '' }
+  if ($rc -eq 0 -and $x.Contains("[mcp_servers.s1-secops-mcp.env]`nS1_READ_ONLY = `"false`"`n") -and $x.EndsWith("`n`n[mcp]`nmax_output_bytes = 100000`n") -and -not $x.Contains('default_tools')) {
+    Ok 'install -Grok -ReadWrite: write opt-out and a larger result limit' } else { Bad "install -Grok (rc=$rc)" ((ErrText) + $x) }
+  if ((ErrText) -match 'permission_mode="ask"under\[ui\]in.*config\.toml') { Ok 'install -Grok -ReadWrite: says how to be asked before a change' } else { Bad 'install -Grok approval notice' (ErrText) }
+  foreach ($nl in "`n", "`r`n") {
+    $before = ('# mine', 'notes = """', '[mcp_servers.s1-secops-mcp]', '"""', '', '[mcp_servers.other]', 'command = "node" # keep', '', '# ours') -join $nl
+    $after = ('[mcp_servers.s1-secops-mcp.tools.powerquery_run]', 'approval_mode = "approve"', '', '# next', '[features]', 'a = true') -join $nl
+    $old = ('[mcp_servers."s1-secops-mcp"]', 'command = "powershell.exe"', "args = ['-File', 'C:\old\s1-secops-mcp-launch.ps1']", '', '[mcp_servers.s1-secops-mcp.env]', 'S1_READ_ONLY = "false"', '') -join $nl
+    $orig = $before + $nl + $old + $nl + $after + $nl
+    [IO.File]::WriteAllText($cdx, $orig)
+    [void](Invoke-Launcher $launcher @('install', '-Codex'))
+    $x = [IO.File]::ReadAllText($cdx); $bak = @(Get-ChildItem "$cdx.bak-*" -ErrorAction SilentlyContinue)
+    $kind = if ($nl.Length -eq 2) { 'CRLF' } else { 'LF' }
+    if ($rc -eq 0 -and $x.StartsWith($before + $nl + '[mcp_servers.s1-secops-mcp]' + $nl) -and $x.TrimEnd().EndsWith($after) -and $x.Contains($destToml) -and -not $x.Contains('S1_READ_ONLY') -and
+        -not $x.Contains('C:\old') -and $bak.Count -eq 1 -and [IO.File]::ReadAllText($bak[0].FullName) -ceq $orig) {
+      Ok "install -Codex: merge replaces only its own entry and keeps the rest ($kind)" } else { Bad "install -Codex merge $kind (rc=$rc)" ((ErrText) + $x) }
+    $bak | Remove-Item
+    [void](Invoke-Launcher $dest @('install', '-Codex'))
+    if ([IO.File]::ReadAllText($cdx) -ceq $x) { Ok "install -Codex: running again changes nothing ($kind)" } else { Bad "install -Codex idempotent $kind" }
+    Get-ChildItem "$cdx.bak-*" -ErrorAction SilentlyContinue | Remove-Item
+  }
+  [IO.File]::WriteAllText($grk, "[mcp]`nmax_output_bytes = 5`n"); [void](Invoke-Launcher $launcher @('install', '-Grok')); $g1 = [IO.File]::ReadAllText($grk)
+  [IO.File]::WriteAllText($grk, "[mcp] # mine`nfoo = 1`n"); [void](Invoke-Launcher $launcher @('install', '-Grok')); $g2 = [IO.File]::ReadAllText($grk)
+  if ($g1.StartsWith("[mcp]`nmax_output_bytes = 5`n") -and -not $g1.Contains('100000') -and $g2.StartsWith("[mcp] # mine`nmax_output_bytes = 100000`nfoo = 1`n")) {
+    Ok 'install -Grok: keeps a result limit that is set, adds it to an existing [mcp] table' } else { Bad 'install -Grok max_output_bytes' ($g1 + $g2) }
+  Get-ChildItem "$grk.bak-*" -ErrorAction SilentlyContinue | Remove-Item
+  # The same unusual but valid TOML as in launcher-test.sh.
+  $entry = "[mcp_servers.s1-secops-mcp]`ncommand = `"C:\\old\\s1-secops-mcp-launch.ps1`"`n"; $n = 0
+  foreach ($body in "$entry[projects.`"/Users/a/Acme, Inc`"]`ntrust_level = `"trusted`"`n", "$entry[projects.`"/tmp/k=v`"]`ntrust_level = `"trusted`"`n",
+    "model = `"x`" # was `"`"`" before`n$entry", "sep = '`"`"`"'`n$entry", "x = [`n  [`"mcp`"]`n]`n$entry", ([string][char]0xFEFF + $entry)) {
+    $n++; [IO.File]::WriteAllText($cdx, $body)
+    [void](Invoke-Launcher $launcher @('install', '-Codex')); $x = [IO.File]::ReadAllText($cdx)
+    $rest = $body.TrimStart([char]0xFEFF).Replace($entry, '')
+    if ($rc -eq 0 -and $x.Contains($rest) -and $x.Contains($destToml) -and -not $x.Contains('C:\\old') -and ([regex]::Matches($x, 's1-secops-mcp\]')).Count -eq 1) {
+      Ok "install -Codex: unusual but valid TOML $n" } else { Bad "install -Codex unusual TOML $n (rc=$rc)" ((ErrText) + $x) }
+  }
+  [IO.File]::WriteAllText($grk, "mcp.timeout = 5`n"); [void](Invoke-Launcher $launcher @('install', '-Grok')); $x = [IO.File]::ReadAllText($grk)
+  if ($x.StartsWith("mcp.max_output_bytes = 100000`nmcp.timeout = 5`n") -and -not $x.Contains("`n[mcp]")) { Ok 'install -Grok: follows a dotted mcp setting' } else { Bad 'install -Grok dotted mcp' $x }
+  [IO.File]::WriteAllText($cdx, $entry + "enabled = false`ndisabled_tools = [`n  `"a`", # mine`n]`ntool_timeout_sec = 9`n`n[mcp_servers.s1-secops-mcp.env]`nS1_READ_ONLY = `"false`"`nMINE = `"1`"`n")
+  [void](Invoke-Launcher $launcher @('install', '-Codex')); $x = [IO.File]::ReadAllText($cdx)
+  if ($x.Contains("`nenabled = false`ndisabled_tools = [`n  `"a`", # mine`n]`ntool_timeout_sec = 9`n") -and -not $x.Contains('= 300') -and $x.Contains("`nMINE = `"1`"`n") -and -not $x.Contains('S1_READ_ONLY') -and
+      (ErrText) -match 'keptyourownsettings.*enabled,disabled_tools,tool_timeout_sec,env\.MINE') {
+    Ok 'install -Codex: keeps settings changed in its entry, but not write access' } else { Bad 'install -Codex own settings' ((ErrText) + $x) }
+  [IO.File]::WriteAllText($cdx, $entry + "default_tools_approval_mode = `"approve`"`n"); [void](Invoke-Launcher $launcher @('install', '-Codex', '-ReadWrite')); $x = [IO.File]::ReadAllText($cdx)
+  if ($x.Contains("`ndefault_tools_approval_mode = `"approve`"`n") -and (ErrText) -match 'NOTICE:yourowndefault_tools_approval_modedecides') { Ok 'install -Codex: says so when your own approval setting is kept' } else { Bad 'install -Codex own approval mode' ((ErrText) + $x) }
+  $foreign = "[mcp_servers.s1-secops-mcp]`ncommand = `"node`" # not s1-secops-mcp-launch`nargs = [`"me.js`"]`n"
+  [IO.File]::WriteAllText($cdx, $foreign); [void](Invoke-Launcher $launcher @('install', '-Codex'))
+  if ($rc -ne 0 -and [IO.File]::ReadAllText($cdx) -ceq $foreign -and (ErrText) -match 'didnotwrite') { Ok 'install -Codex: a comment that names the launcher does not make an entry ours' } else { Bad "install -Codex foreign entry with comment (rc=$rc)" (ErrText) }
+  [IO.File]::WriteAllText($cdx, "[mcp_servers.s1-secops-mcp] # c-head`ncommand = `"C:\\old\\s1-secops-mcp-launch.ps1`" # c-cmd`nargs = [ # c-args`n  `"s1-secops-mcp`", # c-in`n] # c-end`n`n[mcp_servers.s1-secops-mcp.env] # c-env`nS1_READ_ONLY = `"false`" # c-ro`nMINE = `"a # b`"`n")
+  [void](Invoke-Launcher $launcher @('install', '-Codex')); $x = [IO.File]::ReadAllText($cdx); [void](Invoke-Launcher $launcher @('install', '-Codex'))
+  if (([regex]::Matches($x, '(?m)^# c-')).Count -eq 7 -and $x.Contains("`nMINE = `"a # b`"`n") -and $x -cnotmatch 'S1_READ_ONLY|C:\\\\old' -and $x -ceq [IO.File]::ReadAllText($cdx)) { Ok 'install -Codex: keeps the comments on lines it replaces' } else { Bad 'install -Codex trailing comments' ((ErrText) + $x) }
+  foreach ($body in 'env = { S1_READ_ONLY = "false", MINE = "1", "P" = "a,}" }', "env.MINE = `"1`"`nenv.S1_READ_ONLY = `"false`"`nenv.P = `"a,}`"") {
+    [IO.File]::WriteAllText($cdx, [string][char]0xFEFF + $entry.Replace('command', "# pinned`ncommand") + $body + "`n`n`n")
+    [void](Invoke-Launcher $launcher @('install', '-Codex')); $x = [IO.File]::ReadAllText($cdx); $first = ([IO.File]::ReadAllBytes($cdx))[0..2] -join ','
+    if ($x -cmatch '(?s)\n\[mcp_servers\.s1-secops-mcp\.env\]\n(?=.*\nP = "a,\}"\n|.*\n"P" = "a,\}"\n).*MINE = "1"\n' -and $x -cnotmatch '(?m)S1_READ_ONLY|^env[. ]' -and $x.Contains("`n# pinned`n") -and $first -eq '239,187,191' -and $x.EndsWith("`n`n")) {
+      Ok 'install -Codex: keeps inline and dotted env values, comments, byte-order mark and last lines' } else { Bad 'install -Codex env forms' ((ErrText) + $x) }
+  }
+  [IO.File]::WriteAllText($grk, "[[mcp]]`nx = 1`n"); [void](Invoke-Launcher $launcher @('install', '-Grok')); $x = [IO.File]::ReadAllText($grk)
+  if ($x -cnotmatch '(?m)^\[mcp\]|max_output') { Ok 'install -Grok: adds no [mcp] table next to [[mcp]]' } else { Bad 'install -Grok [[mcp]]' $x }
+  [IO.File]::WriteAllText($cdx, "x = [`n"); [void](Invoke-Launcher $launcher @('install', '-Codex'))
+  if ($rc -ne 0 -and [IO.File]::ReadAllText($cdx) -ceq "x = [`n" -and (ErrText) -match 'notvalidTOML') { Ok 'install -Codex: refuses a file with an unclosed list' } else { Bad "install -Codex unclosed list (rc=$rc)" (ErrText) }
+  Get-ChildItem "$cdx.bak-*", "$grk.bak-*" -ErrorAction SilentlyContinue | Remove-Item
+  foreach ($case in @(@('Codex', $cdx), @('Grok', $grk))) {
+    foreach ($body in "[mcp_servers.s1-secops-mcp]`nurl = `"https://mcp.example.com/mcp`"`n", "mcp_servers = { s1-secops-mcp = { command = `"x`" } }`n", "[mcp_servers]`ns1-secops-mcp = { command = `"x`" }`n") {
+      [IO.File]::WriteAllText($case[1], $body)
+      [void](Invoke-Launcher $launcher @('install', "-$($case[0])"))
+      if ($rc -ne 0 -and [IO.File]::ReadAllText($case[1]) -ceq $body -and -not (Get-ChildItem "$($case[1]).bak-*" -ErrorAction SilentlyContinue) -and (ErrText) -match 'confignotchanged') {
+        Ok "install -$($case[0]): leaves alone $($body.Split("`n")[0])" } else { Bad "install -$($case[0]) refused form (rc=$rc)" (ErrText) }
+    }
+  }
+  $tomlHome = Join-Path $root 'tomlhome'
+  [void](Invoke-Launcher $launcher @('install', '-Codex') @{ CODEX_HOME = $tomlHome }); $c1 = Test-Path -LiteralPath (Join-Path $tomlHome 'config.toml')
+  Remove-Item -Recurse -Force $tomlHome -ErrorAction SilentlyContinue
+  [void](Invoke-Launcher $launcher @('install', '-Grok') @{ GROK_HOME = $tomlHome }); $c2 = Test-Path -LiteralPath (Join-Path $tomlHome 'config.toml')
+  if ($c1 -and $c2) { Ok 'install -Codex, -Grok honour CODEX_HOME and GROK_HOME' } else { Bad "install CODEX_HOME / GROK_HOME ($c1, $c2)" }
+
   # One target at a time; targets are install-only.
   [void](Invoke-Launcher $launcher @('install', '-Copilot', '-VSCode')); $rc1 = $rc
   [void](Invoke-Launcher $launcher @('config', '-Quick')); $rc2 = $rc
-  if ($rc1 -ne 0 -and $rc2 -ne 0) { Ok 'install: rejects two targets at once; config rejects a target' } else { Bad "install target option errors ($rc1, $rc2)" }
+  [void](Invoke-Launcher $launcher @('install', '-Codex', '-Grok')); $rc3 = $rc
+  if ($rc1 -ne 0 -and $rc2 -ne 0 -and $rc3 -ne 0) { Ok 'install: rejects two targets at once; config rejects a target' } else { Bad "install target option errors ($rc1, $rc2)" }
 
   # Output folder: off by default; -DefaultOutputDir shares $HOME\s1-secops-mcp\output (created); -OutputDir wins.
   $defOut = Join-Path (Join-Path $homeDir 's1-secops-mcp') 'output'
@@ -273,7 +360,7 @@ try {
   # Live stdio check (Windows with Docker running and the image present): an MCP
   # client keeps stdin open, so the initialize reply must arrive before stdin
   # closes. Piping one line and closing stdin hides a relay that buffers input.
-  $image = if ($env:S1_MCP_IMAGE) { $env:S1_MCP_IMAGE } else { 'sentinelone/secops-mcps:1.7.8' }
+  $image = if ($env:S1_MCP_IMAGE) { $env:S1_MCP_IMAGE } else { 'sentinelone/secops-mcps:1.7.11' }
   $dockerOk = $false
   if ($env:OS -eq 'Windows_NT' -and (Get-Command docker -ErrorAction SilentlyContinue)) {
     $ErrorActionPreference = 'Continue'

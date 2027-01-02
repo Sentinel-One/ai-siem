@@ -10,7 +10,7 @@
  *   purple_ai_alert_summary Get a Purple AI natural-language summary for a specific UAM alert
  *   purple_ai_query         Ask Purple AI a natural-language question (answer and/or PowerQuery)
  *   uam_list_alerts         List/search UAM alerts via GraphQL
- *   uam_get_alert           Get full alert details (notes, history)
+ *   uam_get_alert           Get full alert details (indicators, notes, history)
  *   uam_add_note            Add analyst note to an alert
  *   uam_set_status          Update alert status (NEW, IN_PROGRESS, RESOLVED), verified
  *   uam_set_verdict         Set the analyst verdict, verified
@@ -72,7 +72,8 @@ const RULE_CHECK_PROPS = {
  * has no scheduled detections". Exported for unit testing.
  *
  * Applies only to the rule listing (`/cloud-detection/rules`) and the
- * single-rule form (`/cloud-detection/rules/<id>`). Other sub-paths
+ * single-rule form (`/cloud-detection/rules/<id>`, which the API answers with
+ * HTTP 405; read one rule with the listing and `ids=<id>`). Other sub-paths
  * (`/rules/export-vcs`, `/rules/parse-vcs`, `/rules/enable`, `/rules/disable`)
  * are left alone: export-vcs rejects the parameter with HTTP 400
  * `isLegacy: Unknown field`, and the others are action endpoints that do not
@@ -133,7 +134,7 @@ export const tools = [
     name: 's1_api_get',
     description: `Generic GET request to the SentinelOne Management Console REST API (v2.1). Use for ALL read operations: listing, counting, and exporting. The S1 API uses GET for every read: listing, counting, and exporting are always GET, never POST. The path starts with /web/api/v2.1/. Paths under /sdl/v2/api/ (the SDL REST API: datatables, saved searches) also work: the server sends them with "Bearer" auth, which that API requires, and "ApiToken" everywhere else. Returns raw JSON response. For paginated endpoints, use the cursor or skip/limit params. Count examples: path="/web/api/v2.1/agents/count" returns {"data":{"total":N}}; path="/web/api/v2.1/threats" params={"countOnly":true} returns pagination.totalItems. Export example: path="/web/api/v2.1/threats/export" (no extra params). Get agents by IDs: path="/web/api/v2.1/agents" params={"ids":"<id1>,<id2>"} (comma-separated query param).
 
-CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API lists only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error, so an empty or small listing is easily misread as "the tenant has no scheduled detections". On a GET to /web/api/v2.1/cloud-detection/rules (the listing, with any name, queryType or scope filter) or /cloud-detection/rules/<id>, this tool adds isLegacy=false to the query parameters unless the caller already set isLegacy (in params or in the path query string), in which case the caller's value is sent unchanged. Other sub-paths such as /rules/export-vcs reject the parameter and are left alone. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
+CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API lists only events-type rules and leaves out queryType="scheduled" PowerQuery rules, with no error, so an empty or small listing is easily misread as "the tenant has no scheduled detections". To read one rule, use the listing with params={"ids":"<rule id>"}: GET /cloud-detection/rules/<id> returns HTTP 405. On a GET to /web/api/v2.1/cloud-detection/rules (the listing, with any ids, name, queryType or scope filter), this tool adds isLegacy=false to the query parameters unless the caller already set isLegacy (in params or in the path query string), in which case the caller's value is sent unchanged. Other sub-paths such as /rules/export-vcs reject the parameter and are left alone. /cloud-detection/rules/export-vcs returns a ZIP: use s1_api_download for it.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -173,7 +174,7 @@ CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API
   // ─── s1_api_post ──────────────────────────────────────────────────────────
   {
     name: 's1_api_post',
-    description: `Generic POST request to the SentinelOne Management Console REST API (v2.1). Use ONLY for write and action operations: create IOC, isolate agent, add exclusion, create custom detection rule, trigger RemoteOps, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/; use powerquery_run for LRQ and the sdl_datatable_* tools for datatables). NEVER use POST for listing, counting, or exporting; all reads are GET. POST to a read path returns HTTP 404 because the path does not exist in the API (e.g. POST /agents/ids, POST /threats/summary, POST /export/threats are all wrong). Before calling, find the path with python3 scripts/search_endpoints.py "<keyword>" and read its body fields with python3 scripts/describe_endpoint.py POST <path> (mgmt-console-api skill). The body is NOT auto-wrapped; pass the complete envelope, e.g. {"data": {...}, "filter": {...}}. IOC writes (/threat-intelligence/iocs) refuse a token whose user spans several accounts (HTTP 403, code 4030010): run them from an MCP entry whose token was minted at a single account or site (a separate keychain profile selected with S1_PROFILE). ${RULE_CHECKS_NOTE}`,
+    description: `Generic POST request to the SentinelOne Management Console REST API (v2.1), for write and action operations: create IOC, isolate agent, add exclusion, create custom detection rule, trigger RemoteOps, etc. The path starts with /web/api/v2.1/ or /sdl/v2/api/ (Bearer is sent for /sdl/v2/api/; powerquery_run covers LRQ and the sdl_datatable_* tools cover datatables). Listing, counting and exporting are GET operations (s1_api_get); a POST to a read path returns HTTP 404 because the path does not exist in the API (e.g. POST /agents/ids, POST /threats/summary, POST /export/threats). s1_api_search_endpoints finds a path and s1_api_describe_endpoint lists its body fields. The body is NOT auto-wrapped; pass the complete envelope, e.g. {"data": {...}, "filter": {...}}. IOC writes (/threat-intelligence/iocs) refuse a token whose user spans several accounts (HTTP 403, code 4030010): run them from an MCP entry whose token was minted at a single account or site (a separate keychain profile selected with S1_PROFILE). ${RULE_CHECKS_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -422,7 +423,7 @@ CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API
         },
         detectionProduct: {
           type: 'string',
-          description: 'Filter by detection product. e.g. "EDR", "STAR", "CLOUD".',
+          description: 'Filter by detection product. e.g. "EDR", "STAR", "CLOUD", "CWS" (server and Linux agent alerts).',
         },
         searchText: {
           type: 'string',
@@ -473,7 +474,7 @@ CLOUD-DETECTION RULES, isLegacy=false BY DEFAULT: without isLegacy=false the API
   // ─── uam_get_alert ────────────────────────────────────────────────────────
   {
     name: 'uam_get_alert',
-    description: `Get full details for a specific UAM alert including analyst notes and history. ALWAYS call this before making a verdict; notes may contain MDR verdicts (False Positive / Benign / Resolved) that take precedence over detection engine severity. Returns alert fields, the alert's accountId, accountName, siteId and siteName (where it is now; use them as the scope for follow-up queries and actions), detectionScope when the alert was detected under a different account or site, plus a notes array from the alertNotes query and a history array from alertHistory (createdAt, eventType such as STATUS, ANALYST_VERDICT or USER_ASSIGNMENT, eventText; up to 500 entries, historyTotalCount gives the full count and historyTruncated is true when more exist).`,
+    description: `Get full details for a specific UAM alert including its indicators, analyst notes and history. ALWAYS call this before making a verdict; notes may contain MDR verdicts (False Positive / Benign / Resolved) that take precedence over detection engine severity. Returns alert fields, the alert's accountId, accountName, siteId and siteName (where it is now; use them as the scope for follow-up queries and actions), detectionScope when the alert was detected under a different account or site, plus a notes array from the alertNotes query and a history array from alertHistory (createdAt, eventType such as STATUS, ANALYST_VERDICT or USER_ASSIGNMENT, eventText; up to 500 entries, historyTotalCount gives the full count and historyTruncated is true when more exist). indicators lists what the detection saw: type, uid, title, description, message, severity, primary, eventTime, observables, and eventSearchParams (startTime, endTime, filter) to find the event in Event Search. triggerMarked is true when exactly one indicator is marked as the trigger, and triggerIndicatorUid names it; when it is false (normal for scheduled rules), do not call any indicator the trigger. indicators is null with indicatorsError when the console did not return them; the rest of the alert is still complete.`,
     inputSchema: {
       type: 'object',
       properties: {

@@ -95,6 +95,20 @@ stop_host() {
   rm -f "$PID_FILE"
 }
 
+# Says what failed, and what to do when the tunnel belongs to another account.
+account_hint() {
+  echo "$1 If you signed in to dev tunnels with a different account," >&2
+  echo "this tunnel belongs to the old one: sign in with that account again, or run $SELF delete" >&2
+  echo "and then $SELF up for a new tunnel (the server URL changes)." >&2
+  exit 1
+}
+
+# devtunnel host ended on its own, for example because the tunnel belongs to another account.
+host_stopped() {
+  tail -20 "$LOG_FILE" >&2; rm -f "$PID_FILE"
+  account_hint "devtunnel host stopped; its log is above."
+}
+
 case "$CMD" in
   up)
     need_install; need_devtunnel
@@ -105,18 +119,30 @@ case "$CMD" in
       id="$(devtunnel create -a -e "$EXPIRATION" -d "SentinelOne SecOps MCP" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["tunnel"]["tunnelId"])')"
       umask 077; mkdir -p "$CONFIG_DIR"; printf 'id=%s\n' "$id" > "$TUNNEL_STATE"
     fi
-    has_port "$id" "$port" || devtunnel port create "$id" -p "$port" --protocol http >/dev/null
+    # Without these two options the tunnel sends localhost as the Host and Origin, and the server
+    # answers 403 or sends sign-in to localhost. A port made by an earlier version is updated. This
+    # also stops here, before the server changes, when the tunnel belongs to another account.
+    if has_port "$id" "$port"; then
+      devtunnel port update "$id" -p "$port" --host-header unchanged --origin-header unchanged >/dev/null \
+        || account_hint "Could not update port $port on tunnel $id."
+    else
+      devtunnel port create "$id" -p "$port" --protocol http --host-header unchanged --origin-header unchanged >/dev/null \
+        || account_hint "Could not add port $port to tunnel $id."
+    fi
 
     # A new tunnel reports its port URL only once a host is connected, so start hosting first.
     stop_host
     umask 077
     nohup devtunnel host "$id" > "$LOG_FILE" 2>&1 &
-    echo $! > "$PID_FILE"
+    host_pid=$!
+    echo "$host_pid" > "$PID_FILE"
     url=""
     for _ in $(seq 1 30); do
       url="$(port_url "$id" "$port")"; [ -n "$url" ] && break
+      kill -0 "$host_pid" 2>/dev/null || break
       sleep 2
     done
+    kill -0 "$host_pid" 2>/dev/null || host_stopped
     [ -n "$url" ] || { tail -20 "$LOG_FILE" >&2; echo "Could not read the tunnel URL (devtunnel show $id)." >&2; exit 1; }
 
     # Restart the server so it accepts requests addressed to the tunnel host.
@@ -125,6 +151,7 @@ case "$CMD" in
     fi
     ok=0
     for _ in $(seq 1 30); do
+      kill -0 "$host_pid" 2>/dev/null || host_stopped
       if [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz")" = 200 ]; then ok=1; break; fi
       sleep 2
     done
@@ -167,9 +194,14 @@ EOF
   delete)
     stop_host
     id="$(saved "$TUNNEL_STATE" id)"
-    if [ -n "$id" ]; then devtunnel delete "$id" -f >/dev/null 2>&1 || true; rm -f "$TUNNEL_STATE"; fi
+    done_msg="Deleted the tunnel."
+    if [ -n "$id" ]; then
+      devtunnel delete "$id" -f >/dev/null 2>&1 \
+        || done_msg="devtunnel could not delete tunnel $id, so it stays until it expires. This computer no longer uses it."
+      rm -f "$TUNNEL_STATE"
+    fi
     if [ -n "$(saved "$STATE" public_url)" ]; then "$SCRIPT_DIR/install.sh" --no-public-url; fi
-    say "Deleted the tunnel. The server is local only again."
+    say "$done_msg The server is local only again."
     ;;
   status)
     id="$(saved "$TUNNEL_STATE" id)"

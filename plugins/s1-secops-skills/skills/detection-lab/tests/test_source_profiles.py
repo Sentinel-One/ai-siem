@@ -2,7 +2,7 @@
 import contextlib
 import io
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 import json
 from pathlib import Path
 import sys
@@ -102,7 +102,11 @@ class Profiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
             pp, sp, cp = (folder / n for n in ("profile.json", "spec.json", "counts.json"))
-            pp.write_text(json.dumps(profile()), encoding="utf-8")
+            current = profile()
+            for c in current["claims"]:  # coverage_main compares with the real date
+                if c["status"] == "OBSERVED":
+                    c["evidence"]["expiresAt"] = (date.today() + timedelta(days=21)).isoformat()
+            pp.write_text(json.dumps(current), encoding="utf-8")
             spec = {"query": "dataSource.name='Lab Auth' actor.id = 'a'", "entities": []}
             sp.write_text(json.dumps(spec), encoding="utf-8")
             cp.write_text(json.dumps({"Lab Auth": {"__total__": 10, "actor.id": 9}}), encoding="utf-8")

@@ -196,7 +196,7 @@ servers = cfg.setdefault("mcpServers", {})
 servers.pop(key, None)
 if action == "add":
     servers[key] = {"type": "http", "url": f"http://127.0.0.1:{port}/mcp",
-                    "headers": {"Authorization": "Bearer ${S1_SECOPS_MCP_KEY}"}, "tools": ["*"]}
+                    "headers": {"Authorization": "Bearer ${S1_SECOPS_MCP_KEY}"}, "tools": ["*"], "timeout": 330000}
 os.makedirs(os.path.dirname(path), exist_ok=True)
 with open(path, "w") as f:
     json.dump(cfg, f, indent=2); f.write("\n")

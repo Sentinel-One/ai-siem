@@ -30,10 +30,10 @@ complete`` is reported.
 
 Usage:
 
-  python scripts/baseline_anomaly.py --source "Okta"
-  python scripts/baseline_anomaly.py --source "FortiGate" --days 30 --stratify dow
-  python scripts/baseline_anomaly.py --source "<name>" --principal src.ip.address --action unmapped.action
-  python scripts/baseline_anomaly.py --source "<name>" reset
+  python3 scripts/baseline_anomaly.py --source "Okta"
+  python3 scripts/baseline_anomaly.py --source "FortiGate" --days 30 --stratify dow
+  python3 scripts/baseline_anomaly.py --source "<name>" --principal src.ip.address --action unmapped.action
+  python3 scripts/baseline_anomaly.py --source "<name>" reset
 
 PQ building blocks the pipeline wraps live in the ``powerquery``
 skill at ``examples/behavioral-baselines.md``. Read that file when authoring

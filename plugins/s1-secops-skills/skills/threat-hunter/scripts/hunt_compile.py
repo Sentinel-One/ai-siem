@@ -10,6 +10,7 @@ Subcommands:
   registry-plan  --case-dir D   probe queries that measure field population per source and event type
   registry-build --case-dir D   build hunt_registry.json from the ingested probe results
   compile --tier 0|1|2|full     write <case>/analysis/hunt/plan_tier<N>.json
+  spot <id|prefix*|word> ...    print ready queries for a spot check, with no case or registry
 
 A hunt the tenant cannot run is skipped with a reason. Skips are coverage findings.
 """
@@ -40,7 +41,7 @@ FAMILIES = {"endpoint", "identity", "network", "proxy", "cloud", "saas", "email"
 ENTITY_TYPES = {"host", "user", "ip", "domain", "hash"}
 SHAPES = {"match", "threshold", "burst", "distinct", "fail_then_success", "first_seen", "beacon", "volume",
           "travel", "filter"}
-OPS = {"contains_any", "not_contains_any", "equals_any", "equals_num", "gt_num", "present", "is_true", "any", "all"}
+OPS = {"contains_any", "not_contains_any", "equals_any", "equals_num", "gt_num", "present", "absent", "is_true", "any", "all"}
 FILTER_TESTS = {"nonstandard_port", "external_ip", "lookalike_domain", "ransom_ext"}
 # SentinelOne's own derived records quote detections; they are never hunted as raw telemetry.
 DERIVED_SOURCES = {"alert", "indicator", "activityfeed", "asset", "assets", "vulnerability", "misconfiguration",
@@ -407,7 +408,7 @@ def validate(lib):
         if spec.get("entity") not in (None, "host", "user", "ip", "domain", "url", "process", "cmdline", "file",
                                       "hash", "package"):
             errors.append(f"roles.json: role {role} has an unknown entity type {spec.get('entity')!r}")
-        for path in spec.get("paths", []) + spec.get("fallbackPaths", []):
+        for path in spec.get("paths", []) + spec.get("fallbackPaths", []) + spec.get("probeWith", []):
             if not FIELD.match(path):
                 errors.append(f"roles.json: role {role} path {path!r} is not a dotted field (indexed [0] paths are refused)")
     for source, mapping in roles.get("sourceOverrides", {}).items():
@@ -631,6 +632,13 @@ def plausible(path, fields):
     return bool(parent) and any(f.startswith(parent + ".") for f in fields)
 
 
+def companion_paths(roles, fields):
+    """Paths of roles whose `probeWith` field the schema cache shows. A record type can carry fields too rare
+    for a few sample events (the request body of a Kubernetes audit event), in objects of their own."""
+    return {p for spec in roles.get("roles", {}).values() if fields and fields & set(spec.get("probeWith", []))
+            for p in spec.get("paths", []) + spec.get("fallbackPaths", [])}
+
+
 REGISTRY_HOURS = 24  # field population needs a representative day, not the whole case window
 VALUES_CAP = 50  # values kept per discriminator per event type; past it, a kind resolves on the field
 
@@ -648,7 +656,9 @@ def registry_plan(case_root, case, roles, sources, schema_cache, discriminators,
         if is_derived(source):
             continue
         fields = cached_fields(schema_cache, source)
-        candidates = [p for p in all_role_paths(roles, source) if p not in discriminators and plausible(p, fields)]
+        companions = companion_paths(roles, fields)
+        candidates = [p for p in all_role_paths(roles, source)
+                      if p not in discriminators and (p in companions or plausible(p, fields))]
         chunks = [candidates[i:i + PROBE_CHUNK] for i in range(0, len(candidates), PROBE_CHUNK)] or [[]]
         slug = slugify(source)
         for index, chunk in enumerate(chunks):
@@ -924,10 +934,14 @@ SINGLE_VALUE_MIN_EVENTS = 100  # below this a source may really have one user or
 COLLAPSE_RATIO = 10  # another field of the role with this many times the values tells entities apart better
 FALLBACK_COLLAPSE_RATIO = 100  # a fallback (often per session) must outnumber a primary field by far more
 COLLAPSE_MIN_VALUES = 100
+# In these Windows events the account is the target. The subject is the computer that logged the event, or "-".
+WINDOWS_SIGNIN_IDS = {"4624", "4625", "4740", "4768", "4769", "4771", "4776"}
 
 
 class SourceView:
     """What one source in this tenant can answer: its discriminator, event types and populated fields."""
+
+    compact = False
 
     def __init__(self, name, data, roles):
         self.name = name
@@ -1004,7 +1018,9 @@ class SourceView:
         fallback = self.fallback_paths(role)
         if any(p not in fallback and not self.collapsed(p, role) for p in paths):
             paths = [p for p in paths if p not in fallback]
-        return sorted(paths, key=lambda p: (self.collapsed(p, role), p in fallback, "[*]" in p,
+        signin = bool(event_types) and {str(t) for t in event_types} <= WINDOWS_SIGNIN_IDS
+        return sorted(paths, key=lambda p: (signin and p.endswith(".subjectUserName"),
+                                            self.collapsed(p, role), p in fallback, "[*]" in p,
                                             -self.population(p, event_types)))
 
     def key_field(self, role, event_types=None):
@@ -1084,6 +1100,10 @@ def compile_predicate(view, pred, types):
     fields = view.fields(pred["role"], types)
     if not fields:
         raise Unresolved(f"role {pred['role']} is not present")
+    if view.compact and op in ("contains_any", "not_contains_any"):
+        # contains ('a', 'b') matches any of the values, whatever the case, like contains:anycase on each.
+        text = " or ".join(f"{f} contains ({', '.join(literal(v) for v in pred['values'])})" for f in fields)
+        return ("!" if op == "not_contains_any" else "") + f"({text})", False
     if op == "contains_any":
         alts = [f"{f} contains:anycase({literal(v, True)})" for f in fields for v in pred["values"]]
         return "(" + " or ".join(alts) + ")", False
@@ -1101,6 +1121,8 @@ def compile_predicate(view, pred, types):
         return "(" + " or ".join(f"number({f}) > {limit}" for f in fields) + ")", True
     if op == "present":
         return "(" + " or ".join(f"{f} = *" for f in fields) + ")", False
+    if op == "absent":  # only the source's populated fields: a role it never fills is unresolved, not absent
+        return "(" + " and ".join(f"!({f} = *)" for f in fields) + ")", False
     if op == "is_true":
         return "(" + " or ".join(f"{f} = true" for f in fields) + ")", False
     raise Unresolved(f"unknown op {op}")
@@ -1171,6 +1193,320 @@ def build_query(view, leg, shape, tier, scope_term=None):
     limit = 200
     query += f" | group {', '.join(aggregates)} by {', '.join(group_by)} | {order} | limit {limit}"
     return query, keys, sums, limit, ("tb" if "tb" in group_by else None)
+
+
+# ---------------------------------------------------------------------------------------------
+# Spot check: one named threat or a few hunts, across every source, with no registry and no case
+# ---------------------------------------------------------------------------------------------
+
+# hunt_eval applies the same two lists to the rows of a full run.
+STANDARD_PORTS = {20, 21, 22, 25, 53, 80, 110, 123, 143, 389, 443, 465, 587, 636, 993, 995, 3389, 5985, 5986, 8080, 8443}
+RANSOM_EXT = {"lock", "locked", "crypt", "crypted", "encrypted", "enc", "lockbit", "akira", "blackcat", "ryuk",
+              "conti", "phobos", "basta", "royal", "rhysida", "medusa", "8base", "hive", "play", "clop"}
+SPOT_MAX = 12  # hunts one spot check prints; past it, the terms are too wide
+SPOT_REAL = "'[^-]'"  # a field that is missing, empty or "-" does not match, and a number does
+SPOT_DIGIT = "'^[0-9]'"
+SPOT_SIGNIN_KINDS = {"auth_success", "auth_failure", "kerberos", "lockout"}
+SPOT_DERIVED = ["alert", "indicator", "ActivityFeed", "asset", "vulnerability", "misconfiguration", "finding"]
+
+
+class AnySourceView(SourceView):
+    """Every source at once. Nothing is measured, so a role answers with all of its paths, and a source that
+    stores a value under any of them matches. has_target picks the process model for the spawn roles."""
+
+    compact = True  # compile_predicate writes one multi-value contains per field
+
+    def __init__(self, roles, has_target=True):
+        super().__init__("any source", {}, roles)
+        self.has_target = has_target
+        for paths in roles.get("sourceOverrides", {}).values():
+            for path, role in paths.items():
+                self.overrides.setdefault(path, role)
+
+    def derived(self, role):
+        if role == "event_type":
+            return list(DISCRIMINATORS_DEFAULT)
+        if role in ("spawn_parent", "spawn_child"):
+            if role == "spawn_parent":
+                return super().derived("process" if self.has_target else "parent_process")
+            return super().derived("target_process" if self.has_target else "process")
+        return super().derived(role)
+
+    def fields(self, role, event_types=None):
+        return self.role_paths(role)
+
+    def key_fields(self, role, kinds=()):
+        """The fields that name an entity in the result, in order: a cloud identity's ARN (its user name can be one
+        role name shared by many sessions), the role's own paths, the Windows event log's, another source's renamed
+        fields, then the fallbacks, which can hold one value for many entities. In a Windows sign-in event the
+        account is the target: the subject is the computer that logged it. The osSrc.* copies are searched but
+        never name an entity: a SentinelOne event that has them has src.process too."""
+        fallback = self.fallback_paths(role)
+        signin = bool(SPOT_SIGNIN_KINDS & set(kinds or ()))
+        return sorted((f for f in self.fields(role) if not f.startswith("osSrc.")),
+                      key=lambda p: (not p.endswith(".arn"), p in fallback, p in self.overrides,
+                                     not p.startswith("winEventLog."),
+                                     not (signin and p.endswith(".targetUserName"))))
+
+
+def any_kind_term(view, leg):
+    """The event kinds of a leg, over every discriminator the catalogue knows."""
+    kinds = leg.get("kinds") or ["any"]
+    if kinds == ["any"]:
+        return None
+    terms = []
+    for kind in kinds:
+        for entry in view.roles.get("kinds", {}).get(kind, []):
+            term = in_list(entry["field"], entry["values"])
+            initial, _ = compile_predicates(view, entry.get("where", []), None)
+            terms.append(f"({term} and {' and '.join(initial)})" if initial else term)
+    if not terms:
+        raise Unresolved(f"no {'/'.join(kinds)} events in the catalogue")
+    return "(" + " or ".join(dict.fromkeys(terms)) + ")"
+
+
+def first_value(fields, test=SPOT_REAL, empty="''"):
+    """A let expression with the first of these fields that holds a real value. Windows writes "-" for no value."""
+    expr = empty
+    for field in reversed([f for f in fields if "[*]" not in f]):
+        expr = f"({field} matches {test}) ? {field} : ({expr})"
+    return expr
+
+
+def predicate_field_terms(view, pred):
+    """Terms that say an event holds the fields a predicate reads. Exclusions need no field. Nearly every event
+    has an event type, so an alternative that reads only that says nothing and is left out when another exists."""
+    if pred["op"] in ("any", "all"):
+        children = pred["of"]
+        if pred["op"] == "any":
+            children = [c for c in children if set(predicate_roles(c)) != {"event_type"}] or children
+        terms = [" and ".join(t) for t in (predicate_field_terms(view, c) for c in children) if t] \
+            if pred["op"] == "any" else [t for c in children for t in predicate_field_terms(view, c)]
+        if pred["op"] == "any":
+            return ["(" + " or ".join(dict.fromkeys(f"({t})" for t in terms)) + ")"] if terms else []
+        return terms
+    if pred["op"] in ("not_contains_any", "absent"):
+        return []
+    return ["(" + " or ".join(f"{f} = *" for f in view.key_fields(pred["role"])) + ")"]
+
+
+# net_private does not cover these, and hunt_eval does not count them as public addresses.
+SPOT_NOT_PUBLIC = ["0.0.0.0/8", "127.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "192.0.2.0/24", "198.18.0.0/15",
+                   "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4"]
+SPOT_IS_ADDRESS = "'^[0-9.]+$|:'"  # net_private is false for a value that is not an address
+SPOT_LOCAL_V6 = "'(?i)^(::|fe[89ab]|f[cdf])'"
+# What a spot check cannot decide from its rows, by shape.
+SPOT_UNDECIDED = {
+    "first_seen": "The rows show activity, newest first. Whether it is new needs the baseline that a full run keeps.",
+    "travel": "The rows show where each user signed in from. Judging travel needs the full run.",
+    "beacon": "The rows show steady connections. Whether their spacing is regular needs the full run.",
+}
+SPOT_ROW_CAP = 1000
+
+
+def shape_stages(shape, leg, column):
+    """(stages after the first group, order) that leave only the rows the shape's rule accepts, so the row limit
+    cannot cut a hit off behind busier benign rows. column maps a role to its k_ column."""
+    kind = shape["kind"]
+    bucket = ["tb"] if leg.get("bucketMinutes") else []
+    spread = "n=sum(n), first=min(first), last=max(last)"
+    if kind in ("match", "threshold"):
+        need = int(shape.get("minCount", 1))
+        return ([f"filter n >= {need}"] if need > 1 else []), "-n"
+    if kind == "burst":
+        return [f"filter n >= {int(shape.get('minPerBucket', 10))}"], "-n"
+    if kind == "volume":
+        total = f"s_{shape['sumRole']}"
+        return [f"filter {total} >= {int(shape.get('minSum', 0))}"], f"-{total}"
+    if kind == "distinct":
+        by = ", ".join(["dataSource.name", column(shape["by"])] + (bucket if shape.get("perBucket") else []))
+        of = column(shape["distinctOf"])
+        extra = {column(k[0] if isinstance(k, list) else k) for k in leg["keys"]} - {column(shape["by"]), of}
+        pairs = [f"group {spread} by {by}, {of}"] if extra or (bucket and not shape.get("perBucket")) else []
+        return pairs + [f"group distinct=count(), {spread} by {by}",
+                        f"filter distinct >= {int(shape.get('min', 5))}"], "-distinct"
+    if kind == "beacon":
+        keys = ", ".join(["dataSource.name"] + [column(k[0] if isinstance(k, list) else k) for k in leg["keys"]])
+        return [f"group buckets=count(), {spread} by {keys}",
+                f"filter buckets >= {int(shape.get('minBuckets', 6))} and n >= {int(shape.get('minTotal', 12))}"], "-n"
+    if kind == "fail_then_success":
+        need = int(shape.get("minFailures", 5))
+        return ([f"filter n >= {need}"] if leg["name"] == "fail" and need > 1 else []), "-n"
+    if kind == "filter":
+        col = column(shape["role"])
+        test = shape["test"]
+        need = int(shape.get("minCount", 1))
+        stages = [f"filter n >= {need}"] if need > 1 else []
+        if test == "external_ip":
+            stages += [f"filter {col} matches {SPOT_IS_ADDRESS}", f"filter !net_private({col})",
+                       f"filter !({col} matches {SPOT_LOCAL_V6})"]
+            stages += [f"filter !net_ipsubnet({col}, '{net}')" for net in SPOT_NOT_PUBLIC]
+        elif test == "nonstandard_port":
+            stages += [f"filter {col} matches '^[0-9]+$'",
+                       f"filter !(number({col}) in ({', '.join(str(n) for n in sorted(STANDARD_PORTS))}))"]
+        elif test == "ransom_ext":  # an extension field holds no dot, a file name does
+            stages.append(f"filter lower({col}) matches '(^|\\\\.)({'|'.join(sorted(RANSOM_EXT))})$'")
+        return stages, "-n"  # a lookalike domain is judged by eye
+    return [], ("-first" if kind == "first_seen" else "-n")
+
+
+def spot_queries(roles, leg, shape):
+    """(hits query, coverage query) for one leg over every source."""
+    views = [AnySourceView(roles)]
+    used = {r for pred in leg.get("where", []) for r in predicate_roles(pred)}
+    target = views[0].derived("target_process")
+    guards = [None]
+    if used & {"spawn_parent", "spawn_child"}:
+        # Both process models: src.process creates tgt.process, or a parent process creates the process.
+        views.append(AnySourceView(roles, has_target=False))
+        present = "(" + " or ".join(f"{f} = *" for f in target) + ")"
+        guards = [present, "!" + present]
+    hits, post, held = [], [], []
+    for view, guard in zip(views, guards):
+        initial, later = compile_predicates(view, leg.get("where", []), None)
+        hits.append(" and ".join([guard] * bool(guard) + initial))
+        post.append(" and ".join(([guard] if guard else []) + later) if later else "")
+        held.append(" and ".join([guard] * bool(guard) + [t for p in leg.get("where", [])
+                                                          for t in predicate_field_terms(view, p)]))
+    base = ["tag != 'logVolume'", f"!({in_list('dataSource.name', SPOT_DERIVED)})"]
+    kind = any_kind_term(views[0], leg)
+    base += [kind] if kind else []
+    def joined(parts):
+        parts = [x for x in parts if x]
+        return [parts[0] if len(parts) == 1 else "(" + " or ".join(f"({x})" for x in parts) + ")"] if parts else []
+    query = " and ".join(base + joined(hits))
+    for text in joined(post):
+        query += f" | filter {text}"
+    columns, lets, held_keys, needed = {}, [], [], []
+    for key in leg.get("keys") or []:
+        group = key if isinstance(key, list) else [key]
+        name = "k_" + group[0]
+        if name in columns.values():
+            continue
+        columns.update({role: name for role in group})
+        models = [[f for role in group for f in AnySourceView(roles, model).key_fields(role, leg.get("kinds"))]
+                  for model in (True, False)]
+        exprs = [first_value(fields) for fields in models]
+        expr = exprs[0] if exprs[0] == exprs[1] else f"({target[0]} != null) ? ({exprs[0]}) : ({exprs[1]})"
+        lets.append(f"{name} = {expr}")
+        fields = list(dict.fromkeys(models[0] + models[1]))
+        # first_value cannot read an array field. In a filter hunt the tested value decides, so another key may stay
+        # empty. In any other hunt an empty key would count unrelated events as one entity.
+        if shape["kind"] == "filter" and shape["role"] not in group and any("[*]" in f for f in fields):
+            continue
+        fields = [f for f in fields if "[*]" not in f]
+        if not fields and shape["kind"] != "match":
+            raise Unresolved(f"a spot check cannot group by {'/'.join(group)}: only array fields hold it")
+        needed.append(name)
+        held_keys.append("(" + " or ".join(f"{f} matches {SPOT_REAL}" for f in fields) + ")")
+    names = list(dict.fromkeys(columns.values()))
+    for text in lets:
+        query += f" | let {text}"
+    if shape["kind"] != "match":  # counts are per key, so a counting shape needs every key, as in a full run
+        query += "".join(f" | filter {name} != ''" for name in needed)
+        base = base + held_keys
+    if leg.get("bucketMinutes"):
+        query += f" | let tb = floor(timestamp / {leg['bucketMinutes'] * NS_PER_MINUTE})"
+        names.append("tb")
+    aggregates = ["n=count()", "first=min(timestamp)", "last=max(timestamp)"]
+    for role in leg.get("sums", []):
+        fields = views[0].key_fields(role)
+        # number('') is NaN, and one NaN makes the whole sum NaN.
+        aggregates.append(f"s_{role}=sum(number({first_value(fields, test=SPOT_DIGIT, empty='0')}))")
+        base = base + ["(" + " or ".join(f"{f} = *" for f in fields) + ")"]
+    stages, order = shape_stages(shape, leg, lambda role: columns[role])
+    query += f" | group {', '.join(aggregates)} by {', '.join(['dataSource.name'] + names)}"
+    query += "".join(f" | {stage}" for stage in stages) + f" | sort {order} | limit {SPOT_ROW_CAP}"
+    coverage = " and ".join(base + joined(held)) + " | group n=count() by dataSource.name | sort -n | limit 200"
+    return query, coverage
+
+
+def spot_absent_query(roles, leg):
+    """The sources that hold a field the leg wants empty, or None. An event that lacks the field proves something
+    only in a source that fills it in on other events."""
+    wanted = [pred["role"] for pred in leg.get("where", []) if pred["op"] == "absent"]
+    if not wanted:
+        return None
+    view = AnySourceView(roles)
+    terms = ["(" + " or ".join(f"{f} = *" for f in view.key_fields(role)) + ")" for role in wanted]
+    return " and ".join(["tag != 'logVolume'"] + terms) + " | group n=count() by dataSource.name | sort -n | limit 200"
+
+
+def spot_select(lib, terms):
+    """Hunts named by id, by id prefix (ends in *), or by a word in the id, title or description."""
+    chosen, missing = [], []
+    for term in terms:
+        low = term.casefold()
+        found = [h for h in lib["hunts"] if hunt_selected(h["id"], [low])]
+        if not found and not term.endswith("*"):
+            found = [h for h in lib["hunts"] if low in f"{h['id']} {h['title']} {h.get('description', '')}".casefold()]
+        if not found:
+            missing.append(term)
+        chosen += [h for h in found if h not in chosen]
+    return chosen, missing
+
+
+def spot_reading(shape):
+    """How to read the rows of a hunt's hits queries."""
+    kind = shape["kind"]
+    if kind in SPOT_UNDECIDED:
+        return {"notDecided": SPOT_UNDECIDED[kind], "rule": shape}
+    if kind == "fail_then_success":
+        return {"candidatesOnly": "A hit is an entity in the fail leg that also has a success row after its first failure. "
+                                  "When the success leg is cut short, filter it to the entities of the fail leg.",
+                "rule": shape}
+    if kind == "filter" and shape["test"] == "lookalike_domain":
+        return {"candidatesOnly": "A hit is a sender domain that imitates a known brand. Read the domains.", "rule": shape}
+    return "every row is a hit"
+
+
+def spot_check(lib, terms, hours, scope=None, most=SPOT_MAX):
+    chosen, missing = spot_select(lib, terms)
+    out = {"mode": "spot check, not a hunt run", "hours": hours, "notInLibrary": missing}
+    if len(chosen) > most:
+        out.update({"tooMany": len(chosen), "choose": [{"id": h["id"], "title": h["title"]} for h in chosen],
+                    "next": f"Run spot again with at most {most} of these ids, or do a full run."})
+        return out
+    if not chosen:
+        out.update({"hunts": [], "next": "The library has no hunt for these terms. Say so. Do not invent a hunt id."})
+        return out
+    end = datetime.now(UTC)
+    start = end - timedelta(hours=hours)
+    hunts = []
+    for hunt in chosen:
+        legs = []
+        for leg in hunt["legs"]:
+            entry = {"leg": leg["name"]}
+            try:
+                queries = dict(zip(("hits", "coverage"), spot_queries(lib["roles"], leg, hunt["shape"])))
+                absent = spot_absent_query(lib["roles"], leg)
+                if absent:
+                    queries["countOnlyFrom"] = absent
+                for name, query in queries.items():
+                    postmortem()[1].check_query(query)
+                    slices, merge = slice_plan(query, start, end)
+                    entry[name] = {"query": query, "hours": hours, "maxRows": SPOT_ROW_CAP,
+                                   **({"scope": scope} if scope else {}),
+                                   **({"slices": slices, "merge": merge} if merge else {})}
+            except Unresolved as reason:
+                entry = {"leg": leg["name"], "skipped": str(reason)}
+            legs.append(entry)
+        hunts.append({"id": hunt["id"], "title": hunt["title"], "technique": hunt["technique"],
+                      "severity": hunt["severity"], "noise": hunt.get("noise", ""),
+                      "sourceFamilies": hunt.get("families", []),
+                      "readRows": spot_reading(hunt["shape"]),
+                      "legs": legs})
+    out["hunts"] = hunts
+    out["next"] = ("Pass each hits object to powerquery_run unchanged, and read its rows as readRows says. When every "
+                   "row is a hit, a hunt's count is the sum of n over the rows of all its legs. Otherwise apply the rule "
+                   "in readRows first and do not add the rows up. A leg is not a hunt id. When a leg has countOnlyFrom, "
+                   "run it too: a hit counts only from a source it lists. A spot check reads every source, so a hit from "
+                   f"outside the hunt's sourceFamilies is a lead to check, not a finding. {SPOT_ROW_CAP} rows means the list "
+                   "was cut short: run it again with fewer hours. For a source with no hits, run the coverage query. A "
+                   "source it lists holds the fields the hunt reads, so its zero means no match. A source it does not "
+                   "list held nothing this hunt could read in the window (cannot see). Report the hunt ids and say this "
+                   "was a spot check.")
+    return out
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1511,7 +1847,7 @@ def entity_scope(view, entity_type, values, selection, types):
 
 
 def hunt_selected(hunt_id, hunt_filter):
-    """A --hunts entry names a hunt id, or a prefix when it ends in * (ag_* is every agentic framework hunt)."""
+    """A --hunts entry names a hunt id, or a prefix when it ends in * (ag_* is every agentic hunt: frameworks, agent behaviour and AI activity)."""
     return any(hunt_id.startswith(f[:-1]) if f.endswith("*") else hunt_id == f for f in hunt_filter)
 
 
@@ -1725,6 +2061,11 @@ def main(argv=None):
     rp = sub.add_parser("registry-plan", help="Plan field-population probes for each source")
     rb = sub.add_parser("registry-build", help="Build hunt_registry.json from ingested probe results")
     cp = sub.add_parser("compile", help="Compile one tier into a plan of powerquery_run calls")
+    qc = sub.add_parser("spot", help="Print ready queries for one named threat or a few hunts: every source, every "
+                                       "field name of a role, no case or registry")
+    qc.add_argument("terms", nargs="+", help="Hunt ids, id prefixes ending in *, or a word such as hulud")
+    qc.add_argument("--hours", type=float, default=24, help="Window, back from now (default 24, at most 360)")
+    qc.add_argument("--scope", help="Scope to put in each query: <accountId> or <accountId>:<siteId>")
     rs = sub.add_parser("resplit", help="Self-heal: replace items that failed with a timeout, 429 or 5xx by smaller "
                                         "window parts, recombined exactly at evaluation")
     rs.add_argument("--plan", type=Path, required=True, help="The plan file to rewrite in place")
@@ -1776,6 +2117,15 @@ def main(argv=None):
                         + (f", replaces {', '.join(p['replaced'])}" if p["replaced"] else "") for p in lib["privatePacks"])
               + f": {'FAIL, ' + str(len(errors)) + ' problem(s)' if errors else 'OK'}")
         return 1 if errors else 0
+
+    if args.command == "spot":
+        if not 0 < args.hours <= MAX_SLICES * SLICE_HOURS:
+            raise SystemExit(f"--hours must be more than 0 and at most {MAX_SLICES * SLICE_HOURS}")
+        if args.scope and not re.fullmatch(r"\d{1,20}(:\d{1,20})?", args.scope):
+            raise SystemExit("--scope must be <accountId> or <accountId>:<siteId>")
+        result = spot_check(lib, args.terms, args.hours, args.scope)
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+        return 0 if result.get("hunts") else 1
 
     root, case = load_case(args.case_dir)
     with run_lock(root, args.command):

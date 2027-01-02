@@ -2,10 +2,10 @@
 """CLI wrapper for Purple AI natural-language queries.
 
 Usage:
-    python scripts/call_purple.py "Show powershell.exe outbound connections, top 10"
-    python scripts/call_purple.py --selector CLOUD --hours 48 "Show S3 object downloads by user"
-    python scripts/call_purple.py --raw "..."          # dump full GraphQL response
-    python scripts/call_purple.py --json "..."         # machine-readable normalized dict
+    python3 scripts/call_purple.py "Show powershell.exe outbound connections, top 10"
+    python3 scripts/call_purple.py --selector CLOUD --hours 48 "Show S3 object downloads by user"
+    python3 scripts/call_purple.py --raw "..."          # dump full GraphQL response
+    python3 scripts/call_purple.py --json "..."         # machine-readable normalized dict
 """
 
 from __future__ import annotations

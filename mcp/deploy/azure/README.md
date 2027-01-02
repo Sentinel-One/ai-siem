@@ -58,9 +58,11 @@ Add `--dry-run` to any command to print the `az`, `docker` and `curl` commands i
 | `--name` | `s1-secops-mcp` (or `S1_MCP_NAME`) | Prefix for every resource. Up to 28 lower case letters, digits and hyphens |
 | `--location` | `eastus` (or `AZURE_LOCATION`) | Region for a new deployment. An existing deployment stays in its region |
 | `--subscription` | the CLI's current subscription (or `AZURE_SUBSCRIPTION_ID`) | Passed to every subscription-level `az` command. The CLI's defaults are never changed |
-| `--auth` | `bearer` (or `MCP_AUTH`) | `bearer` (API key) or `entra` |
+| `--auth` | `bearer` (or `MCP_AUTH`) | `bearer` (API key), `entra` or `okta` |
 | `--entra-tenant-id`, `--entra-audience`, `--entra-scopes`, `--entra-client-ids`, `--entra-roles` | the subscription's tenant, none, `mcp.access`, none, none | Entra ID settings, as in the [parameters](#parameters). `entra` needs the audience and either client ids or roles. With roles and no client ids, no scope is required by default, so every token must carry the app role |
-| `--read-only` | `true` | Keep the server read-only. With `false`, every caller with a valid key or token may write: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Use `false` only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access) |
+| `--okta-issuer`, `--okta-audience`, `--okta-scopes`, `--okta-client-ids`, `--okta-read-groups`, `--okta-groups-claim` | none, none, `mcp.access`, none, none, `groups` | Okta settings. `okta` needs the issuer, the audience and either client ids or read groups ([setup](../../../plugins/s1-secops-skills/docs/identity-providers.md#okta)) |
+| `--entra-write-roles`, `--okta-write-groups` | none | The app roles or Okta groups that may make changes with `--read-only false`. Other callers stay read-only ([read-only and read-write groups](../../../plugins/s1-secops-skills/docs/identity-providers.md)) |
+| `--read-only` | `true` | Keep the server read-only. With `false`, every accepted caller may write when you use an access key, or Entra ID without `--entra-write-roles`: the kit sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`. Okta needs `--okta-write-groups`. Use `false` only with a console token whose role allows exactly the intended writes; see [Write access](../../../plugins/s1-secops-skills/docs/remote-security.md#write-access) |
 | `--skill-scripts` | `true` | Offer the skill script tools |
 | `--tools` | all | Offer only these tools, comma separated |
 | `--s1-scope` | none (or `S1_SCOPE`) | Default scope, `<accountId>` or `<accountId>:<siteId>` |
@@ -79,13 +81,13 @@ Add `--dry-run` to any command to print the `az`, `docker` and `curl` commands i
 | `--url` | looked up | `status`: check this `https://` base URL. Other schemes are refused, because the API key is sent to it |
 | `--yes` | off | `down`: skip the confirmation. `up`: skip the confirmations of `--no-audit-siem` and `--audit-worm-lock` |
 
-Pass an empty value (`''`) to `--entra-scopes`, `--entra-client-ids`, `--entra-roles`, `--tools` or `--s1-scope` to clear a setting.
+Pass an empty value (`''`) to `--entra-scopes`, `--entra-client-ids`, `--entra-roles`, `--entra-write-roles`, `--okta-client-ids`, `--okta-read-groups`, `--okta-write-groups`, `--tools` or `--s1-scope` to clear a setting.
 
-`status` reads the API key from Key Vault. To use another credential, put it in `MCP_STATUS_TOKEN`: with Entra ID, an access token for the server API. Without a credential, the checks that need one are skipped.
+`status` reads the API key from Key Vault. To use another credential, put it in `MCP_STATUS_TOKEN`: with Entra ID or Okta, an access token for the server. Without a credential, the checks that need one are skipped.
 
 ### Running up again
 
-`up` reads the settings of the deployed app and keeps every one you leave out: the authentication mode and Entra ID settings, read-only, skill scripts, tools, scope, size and maximum replicas. The build method (`--local-build`) is kept as the tag `s1-secops-local-build` on the resource group. Settings are never written to your machine.
+`up` reads the settings of the deployed app and keeps every one you leave out: the authentication mode and Entra ID or Okta settings, read-only, skill scripts, tools, scope, size and maximum replicas. The build method (`--local-build`) is kept as the tag `s1-secops-local-build` on the resource group. Settings are never written to your machine.
 
 The console URL and token in Key Vault are kept unless you set `S1_CONSOLE_URL` or `S1_CONSOLE_API_TOKEN`. A secret is written only when its value differs from the stored one, so a run with nothing new creates no secret versions and does not restart the app. The API key stays the same unless you pass `--rotate-key`.
 
@@ -137,13 +139,13 @@ How the script handles secrets:
 - The app reads them as Key Vault references through its managed identity. Each reference names the secret version the script just wrote or found, so a new value takes effect when `up` restarts the app, not up to 30 minutes later. The deployment parameters hold only secret names and versions.
 - The image is deployed by digest (`...@sha256:<digest>`), so a re-pushed tag cannot change what runs.
 
-The container starts the image with `serve`, which runs the HTTP server. The server runs with `MCP_HOST=0.0.0.0` and `MCP_PORT=8080` (the image defaults), `MCP_PUBLIC_URL` set to the app's `https://` address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` (with `--read-only false`, `S1_READ_ONLY=false` and `MCP_ALLOW_ALL_CALLERS_WRITE=true`) and `MCP_AUTH=bearer` (or `entra`). The public URL's host is the only host name the server accepts, the same effect as setting `MCP_ALLOWED_HOSTS` to it.
+The container starts the image with `serve`, which runs the HTTP server. The server runs with `MCP_HOST=0.0.0.0` and `MCP_PORT=8080` (the image defaults), `MCP_PUBLIC_URL` set to the app's `https://` address, `MCP_TRUST_PROXY=true`, `S1_READ_ONLY=true` (with `--read-only false`, `S1_READ_ONLY=false`, and `MCP_ALLOW_ALL_CALLERS_WRITE=true` when nothing limits who may write) and `MCP_AUTH=bearer` (or `entra` or `okta`). The public URL's host is the only host name the server accepts, the same effect as setting `MCP_ALLOWED_HOSTS` to it.
 
 For the audit trail it also gets `MCP_AUDIT_SIEM` (`on` or `off`), `MCP_AUDIT_FAIL_MODE`, `MCP_AUDIT_CLOUD=Azure`, `MCP_AUDIT_HEC_URL` once a URL is known and, while the AI SIEM copy is on, `MCP_AUDIT_HEC_TOKEN` as a Key Vault reference. The kit never sets `S1_HEC_INGEST_URL` or `S1_HEC_TOKEN`: those also turn on HEC ingest for the write tools, and a caller holding the same key could then write rows that look like audit records.
 
 ## Audit trail
 
-The server writes one audit record for every MCP message and every refused MCP request, as a JSON line on its standard output. Refusals beyond a per-minute cap (`MCP_AUDIT_AUTH_FAIL_PER_MIN`, 60 by default) are counted in one record instead of recorded one by one. Callers appear as Entra object, tenant and app ids, or as a fingerprint of the API key, never as names or email addresses. Tool arguments appear as names, sizes and a keyed fingerprint, and request bodies and tool output are not recorded. Each record carries a sequence number and the SHA-256 of the record before it, so a missing, changed or reordered record shows up when the chain is checked. [audit-trail.md](../../../plugins/s1-secops-skills/docs/audit-trail.md) describes the record, the server settings and how to verify the chain.
+The server writes one audit record for every MCP message and every refused MCP request, as a JSON line on its standard output. Refusals beyond a per-minute cap (`MCP_AUDIT_AUTH_FAIL_PER_MIN`, 60 by default) are counted in one record instead of recorded one by one. Callers appear as Entra object, tenant and app ids, as Okta user and app ids, or as a fingerprint of the API key, never as names or email addresses. Tool arguments appear as names, sizes and a keyed fingerprint, and request bodies and tool output are not recorded. Each record carries a sequence number and the SHA-256 of the record before it, so a missing, changed or reordered record shows up when the chain is checked. [audit-trail.md](../../../plugins/s1-secops-skills/docs/audit-trail.md) describes the record, the server settings and how to verify the chain.
 
 | Copy | Default | Holds | Kept for |
 |---|---|---|---|
@@ -213,6 +215,7 @@ There is no environment management fee: Container Apps charges one only for a de
 The endpoint is `https://<app-fqdn>/mcp`; `up` prints it.
 
 - **Copilot Studio:** follow [copilot-studio.md](../../../plugins/s1-secops-skills/docs/copilot-studio.md) from step 2 with this URL. With an API key, choose **API key**, **Header**, header name `x-api-key`, and paste the output of `deploy.sh key`. With Entra ID, use the OAuth 2.0 settings described there.
+- **Gemini web app:** follow [gemini.md](../../../plugins/s1-secops-skills/docs/gemini.md) with this URL. Use `--auth okta`.
 - **VS Code and Copilot CLI:** in `~/.copilot/mcp-config.json` on each user's machine, add this entry under `mcpServers`, and put the key in that user's `S1_SECOPS_MCP_KEY` environment variable:
 
   ```json
@@ -220,7 +223,8 @@ The endpoint is `https://<app-fqdn>/mcp`; `up` prints it.
     "type": "http",
     "url": "https://<app-fqdn>/mcp",
     "headers": { "Authorization": "Bearer ${S1_SECOPS_MCP_KEY}" },
-    "tools": ["*"]
+    "tools": ["*"],
+    "timeout": 330000
   }
   ```
 
@@ -335,15 +339,21 @@ curl -s https://<app-fqdn>/readyz
 | `consoleUrlSecretName`, `consoleTokenSecretName` | `s1-console-url`, `s1-console-api-token` | Secret names |
 | `virusTotalSecretName`, `shodanSecretName` | empty | Optional threat-intelligence keys |
 | `s1Scope` | empty | Default scope, `<accountId>` or `<accountId>:<siteId>` |
-| `authMode` | `entra` | `entra` or `bearer`. The script passes `bearer` unless you choose `--auth entra` |
+| `authMode` | `entra` | `entra`, `okta` or `bearer`. The script passes `bearer` unless you choose another with `--auth` |
 | `entraTenantId` | the deployment's tenant | Directory id |
 | `entraAudience` | (required for `entra`) | App id URI and/or client id of the server API app |
 | `entraRequiredScopes` | `mcp.access` | Delegated scope the token must carry |
 | `entraAllowedClientIds` | (required for `entra`, unless `entraRequiredRoles` is set) | Client ids of the apps allowed to call, for example the Copilot Studio client app |
 | `entraRequiredRoles` | empty | App roles a caller must hold, instead of or with `entraAllowedClientIds` |
+| `entraWriteRoles` | empty | App roles that may make changes when `readOnly` is `false` |
+| `oktaIssuer`, `oktaAudience` | (required for `okta`) | Issuer of a custom authorization server, and its audience |
+| `oktaRequiredScopes` | `mcp.access` | Scopes the token must carry |
+| `oktaAllowedClientIds`, `oktaReadGroups` | (one is required for `okta`) | Client ids of the apps allowed to call, and groups that may call |
+| `oktaWriteGroups` | empty | Groups that may also make changes. Required for `okta` when `readOnly` is `false` |
+| `oktaGroupsClaim` | `groups` | The token claim that lists the caller's groups |
 | `bearerSecretName` | `s1-mcp-api-key` | Secret holding the API key, for `bearer` |
 | `secretVersions` | empty | Secret name to version id. A listed secret is read at exactly that version; any other at its latest version, which Container Apps picks up within 30 minutes |
-| `readOnly` | `true` | Keep the server read-only. With `false`, the template also sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`, so every accepted caller may write |
+| `readOnly` | `true` | Keep the server read-only. With `false` and an API key, or Entra ID without `entraWriteRoles`, the template also sets `MCP_ALLOW_ALL_CALLERS_WRITE=true`, so every accepted caller may write |
 | `skillScripts` | `true` | Offer the skill script tools. They run offline in a sandbox; see [remote-security.md](../../../plugins/s1-secops-skills/docs/remote-security.md#skill-script-sandbox) |
 | `containerSize` | `small` | `small` (0.5 vCPU, 1 GiB) or `medium` (1 vCPU, 2 GiB) |
 | `toolAllowlist` | empty | Offer only these tools, comma separated |

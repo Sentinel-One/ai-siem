@@ -1,6 +1,6 @@
 # Zero to Hero: SentinelOne SecOps Skills
 
-A practical onboarding guide for customers and partners new to AI skills. Read this start to finish (~20 minutes) and you'll understand what skills are, why they matter, and how to get a working SentinelOne AI analyst running in Claude, Microsoft Copilot or AWS Quick.
+A practical onboarding guide for customers and partners new to AI skills. Read this start to finish (~20 minutes) and you'll understand what skills are, why they matter, and how to get a working SentinelOne AI analyst running in Claude, Microsoft Copilot, AWS Quick, Gemini, ChatGPT or Grok.
 
 This guide assumes no prior exposure to skills or MCP. It covers concepts, installation, and day-to-day use.
 
@@ -20,9 +20,9 @@ This guide assumes no prior exposure to skills or MCP. It covers concepts, insta
 
 ### The 30-second version
 
-A **skill** is a folder containing a `SKILL.md` file that teaches your AI assistant how to do a specific job correctly. Skills follow the open Agent Skills format, so Claude, GitHub Copilot, VS Code, Copilot Studio and AWS Quick all use the same skills (Copilot Studio and AWS Quick as one ZIP per skill). The SKILL.md encodes confirmed API field names, validated procedures, constraints, and the right tool to call for each operation. When your request matches a skill's trigger description, the assistant loads that skill on demand and follows it.
+A **skill** is a folder containing a `SKILL.md` file that teaches your AI assistant how to do a specific job correctly. Skills follow the open Agent Skills format, so Claude, GitHub Copilot, VS Code, Copilot Studio, AWS Quick, Gemini, ChatGPT, Codex and Grok all use the same skills (Copilot Studio, AWS Quick, and the ChatGPT, Gemini and Grok web apps as ZIP files). The SKILL.md encodes confirmed API field names, validated procedures, constraints, and the right tool to call for each operation. When your request matches a skill's trigger description, the assistant loads that skill on demand and follows it.
 
-You don't pick skills manually. You describe the outcome you want in plain English, and the assistant routes to the right skill (or several) automatically.
+You don't pick skills manually. You describe the outcome you want in plain English, and the assistant routes to the right skill (or several) automatically. In the Gemini web app, pick the skill and the connector with `@` in each prompt.
 
 ### Why skills matter
 
@@ -81,13 +81,19 @@ The ways to work with the skills once they're installed:
 
 **5. Copilot Studio and AWS Quick.** The agent you build carries the persona as instructions or a reference document, and the skills are uploaded to it.
 
+**6. Gemini web app.** Turn on **Task** mode, then type `@` to pick a skill and `@` again to pick the connector. See the [Gemini user guide](./gemini-user-guide.md).
+
+**7. ChatGPT and Codex.** In ChatGPT, open your SecOps project and pick the server with `@`. In Codex, start in the folder that holds `AGENTS.md`. See the [ChatGPT user guide](./chatgpt-user-guide.md).
+
+**8. Grok.** In Grok Build, start `grok` in the folder that holds `AGENTS.md`. On the web, start a new chat and name the skill you want. See the [Grok user guide](./grok-user-guide.md).
+
 Continue to [Section 3: Install](#3-install-in-30-minutes) to set this up.
 
 ---
 
 ## 3. Install in 30 minutes
 
-The install is a Docker quick start: one image runs the `s1-secops-mcp` server, and a small launcher script reads your OS keychain. Follow the quick start for your client on **[Supported clients](./clients.md)**, or the full **[installation guide](./installation.md)**. Either way you install the MCP server and the skills, and your credentials go to the OS keychain ([credentials.md](./credentials.md)).
+The install is a Docker quick start: one image runs the `s1-secops-mcp` server, and a small launcher script reads your OS keychain. Follow the quick start for your client on **[Supported clients](./clients.md)**, or the full **[installation guide](./installation.md)**. Either way you install the MCP server and the skills, and your credentials go to the OS keychain ([credentials.md](./credentials.md)). Copilot Studio and the Gemini, ChatGPT and Grok web apps use the [remote edition](./remote-server.md) instead, which reads credentials from the server's secret store.
 
 In Claude Desktop, create a Cowork project named `PrincipalSOCAnalyst` and select a folder for it. The image ships a default [`CLAUDE.md`](../CLAUDE.md); to use your own, see [CLAUDE.md customization](./docker.md#claudemd-customization). Never put tokens in the project folder.
 
@@ -173,16 +179,13 @@ If a response is missing any of these, push back. The assistant will recheck and
 
 ## 5. Walkthroughs by use case
 
-Each subsection has a sample prompt and what to expect. Run them in your `PrincipalSOCAnalyst` project.
+Each subsection links to a prompt in [Example prompts](./example-prompts.md) and says what to expect. Run them in your `PrincipalSOCAnalyst` project.
 
 ### Ad hoc PowerQuery hunt
 
 Skill: `powerquery`. For a proactive hunt across every source and ATT&CK tactic, use `threat-hunter` ([threat-hunter.md](./threat-hunter.md)).
 
-```text
-Find PowerShell scripts that encoded a Base64 command, group by endpoint,
-and rank by hit count over the last 7 days.
-```
+Prompt: the Base64 PowerShell hunt in [Threat hunting](./example-prompts.md#threat-hunting).
 
 What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `array_agg_distinct`, validated against your sources, run, and the top-N endpoints summarised. You can ask the assistant to turn it into a detection and prove it fires (`detection-lab`, [detection-lab.md](./detection-lab.md)) if it looks useful.
 
@@ -190,10 +193,7 @@ What you'll get: a PowerQuery using `event.type`, `src.process.cmdline`, and `ar
 
 Skills: `mgmt-console-api` (UAM tools) and `soc-investigator`.
 
-```text
-Triage alert ID abc123: get full details, check notes and history, enrich
-any IOCs through threat intelligence, and give me a verdict.
-```
+Prompt: any triage prompt in [Investigation](./example-prompts.md#investigation).
 
 What you'll get: the full alert payload, prior analyst notes, MDR verdict, asset criticality lookup, every external IOC enriched through threat intelligence (the built-in VirusTotal tools, or your provider's MCP), MITRE mapping, and a calibrated verdict. If the verdict is CRITICAL or TRUE POSITIVE, you'll see the threat intel evidence inline.
 
@@ -201,10 +201,7 @@ What you'll get: the full alert payload, prior analyst notes, MDR verdict, asset
 
 Skill: `mgmt-console-api` (the `baseline_anomaly.py` pipeline) plus `powerquery` for the rule body.
 
-```text
-Build a 30-day behavioural baseline for Okta and show me anomalies for today.
-Use day-of-week stratification.
-```
+Prompt: the 30-day Okta baseline in [Baselines and anomalies](./example-prompts.md#baselines-and-anomalies).
 
 What you'll get: schema auto-discovery to pick the right `principal_field` (e.g. `actor.user.email_addr` for Okta) and `action_field`, 30 daily slices run in parallel, a 24-hour live slice, and three anomaly classes returned: matched z-score deviations (spike or drop), silent pairs (active in baseline, zero today), and new-behaviour pairs (active today, no baseline at all).
 
@@ -216,10 +213,7 @@ For a recurring detection, ask the assistant to productionise it as a PowerQuery
 
 Skill: `sdl-dashboard` (plus `sdl-api` for deploy and `powerquery` for panel queries).
 
-```text
-Create a Purple AI usage dashboard showing queries by analyst over time
-and a timeline of usage. Deploy it to /dashboards/purple-ai-usage.
-```
+Prompt: the Purple AI usage dashboard in [Dashboards](./example-prompts.md#dashboards).
 
 What you'll get: dashboard JSON with the right panel types (timeseries, table, single value), every panel query validated against your tenant before deploy, and a confirmation that the dashboard is live in SDL.
 
@@ -227,12 +221,7 @@ What you'll get: dashboard JSON with the right panel types (timeseries, table, s
 
 Skill: `sdl-log-parser` (plus `sdl-api` for end-to-end validation).
 
-```text
-Write an SDL parser for this Palo Alto syslog sample, with OCSF field
-mapping:
-
-  <paste raw log here>
-```
+Prompt: the Palo Alto parser in [Log parsers](./example-prompts.md#log-parsers).
 
 What you'll get: a complete parser definition (`formats`, `patterns`, `lineGroupers`, `rewrites`, `discardAttributes`), OCSF field mapping, deploy to `/logParsers/<name>`, ingest of a test event, and a query confirming the fields appear correctly in SDL.
 
@@ -240,21 +229,13 @@ What you'll get: a complete parser definition (`formats`, `patterns`, `lineGroup
 
 Skill: `hyperautomation`.
 
-```text
-Build a workflow that, when a Ransomware indicator fires, isolates the
-affected endpoint, creates an IOC for the SHA1 hash, and sends a Slack
-notification to #soc-alerts.
-```
+Prompt: the endpoint isolation workflow in [Workflows](./example-prompts.md#workflows).
 
-What you'll get: workflow JSON ready to import. If you ask the assistant to import it, it does so via `ha_import_workflow`. Important note: workflows imported with a service user token are invisible to human users in the console UI. To surface one quickly, ask the assistant to enable then deactivate it; for a permanent fix, use a personal console user token.
+What you'll get: workflow JSON ready to import. If you ask the assistant to import it, it does so via `ha_import_workflow`. Important note: workflows imported with a service user token are hidden from people in the console UI until they are published. Ask the assistant to publish the workflow after the import, or use a personal console user token.
 
 ### SOC reporting
 
-```text
-Write a SOC Leader report for this investigation as a Word document:
-executive summary, incident timeline, IOC table with VT verdicts, MITRE
-mapping, root cause, and recommendations.
-```
+Prompt: the SOC Leader report in [Reports](./example-prompts.md#reports).
 
 What you'll get: a structured `.docx` saved to your project folder, ready to share. If you keep a `reports/` subfolder in your project, the assistant saves there by default and the report persists across sessions.
 
@@ -286,9 +267,9 @@ Fall back to per-skill `.skill` files in [the ai-siem `dist/` folder](../dist/).
 
 ### "I imported a workflow but I can't see it in the console UI"
 
-Workflows imported with a service user token are invisible to human users. Two ways to fix it:
+Workflows imported with a service user token are hidden from people until they are published. Two ways to fix it:
 
-- **Quickest, no token change:** ask the assistant to enable the workflow and then deactivate it. That toggle surfaces it in the console UI without touching your config.
+- **Quickest, no token change:** ask the assistant to publish the workflow. It then shows in the console UI as a shared draft that is not running.
 - **Permanent:** generate a personal console user token, store it under its own keychain profile (`s1-secops-mcp setup --profile personal`), run the server with `S1_PROFILE=personal`, and re-import.
 
 ### "The assistant said something I don't believe"

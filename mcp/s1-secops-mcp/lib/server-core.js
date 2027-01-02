@@ -281,6 +281,11 @@ export async function dispatch(method, params, id, { signal, caller } = {}) {
       return ok(id, { resources: RESOURCES });
     }
 
+    // No templates, but the method belongs to the resources capability this server declares.
+    case 'resources/templates/list': {
+      return ok(id, { resourceTemplates: [] });
+    }
+
     case 'resources/read': {
       const uri = params?.uri;
       if (uri === 'sentinelone://soc-context') {
@@ -322,7 +327,7 @@ export async function dispatch(method, params, id, { signal, caller } = {}) {
           contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(status, null, 2) }],
         });
       }
-      return err(id, -32002, `Resource not found: ${uri}`);
+      return err(id, -32002, `Resource not found: ${uri}`, { uri: String(uri) });
     }
 
     case 'prompts/list': {

@@ -190,12 +190,12 @@ uam.set_alert_status(
 CLI equivalents (host-only):
 
 ```text
-python scripts/call_unified_alerts.py list --filter detectionProduct=EDR --first 20
-python scripts/call_unified_alerts.py facets status severity detectionProduct
-python scripts/call_unified_alerts.py notes <alert-id>
-python scripts/call_unified_alerts.py add-note <alert-id> "Investigating"
-python scripts/call_unified_alerts.py set-status RESOLVED --scope <account-id> --alert-id <id1> <id2> --note "..."
-python scripts/call_unified_alerts.py csv-export --filter severity=CRITICAL -o crit.csv
+python3 scripts/call_unified_alerts.py list --filter detectionProduct=EDR --first 20
+python3 scripts/call_unified_alerts.py facets status severity detectionProduct
+python3 scripts/call_unified_alerts.py notes <alert-id>
+python3 scripts/call_unified_alerts.py add-note <alert-id> "Investigating"
+python3 scripts/call_unified_alerts.py set-status RESOLVED --scope <account-id> --alert-id <id1> <id2> --note "..."
+python3 scripts/call_unified_alerts.py csv-export --filter severity=CRITICAL -o crit.csv
 ```
 
 ### UAM domain: what belongs here vs REST
@@ -269,7 +269,8 @@ nothing.
 not read it. On the inline path it stays `[]`, which is expected and not a failure.
 
 **The `Indicator` GraphQL type has these fields: `type`, `uid`, `title`, `description`,
-`message`, `severity`, plus the `observables` sub-selection.** There is no `name` and no
+`message`, `severity`, `primary`, `eventTime`, plus the `observables` and `eventSearchParams`
+sub-selections.** There is no `name` and no
 `category`; asking for either returns
 `Validation error (FieldUndefined@[alert/indicators/name]) : Field 'name' in type 'Indicator' is undefined`
 before the query executes. (`indicator.name` and `indicator.category` DO exist, but they are SDL
@@ -444,7 +445,7 @@ sources = list_data_sources(client, hours=24, limit=200)
 # -> [{"dataSource.name": "SentinelOne", "dataSource.category": "security", "ct": 18304051}, ...]
 ```
 
-Host-only CLI: `python scripts/inspect_source.py --list` prints a ranked table of every source that ingested in the last 24h. If a name the user asked for isn't in the list, fuzzy-match and surface candidates rather than running a query that will return 0.
+Host-only CLI: `python3 scripts/inspect_source.py --list` prints a ranked table of every source that ingested in the last 24h. If a name the user asked for isn't in the list, fuzzy-match and surface candidates rather than running a query that will return 0.
 
 Rules of thumb:
 
@@ -470,7 +471,7 @@ schema = discover_schema(
 prim_key, action_key = pick_keys(schema)
 ```
 
-Host-only CLI: `python scripts/inspect_source.py --source "<name>" --window 24h`.
+Host-only CLI: `python3 scripts/inspect_source.py --source "<name>" --window 24h`.
 
 Key points:
 
@@ -503,7 +504,7 @@ Both are the default, so you rarely need to pass it:
 | Zscaler Internet Access | 2.5s | 1h | 150 | 47 | `None` | `action` |
 | Example Source | 16.8s | 24h | 133 | 59 | `user` | `action` |
 
-Four of five land in ~3s because busy sources satisfy the `min_events=50` threshold on the 1h rung. Only low-volume sources (demo Example Source) pay the full escalation cost (1h -> 4h -> 24h = 3 rungs). Reproduce with `python scripts/bench_5_sources.py`.
+Four of five land in ~3s because busy sources satisfy the `min_events=50` threshold on the 1h rung. Only low-volume sources (demo Example Source) pay the full escalation cost (1h -> 4h -> 24h = 3 rungs). Reproduce with `python3 scripts/bench_5_sources.py`.
 
 Zscaler returning `prim_key=None` is a real classifier gap: its user-ish fields are named `deviceowner` / `department` without a separator, so they don't match the `principal_user` regex. This is visible, not hidden. Operators can inspect the `other` class in the report and manually set the prim_key for downstream queries.
 
@@ -542,9 +543,9 @@ What it does:
 Usage:
 
 ```bash
-python scripts/baseline_anomaly.py --source "<name>" --days 30 --stratify dow
-python scripts/baseline_anomaly.py --source "Okta" --days 7
-python scripts/baseline_anomaly.py --source "FortiGate" --days 30 --stratify dow --principal src.ip.address --action unmapped.action
+python3 scripts/baseline_anomaly.py --source "<name>" --days 30 --stratify dow
+python3 scripts/baseline_anomaly.py --source "Okta" --days 7
+python3 scripts/baseline_anomaly.py --source "FortiGate" --days 30 --stratify dow --principal src.ip.address --action unmapped.action
 ```
 
 State is checkpointed to disk per source (`baseline_anomaly_<slug>_state.json`) so the script is resumable across runs; use this when working in environments with short shell budgets.
@@ -597,10 +598,10 @@ Order: `user`, then `src.hostname`, then `src.ip.address`, then none. The collec
 
 ```text
 # From the skill root on the user's host, with credentials in the environment or the OS keychain.
-python scripts/build_source_report.py --source "<vendor>" --days 7
-python scripts/render_charts.py reports/<slug>_<window>/data.json
-python scripts/build_docx.py    reports/<slug>_<window>/data.json
-python scripts/build_pptx.py    reports/<slug>_<window>/data.json
+python3 scripts/build_source_report.py --source "<vendor>" --days 7
+python3 scripts/render_charts.py reports/<slug>_<window>/data.json
+python3 scripts/build_docx.py    reports/<slug>_<window>/data.json
+python3 scripts/build_pptx.py    reports/<slug>_<window>/data.json
 ```
 
 The collector creates `reports/<slug>_<window>/` on first run. The `reports/` directory is `.gitignored`; this skill ships with the framework only, not sample outputs.
@@ -615,7 +616,7 @@ The collector creates `reports/<slug>_<window>/` on first run. The `reports/` di
 - **Site/Group inventory**: `/sites`, `/groups`, `/accounts` are the tenant-structure endpoints; many resources require filtering by `siteIds` / `accountIds`.
 - **Bulk action audit**: `/activities` is the system-wide audit log; filter by `activityTypes` and `createdAt__gte`.
 - **Push alerts INTO UAM** -- build one OCSF alert carrying its indicators inline in `finding_info.related_events[]`, then call `uam_post_alert` (host-only Python: `UAMAlertInterfaceClient.post_alerts([alert], scope=...)`) once per alert (loop for many). There is no separate indicator POST: `/v1/indicators` accepts neither the console token nor the Log Write Key. See "UAM Alert Interface" above for the required fields and the one-alert-per-POST rule. Use for pipeline integrations, synthetic-alert generation, and detection testing.
-- **CTO report for a data source** (collector is host-only) -- `python scripts/build_source_report.py --source "<vendor>" --days 7` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
+- **CTO report for a data source** (collector is host-only) -- `python3 scripts/build_source_report.py --source "<vendor>" --days 7` then `scripts/render_charts.py`, `scripts/build_docx.py`, `scripts/build_pptx.py` on the resulting `reports/<slug>_<window>/data.json`. Works for any SDL data source; the renderer gates every section on `dims` so dimension-sparse sources (e.g. Windows Event Logs with only `event.type`) still produce a coherent deck. See "CTO report generation pipeline" for the data contract and renderer notes.
 
 Consult the per-tag reference files for exact parameter names, the above are orientation, not copy-paste ready.
 

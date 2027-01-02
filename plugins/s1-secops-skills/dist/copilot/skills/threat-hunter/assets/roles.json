@@ -16,7 +16,8 @@
         "tgt.process.user",
         "src.process.parent.user",
         "actor.process.user.name",
-        "process.user.name"
+        "process.user.name",
+        "unmapped.user.username"
       ],
       "fallbackPaths": [
         "actor.user.uid",
@@ -561,6 +562,180 @@
       "paths": [
         "event.network.direction",
         "connection_info.direction"
+      ]
+    },
+    "k8s_audit_event": {
+      "entity": null,
+      "paths": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_verb": {
+      "entity": null,
+      "paths": [
+        "unmapped.verb",
+        "http_request.http_method",
+        "api.operation"
+      ]
+    },
+    "k8s_resource": {
+      "entity": null,
+      "paths": [
+        "unmapped.objectRef.resource",
+        "resources.type"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_subresource": {
+      "entity": null,
+      "paths": [
+        "unmapped.objectRef.subresource"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_namespace": {
+      "entity": null,
+      "paths": [
+        "unmapped.objectRef.namespace",
+        "resources.group"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_status_code": {
+      "entity": null,
+      "paths": [
+        "unmapped.responseStatus.code",
+        "status_code",
+        "api.response.code"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_role_ref": {
+      "entity": null,
+      "paths": [
+        "unmapped.requestObject.roleRef.name"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_host_namespace": {
+      "entity": null,
+      "paths": [
+        "unmapped.requestObject.spec.hostPID",
+        "unmapped.requestObject.spec.hostNetwork"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_pod_containers": {
+      "entity": null,
+      "paths": [
+        "unmapped.requestObject.spec.containers",
+        "unmapped.requestObject.spec.initContainers"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "k8s_pod_volumes": {
+      "entity": null,
+      "paths": [
+        "unmapped.requestObject.spec.volumes"
+      ],
+      "probeWith": [
+        "unmapped.objectRef.resource",
+        "unmapped.requestReceivedTimestamp"
+      ]
+    },
+    "ai_agent": {
+      "entity": null,
+      "paths": [
+        "event.ai.agent.name"
+      ]
+    },
+    "ai_session": {
+      "entity": null,
+      "paths": [
+        "event.ai.session.id"
+      ]
+    },
+    "ai_permission_mode": {
+      "entity": null,
+      "paths": [
+        "event.ai.session.permissionMode"
+      ]
+    },
+    "ai_verdict": {
+      "entity": null,
+      "paths": [
+        "event.ai.evaluation.verdict"
+      ]
+    },
+    "ai_action": {
+      "entity": null,
+      "paths": [
+        "event.ai.evaluation.action"
+      ]
+    },
+    "ai_finding": {
+      "entity": null,
+      "paths": [
+        "event.ai.findings[*].name",
+        "event.ai.findings[*].category"
+      ]
+    },
+    "ai_tool": {
+      "entity": null,
+      "paths": [
+        "event.ai.toolCall.name"
+      ]
+    },
+    "ai_tool_args": {
+      "entity": null,
+      "paths": [
+        "event.ai.toolCall.arguments"
+      ]
+    },
+    "ai_tool_status": {
+      "entity": null,
+      "paths": [
+        "event.ai.toolCall.status"
+      ]
+    },
+    "mcp_server": {
+      "entity": null,
+      "paths": [
+        "event.ai.mcpServer.name"
+      ]
+    },
+    "ai_skill": {
+      "entity": null,
+      "paths": [
+        "event.ai.skill.name"
+      ]
+    },
+    "ai_skill_path": {
+      "entity": null,
+      "paths": [
+        "event.ai.skill.path"
       ]
     }
   },
@@ -1352,6 +1527,54 @@
           "Add-MailboxFolderPermission"
         ]
       }
+    ],
+    "ai_session_start": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Session Start"
+        ]
+      }
+    ],
+    "ai_prompt": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Prompt Submit"
+        ]
+      }
+    ],
+    "ai_response": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Prompt Completed"
+        ]
+      }
+    ],
+    "ai_tool_call": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Tool Call Start"
+        ]
+      }
+    ],
+    "ai_tool_result": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Tool Call End"
+        ]
+      }
+    ],
+    "ai_skill_load": [
+      {
+        "field": "event.type",
+        "values": [
+          "AI Skill Load"
+        ]
+      }
     ]
   },
   "families": [
@@ -1373,7 +1596,7 @@
     ],
     [
       "cloud",
-      "(?i)cloudtrail|aws|gcp|google cloud|azure|key vault|microsoft graph"
+      "(?i)cloudtrail|aws|gcp|google cloud|azure|key vault|microsoft graph|kubernetes|\\b(eks|aks|gke|k8s)\\b"
     ],
     [
       "saas",

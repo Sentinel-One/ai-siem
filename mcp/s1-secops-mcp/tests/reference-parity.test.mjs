@@ -86,6 +86,7 @@ const searchArgs = (c) => [
 
 const DESCRIBE_CASES = [
   { method: 'GET', path: '/web/api/v2.1/agents' },
+  { method: 'GET', path: 'web/api/v2.1/agents' },
   { method: 'POST', path: '/web/api/v2.1/cloud-detection/rules' },
   { method: 'GET', path: '/web/api/v2.1/cloud-detection/rules' },
   { method: 'PUT', path: '/web/api/v2.1/cloud-detection/rules/123' },

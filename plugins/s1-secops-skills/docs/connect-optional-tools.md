@@ -9,6 +9,7 @@ This page is for when you want more: a provider's full MCP feature set, or the t
 - [Which server for what](#which-server-for-what)
 - [VirusTotal official hosted MCP](#virustotal-official-hosted-mcp)
 - [detections.ai MCP (recommended for threat hunting)](#detectionsai-mcp-recommended-for-threat-hunting)
+- [SentinelOne hosted MCP server](#sentinelone-hosted-mcp-server)
 - [SentinelOne purple-mcp (open source)](#sentinelone-purple-mcp-open-source)
 - [Shodan](#shodan)
 - [Other threat-intel providers](#other-threat-intel-providers)
@@ -24,6 +25,7 @@ This page is for when you want more: a provider's full MCP feature set, or the t
 | VT Intelligence search, sandbox behaviour summaries, collections, or other VirusTotal features the built-in tools leave out | [VirusTotal official hosted MCP](#virustotal-official-hosted-mcp) |
 | Open ports, services and CVEs for an external IP, or DNS lookups | Built-in `ti_shodan_host` / `ti_shodan_dns` (needs `SHODAN_API_KEY`) |
 | A Purple AI question, a PowerQuery, alert reads | Built-in `purple_ai_query`, `powerquery_run`, `uam_list_alerts`, `uam_get_alert` |
+| Read-only alert, asset, vulnerability and misconfiguration questions under each analyst's own console sign-in, with nothing to install | [SentinelOne hosted MCP server](#sentinelone-hosted-mcp-server) |
 | purple-mcp's own tool set (for example its inventory, vulnerability and misconfiguration tools) | [SentinelOne purple-mcp](#sentinelone-purple-mcp-open-source) |
 | Hunt packages and indicator lists for newly disclosed CVEs and campaigns, for the threat-hunter skill | [detections.ai MCP](#detectionsai-mcp-recommended-for-threat-hunting) |
 | Your organisation's threat-intel provider | That provider's MCP, see [Other threat-intel providers](#other-threat-intel-providers) |
@@ -128,6 +130,71 @@ If sign-in fails behind a corporate proxy or gateway that rewrites sign-in pages
 team to allow the detections.ai sign-in and MCP hosts.
 
 How the hunter uses it: `threat-hunter/references/threat-intel.md`.
+
+---
+
+## SentinelOne hosted MCP server
+
+SentinelOne runs a hosted MCP server for the Singularity Operations Center. Each person signs in with
+their own console user, and their role and licences decide what they can read. Nothing is installed and
+no API token is stored on the machine.
+
+It is read-only and complements `s1-secops-mcp`:
+
+| | Hosted MCP server | `s1-secops-mcp` |
+|---|---|---|
+| Sign-in | Your own console user (OAuth). Service users are not supported | A service-user API token in the OS keychain |
+| Alerts | Search, counts, details, notes, timeline | The same, plus indicators and history. Adds notes and sets status, verdict and assignee when writes are on |
+| Assets, vulnerabilities, misconfigurations | Search, counts, details | The same data through the inventory tools and GraphQL |
+| PowerQuery and the Data Lake | No | Yes |
+| Detection rules, dashboards, parsers, Hyperautomation, cases, Purple AI questions | No | Yes |
+| Changes to the tenant | No | Yes, when writes are turned on |
+
+The skills in this repository need PowerQuery for hunting, detections, dashboards and parsers, so keep
+`s1-secops-mcp` connected for those. The hosted server on its own suits alert triage and posture
+questions.
+
+**What it needs:**
+
+- A dedicated console on S-26.3.6 or later.
+- The feature enabled for your console. Ask your SentinelOne representative or SentinelOne Support.
+- A console user whose role can view the modules you want to ask about.
+
+**Its address** is `https://mcp.<region>.sentinelone.net/<console-name>`. Copy it from the console:
+open **My Profile**, then **Connected clients**. Each connector serves one console; add another
+connector for a second console.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http sentinelone-hosted https://mcp.<region>.sentinelone.net/<console-name>
+```
+
+Then run `/mcp` inside Claude Code, select `sentinelone-hosted`, and complete the sign-in and consent
+in your browser.
+
+### Claude Desktop and Cowork
+
+1. Open **Settings → Connectors**.
+2. Choose **Add custom connector**.
+3. Enter the address you copied from the console and save.
+4. Sign in with your console user and approve the connection.
+
+### Other clients
+
+ChatGPT, Microsoft Copilot, VS Code agent mode, Google Gemini and Cursor are also supported. Add the
+address as a remote MCP server and sign in. For any other client, including AWS Quick, ask SentinelOne
+Support whether it is approved before you set it up.
+
+### Use it well
+
+- Name the account or site in the question. Without one, a count covers every scope you can see. Ask
+  the client to list your scopes first if you are not sure of the name.
+- Ask for counts before lists. Vulnerability and misconfiguration searches return up to 1,000 rows by
+  default, and 10,000 at most.
+- To see or end a connection, open **My Profile**, then **Connected clients**. After you disconnect,
+  an issued token can stay valid for up to 30 minutes. Connections and disconnections are recorded in
+  the Activity Log.
 
 ---
 
